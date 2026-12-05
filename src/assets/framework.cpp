@@ -184,6 +184,17 @@ const FormatRec* Ctx::probe_format(const uint8_t* head, size_t head_size, uint64
 
 using namespace nuea;
 
+nue_result nue_asset_sink::skip(uint64_t size) {
+    static const uint8_t zeros[4096] = {0};
+    while (size) {
+        const size_t k = size_t(std::min<uint64_t>(size, sizeof(zeros)));
+        nue_result r = write(zeros, k);
+        if (r < 0) return r;
+        size -= k;
+    }
+    return NUE_OK;
+}
+
 // ---------------------------------------------------------------------------------------------------- public: sources and sinks
 NUE_ASSETS_API nue_result NUE_CALL nue_asset_source_read(const nue_asset_source* source, uint64_t offset, void* buffer, size_t size, size_t* out_read) {
     if (!source || (!buffer && size)) return NUE_ERR_INVALID_ARGUMENT;
@@ -194,6 +205,8 @@ NUE_ASSETS_API const void* NUE_CALL nue_asset_source_peek(const nue_asset_source
 
 NUE_ASSETS_API nue_result NUE_CALL nue_asset_sink_write(nue_asset_sink* sink, const void* data, size_t size) { return sink ? sink->write(data, size) : NUE_ERR_INVALID_ARGUMENT; }
 NUE_ASSETS_API uint64_t NUE_CALL nue_asset_sink_position(const nue_asset_sink* sink) { return sink ? sink->position() : 0; }
+NUE_ASSETS_API nue_bool NUE_CALL nue_asset_sink_discards(const nue_asset_sink* sink, uint64_t size) { return sink && sink->discards(size) ? NUE_TRUE : NUE_FALSE; }
+NUE_ASSETS_API nue_result NUE_CALL nue_asset_sink_skip(nue_asset_sink* sink, uint64_t size) { return sink ? sink->skip(size) : NUE_ERR_INVALID_ARGUMENT; }
 NUE_ASSETS_API nue_result NUE_CALL nue_asset_sink_patch(nue_asset_sink* sink, uint64_t offset, const void* data, size_t size) { return sink ? sink->patch(offset, data, size) : NUE_ERR_INVALID_ARGUMENT; }
 
 // ---------------------------------------------------------------------------------------------------- public: JDLZ as a registered codec

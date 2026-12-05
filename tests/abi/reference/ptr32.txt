@@ -1,13 +1,13 @@
 # NUE public C ABI reference for layout 'ptr32'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
-version assets 2
+version assets 3
 version core 4100
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
 assets define NUE_PACK_MAGIC 1346721102
 assets define NUE_PACK_VERSION_MAJOR 1
-assets define NUE_PACK_VERSION_MINOR 0
+assets define NUE_PACK_VERSION_MINOR 1
 assets enum NUE_ASSETS_CTX_NO_BUDGET 2
 assets enum NUE_ASSETS_CTX_NO_BUILTINS 1
 assets enum NUE_ASSET_MESH_COLORS 4
@@ -43,6 +43,7 @@ assets enum NUE_ASSET_WRITE_NO_CODEC 2
 assets enum NUE_ASSET_WRITE_REBUILD 1
 assets enum NUE_ASSET_WRITE_RECOMPRESS 8
 assets enum NUE_ASSET_WRITE_REGENERATE 16
+assets enum NUE_PACK_BUILD_VERSION_1_0 1
 assets enum NUE_PACK_CONVERT_KEEP_TREE 2
 assets enum NUE_PACK_CONVERT_NO_COMPRESS 1
 assets enum NUE_PACK_ENTRY_PALETTED 1
@@ -207,6 +208,12 @@ assets field nue_pack_builder_desc.flags off=4 size=4
 assets field nue_pack_builder_desc.reserved off=12 size=16
 assets field nue_pack_builder_desc.source_name off=8 size=4
 assets field nue_pack_builder_desc.struct_size off=0 size=4
+assets field nue_pack_catalog_hit.entry off=8 size=4
+assets field nue_pack_catalog_hit.pack off=4 size=4
+assets field nue_pack_catalog_hit.reserved off=20 size=4
+assets field nue_pack_catalog_hit.sibling off=16 size=4
+assets field nue_pack_catalog_hit.struct_size off=0 size=4
+assets field nue_pack_catalog_hit.variant off=12 size=4
 assets field nue_pack_convert_options.executor off=20 size=4
 assets field nue_pack_convert_options.flags off=12 size=4
 assets field nue_pack_convert_options.max_dimension off=16 size=4
@@ -251,6 +258,7 @@ assets function nue_asset_container_content_hash
 assets function nue_asset_container_get_info
 assets function nue_asset_container_open
 assets function nue_asset_container_write
+assets function nue_asset_container_write_range
 assets function nue_asset_export_model
 assets function nue_asset_node_count
 assets function nue_asset_node_find
@@ -269,8 +277,10 @@ assets function nue_asset_resource_native_edit
 assets function nue_asset_resource_save_texture
 assets function nue_asset_resource_set_image
 assets function nue_asset_resource_set_native
+assets function nue_asset_sink_discards
 assets function nue_asset_sink_patch
 assets function nue_asset_sink_position
+assets function nue_asset_sink_skip
 assets function nue_asset_sink_write
 assets function nue_asset_source_peek
 assets function nue_asset_source_read
@@ -299,12 +309,23 @@ assets function nue_pack_builder_add_image
 assets function nue_pack_builder_create
 assets function nue_pack_builder_destroy
 assets function nue_pack_builder_write
+assets function nue_pack_catalog_add
+assets function nue_pack_catalog_create
+assets function nue_pack_catalog_destroy
+assets function nue_pack_catalog_entry_count
+assets function nue_pack_catalog_find
+assets function nue_pack_catalog_load
+assets function nue_pack_catalog_pack_count
+assets function nue_pack_catalog_pack_path
+assets function nue_pack_catalog_save
 assets function nue_pack_close
 assets function nue_pack_entry_count
 assets function nue_pack_entry_data
 assets function nue_pack_entry_find
+assets function nue_pack_entry_find_by_content
 assets function nue_pack_entry_get
 assets function nue_pack_entry_image
+assets function nue_pack_entry_sibling
 assets function nue_pack_export_container
 assets function nue_pack_file_close
 assets function nue_pack_file_open
@@ -343,6 +364,7 @@ assets struct nue_asset_resource_ops size=8 align=4
 assets struct nue_asset_write_desc size=44 align=4
 assets struct nue_assets_context_desc size=80 align=8
 assets struct nue_pack_builder_desc size=28 align=4
+assets struct nue_pack_catalog_hit size=24 align=4
 assets struct nue_pack_convert_options size=40 align=4
 assets struct nue_pack_entry_info size=128 align=8
 assets struct nue_pack_info size=96 align=8

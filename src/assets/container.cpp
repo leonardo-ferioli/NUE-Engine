@@ -552,6 +552,58 @@ NUE_ASSETS_API nue_result NUE_CALL nue_asset_container_write(nue_asset_container
     return NUE_OK;
 }
 
+namespace {
+
+// Keeps the bytes [lo, lo + size) of the output; everything else is counted and dropped.
+class RangeSink : public nue_asset_sink {
+public:
+    RangeSink(uint64_t lo, uint8_t* buf, size_t size) : lo_(lo), buf_(buf), size_(size) {}
+    nue_result write(const void* data, size_t n) override {
+        copy_in(pos_, data, n);
+        pos_ += n;
+        return NUE_OK;
+    }
+    uint64_t position() const override { return pos_; }
+    nue_result patch(uint64_t offset, const void* data, size_t n) override {
+        if (offset > pos_ || n > pos_ - offset) return NUE_ERR_INVALID_ARGUMENT;
+        copy_in(offset, data, n);
+        return NUE_OK;
+    }
+    bool discards(uint64_t n) const override { return pos_ + n <= lo_ || pos_ >= lo_ + size_; }
+    nue_result skip(uint64_t n) override {
+        if (!discards(n)) return nue_asset_sink::skip(n);
+        pos_ += n;
+        return NUE_OK;
+    }
+private:
+    void copy_in(uint64_t at, const void* data, size_t n) {
+        const uint64_t hi = lo_ + size_;
+        const uint64_t a = std::max(at, lo_), b = std::min<uint64_t>(at + n, hi);
+        if (a < b) std::memcpy(buf_ + (a - lo_), static_cast<const uint8_t*>(data) + (a - at), size_t(b - a));
+    }
+    uint64_t lo_;
+    uint8_t* buf_;
+    size_t size_;
+    uint64_t pos_ = 0;
+};
+
+}  // namespace
+
+NUE_ASSETS_API nue_result NUE_CALL nue_asset_container_write_range(nue_asset_container container, nue_asset_write_flags flags, uint64_t offset, void* buffer, size_t size, size_t* out_written, uint64_t* out_total_size) {
+    nue_asset_container_s* c = cont(container);
+    if (out_written) *out_written = 0;
+    if (!c || (!buffer && size)) return NUE_ERR_INVALID_ARGUMENT;
+    if (!c->fmt->format.write) return NUE_ERR_UNSUPPORTED;
+    if (size) std::memset(buffer, 0, size);
+    RangeSink sink(offset, static_cast<uint8_t*>(buffer), size);
+    nue_result r = c->fmt->format.write(c->fmt->format.userdata, container, c->state, flags | NUE_ASSET_WRITE_REBUILD, &sink);
+    if (r < 0) return r;
+    const uint64_t total = sink.position();
+    if (out_total_size) *out_total_size = total;
+    if (out_written) *out_written = offset >= total ? 0 : size_t(std::min<uint64_t>(size, total - offset));
+    return offset >= total && size ? NUE_OK_PARTIAL : (total - std::min(offset, total) < size ? NUE_OK_PARTIAL : NUE_OK);
+}
+
 NUE_ASSETS_API nue_result NUE_CALL nue_asset_container_content_hash(nue_asset_container container, uint8_t out_sha256[32]) {
     nue_asset_container_s* c = cont(container);
     if (!c || !out_sha256) return NUE_ERR_INVALID_ARGUMENT;

@@ -27,6 +27,8 @@ static std::vector<uint8_t> write_mem(nue_asset_container c, uint32_t flags, nue
     return out;
 }
 
+static std::string lower_name(std::string s) { for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c))); return s; }
+
 TEST_CASE(round_trip_every_game_file) {
     if (!game_dir()) { std::printf("  (skipped: set NUE_TEST_GAME_DIR to run on the game files)\n"); return; }
     nue_test::Engine eng;
@@ -40,11 +42,13 @@ TEST_CASE(round_trip_every_game_file) {
         if (!it->is_regular_file()) continue;
         std::string ext = it->path().extension().string();
         std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-        if (ext != ".bun" && ext != ".lzc") continue;
+        if (ext != ".bun" && ext != ".lzc" && ext != ".bin") continue;
+        if (ext == ".bin" && it->path().filename().string().size() >= 6 && lower_name(it->path().filename().string()) == "vinyls.bin" && !big) continue;     // 60 files of 14 MB: only with NUE_TEST_GAME_BIG
         if (it->file_size() > (64u << 20) && !big) continue;
         files.push_back(it->path());
     }
     std::sort(files.begin(), files.end());
+    size_t not_chunk_streams = 0;
     size_t total_files = 0, total_tex = 0, total_packs = 0, total_pack_bytes = 0, total_content_bytes = 0;
     for (const auto& p : files) {
         const std::string path = p.generic_string();
@@ -56,6 +60,7 @@ TEST_CASE(round_trip_every_game_file) {
         d.name_hint = path.c_str();
         nue_asset_container c = nullptr;
         nue_result r = nue_asset_container_open(ctx, &d, &c);
+        if (r == NUE_ERR_UNSUPPORTED && lower_name(p.extension().string()) == ".bin") { ++not_chunk_streams; continue; }     // .BIN files of other kinds (tables, raw data)
         if (r < 0) { std::printf("  FAIL open %s: %s\n", p.filename().string().c_str(), nue_get_last_error_message()); CHECK(r >= 0); continue; }
         nue_asset_container_info info;
         NUE_STRUCT_INIT(&info);
@@ -116,6 +121,25 @@ TEST_CASE(round_trip_every_game_file) {
             const bool pack_same = exported == content;
             CHECK(pack_same);
             if (!pack_same) std::printf("  PACK ROUND TRIP DIFFERS for %s\n", p.filename().string().c_str());
+            // ranges of the file rebuilt from the pack: the same bytes as the same range of the whole
+            {
+                uint32_t seed = uint32_t(content.size()) ^ 0x9E3779B9u;
+                std::vector<uint8_t> buf;
+                for (int k = 0; k < 24 && !content.empty(); ++k) {
+                    seed = seed * 1664525u + 1013904223u;
+                    const uint64_t off = (uint64_t(seed >> 8) * 2654435761ull) % content.size();
+                    seed = seed * 1664525u + 1013904223u;
+                    const size_t len = size_t(seed >> 8) % 70000 + 1;
+                    buf.assign(len, 0);
+                    size_t got = 0;
+                    uint64_t tot = 0;
+                    CHECK(nue_asset_container_write_range(x, 0, off, buf.data(), len, &got, &tot) >= 0);
+                    const size_t want = size_t(std::min<uint64_t>(len, content.size() - off));
+                    CHECK_EQ(tot, uint64_t(content.size()));
+                    CHECK_EQ(got, want);
+                    CHECK(std::equal(buf.begin(), buf.begin() + std::ptrdiff_t(want), content.begin() + std::ptrdiff_t(off)));
+                }
+            }
             total_pack_bytes += psize;
             total_content_bytes += content.size();
             nue_asset_container_close(x);
@@ -139,6 +163,7 @@ TEST_CASE(round_trip_every_game_file) {
         nue_asset_container_close(c);
     }
     std::printf("  %zu files, %zu texture packs, %zu textures: unchanged write, rebuild and regeneration and .nuepack round trip byte-identical\n", total_files, total_packs, total_tex);
+    std::printf("  %zu .BIN files are not chunk streams and were skipped\n", not_chunk_streams);
     std::printf("  .nuepack (source variant only, blobs JDLZ compressed): %zu bytes for %zu bytes of content (%.1f%%)\n", total_pack_bytes, total_content_bytes,
                 100.0 * double(total_pack_bytes) / double(total_content_bytes ? total_content_bytes : 1));
     nue_assets_context_destroy(ctx);

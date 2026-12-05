@@ -36,6 +36,8 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
 
 ## assets module (include/nue/assets.h, own version NUE_ASSETS_API_VERSION)
 
+* 3: `nue_asset_container_write_range`, `nue_asset_sink_discards` / `nue_asset_sink_skip`, `nue_pack_entry_find_by_content`, `nue_pack_entry_sibling`, `nue_pack_catalog_*`,
+  `NUE_PACK_BUILD_VERSION_1_0`; `.nuepack` version 1.1 (tree entries carry the original file offset; 1.0 packs still read). Additive only.
 * 2: texture pack / mesh / model export layer. New: mesh resources (`NUE_ASSET_RES_MESH`, `nue_asset_mesh`, `nue_asset_resource_get_mesh`, `nue_asset_format.get_mesh` appended at the end of the
   struct), `nue_asset_export_model` (glTF / OBJ), the HUFF codec (`nue_huff_*`), `NUE_ASSET_RESFLAG_READONLY`, `nue_pack_variant_for_caps`, `nue_pack_mount_create_for_caps`,
   `nue_pack_mount_create_container`. Additive only; `tests/abi/reference/{ptr64,ptr32}.txt` refreshed.

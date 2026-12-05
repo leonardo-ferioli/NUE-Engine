@@ -1,5 +1,5 @@
 // .nuepack: building from containers, variants, deduplication, reading, verification, damaged files, export back to the game format, mounting.
-#include "nfs_fixture.hpp"
+#include "model_fixture.hpp"
 #include "test_env.h"
 
 #include <filesystem>
@@ -446,6 +446,199 @@ TEST_CASE(mount_with_asynchronous_reads) {
     std::filesystem::remove_all(dir, ec);
 }
 
+static std::vector<uint8_t> build_pack_v10(Fx& fx, nue_asset_container c) {
+    nue_pack_builder b = nullptr;
+    nue_pack_builder_desc bd;
+    NUE_STRUCT_INIT(&bd);
+    bd.flags = NUE_PACK_BUILD_VERSION_1_0;
+    CHECK_EQ(nue_pack_builder_create(fx.ctx, &bd, &b), NUE_OK);
+    nue_pack_convert_options o;
+    NUE_STRUCT_INIT(&o);
+    CHECK(nue_pack_builder_add_container(b, c, &o) >= 0);
+    void* data = nullptr;
+    size_t size = 0;
+    CHECK_EQ(nue_pack_builder_write(b, nullptr, &data, &size), NUE_OK);
+    std::vector<uint8_t> out(static_cast<uint8_t*>(data), static_cast<uint8_t*>(data) + size);
+    nue_free(data);
+    nue_pack_builder_destroy(b);
+    return out;
+}
+
+// A car style texture pack inside a BUN together with a regular one: the descriptors of a car pack hold absolute file offsets, so the rebuilt container
+// must put every chunk back where it was. Also the packs written by the first version (tree entries without offsets) must still export.
+TEST_CASE(car_texture_packs_export_with_their_original_offsets) {
+    Fx fx;
+    std::vector<CarTex> tex = {
+        {"CAR_BODY", 0x11110001u, 0x22, 32, 32, 3, 1, 0},
+        {"CAR_LIGHT", 0x11110002u, 0x24, 16, 16, 2, 2, 1},
+        {"CAR_PALETTED", 0x11110004u, 0x08, 16, 16, 2, 4, 1},
+    };
+    auto car = make_car_pack(tex, nullptr, nullptr);
+    // the regular pack and some chunks in front of it move the car pack away from offset zero
+    auto front = make_bun(default_textures(), false);
+    // the car pack was built to sit at offset 0: the combined file keeps it in front so its descriptors stay right
+    std::vector<uint8_t> both = car;
+    {   // a padding chunk after the car pack: the regular pack behind it was laid out for an offset that is a multiple of 128
+        const size_t fill = (128 - (both.size() + 8) % 128) % 128;
+        put32(both, 0);
+        put32(both, uint32_t(fill));
+        both.insert(both.end(), fill, 0);
+    }
+    both.insert(both.end(), front.begin(), front.end());
+    for (int variant = 0; variant < 2; ++variant) {
+        nue_asset_container c = fx.open(both, ".bin");
+        CHECK_EQ(nue_asset_resource_count(c), uint32_t(1 + tex.size() + 7));
+        std::vector<uint8_t> pack = variant ? build_pack_v10(fx, c) : build_pack(fx, c, 1u << NUE_PACK_VARIANT_BC);
+        nue_pack p = nullptr;
+        CHECK_EQ(nue_pack_open_memory(fx.ctx, pack.data(), pack.size(), NUE_PACK_OPEN_VERIFY, &p), NUE_OK);
+        nue_pack_info info;
+        NUE_STRUCT_INIT(&info);
+        nue_pack_get_info(p, &info);
+        CHECK_EQ(info.version_minor, variant ? 0u : 1u);
+        nue_asset_container x = nullptr;
+        CHECK_EQ(nue_pack_export_container(p, &x), NUE_OK);
+        CHECK_EQ(nue_asset_resource_count(x), nue_asset_resource_count(c));       // the car textures are there again
+        nue_result r;
+        auto out = write_mem(x, 0, &r);
+        CHECK_EQ(r, NUE_OK);
+        CHECK(out == both);
+        if (out != both) { size_t d = 0; while (d < out.size() && d < both.size() && out[d] == both[d]) ++d; std::printf("  first difference at %zu (sizes %zu vs %zu)\n", d, out.size(), both.size()); }
+        // the pack may be closed before the container: the container holds its own reference
+        nue_pack_close(p);
+        CHECK(write_mem(x, NUE_ASSET_WRITE_REBUILD) == both);
+        nue_asset_container_close(x);
+        nue_asset_container_close(c);
+    }
+}
+
+TEST_CASE(a_range_of_the_rebuilt_file) {
+    Fx fx;
+    auto bun = make_bun(default_textures(), true);
+    nue_asset_container c = fx.open(bun);
+    auto pack = build_pack(fx, c, 0);
+    nue_pack p = nullptr;
+    CHECK_EQ(nue_pack_open_memory(fx.ctx, pack.data(), pack.size(), 0, &p), NUE_OK);
+    nue_asset_container x = nullptr;
+    CHECK_EQ(nue_pack_export_container(p, &x), NUE_OK);
+    uint32_t seed = 2024;
+    std::vector<uint8_t> buf;
+    for (int i = 0; i < 400; ++i) {
+        uint64_t off = rng_next(seed) % (bun.size() + 300);
+        size_t size = rng_next(seed) % 5000;
+        if (i < 6) { const uint64_t edge[6] = {0, 1, 7, 8, bun.size() - 1, bun.size()}; off = edge[i]; size = 64; }
+        buf.assign(size + 8, 0xCC);
+        size_t written = 0;
+        uint64_t total = 0;
+        nue_result r = nue_asset_container_write_range(x, 0, off, buf.data(), size, &written, &total);
+        CHECK(r >= 0);
+        CHECK_EQ(total, uint64_t(bun.size()));
+        const size_t expect = off >= bun.size() ? 0 : size_t(std::min<uint64_t>(size, bun.size() - off));
+        CHECK_EQ(written, expect);
+        CHECK(std::equal(buf.begin(), buf.begin() + std::ptrdiff_t(expect), bun.begin() + std::ptrdiff_t(std::min<uint64_t>(off, bun.size()))));
+        for (size_t k = size; k < buf.size(); ++k) CHECK_EQ(buf[k], 0xCC);          // never past the buffer
+        if (nue_test::failures() > 20) break;
+    }
+    // the whole file in one range
+    buf.assign(bun.size(), 0);
+    size_t written = 0;
+    CHECK_EQ(nue_asset_container_write_range(x, 0, 0, buf.data(), buf.size(), &written, nullptr), NUE_OK);
+    CHECK(written == bun.size() && buf == bun);
+    nue_asset_container_close(x);
+    nue_pack_close(p);
+    nue_asset_container_close(c);
+}
+
+TEST_CASE(content_lookup_and_catalog) {
+    Fx fx;
+    auto bun = make_bun(default_textures(), true);
+    nue_asset_container c = fx.open(bun);
+    auto pack = build_pack(fx, c, (1u << NUE_PACK_VARIANT_ASTC) | (1u << NUE_PACK_VARIANT_ETC2));
+    nue_pack p = nullptr;
+    CHECK_EQ(nue_pack_open_memory(fx.ctx, pack.data(), pack.size(), 0, &p), NUE_OK);
+    const uint32_t src = nue_pack_entry_find(p, "SYNTHETIC/TEX_DXT1_16", NUE_PACK_VARIANT_SOURCE);
+    nue_pack_entry_info si;
+    NUE_STRUCT_INIT(&si);
+    nue_pack_entry_get(p, src, &si);
+    // the bytes a game would hold (a DXT chain) find the ASTC / ETC2 copy of the same texture
+    for (nue_pack_variant v : {NUE_PACK_VARIANT_ASTC, NUE_PACK_VARIANT_ETC2, NUE_PACK_VARIANT_SOURCE}) {
+        uint32_t e = nue_pack_entry_find_by_content(p, si.sha256, 0, 0, v);
+        CHECK(e != NUE_ASSET_NO_NODE);
+        nue_pack_entry_info ei;
+        NUE_STRUCT_INIT(&ei);
+        nue_pack_entry_get(p, e, &ei);
+        CHECK_EQ(ei.variant, uint32_t(v));
+        CHECK_STR(ei.name, "SYNTHETIC/TEX_DXT1_16");
+        CHECK_EQ(nue_pack_entry_find_by_content(p, nullptr, si.crc32, si.raw_size, v), e);          // by CRC and size
+        CHECK_EQ(nue_pack_entry_sibling(p, src, v), e);
+    }
+    uint8_t nothing[32] = {1, 2, 3};
+    CHECK_EQ(nue_pack_entry_find_by_content(p, nothing, 0, 0, NUE_PACK_VARIANT_ASTC), NUE_ASSET_NO_NODE);
+    CHECK_EQ(nue_pack_entry_find_by_content(p, nullptr, si.crc32 ^ 1u, si.raw_size, NUE_PACK_VARIANT_ASTC), NUE_ASSET_NO_NODE);
+    CHECK_EQ(nue_pack_entry_sibling(p, src, NUE_PACK_VARIANT_PVRTC), NUE_ASSET_NO_NODE);          // no such variant in this pack
+    nue_pack_close(p);
+
+    // a catalog of two packs on disk, without keeping them open
+    auto other = make_bun({{"OTHER_TEX", 0xBBBB0001u, 0x24, 16, 16, 2, 77}}, false);
+    nue_asset_container c2 = fx.open(other);
+    auto pack2 = build_pack(fx, c2, 1u << NUE_PACK_VARIANT_ASTC);
+    CHECK_EQ(nue_file_save("user:cat/a.nuepack", pack.data(), pack.size()), NUE_OK);
+    CHECK_EQ(nue_file_save("user:cat/b.nuepack", pack2.data(), pack2.size()), NUE_OK);
+    nue_pack_catalog cat = nullptr;
+    CHECK_EQ(nue_pack_catalog_create(fx.ctx, &cat), NUE_OK);
+    uint32_t ia = 99, ib = 99;
+    CHECK_EQ(nue_pack_catalog_add(cat, "user:cat/a.nuepack", &ia), NUE_OK);
+    CHECK_EQ(nue_pack_catalog_add(cat, "user:cat/b.nuepack", &ib), NUE_OK);
+    CHECK_EQ(nue_pack_catalog_add(cat, "user:cat/a.nuepack", nullptr), NUE_ERR_ALREADY_EXISTS);
+    CHECK(ia == 0 && ib == 1);
+    CHECK_EQ(nue_pack_catalog_pack_count(cat), 2u);
+    CHECK_STR(nue_pack_catalog_pack_path(cat, 1), "user:cat/b.nuepack");
+    CHECK(nue_pack_catalog_entry_count(cat) > 10);
+    auto check_catalog = [&](nue_pack_catalog k) {
+        nue_pack_catalog_hit hit;
+        NUE_STRUCT_INIT(&hit);
+        CHECK_EQ(nue_pack_catalog_find(k, si.sha256, 0, 0, NUE_PACK_VARIANT_ASTC, &hit), NUE_OK);
+        CHECK_EQ(hit.pack, 0u);
+        CHECK_EQ(hit.entry, src);
+        CHECK_EQ(hit.variant, uint32_t(NUE_PACK_VARIANT_SOURCE));
+        nue_pack pa = nullptr;
+        CHECK_EQ(nue_pack_open_file(fx.ctx, nue_pack_catalog_pack_path(k, hit.pack), 0, &pa), NUE_OK);
+        nue_pack_entry_info ai;
+        NUE_STRUCT_INIT(&ai);
+        nue_pack_entry_get(pa, hit.sibling, &ai);
+        CHECK_EQ(ai.variant, uint32_t(NUE_PACK_VARIANT_ASTC));
+        nue_pack_close(pa);
+        // the content of the second pack, by CRC
+        nue_pack pb = nullptr;
+        CHECK_EQ(nue_pack_open_file(fx.ctx, "user:cat/b.nuepack", 0, &pb), NUE_OK);
+        nue_pack_entry_info bi;
+        NUE_STRUCT_INIT(&bi);
+        nue_pack_entry_get(pb, nue_pack_entry_find(pb, "SYNTHETIC/OTHER_TEX", NUE_PACK_VARIANT_SOURCE), &bi);
+        nue_pack_close(pb);
+        CHECK_EQ(nue_pack_catalog_find(k, nullptr, bi.crc32, bi.raw_size, NUE_PACK_VARIANT_ASTC, &hit), NUE_OK);
+        CHECK_EQ(hit.pack, 1u);
+        CHECK_EQ(nue_pack_catalog_find(k, nothing, 0, 0, NUE_PACK_VARIANT_ASTC, &hit), NUE_ERR_NOT_FOUND);
+    };
+    check_catalog(cat);
+    CHECK_EQ(nue_pack_catalog_save(cat, "user:cat/index.nuecat"), NUE_OK);
+    nue_pack_catalog loaded = nullptr;
+    CHECK_EQ(nue_pack_catalog_load(fx.ctx, "user:cat/index.nuecat", &loaded), NUE_OK);
+    CHECK_EQ(nue_pack_catalog_entry_count(loaded), nue_pack_catalog_entry_count(cat));
+    check_catalog(loaded);                                                                   // the same answers without having opened the packs for the index
+    // a damaged catalog is refused
+    void* raw = nullptr;
+    size_t rawn = 0;
+    CHECK_EQ(nue_file_load("user:cat/index.nuecat", &raw, &rawn), NUE_OK);
+    static_cast<uint8_t*>(raw)[rawn / 2] ^= 0x10;
+    CHECK_EQ(nue_file_save("user:cat/bad.nuecat", raw, rawn), NUE_OK);
+    nue_free(raw);
+    nue_pack_catalog bad = nullptr;
+    CHECK(nue_pack_catalog_load(fx.ctx, "user:cat/bad.nuecat", &bad) < 0);
+    nue_pack_catalog_destroy(loaded);
+    nue_pack_catalog_destroy(cat);
+    nue_asset_container_close(c2);
+    nue_asset_container_close(c);
+}
+
 TEST_MAIN_BEGIN
     RUN(build_read_and_verify);
     RUN(output_is_deterministic);
@@ -454,4 +647,7 @@ TEST_MAIN_BEGIN
     RUN(damaged_packs);
     RUN(loose_files);
     RUN(mount_with_asynchronous_reads);
+    RUN(car_texture_packs_export_with_their_original_offsets);
+    RUN(a_range_of_the_rebuilt_file);
+    RUN(content_lookup_and_catalog);
 TEST_MAIN_END

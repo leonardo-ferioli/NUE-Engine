@@ -26,6 +26,9 @@ struct nue_asset_sink {
     virtual nue_result write(const void* data, size_t size) = 0;
     virtual uint64_t position() const = 0;
     virtual nue_result patch(uint64_t offset, const void* data, size_t size) = 0;
+    // a sink that keeps only part of the output says so: the writer then advances over bytes nobody needs without producing them
+    virtual bool discards(uint64_t size) const { (void)size; return false; }
+    virtual nue_result skip(uint64_t size);                  // default: writes zeros
 };
 
 namespace nuea {
