@@ -337,6 +337,14 @@ void translate(const SDL_Event& ev) {
     }
 }
 
+// SDL watches both hints at run time. SDL_HINT_TOUCH_MOUSE_EVENTS makes touches synthesize mouse events (motion to the touched point, button down, button up on
+// lift; which = SDL_TOUCH_MOUSEID, translated to from_touch); SDL_HINT_MOUSE_TOUCH_EVENTS would make a mouse generate fingers, which NUE never wants.
+void i_touch_mouse_emulation(nue_bool enabled) {
+    NUE_LOGD("sdl3", "touch -> mouse emulation %s", enabled ? "on" : "off");
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, enabled ? "1" : "0");
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+}
+
 // ---- backend entry points ---------------------------------------------------------------------------------------------------------------
 nue_result b_init(const nue_backend_init* init) {
     std::lock_guard<std::mutex> lock(g.mutex);
@@ -347,6 +355,7 @@ nue_result b_init(const nue_backend_init* init) {
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
         SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
     }
+    i_touch_mouse_emulation(NUE_FALSE);   // the documented default: touches are fingers only until nue_touch_set_mouse_emulation(true)
     const nue_subsystem_mask want = init->desc && init->desc->subsystems ? init->desc->subsystems : NUE_SUBSYSTEM_ALL_DEFAULT;
     uint32_t flags = SDL_INIT_EVENTS;
     if (want & NUE_SUBSYSTEM_VIDEO) flags |= SDL_INIT_VIDEO;
@@ -846,7 +855,8 @@ nue_bool i_screen_keyboard() { return SDL_HasScreenKeyboardSupport() ? NUE_TRUE 
 
 const nue_backend_input g_input = {
     i_gamepad_enum, i_gamepad_state, i_rumble, i_rumble_triggers, i_led, i_pad_sensor_enable, i_pad_sensor_get, i_add_mapping, i_get_mapping, i_set_player,
-    i_joy_axis, i_joy_button, i_joy_hat, i_sensor_available, i_sensor_enable, i_sensor_get, nullptr, nullptr, i_touch_present, i_mouse_present, i_screen_keyboard};
+    i_joy_axis, i_joy_button, i_joy_hat, i_sensor_available, i_sensor_enable, i_sensor_get, nullptr, nullptr, i_touch_present, i_mouse_present, i_screen_keyboard,
+    i_touch_mouse_emulation};
 
 // ---- audio -------------------------------------------------------------------------------------------------------------------------------
 struct AudioDev {

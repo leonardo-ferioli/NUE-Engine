@@ -353,8 +353,12 @@ NUE_API nue_result NUE_CALL nue_touch_get_fingers(nue_finger* fingers, uint32_t 
 
 NUE_API nue_result NUE_CALL nue_touch_set_mouse_emulation(nue_bool enabled) {
     InputState& s = st();
-    std::lock_guard<std::mutex> lock(s.mutex);
-    s.mouse_emulation = enabled != 0;
+    {
+        std::lock_guard<std::mutex> lock(s.mutex);
+        s.mouse_emulation = enabled != 0;
+    }
+    const nue_backend* b = nuei::backend();
+    if (b && b->input && b->input->touch_mouse_emulation) b->input->touch_mouse_emulation(enabled != 0 ? NUE_TRUE : NUE_FALSE);
     return NUE_OK;
 }
 

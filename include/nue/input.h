@@ -213,7 +213,9 @@ typedef struct nue_finger {
 /* Fingers currently down, up to `capacity`; *out_count is the total. [any] */
 NUE_API nue_result NUE_CALL nue_touch_get_fingers(nue_finger* fingers, uint32_t capacity, uint32_t* out_count);
 NUE_API nue_bool NUE_CALL nue_touch_is_present(void);
-/* When enabled (default off) touches also generate left-button mouse events, and mouse events carry from_touch for the reverse. */
+/* When enabled (default off) every touch also generates left-button mouse events at the touched point (MOUSE_MOTION, then MOUSE_BUTTON_DOWN; MOUSE_BUTTON_UP on lift),
+ * flagged from_touch = 1; when off no mouse events come from touches. A mouse never generates fingers. Call after nue_init (nue_init resets it to off); it can be
+ * switched at run time. Backends without touch ignore it. */
 NUE_API nue_result NUE_CALL nue_touch_set_mouse_emulation(nue_bool enabled);
 
 /* ============================================================================================== sensors (device) */
