@@ -152,6 +152,10 @@ TEST_CASE(offscreen_and_native_access) {
     nue_test::Engine e;
     run_on(NUE_RENDERER_D3D11);
     run_on(NUE_RENDERER_D3D12);
+    // extra Vulkan extensions are process wide and read when a Vulkan context is created: one that exists on every driver with it and one that does not exist (skipped, never fatal)
+    CHECK_EQ(nue_gfx_add_vulkan_extension("VK_KHR_external_memory_capabilities", NUE_FALSE), NUE_OK);
+    CHECK_EQ(nue_gfx_add_vulkan_extension("VK_KHR_external_memory", NUE_TRUE), NUE_OK);
+    CHECK_EQ(nue_gfx_add_vulkan_extension("VK_NUE_extension_that_does_not_exist", NUE_TRUE), NUE_OK);
     run_on(NUE_RENDERER_VULKAN);
 }
 
