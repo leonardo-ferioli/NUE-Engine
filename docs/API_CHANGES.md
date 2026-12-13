@@ -17,6 +17,21 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
 * The SDK installs completely (`nue::entry`, `nue::assets` exported under those names, tools, docs, SDL3 for static SDKs) and `samples/consume_sdk` proves it, see `docs/ABI.md` 3.1.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
 
+## 0.1.9 (additive; core, authorised by the user for the upscalers: offscreen context and native access)
+
+* `gfx.h`: flag `NUE_GFX_OFFSCREEN` (a real renderer with no window and no swap chain; width and height required; checked by the core, bgfx init without a native window is the gfx
+  module's); native access for vendor upscalers and frame generators: `nue_gfx_native_texture` + `nue_gfx_get_native_texture`, `nue_gfx_native_pass` + `nue_gfx_native_pass_fn` +
+  `nue_gfx_schedule_native_pass` (D3D11, D3D12, Vulkan, Metal; needs a small bgfx patch, gfx module), `nue_gfx_add_pre_device_hook` / `nue_gfx_remove_pre_device_hook` (run inside
+  `nue_gfx_create` right before the device exists, e.g. Streamline's slInit), `nue_gfx_add_vulkan_extension` (extra instance / device extensions).
+* Internal: `GfxBackend` appended nullable `native_texture` and `schedule_native_pass`; `nuei::gfxi::run_pre_device_hooks` / `extra_vulkan_extensions` (src/core/gfx.cpp). The entry points answer
+  `NUE_ERR_UNSUPPORTED` until the gfx module fills the table entries. Tests: `nue_test_gfx_native` (NOOP only).
+
+## 0.1.8 (additive; core, requested by the upscale module: menu helper)
+
+* `upscale.h`: `nue_upscale_settings`, `nue_upscale_settings_load/save` (config keys `gfx.upscale.*`), `nue_upscale_create_from_settings` (falls back like AUTO when the saved provider is
+  not available on this device), `nue_upscaler_key / nue_upscale_quality_name / nue_framegen_name` and the matching `*_from_key / *_from_name`. Behaviour: `nue_upscale_create` lowers a
+  requested frame generation level to what the provider it ended on offers (AUTO). The game's menu stays in the game; see `UPSCALING.md`.
+
 ## 0.1.7 (additive; core, requested by the upscale module)
 
 * `upscale.h`: constant `NUE_UPSCALE_OUTPUT_BACKBUFFER` (0xFFFFFFFE) for `nue_upscale_inputs.output`: the provider writes directly into the backbuffer. Dispatch validation accepts it like any texture id.

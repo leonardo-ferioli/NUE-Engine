@@ -57,7 +57,10 @@ enum {
     NUE_GFX_PREPARE_ONLY     = 1u << 4,     /* see header comment: do not call bgfx::init */
     NUE_GFX_SINGLE_THREADED  = 1u << 5,     /* no bgfx render thread: renderFrame() before init (deterministic, easier debugging) */
     NUE_GFX_MAXANISOTROPY    = 1u << 6,
-    NUE_GFX_CAPTURE          = 1u << 7      /* allow frame readback/screenshots */
+    NUE_GFX_CAPTURE          = 1u << 7,     /* allow frame readback/screenshots */
+    NUE_GFX_OFFSCREEN        = 1u << 8      /* (0.1.9) a real renderer without a window and without a swap chain (bgfx init with no native window): width and height are
+                                               required, `window` and `native_window` must be NULL. For GPU tests and tools that draw into textures (frame capture, upscaler
+                                               comparisons) without showing anything. nue_gfx_present submits the frame; there is no backbuffer to look at. NOOP needs no flag */
 };
 
 typedef struct nue_gfx_desc {
@@ -238,6 +241,49 @@ typedef enum nue_gfx_notification {
 typedef void (NUE_CALL *nue_gfx_listener_fn)(void* userdata, nue_gfx gfx, nue_gfx_notification what, int32_t a, int32_t b);
 NUE_API nue_result NUE_CALL nue_gfx_add_listener(nue_gfx gfx, nue_gfx_listener_fn fn, void* userdata);
 NUE_API nue_result NUE_CALL nue_gfx_remove_listener(nue_gfx gfx, nue_gfx_listener_fn fn, void* userdata);
+
+/* ============================================================================================== native access (0.1.9)
+ * For modules that must record work with the OS graphics API itself (vendor upscalers and frame generators: FSR 3, XeSS, DLSS; later MetalFX). bgfx has no public entry for
+ * this: the gfx module provides it with a small patch of bgfx. Everything here is [render] unless it says otherwise and works only on a live MANAGED context of the
+ * renderers D3D11, D3D12, Vulkan and Metal; elsewhere (NOOP, OpenGL, PREPARE mode, bgfx not built) it returns NUE_ERR_UNSUPPORTED. */
+
+/* The native object behind a bgfx texture (texture id = bgfx::TextureHandle::idx), valid inside a native pass of the same frame. */
+typedef struct nue_gfx_native_texture {
+    uint32_t struct_size;
+    nue_renderer renderer;
+    uint64_t resource;          /* ID3D11Resource*, ID3D12Resource*, VkImage, id<MTLTexture> */
+    uint32_t native_format;     /* DXGI_FORMAT, VkFormat, MTLPixelFormat */
+    uint32_t state;             /* D3D12_RESOURCE_STATES / VkImageLayout the resource is in when the pass runs; the pass must leave it in that state */
+    int32_t width, height;
+    uint32_t reserved[4];
+} nue_gfx_native_texture;
+NUE_API nue_result NUE_CALL nue_gfx_get_native_texture(nue_gfx gfx, uint32_t bgfx_texture, nue_gfx_native_texture* out);
+
+/* What a native pass records into. */
+typedef struct nue_gfx_native_pass {
+    uint32_t struct_size;
+    nue_renderer renderer;
+    uint64_t device;            /* ID3D11Device*, ID3D12Device*, VkDevice, id<MTLDevice> */
+    uint64_t command_list;      /* ID3D11DeviceContext*, ID3D12GraphicsCommandList*, VkCommandBuffer, id<MTLCommandBuffer> */
+    uint64_t queue;             /* ID3D12CommandQueue*, VkQueue, id<MTLCommandQueue>; 0 on D3D11 */
+    uint64_t vk_instance, vk_physical_device;   /* Vulkan only */
+    uint32_t frame_index;
+    uint32_t reserved[5];
+} nue_gfx_native_pass;
+typedef void (NUE_CALL *nue_gfx_native_pass_fn)(void* userdata, nue_gfx gfx, const nue_gfx_native_pass* pass);
+/* One-shot for the frame being built: bgfx's render thread calls `fn` while it records the frame, after the commands of view `after_view` and before the next view. The
+ * pass restores the pipeline state it changed (D3D11) and leaves every resource in the state it found. */
+NUE_API nue_result NUE_CALL nue_gfx_schedule_native_pass(nue_gfx gfx, uint16_t after_view, nue_gfx_native_pass_fn fn, void* userdata);
+
+/* Before the device exists (SDKs that must initialise first or need extra extensions). Both are process-wide, [any], and only affect contexts created afterwards:
+ *   nue_gfx_add_pre_device_hook: `fn` runs inside nue_gfx_create (MANAGED), on the render thread, right before the renderer's device / instance is created, with the
+ *     renderer that was chosen (e.g. Streamline's slInit for DLSS).
+ *   nue_gfx_add_vulkan_extension: the Vulkan instance (device_level = 0) or device (device_level = 1) extension the SDKs of FSR 3 / XeSS / DLSS ask for; requested in
+ *     addition to bgfx's own. An unsupported extension is skipped and logged, never fatal. */
+typedef void (NUE_CALL *nue_gfx_pre_device_fn)(void* userdata, nue_renderer renderer);
+NUE_API nue_result NUE_CALL nue_gfx_add_pre_device_hook(nue_gfx_pre_device_fn fn, void* userdata);
+NUE_API nue_result NUE_CALL nue_gfx_remove_pre_device_hook(nue_gfx_pre_device_fn fn, void* userdata);
+NUE_API nue_result NUE_CALL nue_gfx_add_vulkan_extension(const char* name, nue_bool device_level);
 
 #ifdef __cplusplus
 } /* extern "C" */

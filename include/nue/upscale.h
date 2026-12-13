@@ -143,11 +143,41 @@ typedef struct nue_upscale_stats {
 
 NUE_DEFINE_HANDLE(nue_upscale);
 
+/* ---- menu helper (0.1.8): what a game's graphics menu needs, so every game builds the same switch ----------------------------------------------------
+ * The menu itself belongs to the game. It lists nue_upscale_list (names, availability, reasons), lets the player pick a provider / quality / frame generation, saves
+ * the choice with nue_upscale_settings_save and, at the next start, nue_upscale_create_from_settings recreates it on THIS device: a saved provider that is not available
+ * here (another GPU, another platform, a missing runtime) falls back like AUTO, and nue_upscale_get_info says which one was really chosen (show "FSR 1 (DLSS not available: ...)").
+ * Config keys (nue_config_*): gfx.upscale.upscaler (nue_upscaler_key), gfx.upscale.quality (nue_upscale_quality_name), gfx.upscale.custom_scale, gfx.upscale.sharpness,
+ * gfx.upscale.framegen (nue_framegen_name). Missing or unknown values read as AUTO, QUALITY, 1.5, 0.5, off. Persisting to disk is nue_config_save. */
+typedef struct nue_upscale_settings {
+    uint32_t struct_size;
+    nue_upscaler upscaler;          /* AUTO allowed */
+    nue_upscale_quality quality;
+    float custom_scale;             /* NUE_UPSCALE_CUSTOM */
+    float sharpness;                /* 0..1 */
+    nue_framegen_mode framegen;
+    uint32_t reserved[4];
+} nue_upscale_settings;
+
+NUE_API nue_result NUE_CALL nue_upscale_settings_load(nue_upscale_settings* out);
+NUE_API nue_result NUE_CALL nue_upscale_settings_save(const nue_upscale_settings* settings);
+/* output_width/height: the backbuffer pixels; provides / flags as in nue_upscale_desc. Never fails because the saved provider is unavailable; the frame generation level is
+ * lowered to what the chosen provider offers. */
+NUE_API nue_result NUE_CALL nue_upscale_create_from_settings(nue_gfx gfx, const nue_upscale_settings* settings, int32_t output_width, int32_t output_height,
+                                                             uint32_t provides, uint32_t flags, nue_upscale* out);
+/* Stable lower-case keys for config files and menus ("fsr1", "quality", "x2"); and the way back (NUE_UPSCALER_AUTO / NUE_UPSCALE_QUALITY / NUE_FRAMEGEN_OFF when unknown). */
+NUE_API const char* NUE_CALL nue_upscaler_key(nue_upscaler upscaler);
+NUE_API const char* NUE_CALL nue_upscale_quality_name(nue_upscale_quality quality);
+NUE_API const char* NUE_CALL nue_framegen_name(nue_framegen_mode mode);
+NUE_API nue_upscaler NUE_CALL nue_upscaler_from_key(const char* key);
+NUE_API nue_upscale_quality NUE_CALL nue_upscale_quality_from_name(const char* name);
+NUE_API nue_framegen_mode NUE_CALL nue_framegen_from_name(const char* name);
+
 /* The providers registered for this gfx and whether each is available. Always lists NONE first. [any] */
 NUE_API nue_result NUE_CALL nue_upscale_list(nue_gfx gfx, nue_upscaler_info* infos, uint32_t capacity, uint32_t* out_count);
 NUE_API const char* NUE_CALL nue_upscaler_name(nue_upscaler upscaler);
 /* NUE_ERR_UNSUPPORTED when the chosen provider is not available (nue_upscale_list says why) or the requested frame generation is beyond it; NUE_ERR_INVALID_ARGUMENT
- * when it needs inputs that `provides` lacks. AUTO never fails for those reasons (it falls back to NONE). [any] */
+ * when it needs inputs that `provides` lacks. AUTO never fails for those reasons (it falls back to NONE) and lowers `framegen` to what the provider it ended on offers. [any] */
 NUE_API nue_result NUE_CALL nue_upscale_create(nue_gfx gfx, const nue_upscale_desc* desc, nue_upscale* out);
 NUE_API void NUE_CALL nue_upscale_destroy(nue_upscale up);
 NUE_API nue_result NUE_CALL nue_upscale_get_info(nue_upscale up, nue_upscaler_info* out);
