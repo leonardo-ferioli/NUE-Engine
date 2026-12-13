@@ -134,6 +134,9 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+      - name: Drop SDL's own Gradle wrapper (third-party, never used here; it would fail the wrapper validation)
+        if: steps.project.outputs.present == 'true'
+        run: rm -rf third_party/SDL/android-project/gradle third_party/SDL/android-project/gradlew third_party/SDL/android-project/gradlew.bat
       - uses: gradle/actions/setup-gradle@v4
         if: steps.project.outputs.present == 'true'
         with:
