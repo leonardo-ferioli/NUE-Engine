@@ -247,7 +247,8 @@ NUE_API nue_result NUE_CALL nue_gfx_remove_listener(nue_gfx gfx, nue_gfx_listene
  * this: the gfx module provides it with a small patch of bgfx. Everything here is [render] unless it says otherwise and works only on a live MANAGED context of the
  * renderers D3D11, D3D12, Vulkan and Metal; elsewhere (NOOP, OpenGL, PREPARE mode, bgfx not built) it returns NUE_ERR_UNSUPPORTED. */
 
-/* The native object behind a bgfx texture (texture id = bgfx::TextureHandle::idx), valid inside a native pass of the same frame. */
+/* The native object behind a bgfx texture (texture id = bgfx::TextureHandle::idx), valid inside a native pass of the same frame. Callable on the render thread and from inside
+ * a native pass (bgfx's own render thread, which is not the thread that created the context); `state` is only filled inside a pass, 0 outside. */
 typedef struct nue_gfx_native_texture {
     uint32_t struct_size;
     nue_renderer renderer;
@@ -268,7 +269,7 @@ typedef struct nue_gfx_native_pass {
     uint64_t queue;             /* ID3D12CommandQueue*, VkQueue, id<MTLCommandQueue>; 0 on D3D11 */
     uint64_t vk_instance, vk_physical_device;   /* Vulkan only */
     uint32_t frame_index;
-    uint32_t reserved[5];
+    uint32_t reserved[5];       /* reserved[0] = the Vulkan queue family index of `queue` (documented use; a named field would change the layout, so it stays here until a major change) */
 } nue_gfx_native_pass;
 typedef void (NUE_CALL *nue_gfx_native_pass_fn)(void* userdata, nue_gfx gfx, const nue_gfx_native_pass* pass);
 /* One-shot for the frame being built: bgfx's render thread calls `fn` while it records the frame, after the commands of view `after_view` and before the next view. The
