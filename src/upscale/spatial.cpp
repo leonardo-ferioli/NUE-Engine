@@ -274,7 +274,7 @@ void run_pass(const Gpu& g, const Pass& p, const float* nis_params, int32_t ox =
     bgfx::setViewClear(p.view, BGFX_CLEAR_NONE);
     bgfx::setViewTransform(p.view, nullptr, nullptr);
     const float params[12] = {float(p.src_w), float(p.src_h), 1.0f / float(p.src_w), 1.0f / float(p.src_h),
-                              float(p.dst_w), float(p.dst_h), 1.0f / float(p.dst_w), 1.0f / float(p.dst_h),
+                              float(p.dst_w), float(p.dst_h), float(p.src_w) / float(p.dst_w), float(p.src_h) / float(p.dst_h),
                               p.sharp,        p.max_value,    0.0f,                  0.0f};
     bgfx::setUniform(g.params, params, 3);
     bgfx::setTexture(0, g.s_color, p.src, p.sampler_flags);

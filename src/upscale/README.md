@@ -11,7 +11,7 @@ The API, the registry, quality factors, render size, jitter and input validation
 | `fsr_temporal.cpp` | `FSR2`, `FSR3` | registered, never available yet: the probe reports the renderer in use and compute support, and why it cannot run (see below) |
 | `vendor_runtime.cpp` | `XESS`, `DLSS` | registered, never available yet: the probe reports the renderer, the GPU vendor and whether the vendor runtime is next to the game (see below) |
 | `probe_util.h` | per-device facts for probes | renderer in use, PCI vendor, compute, "runtime next to the executable" (never loads it) |
-| `reference.h` | CPU reference of the six spatial filters | the exact math of the shaders; used by `tests/test_upscale_providers.cpp` and meant for a GPU-vs-CPU comparison |
+| `reference.h` | CPU reference of the six spatial filters | the exact math of the shaders; used by `tests/test_upscale_providers.cpp` (CPU) and `tests/gfx/gpu/test_upscale_providers.cpp` (GPU vs CPU) |
 | `nis_coefficients.h` | NIS filter tables (`coef_scale`, `coef_usm`) | NVIDIA's data, MIT |
 | `shaders/*.sc`, `shaders/generated/*.bin.h` | the fragment shaders and their compiled form (DXBC, DXIL, SPIR-V, GLSL 330, ESSL 300, Metal) | regenerate with `tools/upscale/compile_shaders.ps1` after editing a `.sc` (instructions inside); the headers are committed, building never needs shaderc |
 | `THIRD_PARTY_NOTICES.md` | AMD (FSR 1, CAS) and NVIDIA (NIS) MIT notices | the ported files repeat their notice |
@@ -36,6 +36,13 @@ Provider details:
 * **Lifetime**: GPU objects are created on the first dispatch (render thread). `destroy` from any thread parks them; the next dispatch frees them, and so does
   `NUE_GFX_NOTIFY_DESTROYING` when it arrives on the thread that dispatched. It can also arrive on another thread (window destroyed before the gfx): then the
   handles are dropped and bgfx frees them at shutdown. After `nue_gfx_reset_device` (new `generation`) the next dispatch recreates them.
+
+## Verified on a GPU
+
+`tests/gfx/gpu/test_upscale_providers.cpp` (ctest `nue_gfx_gpu_upscale_providers`, needs `NUE_WITH_GFX=ON`) runs every spatial provider on a real renderer WITHOUT a
+window (`NUE_GFX_OFFSCREEN`), reads the result back and compares it with `reference.h`, plus the destination rectangle. Run on 2026-12-13, Windows x64, AMD Radeon
+(integrated): Direct3D 11, Direct3D 12 and Vulkan, worst error 0.76/255 (FSR 1), every pixel within 2/255, bars untouched. Not run: OpenGL (offscreen needs a window),
+Metal, GLES, other GPU vendors, 32-bit.
 
 ## Detection and the game's menu
 

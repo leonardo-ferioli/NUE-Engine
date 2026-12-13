@@ -68,7 +68,8 @@ inline Rgb bilinear_at(const Image& s, float sx, float sy) {
     return top * (1.0f - ay) + bot * ay;
 }
 
-inline float src_pos(int dst, int dst_size, int src_size) { return (float(dst) + 0.5f) * float(src_size) / float(dst_size) - 0.5f; }
+// (x + 0.5) * scale - 0.5 with scale = src / dst divided first (the shaders get the same float scale as a uniform).
+inline float src_pos(int dst, int dst_size, int src_size) { return (float(dst) + 0.5f) * (float(src_size) / float(dst_size)) - 0.5f; }
 
 // ---- BILINEAR
 inline Image bilinear(const Image& s, int dw, int dh) {

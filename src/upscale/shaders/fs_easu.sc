@@ -75,7 +75,7 @@ void easu_tap(inout vec3 aC, inout float aW, vec2 off, vec2 dir, vec2 len, float
 void main()
 {
 	// Source position of this output pixel; fp is the integer texel f of the pattern, pp the sub-texel offset.
-	vec2 pp = v_texcoord0 * SRC_SIZE - vec2_splat(0.5);
+	vec2 pp = source_pos(v_texcoord0);
 	vec2 fp = floor(pp);
 	pp -= fp;
 

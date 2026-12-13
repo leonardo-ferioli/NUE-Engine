@@ -9,7 +9,7 @@
 #
 # Output per shader <name>: arrays <name>_dxbc (Direct3D 11, s_5_0), <name>_dxil (Direct3D 12, s_6_0: shaderc loads dxcompiler.dll, the script puts the newest
 # Windows SDK bin\<version>\x64 on PATH), <name>_spv (Vulkan), <name>_glsl (OpenGL 3.3, GLSL 330: the oldest profile of this bgfx), <name>_essl (OpenGL ES 3.0), <name>_mtl (Metal) in one header.
-# src/upscale/spatial_bgfx.cpp picks the array of the running renderer itself (no BGFX_EMBEDDED_SHADER table, so no WebGPU array is needed).
+# src/upscale/spatial.cpp picks the array of the running renderer itself (no BGFX_EMBEDDED_SHADER table, so no WebGPU array is needed).
 param(
     [Parameter(Mandatory = $true)][string]$Shaderc,
     [string]$Root = (Join-Path $PSScriptRoot '..\..')

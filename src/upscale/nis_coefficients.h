@@ -1,5 +1,5 @@
 // NVIDIA Image Scaling SDK v1.0.3 filter coefficients (NIS_Config.h: coef_scale, coef_usm; taps 0..5 of each phase, taps 6..7 are zero there).
-// Used by the CPU reference (reference.h) and uploaded as a 4x64 RGBA32F texture for the NIS shader (spatial_bgfx.cpp).
+// Used by the CPU reference (reference.h) and uploaded as a 4x64 RGBA32F texture for the NIS shader (spatial.cpp).
 //
 // The MIT License(MIT)
 //
