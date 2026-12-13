@@ -145,6 +145,13 @@ submodule shows as modified in `git status`: expected. What it adds:
 | `nue_gfx_add_vulkan_extension(name, device_level)` | read by `nue_gfx_create` for Vulkan contexts and added after bgfx's own list; unsupported names are skipped and traced, never fatal. Feature structs (timeline semaphores, buffer device address...) a vendor SDK needs in the `VkDeviceCreateInfo` chain are **not** handled: a provider that needs them reports itself unavailable |
 | `nue_gfx_add_pre_device_hook` | run by the core right before the device or instance exists (nothing to do in the bgfx half) |
 
+**When the bgfx.cmake / bgfx submodule is updated.** The patch is applied to whatever is checked out, every configure, and is idempotent (a file already carrying a `NUE-PATCH:<id>` marker is skipped).
+After an update of the submodule's bgfx commit: (1) update the submodule (this resets the work tree, so the patch is applied again at the next configure); (2) if bgfx moved or renamed one of the
+anchor lines, the configure stops with `bgfx patch '<id>': anchor not found` (or `occurs N times`) naming the file and the line: adapt that edit in `cmake/NueBgfxPatch.cmake`, nothing is silently
+skipped; (3) run `nue_gfx_gpu_offscreen`, which exercises passes on Direct3D 11, Direct3D 12 and Vulkan, and re-check that `Frame::m_viewOrder` (valid only for views that have commands) and the
+view-change blocks of the three renderers still look as described here; (4) update the pinned commit in `docs/THIRD_PARTY_GFX.md`. A stale work tree (an edit changed in the script after it was applied)
+is fixed with `git -C third_party/bgfx.cmake/bgfx checkout . && git -C third_party/bgfx.cmake/bgfx clean -fd` and a new configure.
+
 Not done: Metal (the entry points answer `NUE_ERR_UNSUPPORTED` on it), OpenGL, frame generation that replaces the swap chain (FSR 3 FG), a hook before the Vulkan device is created for
 features, the callback from the render thread when `NUE_GFX_SINGLE_THREADED` is set differs only in the thread (the callback then runs inside `nue_gfx_present`).
 
