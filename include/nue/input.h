@@ -95,6 +95,12 @@ NUE_API nue_scancode NUE_CALL nue_key_to_scancode(int32_t keycode);
 NUE_API const char* NUE_CALL nue_scancode_name(nue_scancode scancode);          /* "Space", "Left Shift"; static, English */
 /* Pointer to NUE_SCANCODE_COUNT bytes of 0/1 states (no copy). Valid until shutdown; updated by pumps. */
 NUE_API const uint8_t* NUE_CALL nue_key_get_state_array(void);
+/* Hardware keyboards currently connected (changes arrive as NUE_EVENT_KEYBOARD_ADDED / NUE_EVENT_KEYBOARD_REMOVED). An on-screen keyboard (Android, iOS soft
+ * keyboard, nue_text_input_show_screen_keyboard) is not a keyboard here, so a phone without a Bluetooth/USB keyboard reports 0 even while the soft keyboard is up.
+ * Windows, Linux, macOS: SDL's keyboard list (a laptop's built-in keyboard counts). iOS: keyboards that GameController reports (hardware only). Android: SDL3 does
+ * not enumerate keyboards there yet, so this is 0 even with a Bluetooth keyboard (the null backend and the other platforms are exact). */
+NUE_API nue_bool NUE_CALL nue_keyboard_is_present(void);
+NUE_API uint32_t NUE_CALL nue_keyboard_get_count(void);
 
 /* ============================================================================================== mouse */
 
@@ -213,7 +219,9 @@ typedef struct nue_finger {
 /* Fingers currently down, up to `capacity`; *out_count is the total. [any] */
 NUE_API nue_result NUE_CALL nue_touch_get_fingers(nue_finger* fingers, uint32_t capacity, uint32_t* out_count);
 NUE_API nue_bool NUE_CALL nue_touch_is_present(void);
-/* When enabled (default off) touches also generate left-button mouse events, and mouse events carry from_touch for the reverse. */
+/* When enabled (default off) every touch also generates left-button mouse events at the touched point (MOUSE_MOTION, then MOUSE_BUTTON_DOWN; MOUSE_BUTTON_UP on lift),
+ * flagged from_touch = 1; when off no mouse events come from touches. A mouse never generates fingers. Call after nue_init (nue_init resets it to off); it can be
+ * switched at run time. Backends without touch ignore it. */
 NUE_API nue_result NUE_CALL nue_touch_set_mouse_emulation(nue_bool enabled);
 
 /* ============================================================================================== sensors (device) */

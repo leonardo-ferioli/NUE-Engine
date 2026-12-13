@@ -147,6 +147,8 @@ NUE_API nue_bool NUE_CALL nue_joystick_get_button(nue_gamepad_id id, uint32_t bu
 NUE_API uint8_t NUE_CALL nue_joystick_get_hat(nue_gamepad_id id, uint32_t hat) { const nue_backend_input* i = inp(); return i && i->joystick_hat ? i->joystick_hat(id, hat) : 0; }
 
 NUE_API nue_bool NUE_CALL nue_touch_is_present(void) { const nue_backend_input* i = inp(); return i && i->touch_present ? i->touch_present() : NUE_FALSE; }
+NUE_API uint32_t NUE_CALL nue_keyboard_get_count(void) { const nue_backend_input* i = inp(); return i && i->keyboard_count ? i->keyboard_count() : 0; }
+NUE_API nue_bool NUE_CALL nue_keyboard_is_present(void) { return nue_keyboard_get_count() > 0 ? NUE_TRUE : NUE_FALSE; }
 NUE_API nue_bool NUE_CALL nue_mouse_is_present(void) { const nue_backend_input* i = inp(); return i && i->mouse_present ? i->mouse_present() : NUE_FALSE; }
 
 NUE_API nue_bool NUE_CALL nue_sensor_is_available(nue_sensor_kind kind) { const nue_backend_input* i = inp(); return i && i->sensor_available ? i->sensor_available(kind) : NUE_FALSE; }

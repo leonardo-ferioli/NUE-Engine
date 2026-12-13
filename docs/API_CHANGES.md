@@ -17,6 +17,16 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
 * The SDK installs completely (`nue::entry`, `nue::assets` exported under those names, tools, docs, SDL3 for static SDKs) and `samples/consume_sdk` proves it, see `docs/ABI.md` 3.1.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
 
+## 0.1.5 (additive; core, requested by the port's touch HUD)
+
+* `input.h`: `nue_keyboard_is_present`, `nue_keyboard_get_count` (hardware keyboards only: an on-screen keyboard never counts). `app.h`: events `NUE_EVENT_KEYBOARD_ADDED` / `NUE_EVENT_KEYBOARD_REMOVED`
+  (`payload.key.device_id`; ADDED is also sent for keyboards present at startup). `null_backend.h`: `nue_null_set_keyboard_present` (default present).
+* Per platform: Windows / Linux / macOS from SDL's keyboard list (laptop built-in keyboards count); iOS from GameController keyboards (hardware only, the soft keyboard is not one);
+  **Android: SDL3 3.4 does not enumerate keyboards, so the count is 0 even with a Bluetooth keyboard** (and 0 with the soft keyboard up, which is the wanted half). An Android platform layer
+  that reads `InputDevice` can supply the real count through `nue_backend_input::keyboard_count` later.
+* Behaviour without a version change of the layout: `nue_touch_set_mouse_emulation` now drives SDL (`c7c97c8`), and `nue_init` leaves it off.
+* Internal: `nue_backend_input` appended `touch_mouse_emulation` and `keyboard_count`.
+
 ## 0.1.4 (additive; core, approved by the user for the 64-bit guest memory model)
 
 * New header `include/nue/vm.h` (included by `nue.h`): `nue_vm_get_info`, `nue_vm_reserve` (size, power-of-two alignment such as 4 GiB, placement hint or `NUE_VM_RESERVE_EXACT`),

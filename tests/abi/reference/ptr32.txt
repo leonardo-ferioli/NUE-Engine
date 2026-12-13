@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr32'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
-version core 4100
+version core 4101
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
@@ -551,6 +551,8 @@ core enum NUE_EVENT_IMPORT_FINISHED 2562
 core enum NUE_EVENT_IMPORT_PROGRESS 2561
 core enum NUE_EVENT_INPUT_DEVICE_CHANGED 1920
 core enum NUE_EVENT_IO_COMPLETE 2560
+core enum NUE_EVENT_KEYBOARD_ADDED 772
+core enum NUE_EVENT_KEYBOARD_REMOVED 773
 core enum NUE_EVENT_KEY_DOWN 768
 core enum NUE_EVENT_KEY_UP 769
 core enum NUE_EVENT_LOCALE_CHANGED 263
@@ -1889,6 +1891,8 @@ core function nue_key_get_mods
 core function nue_key_get_state_array
 core function nue_key_is_down
 core function nue_key_to_scancode
+core function nue_keyboard_get_count
+core function nue_keyboard_is_present
 core function nue_linear_to_centibels
 core function nue_linear_to_db
 core function nue_log_add_sink
@@ -1943,6 +1947,7 @@ core function nue_null_set_app_state
 core function nue_null_set_display
 core function nue_null_set_gamepad_axis
 core function nue_null_set_gamepad_button
+core function nue_null_set_keyboard_present
 core function nue_null_set_memory
 core function nue_null_set_power
 core function nue_null_set_thermal_state

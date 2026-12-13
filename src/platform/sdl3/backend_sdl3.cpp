@@ -160,6 +160,17 @@ void zero(nue_event& e) { std::memset(&e, 0, sizeof(e)); }
 
 nue_window_id nue_win_from_sdl(SDL_WindowID id) { Win* w = win_of_sdl(id); return w ? w->id : 0; }
 
+// SDL keeps one entry per hardware keyboard (Windows raw input / GameInput, X11 XInput2, Wayland seats, evdev; macOS and the BSDs: the built-in one; iOS:
+// GCKeyboard). The on-screen keyboards of Android and iOS are not SDL keyboards, so they never count. SDL3 3.4 has no Android enumeration at all: key events of
+// a Bluetooth keyboard arrive there, but SDL_GetKeyboards stays empty.
+uint32_t i_keyboard_count() {
+    int n = 0;
+    SDL_KeyboardID* k = SDL_GetKeyboards(&n);
+    if (!k) return 0;
+    SDL_free(k);
+    return n > 0 ? uint32_t(n) : 0;
+}
+
 void translate(const SDL_Event& ev) {
     nue_event e;
     zero(e);
@@ -260,6 +271,12 @@ void translate(const SDL_Event& ev) {
             break;
         }
 
+        case SDL_EVENT_KEYBOARD_ADDED: case SDL_EVENT_KEYBOARD_REMOVED:
+            e.payload.key.device_id = uint32_t(ev.kdevice.which);
+            NUE_LOGD("sdl3", "keyboard %u %s (%d connected)", unsigned(ev.kdevice.which), ev.type == SDL_EVENT_KEYBOARD_ADDED ? "added" : "removed", int(i_keyboard_count()));
+            push(ev.type == SDL_EVENT_KEYBOARD_ADDED ? NUE_EVENT_KEYBOARD_ADDED : NUE_EVENT_KEYBOARD_REMOVED, 0, e);
+            break;
+
         case SDL_EVENT_MOUSE_MOTION:
             e.payload.motion.device_id = uint32_t(ev.motion.which);
             e.payload.motion.x = ev.motion.x; e.payload.motion.y = ev.motion.y;
@@ -337,6 +354,14 @@ void translate(const SDL_Event& ev) {
     }
 }
 
+// SDL watches both hints at run time. SDL_HINT_TOUCH_MOUSE_EVENTS makes touches synthesize mouse events (motion to the touched point, button down, button up on
+// lift; which = SDL_TOUCH_MOUSEID, translated to from_touch); SDL_HINT_MOUSE_TOUCH_EVENTS would make a mouse generate fingers, which NUE never wants.
+void i_touch_mouse_emulation(nue_bool enabled) {
+    NUE_LOGD("sdl3", "touch -> mouse emulation %s", enabled ? "on" : "off");
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, enabled ? "1" : "0");
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+}
+
 // ---- backend entry points ---------------------------------------------------------------------------------------------------------------
 nue_result b_init(const nue_backend_init* init) {
     std::lock_guard<std::mutex> lock(g.mutex);
@@ -347,6 +372,7 @@ nue_result b_init(const nue_backend_init* init) {
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
         SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
     }
+    i_touch_mouse_emulation(NUE_FALSE);   // the documented default: touches are fingers only until nue_touch_set_mouse_emulation(true)
     const nue_subsystem_mask want = init->desc && init->desc->subsystems ? init->desc->subsystems : NUE_SUBSYSTEM_ALL_DEFAULT;
     uint32_t flags = SDL_INIT_EVENTS;
     if (want & NUE_SUBSYSTEM_VIDEO) flags |= SDL_INIT_VIDEO;
@@ -846,7 +872,8 @@ nue_bool i_screen_keyboard() { return SDL_HasScreenKeyboardSupport() ? NUE_TRUE 
 
 const nue_backend_input g_input = {
     i_gamepad_enum, i_gamepad_state, i_rumble, i_rumble_triggers, i_led, i_pad_sensor_enable, i_pad_sensor_get, i_add_mapping, i_get_mapping, i_set_player,
-    i_joy_axis, i_joy_button, i_joy_hat, i_sensor_available, i_sensor_enable, i_sensor_get, nullptr, nullptr, i_touch_present, i_mouse_present, i_screen_keyboard};
+    i_joy_axis, i_joy_button, i_joy_hat, i_sensor_available, i_sensor_enable, i_sensor_get, nullptr, nullptr, i_touch_present, i_mouse_present, i_screen_keyboard,
+    i_touch_mouse_emulation, i_keyboard_count};
 
 // ---- audio -------------------------------------------------------------------------------------------------------------------------------
 struct AudioDev {
