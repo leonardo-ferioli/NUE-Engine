@@ -134,6 +134,10 @@ typedef struct nue_upscale_inputs {
     /* appended in 0.1.10 (a caller compiled against 0.1.9 has them as 0: the core copies the inputs into a full-size struct before calling the provider) */
     int32_t output_x, output_y;     /* top-left corner of the destination inside `output` (the texture or NUE_UPSCALE_OUTPUT_BACKBUFFER); the size is
                                        nue_upscale_desc.output_width/height, so the provider draws into that rectangle only (a letterbox). 0, 0 = the whole target. Must be >= 0 */
+    /* appended in 0.1.11 */
+    int32_t color_width, color_height;   /* the real size of the `color` texture when it differs from nue_upscale_get_render_size (a game that picks its own resolution,
+                                       a CUSTOM scale rounded by a pixel). 0, 0 = the handle's render size. Spatial providers accept any size; temporal ones need it equal
+                                       to the render size and the core refuses the dispatch (NUE_ERR_INVALID_ARGUMENT) when it is not. Must be >= 0 */
 } nue_upscale_inputs;
 
 typedef struct nue_upscale_stats {
