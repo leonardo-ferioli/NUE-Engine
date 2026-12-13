@@ -205,6 +205,7 @@ public:
     void destroy(Texture) override;
     void destroy(Program) override;
     void set_window_size(uint32_t width, uint32_t height) override;
+    void set_present_hook(PresentHook hook, void* user) override { options_.present_hook = hook; options_.present_hook_user = user; }
     std::string profile_report() const override;
     std::string audit() const override;
     void fail(const char* what);
@@ -809,7 +810,7 @@ void BgfxGpuImpl::copy_texture(Texture dst_id, const int32_t* dr, Texture src_id
 
 Status BgfxGpuImpl::present(uint32_t) {
     end_pass();
-    if (backbuffer_.alive && blit_program_.idx != bgfx::kInvalidHandle) {
+    if (backbuffer_.alive) {
         // The picture goes to the visible part of the window with its own aspect ratio (black bars when the window or the screen differs from it); a view
         // that clears the whole window comes first.
         const FitRect fit = visible_set_ ? fit_aspect(backbuffer_.width, backbuffer_.height, visible_[0], visible_[1], uint32_t(visible_[2]), uint32_t(visible_[3]))
@@ -820,13 +821,25 @@ Status BgfxGpuImpl::present(uint32_t) {
         bgfx::setViewRect(uint16_t(clear_view), 0, 0, uint16_t(window_width_), uint16_t(window_height_));
         bgfx::setViewClear(uint16_t(clear_view), BGFX_CLEAR_COLOR, 0x000000ff, 1.0f, 0);
         bgfx::touch(uint16_t(clear_view));
-        const uint32_t view = view_limit() - 1;
-        bgfx::setViewFrameBuffer(uint16_t(view), BGFX_INVALID_HANDLE);
-        bgfx::setViewRect(uint16_t(view), uint16_t(std::max(fit.x, 0)), uint16_t(std::max(fit.y, 0)), uint16_t(fit.width), uint16_t(fit.height));
-        bgfx::setViewClear(uint16_t(view), BGFX_CLEAR_NONE);
-        bgfx::setViewMode(uint16_t(view), bgfx::ViewMode::Sequential);
-        const float uv[4] = {0, 0, 1, 1};
-        draw_quad(view, backbuffer_.handle, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | (fit.width == backbuffer_.width && fit.height == backbuffer_.height ? BGFX_SAMPLER_POINT : 0), uv);
+        bool hooked = false;
+        if (options_.present_hook) {
+            PresentSource source;
+            source.texture_idx = backbuffer_.handle.idx;
+            source.width = backbuffer_.width; source.height = backbuffer_.height; source.samples = backbuffer_.samples;
+            source.x = std::max(fit.x, 0); source.y = std::max(fit.y, 0); source.w = fit.width; source.h = fit.height;
+            source.window_width = window_width_; source.window_height = window_height_;
+            hooked = options_.present_hook(source, options_.present_hook_user);
+            if (hooked) ++stats_.presents_by_hook;
+        }
+        if (!hooked && blit_program_.idx != bgfx::kInvalidHandle) {
+            const uint32_t view = view_limit() - 1;
+            bgfx::setViewFrameBuffer(uint16_t(view), BGFX_INVALID_HANDLE);
+            bgfx::setViewRect(uint16_t(view), uint16_t(std::max(fit.x, 0)), uint16_t(std::max(fit.y, 0)), uint16_t(fit.width), uint16_t(fit.height));
+            bgfx::setViewClear(uint16_t(view), BGFX_CLEAR_NONE);
+            bgfx::setViewMode(uint16_t(view), bgfx::ViewMode::Sequential);
+            const float uv[4] = {0, 0, 1, 1};
+            draw_quad(view, backbuffer_.handle, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | (fit.width == backbuffer_.width && fit.height == backbuffer_.height ? BGFX_SAMPLER_POINT : 0), uv);
+        }
     }
     const uint64_t t_frame = now_ns();
     submit_frame();

@@ -499,6 +499,10 @@ How any host (the game's 64-bit port, an Android app) shows the picture: `nue_wi
 * bgfx views: the adapter uses views 0..239 only (`BgfxOptions::view_limit`, default 240; present draws into the window on 238 and 239). Views
   240..255 are the engine's: upscalers 240..249 (FSR2 240..247, spatial upscalers 248..249), the interface drawn over the picture 250..255. A frame that
   needs more drops its later passes, copies and read-backs, logs it and counts them in `BgfxStats::views_exhausted` (test: `nue_bgfx_tests`).
+* Present hook (an upscaler): `GfxDevice::set_present_hook` (`BgfxOptions::present_hook` / `BgfxGpu::set_present_hook` in the adapter). Present
+  clears the window on view 238, then calls the hook with the back buffer's bgfx texture index (sampleable; multisampled ones are resolved by bgfx when
+  sampled), its size, and the letterbox rectangle in the window; the hook draws on its own views (240..249) and returns true, or false and the layer
+  blits as usual on 239. `presents_by_hook` counts the frames it drew (test: `nue_d3d9_gfx_tests`).
 * Test: `nue_d3d9_gfx_tests` (ctest; bgfx Noop through nue_gfx, no window): frames, resize, suspend / resume, a refused PREPARE context, a forced device
   re-creation with the texels of a managed texture intact, a reported device loss followed by Reset. Not verified: a real renderer through this path, and
   anything on an Android device (the layer's own portability fixes for that build: `fseeko`, the x86 allocator only on Windows). OpenGL / GLES output of the

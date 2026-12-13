@@ -9,6 +9,20 @@ namespace nue::gpu {
 
 enum class Renderer { automatic, d3d11, d3d12, vulkan, opengl, metal, noop };
 
+// What present() would draw into the window: the game's back buffer and where it goes. Handed to a present hook (an upscaler) that may draw it instead.
+struct PresentSource {
+    uint16_t texture_idx = 0xFFFF;   // bgfx::TextureHandle::idx of the back buffer: sampleable (multisampled: bgfx resolves it when sampled)
+    uint32_t width = 0, height = 0;  // its size in pixels (the size the game asked for)
+    uint32_t samples = 1;            // its multisampling (1 = none)
+    int32_t x = 0, y = 0;            // the letterbox rectangle in the window, in window pixels (the black bars around it are already cleared)
+    uint32_t w = 0, h = 0;
+    uint32_t window_width = 0, window_height = 0;
+};
+// Called by present() on the thread that drives the adapter (the one that calls bgfx's API), after the window was cleared on view_limit - 2 and before
+// the frame is submitted. The hook draws on its own views (above view_limit) into the window inside the rectangle and returns true; false = it drew
+// nothing and the adapter blits the back buffer itself on view_limit - 1, as without a hook.
+using PresentHook = bool (*)(const PresentSource& source, void* user);
+
 struct BgfxOptions {
     void* window = nullptr;                  // native window handle (HWND on Windows); null with Renderer::noop
     void* display = nullptr;                 // native display on Linux (X11 Display*, wl_display*): bgfx's swap chain `ndt`; null elsewhere
@@ -33,12 +47,15 @@ struct BgfxOptions {
     // (upscalers 240..249, the interface drawn over the picture 250..255). A frame that needs more drops its later passes, copies and read-backs
     // (BgfxStats::views_exhausted) instead of writing into someone else's view. Clamped to 3 .. 256.
     uint32_t view_limit = 240;
+    PresentHook present_hook = nullptr;      // see PresentHook; also BgfxGpu::set_present_hook
+    void* present_hook_user = nullptr;
 };
 
 struct BgfxStats {
     uint64_t programs = 0, shader_builds = 0, views = 0, draws = 0;
     double cross_ms = 0, compile_ms = 0;     // SPIR-V -> HLSL/GLSL/MSL and the shader compiler, accumulated
     uint64_t failed_creates = 0;             // bgfx handles that could not be made (limits, memory): the object is missing in the picture
+    uint64_t presents_by_hook = 0;           // frames whose picture the present hook drew
     uint64_t views_exhausted = 0;            // passes, copies and read-backs dropped because the frame had used every view below BgfxOptions::view_limit
     double frame_call_ms = 0;                // the last frame: time the game thread spent inside bgfx::frame() (sorting and handing over the frame, and waiting for the render thread if it is behind)
     double wait_render_ms = 0, wait_submit_ms = 0;   // the last frame: the game thread waited for the render thread / the render thread waited for the game thread
@@ -53,6 +70,7 @@ public:
     virtual void reset_profile() = 0;
     virtual std::string profile_report() const = 0;   // time inside the adapter's draw and present
     virtual std::string audit() const = 0;            // handles in use against bgfx's limits, memory, failed creations
+    virtual void set_present_hook(PresentHook hook, void* user) = 0;   // null = the adapter's own blit; takes effect at the next present
 };
 
 std::unique_ptr<BgfxGpu> create_bgfx_gpu(const BgfxOptions& options, std::string& error);
