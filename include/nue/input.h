@@ -95,6 +95,12 @@ NUE_API nue_scancode NUE_CALL nue_key_to_scancode(int32_t keycode);
 NUE_API const char* NUE_CALL nue_scancode_name(nue_scancode scancode);          /* "Space", "Left Shift"; static, English */
 /* Pointer to NUE_SCANCODE_COUNT bytes of 0/1 states (no copy). Valid until shutdown; updated by pumps. */
 NUE_API const uint8_t* NUE_CALL nue_key_get_state_array(void);
+/* Hardware keyboards currently connected (changes arrive as NUE_EVENT_KEYBOARD_ADDED / NUE_EVENT_KEYBOARD_REMOVED). An on-screen keyboard (Android, iOS soft
+ * keyboard, nue_text_input_show_screen_keyboard) is not a keyboard here, so a phone without a Bluetooth/USB keyboard reports 0 even while the soft keyboard is up.
+ * Windows, Linux, macOS: SDL's keyboard list (a laptop's built-in keyboard counts). iOS: keyboards that GameController reports (hardware only). Android: SDL3 does
+ * not enumerate keyboards there yet, so this is 0 even with a Bluetooth keyboard (the null backend and the other platforms are exact). */
+NUE_API nue_bool NUE_CALL nue_keyboard_is_present(void);
+NUE_API uint32_t NUE_CALL nue_keyboard_get_count(void);
 
 /* ============================================================================================== mouse */
 

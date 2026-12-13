@@ -227,6 +227,8 @@ TEST_CASE(sdl3_keyboard_and_text_input_state) {
 #if defined(NUE_TEST_SDL_TOUCH)
 // SDL's own entry points for a touch device and a finger (internal to SDL, linked from the static SDL3 in the test): the same path a real touch screen takes.
 extern "C" int SDL_AddTouch(SDL_TouchID id, SDL_TouchDeviceType type, const char* name);
+extern "C" void SDL_AddKeyboard(SDL_KeyboardID keyboardID, const char* name);
+extern "C" void SDL_RemoveKeyboard(SDL_KeyboardID keyboardID);
 extern "C" void SDL_SendTouch(Uint64 timestamp, SDL_TouchID id, SDL_FingerID fingerid, SDL_Window* window, SDL_EventType type, float x, float y, float pressure);
 
 struct TouchTally { int motion = 0, down = 0, up = 0, from_touch = 0, fingers = 0; float x = -1, y = -1; std::vector<uint32_t> order; };
@@ -252,6 +254,41 @@ static TouchTally touch_tap(SDL_Window* sw, float nx, float ny) {
         }
     }
     return t;
+}
+
+TEST_CASE(sdl3_keyboard_presence_follows_sdl_hotplug_and_ignores_the_screen_keyboard) {
+    SdlEngine e;
+    nue_window_desc wd;
+    NUE_STRUCT_INIT(&wd);
+    nue_window w;
+    CHECK_EQ(nue_window_create(&wd, &w), NUE_OK);
+    pump_for(30);
+    nue_flush_events(0, 0xFFFFFF);
+    const uint32_t base = nue_keyboard_get_count();   // the dummy video driver has no keyboards of its own
+
+    SDL_AddKeyboard(501, "test keyboard");
+    pump_for(20);
+    CHECK_EQ(nue_keyboard_get_count(), base + 1);
+    CHECK(nue_keyboard_is_present());
+    bool added = false;
+    nue_event ev;
+    while (nue_poll_event(&ev)) if (ev.type == NUE_EVENT_KEYBOARD_ADDED && ev.payload.key.device_id == 501) added = true;
+    CHECK(added);
+
+    // asking for the on-screen keyboard never changes the count
+    nue_text_input_start(w);
+    nue_text_input_show_screen_keyboard(w, NUE_TRUE);
+    pump_for(20);
+    CHECK_EQ(nue_keyboard_get_count(), base + 1);
+    nue_text_input_stop(w);
+
+    SDL_RemoveKeyboard(501);
+    pump_for(20);
+    CHECK_EQ(nue_keyboard_get_count(), base);
+    bool removed = false;
+    while (nue_poll_event(&ev)) if (ev.type == NUE_EVENT_KEYBOARD_REMOVED && ev.payload.key.device_id == 501) removed = true;
+    CHECK(removed);
+    nue_window_destroy(w);
 }
 
 TEST_CASE(sdl3_touch_mouse_emulation_is_off_by_default_and_follows_the_switch) {
@@ -296,6 +333,7 @@ TEST_CASE(sdl3_touch_mouse_emulation_is_off_by_default_and_follows_the_switch) {
 
 TEST_MAIN_BEGIN
 #if defined(NUE_TEST_SDL_TOUCH)
+    RUN(sdl3_keyboard_presence_follows_sdl_hotplug_and_ignores_the_screen_keyboard);
     RUN(sdl3_touch_mouse_emulation_is_off_by_default_and_follows_the_switch);
 #endif
     RUN(sdl3_backend_starts_with_dummy_drivers);
