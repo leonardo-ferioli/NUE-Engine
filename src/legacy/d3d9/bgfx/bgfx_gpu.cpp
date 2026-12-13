@@ -208,6 +208,8 @@ public:
     std::string profile_report() const override;
     std::string audit() const override;
     void fail(const char* what);
+    bool take_view(uint32_t& view, const char* what);   // the next free view below the present views, or false (logged, counted)
+    uint32_t view_limit() const { return std::min(256u, std::max(3u, options_.view_limit)); }
     void reset_profile() override { prof_draw_ns_ = prof_draws_ = prof_layout_ns_ = prof_uniform_ns_ = prof_texture_ns_ = prof_submit_ns_ = prof_frame_ns_ = prof_frames_ = 0; prof_gpu_ms_ = prof_render_cpu_ms_ = prof_wait_render_ms_ = prof_wait_submit_ms_ = 0; }
 
 private:
@@ -262,6 +264,17 @@ void BgfxGpuImpl::fail(const char* what) {
         std::snprintf(text, sizeof text, "bgfx could not create: %s (failure %llu; %s)", what, (unsigned long long)stats_.failed_creates, audit().c_str());
         options_.log(text);
     }
+}
+
+bool BgfxGpuImpl::take_view(uint32_t& view, const char* what) {
+    if (next_view_ + 2 < view_limit()) { view = next_view_++; return true; }   // view_limit - 2 and - 1 are present's
+    ++stats_.views_exhausted;
+    if ((stats_.views_exhausted <= 20 || stats_.views_exhausted % 1000 == 0) && options_.log) {
+        char text[200];
+        std::snprintf(text, sizeof text, "bgfx views exhausted (limit %u): a %s of frame %u is dropped (%llu so far)", view_limit(), what, frame_, (unsigned long long)stats_.views_exhausted);
+        options_.log(text);
+    }
+    return false;
 }
 
 std::string BgfxGpuImpl::audit() const {
@@ -600,7 +613,7 @@ void BgfxGpuImpl::begin_pass(const PassDesc& p) {
     TextureEntry* color = texture_entry(p.colors[0]);
     if (!color) { pass_open_ = false; return; }
     TextureEntry* depth = p.depth_stencil ? textures_.get(p.depth_stencil.value) : nullptr;
-    current_view_ = next_view_++;
+    if (!take_view(current_view_, "pass")) { pass_open_ = false; return; }
     ++stats_.views;
     pass_open_ = true; pass_draws_ = 0;
     const bgfx::FrameBufferHandle fb = framebuffer_for(color->handle, depth ? depth->handle : bgfx::TextureHandle(BGFX_INVALID_HANDLE), p.color_layer[0], p.color_mip[0]);
@@ -775,7 +788,8 @@ void BgfxGpuImpl::copy_texture(Texture dst_id, const int32_t* dr, Texture src_id
     const int32_t sx = sr ? sr[0] : 0, sy = sr ? sr[1] : 0, sw = sr ? sr[2] : int32_t(s->width), sh = sr ? sr[3] : int32_t(s->height);
     const int32_t dx = dr ? dr[0] : 0, dy = dr ? dr[1] : 0, dw = dr ? dr[2] : int32_t(d->width), dh = dr ? dr[3] : int32_t(d->height);
     if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
-    const uint32_t view = next_view_++;
+    uint32_t view = 0;
+    if (!take_view(view, "texture copy")) return;
     if (sw == dw && sh == dh && s->format == d->format) {
         bgfx::TextureRegion to, from;
         to.init(d->handle, uint16_t(dx), uint16_t(dy), uint16_t(dw), uint16_t(dh));
@@ -800,12 +814,13 @@ Status BgfxGpuImpl::present(uint32_t) {
         // that clears the whole window comes first.
         const FitRect fit = visible_set_ ? fit_aspect(backbuffer_.width, backbuffer_.height, visible_[0], visible_[1], uint32_t(visible_[2]), uint32_t(visible_[3]))
                                          : fit_aspect(backbuffer_.width, backbuffer_.height, 0, 0, window_width_, window_height_);
-        const uint32_t clear_view = next_view_++;
+        // the two highest views of the adapter's range: after every pass of the frame, below the engine's views
+        const uint32_t clear_view = view_limit() - 2;
         bgfx::setViewFrameBuffer(uint16_t(clear_view), BGFX_INVALID_HANDLE);
         bgfx::setViewRect(uint16_t(clear_view), 0, 0, uint16_t(window_width_), uint16_t(window_height_));
         bgfx::setViewClear(uint16_t(clear_view), BGFX_CLEAR_COLOR, 0x000000ff, 1.0f, 0);
         bgfx::touch(uint16_t(clear_view));
-        const uint32_t view = next_view_++;
+        const uint32_t view = view_limit() - 1;
         bgfx::setViewFrameBuffer(uint16_t(view), BGFX_INVALID_HANDLE);
         bgfx::setViewRect(uint16_t(view), uint16_t(std::max(fit.x, 0)), uint16_t(std::max(fit.y, 0)), uint16_t(fit.width), uint16_t(fit.height));
         bgfx::setViewClear(uint16_t(view), BGFX_CLEAR_NONE);
@@ -841,7 +856,8 @@ Status BgfxGpuImpl::read_back(Texture id, uint32_t& width, uint32_t& height, std
         readback_ = bgfx::createTexture2D(uint16_t(src->width), uint16_t(src->height), false, 1, texture_format(src->format), BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK | BGFX_SAMPLER_UVW_CLAMP);
         readback_w_ = src->width; readback_h_ = src->height;
     }
-    const uint32_t view = next_view_++;
+    uint32_t view = 0;
+    if (!take_view(view, "read-back")) return Status::out_of_memory;
     bgfx::TextureRegion dst, from;
     dst.init(readback_);
     from.init(src->handle);

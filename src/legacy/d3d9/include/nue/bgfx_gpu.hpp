@@ -29,12 +29,17 @@ struct BgfxOptions {
     uint32_t transient_vertex_mb = 64, transient_index_mb = 16;
     void (*log)(const char* message) = nullptr;   // bgfx's own messages: fatal errors and backend warnings (Direct3D errors), one string each
     std::string shader_cache_dir;            // compiled shaders are kept here between runs (empty: no disk cache); avoids a ~20 ms stall per new program
+    // bgfx views the adapter may use: 0 .. view_limit - 1 (the last two draw present's picture into the window). Views from 240 belong to the engine
+    // (upscalers 240..249, the interface drawn over the picture 250..255). A frame that needs more drops its later passes, copies and read-backs
+    // (BgfxStats::views_exhausted) instead of writing into someone else's view. Clamped to 3 .. 256.
+    uint32_t view_limit = 240;
 };
 
 struct BgfxStats {
     uint64_t programs = 0, shader_builds = 0, views = 0, draws = 0;
     double cross_ms = 0, compile_ms = 0;     // SPIR-V -> HLSL/GLSL/MSL and the shader compiler, accumulated
     uint64_t failed_creates = 0;             // bgfx handles that could not be made (limits, memory): the object is missing in the picture
+    uint64_t views_exhausted = 0;            // passes, copies and read-backs dropped because the frame had used every view below BgfxOptions::view_limit
     double frame_call_ms = 0;                // the last frame: time the game thread spent inside bgfx::frame() (sorting and handing over the frame, and waiting for the render thread if it is behind)
     double wait_render_ms = 0, wait_submit_ms = 0;   // the last frame: the game thread waited for the render thread / the render thread waited for the game thread
     double gpu_ms = 0, render_cpu_ms = 0;    // the last frame: GPU time and the CPU time of the backend (render thread), from bgfx's own counters

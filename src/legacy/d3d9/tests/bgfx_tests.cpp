@@ -83,9 +83,53 @@ static void test_own_init_still_works() {
     bgfx::shutdown();
 }
 
+// views stay below BgfxOptions::view_limit (the engine's upscalers and interface use 240..255): with a limit of 8, passes 0..5 get views, the
+// rest of the frame's passes, copies and read-backs are dropped and counted, present still draws (views 6 and 7), and the next frame starts again
+static void test_view_limit() {
+    auto o = noop_options(false);
+    o.view_limit = 8;
+    std::string error;
+    auto g = gpu::create_bgfx_gpu(o, error);
+    CHECK(g != nullptr);
+    if (!g) { std::printf("  error: %s\n", error.c_str()); return; }
+    auto t = g->create_texture(16, 16, 1, gpu::Format::rgba8, true, false, 1);
+    auto u = g->create_texture(16, 16, 1, gpu::Format::rgba8, true, false, 1);
+    CHECK(bool(t) && bool(u));
+    CHECK(g->resize(64, 64) == Status::ok);
+    gpu::PassDesc pass;
+    pass.colors[0] = t.value;
+    pass.clear_color = true;
+    for (int frame = 0; frame < 2; ++frame) {
+        const uint64_t views_before = g->stats().views, dropped_before = g->stats().views_exhausted;
+        for (int i = 0; i < 10; ++i) { g->begin_pass(pass); g->end_pass(); }
+        CHECK(g->stats().views - views_before == 6);
+        CHECK(g->stats().views_exhausted - dropped_before == 4);
+        g->copy_texture(u.value, nullptr, t.value, nullptr, false);
+        CHECK(g->stats().views_exhausted - dropped_before == 5);
+        uint32_t w = 0, h = 0;
+        std::vector<std::byte> pixels;
+        CHECK(g->read_back(u.value, w, h, pixels) == Status::out_of_memory);
+        CHECK(g->present(0) == Status::ok);
+    }
+    o.view_limit = 0;   // clamped to 3: one pass, then present
+    g.reset();
+    g = gpu::create_bgfx_gpu(o, error);
+    CHECK(g != nullptr);
+    if (!g) return;
+    auto v = g->create_texture(16, 16, 1, gpu::Format::rgba8, true, false, 1);
+    pass.colors[0] = v.value;
+    g->begin_pass(pass); g->end_pass();
+    g->begin_pass(pass); g->end_pass();
+    CHECK(g->stats().views == 1);
+    CHECK(g->stats().views_exhausted == 1);
+    CHECK(g->resize(64, 64) == Status::ok);
+    CHECK(g->present(0) == Status::ok);
+}
+
 int main() {
     test_external_init_leaves_bgfx_alive();
     test_own_init_still_works();
+    test_view_limit();
     if (failures) { std::printf("%d check(s) failed\n", failures); return 1; }
     std::printf("PASS nue_bgfx_tests\n");
     return 0;
