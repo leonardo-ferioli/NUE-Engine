@@ -223,6 +223,8 @@ nue_result p_init(const nue_backend_init*) {
         nue_android_trace_end,
         nue_android_trace_counter,
         nue_android_dump_capabilities,
+        nue_android_keyboard_count,
+        nue_android_keyboard_list,
     };
     nue_internal_register_extension(NUE_EXT_ANDROID_V1, &ext);
     fill_capabilities(&g_ops);
@@ -289,6 +291,10 @@ void p_pump(void) {
             else if (ev.i[0] == NUE_ANDROID_AUDIO_FOCUS_RESUME) push(NUE_EVENT_AUDIO_RESUMED);
             break;
         case NUE_ANDROID_EVENT_AUDIO_ROUTE: push(NUE_EVENT_AUDIO_ROUTE_CHANGED); break;
+        case NUE_ANDROID_EVENT_KEYBOARD:
+            // TODO(core API 0.1.5): push NUE_EVENT_KEYBOARD_ADDED / REMOVED with id keyboard_nue_id(ev.i[0]) and answer
+            // nue_keyboard_get_count through the platform hook, as soon as nue-core publishes the contract.
+            break;
         case NUE_ANDROID_EVENT_THERMAL: push(NUE_EVENT_THERMAL_CHANGED); break;
         case NUE_ANDROID_EVENT_BATTERY_SAVER: push(NUE_EVENT_LOW_POWER_MODE_CHANGED); break;
         case NUE_ANDROID_EVENT_GAME_MODE: push(NUE_EVENT_GAME_MODE_CHANGED); break;

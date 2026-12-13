@@ -29,6 +29,7 @@ target_sources(nue_platform_obj PRIVATE
     ${NUE_ANDROID_DIR}/logic/import_engine.cpp
     ${NUE_ANDROID_DIR}/logic/import_fs.cpp
     ${NUE_ANDROID_DIR}/logic/input_classify.cpp
+    ${NUE_ANDROID_DIR}/logic/keyboard_registry.cpp
     ${NUE_ANDROID_DIR}/logic/lifecycle_model.cpp
     ${NUE_ANDROID_DIR}/logic/memory_budget.cpp
     ${NUE_ANDROID_DIR}/logic/storage_paths.cpp
