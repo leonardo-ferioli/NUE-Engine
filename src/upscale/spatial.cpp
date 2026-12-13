@@ -19,7 +19,9 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <map>
 #include <set>
+#include <thread>
 #include <vector>
 
 #if defined(NUE_HAS_GFX)
@@ -147,6 +149,7 @@ std::mutex g_mutex;
 std::vector<Grave> g_graveyard;
 std::vector<Impl*> g_impls;    // live instances, guarded by g_mutex
 std::set<nue_gfx> g_watched;   // contexts this module listens to, guarded by g_mutex
+std::map<nue_gfx, std::thread::id> g_render_thread;   // the thread that last dispatched for a context (its render thread), guarded by g_mutex
 
 void flush_graveyard(nue_gfx gfx, uint32_t generation) {
     std::vector<Grave> mine;
@@ -282,16 +285,22 @@ void run_pass(const Gpu& g, const Pass& p, const float* nis_params) {
     bgfx::submit(p.view, g.program[p.fs]);
 }
 
-// The context is being destroyed on its render thread with bgfx still alive: release what every instance (and the graveyard) holds for it now.
+// The context is being destroyed with bgfx still alive. nue_gfx_destroy notifies on the render thread; when the window is destroyed first the notification
+// comes from whatever thread destroys the window (docs from the gfx session). bgfx may only be called on the render thread, so the objects are destroyed
+// here only when this is the thread that dispatched for this context; otherwise they are dropped: bgfx releases them when it shuts down (MANAGED mode).
+// In PREPARE mode with a client that keeps bgfx alive after the context, those few handles stay until bgfx::shutdown.
 void NUE_CALL on_gfx_event(void*, nue_gfx gfx, nue_gfx_notification what, int32_t, int32_t) {
     if (what != NUE_GFX_NOTIFY_DESTROYING) return;
     nue_gfx_native n;
     std::memset(&n, 0, sizeof(n));
     n.struct_size = sizeof(n);
-    const bool alive = NUE_SUCCEEDED(nue_gfx_get_native(gfx, &n)) && n.bgfx_initialized;
+    bool alive = NUE_SUCCEEDED(nue_gfx_get_native(gfx, &n)) && n.bgfx_initialized;
     std::vector<Gpu> doomed;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
+        const auto rt = g_render_thread.find(gfx);
+        alive = alive && rt != g_render_thread.end() && rt->second == std::this_thread::get_id();
+        if (rt != g_render_thread.end()) g_render_thread.erase(rt);
         for (Impl* im : g_impls)
             if (im->gfx == gfx && im->has_gpu) {
                 if (alive && im->generation == n.generation) doomed.push_back(im->gpu);
@@ -393,6 +402,10 @@ nue_result sp_dispatch(void* impl, const nue_upscale_inputs* in) {
 #if defined(NUE_HAS_GFX)
     nue_gfx_native n;
     if (!live_gpu(im->gfx, &n)) return NUE_OK_NOOP;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_render_thread[im->gfx] = std::this_thread::get_id();
+    }
     flush_graveyard(im->gfx, n.generation);
     if (im->has_gpu && im->generation != n.generation) {   // the device was rebuilt: the old handles are gone
         im->gpu = Gpu();

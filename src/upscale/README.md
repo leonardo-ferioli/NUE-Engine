@@ -8,7 +8,9 @@ The API, the registry, quality factors, render size, jitter and input validation
 | file | providers | status |
 |---|---|---|
 | `spatial.cpp` | `BILINEAR`, `BICUBIC` (Catmull-Rom), `LANCZOS` (a = 3), `CAS` (FidelityFX CAS), `FSR1` (FidelityFX EASU + RCAS), `NIS` (NVIDIA Image Scaling 1.0.3) | real: bgfx views + precompiled shaders; available on any live renderer (D3D11/12, Vulkan, Metal, OpenGL, GLES); not available on NOOP or in a build without `NUE_WITH_GFX` |
-| `vendor_runtime.cpp` | `XESS`, `DLSS` | registered, never available yet: the probe reports whether the vendor runtime is next to the game and the GPU vendor, and why it cannot run (see below) |
+| `fsr_temporal.cpp` | `FSR2`, `FSR3` | registered, never available yet: the probe reports the renderer in use and compute support, and why it cannot run (see below) |
+| `vendor_runtime.cpp` | `XESS`, `DLSS` | registered, never available yet: the probe reports the renderer, the GPU vendor and whether the vendor runtime is next to the game (see below) |
+| `probe_util.h` | per-device facts for probes | renderer in use, PCI vendor, compute, "runtime next to the executable" (never loads it) |
 | `reference.h` | CPU reference of the six spatial filters | the exact math of the shaders; used by `tests/test_upscale_providers.cpp` and meant for a GPU-vs-CPU comparison |
 | `nis_coefficients.h` | NIS filter tables (`coef_scale`, `coef_usm`) | NVIDIA's data, MIT |
 | `shaders/*.sc`, `shaders/generated/*.bin.h` | the fragment shaders and their compiled form (DXBC, DXIL, SPIR-V, GLSL 330, ESSL 300, Metal) | regenerate with `tools/upscale/compile_shaders.ps1` after editing a `.sc` (instructions inside); the headers are committed, building never needs shaderc |
@@ -30,10 +32,28 @@ Provider details:
   the same arithmetic, more texture reads (36 colour reads + up to 20 coefficient reads per pixel).
 * **bgfx views**: `248` and `249` (FSR 1 uses both). Draw a native-resolution UI after the upscale in a view above 249. One dispatch per gfx per frame (two
   dispatches in one frame would share the views). To be confirmed with the gfx session (docs/GFX.md has no table of engine views yet).
-* **Lifetime**: GPU objects are created on the first dispatch (render thread). `destroy` from any thread parks them; the next dispatch or
-  `NUE_GFX_NOTIFY_DESTROYING` frees them. After `nue_gfx_reset_device` (new `generation`) the next dispatch recreates them.
+* **Lifetime**: GPU objects are created on the first dispatch (render thread). `destroy` from any thread parks them; the next dispatch frees them, and so does
+  `NUE_GFX_NOTIFY_DESTROYING` when it arrives on the thread that dispatched. It can also arrive on another thread (window destroyed before the gfx): then the
+  handles are dropped and bgfx frees them at shutdown. After `nue_gfx_reset_device` (new `generation`) the next dispatch recreates them.
 
-## XeSS and DLSS: what exists and what blocks them
+## Detection and the game's menu
+
+`nue_upscale_list` is the only source a game menu needs: every provider is listed on every platform with `available` and a `reason` written for the player
+(at most 95 characters, never cut; the tests check it), `caps`, `max_framegen` and `version`. A menu shows the available ones as choices and the others greyed
+with their reason, plus the quality modes and, when `max_framegen` allows it, frame generation. Nothing in the game hard-codes the list.
+
+## FSR 2 and FSR 3: what exists and what blocks them
+
+* **FSR 2** (2.2, AMD, MIT-form licence: source and shaders may be ported with the notice). AMD documents a custom backend interface (`FfxFsr2Interface`: resources,
+  pipelines, compute jobs). Plan: implement it on **bgfx compute** inside this module, so FSR 2 needs no native hook and can reach D3D11/12, Vulkan (desktop and
+  Android) and Metal (iOS). Not started. To check per renderer: compute, and typed UAV loads of RGBA16 (AMD's requirement).
+* **FSR 3** (AMD FidelityFX SDK: upscaler 3.1.x, frame generation): the SDK licence allows redistribution in **binary form only** and forbids reverse
+  engineering, so nothing of it can be ported here. FSR 3 would load the SDK runtime at run time, D3D12 / Vulkan only, through the gfx native hook (below);
+  frame generation also replaces the swap chain (proxy `IDXGISwapChain4` / replaced `VkSwapchainKHR`), gfx-side work. Not on iOS (no Metal backend).
+* Both need depth, motion vectors and a jittered projection from the game every frame. The legacy D3D9 layer can derive camera motion from depth and matrices,
+  not the motion of moving objects: cars and traffic would ghost.
+
+## XeSS and DLSS: what exists and what blocks them (FSR 3 shares points 1 and 4)
 
 They are registered (so `nue_upscale_list` shows them, AUTO skips them) and their probe is honest: XeSS looks for `libxess.dll`, DLSS for Streamline
 (`sl.interposer.dll`) or `nvngx_dlss.dll` next to the executable and for an NVIDIA adapter (PCI 0x10DE). Nothing of either vendor is compiled in, loaded or committed.

@@ -215,9 +215,10 @@ TEST_CASE(builtin_table_has_every_spatial_provider_and_the_vendor_probes) {
     uint32_t n = 0;
     const nue_upscaler_ops* const* t = nue_upscale_builtin_providers(&n);
     CHECK(t != nullptr);
-    CHECK_EQ(n, 8u);
+    CHECK_EQ(n, 10u);
     const nue_upscaler want[] = {NUE_UPSCALER_BILINEAR, NUE_UPSCALER_BICUBIC, NUE_UPSCALER_LANCZOS, NUE_UPSCALER_CAS,
-                                 NUE_UPSCALER_FSR1,     NUE_UPSCALER_NIS,     NUE_UPSCALER_XESS,    NUE_UPSCALER_DLSS};
+                                 NUE_UPSCALER_FSR1,     NUE_UPSCALER_NIS,     NUE_UPSCALER_FSR2,    NUE_UPSCALER_FSR3,
+                                 NUE_UPSCALER_XESS,     NUE_UPSCALER_DLSS};
     for (nue_upscaler id : want) {
         const nue_upscaler_ops* o = builtin(id);
         CHECK(o != nullptr);
@@ -238,7 +239,7 @@ TEST_CASE(list_on_a_noop_gfx_shows_all_unavailable_with_reasons) {
     for (auto& i : infos) NUE_STRUCT_INIT(&i);
     uint32_t n = 0;
     CHECK_EQ(nue_upscale_list(gfx, infos, 16, &n), NUE_OK);
-    CHECK_EQ(n, 9u);   // NONE + 8
+    CHECK_EQ(n, 11u);   // NONE + 10
     CHECK_EQ(infos[0].id, NUE_UPSCALER_NONE);
     CHECK(infos[0].available);
     int spatial = 0, temporal = 0;
@@ -246,7 +247,6 @@ TEST_CASE(list_on_a_noop_gfx_shows_all_unavailable_with_reasons) {
         const nue_upscaler_info& in = infos[i];
         CHECK(!in.available);          // a NOOP renderer draws nothing
         CHECK(in.reason[0] != 0);
-        CHECK_EQ(in.max_framegen, NUE_FRAMEGEN_OFF);
         if (in.caps & NUE_UPSCALE_CAP_SPATIAL) {
             ++spatial;
             CHECK((in.caps & (NUE_UPSCALE_CAP_NEEDS_DEPTH | NUE_UPSCALE_CAP_NEEDS_MOTION | NUE_UPSCALE_CAP_NEEDS_JITTER)) == 0);
@@ -259,10 +259,18 @@ TEST_CASE(list_on_a_noop_gfx_shows_all_unavailable_with_reasons) {
         }
         const bool sharp = in.id == NUE_UPSCALER_CAS || in.id == NUE_UPSCALER_FSR1 || in.id == NUE_UPSCALER_NIS;
         if (in.caps & NUE_UPSCALE_CAP_SPATIAL) CHECK(((in.caps & NUE_UPSCALE_CAP_SHARPEN) != 0) == sharp);
+        if (in.id == NUE_UPSCALER_FSR3) {   // frame generation is advertised (for the menu) although not available yet
+            CHECK_EQ(in.max_framegen, NUE_FRAMEGEN_X2);
+            CHECK((in.caps & NUE_UPSCALE_CAP_FRAME_GEN) != 0);
+            CHECK(in.renderers == ((1u << NUE_RENDERER_D3D12) | (1u << NUE_RENDERER_VULKAN)));
+        } else {
+            CHECK_EQ(in.max_framegen, NUE_FRAMEGEN_OFF);
+        }
+        CHECK(std::strlen(in.reason) < sizeof(in.reason) - 1);   // the menu shows it: never cut by the 96-byte field
         std::printf("  %-22s available=%d reason=%s\n", in.name, int(in.available), in.reason);
     }
     CHECK_EQ(spatial, 6);
-    CHECK_EQ(temporal, 2);
+    CHECK_EQ(temporal, 4);
     nue_gfx_destroy(gfx);
 }
 
@@ -276,13 +284,13 @@ TEST_CASE(auto_falls_back_to_none_and_explicit_requests_say_why) {
     nue_upscale up = nullptr;
     nue_upscale_desc d = desc_for(NUE_UPSCALER_AUTO, NUE_UPSCALE_PERFORMANCE);
     d.provides = NUE_UPSCALE_CAP_NEEDS_DEPTH | NUE_UPSCALE_CAP_NEEDS_MOTION | NUE_UPSCALE_CAP_NEEDS_JITTER | NUE_UPSCALE_CAP_NEEDS_EXPOSURE;
-    CHECK_EQ(nue_upscale_create(gfx, &d, &up), NUE_OK);   // DLSS / XeSS are not integrated, the spatial ones need a GPU: NONE
+    CHECK_EQ(nue_upscale_create(gfx, &d, &up), NUE_OK);   // FSR2/3, DLSS and XeSS are not integrated, the spatial ones need a GPU: NONE
     nue_upscaler_info chosen;
     NUE_STRUCT_INIT(&chosen);
     CHECK_EQ(nue_upscale_get_info(up, &chosen), NUE_OK);
     CHECK_EQ(chosen.id, NUE_UPSCALER_NONE);
     nue_upscale_destroy(up);
-    for (nue_upscaler id : {NUE_UPSCALER_BILINEAR, NUE_UPSCALER_FSR1, NUE_UPSCALER_NIS, NUE_UPSCALER_XESS, NUE_UPSCALER_DLSS}) {
+    for (nue_upscaler id : {NUE_UPSCALER_BILINEAR, NUE_UPSCALER_FSR1, NUE_UPSCALER_NIS, NUE_UPSCALER_FSR2, NUE_UPSCALER_FSR3, NUE_UPSCALER_XESS, NUE_UPSCALER_DLSS}) {
         nue_upscale_desc x = desc_for(id, NUE_UPSCALE_QUALITY);
         x.provides = d.provides;
         up = nullptr;
