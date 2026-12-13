@@ -17,6 +17,10 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
 * The SDK installs completely (`nue::entry`, `nue::assets` exported under those names, tools, docs, SDL3 for static SDKs) and `samples/consume_sdk` proves it, see `docs/ABI.md` 3.1.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
 
+## 0.1.10 (additive; core, requested by the upscale module)
+
+* `upscale.h`: `nue_upscale_inputs.output_x` / `output_y` appended after `reserved` (top-left corner of the destination rectangle inside `output`, e.g. a letterbox; the size is `nue_upscale_desc.output_width/height`; 0, 0 = whole target; must be >= 0). `nue_upscale_dispatch` copies the caller's inputs into a full-size struct before calling the provider, so older callers (struct_size of 0.1.9) give providers 0, 0.
+
 ## 0.1.9 (additive; core, authorised by the user for the upscalers: offscreen context and native access)
 
 * `gfx.h`: flag `NUE_GFX_OFFSCREEN` (a real renderer with no window and no swap chain; width and height required; checked by the core, bgfx init without a native window is the gfx

@@ -131,6 +131,9 @@ typedef struct nue_upscale_inputs {
     float delta_time_ms;            /* time since the previous dispatch */
     float near_z, far_z, fov_y_radians;
     uint32_t reserved[4];
+    /* appended in 0.1.10 (a caller compiled against 0.1.9 has them as 0: the core copies the inputs into a full-size struct before calling the provider) */
+    int32_t output_x, output_y;     /* top-left corner of the destination inside `output` (the texture or NUE_UPSCALE_OUTPUT_BACKBUFFER); the size is
+                                       nue_upscale_desc.output_width/height, so the provider draws into that rectangle only (a letterbox). 0, 0 = the whole target. Must be >= 0 */
 } nue_upscale_inputs;
 
 typedef struct nue_upscale_stats {
