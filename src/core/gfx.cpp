@@ -139,6 +139,11 @@ void platform_handles(const nue_native_window& nw, uint64_t* ndt, uint64_t* nwh)
 namespace nuei {
 namespace gfxi {
 
+// True on bgfx's render thread while a native pass callback runs: the calls that a native pass is documented to make (nue_gfx_get_native_texture) are legal there.
+static thread_local bool t_in_native_pass = false;
+bool in_native_pass() { return t_in_native_pass; }
+void set_in_native_pass(bool on) { t_in_native_pass = on; }
+
 void on_device_lost(nue_gfx g) {
     if (!known(g)) return;
     { std::lock_guard<std::mutex> lock(g->m); if (g->device_lost) return; g->device_lost = true; }
@@ -677,7 +682,7 @@ NUE_API nue_result NUE_CALL nue_gfx_get_native_texture(nue_gfx g, uint32_t textu
     const GfxBackend* be = nuei::gfxi::backend();
     if (!live(g) || !be || !native_renderer(g->renderer) || !be->native_texture)
         return nuei::fail(NUE_ERR_UNSUPPORTED, "native textures need a live MANAGED context on D3D11, D3D12, Vulkan or Metal and the gfx module's bgfx patch");
-    if (!on_render_thread(g)) return nuei::fail(NUE_ERR_WRONG_THREAD, "nue_gfx_get_native_texture must be called on the render thread");
+    if (!on_render_thread(g) && !nuei::gfxi::in_native_pass()) return nuei::fail(NUE_ERR_WRONG_THREAD, "nue_gfx_get_native_texture must be called on the render thread (or inside a native pass)");
     return be->native_texture(g, texture, out);
 }
 

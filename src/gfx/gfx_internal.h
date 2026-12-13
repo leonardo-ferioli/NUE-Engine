@@ -83,6 +83,9 @@ void native_handles(const nue_native_window& nw, uint64_t* ndt, uint64_t* nwh);
 
 // Called by the backend (any thread) when the renderer reports that the device was removed.
 void on_device_lost(nue_gfx g);
+// True on bgfx's render thread while a native pass callback runs (set by the bgfx backend); nue_gfx_get_native_texture is legal there.
+bool in_native_pass();
+void set_in_native_pass(bool on);
 // Helpers shared with the backend.
 std::string shader_cache_file(nue_gfx g, const char* name);   // native path inside the shader cache directory ("" when none)
 bool window_native(nue_gfx g, nue_native_window* out);        // adopted handle or the nue_window's; false when there is none

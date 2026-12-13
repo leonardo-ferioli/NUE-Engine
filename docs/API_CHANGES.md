@@ -25,6 +25,10 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
   `nue_gfx_create` right before the device exists, e.g. Streamline's slInit), `nue_gfx_add_vulkan_extension` (extra instance / device extensions).
 * Internal: `GfxBackend` appended nullable `native_texture` and `schedule_native_pass`; `nuei::gfxi::run_pre_device_hooks` / `extra_vulkan_extensions` (src/core/gfx.cpp). The entry points answer
   `NUE_ERR_UNSUPPORTED` until the gfx module fills the table entries. Tests: `nue_test_gfx_native` (NOOP only).
+* gfx module (table entries filled in, no layout change): `NUE_GFX_OFFSCREEN` on Direct3D 11 / 12 / Vulkan; `nue_gfx_get_native_texture` and `nue_gfx_schedule_native_pass` on Direct3D 11 / 12 /
+  Vulkan through a bgfx patch (`docs/GFX.md` section 10). Behaviour to know: the Vulkan queue family index of a native pass is `nue_gfx_native_pass.reserved[0]`;
+  `nue_gfx_get_native_texture` is also legal inside a native pass (that runs on bgfx's render thread); `nue_gfx_native_texture.state` is only filled inside a pass (0 outside); bgfx views
+  240..255 are reserved by the engine (`docs/GFX.md`).
 
 ## 0.1.8 (additive; core, requested by the upscale module: menu helper)
 
