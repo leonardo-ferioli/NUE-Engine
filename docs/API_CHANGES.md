@@ -25,7 +25,8 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
   **Android: SDL3 3.4 does not enumerate keyboards, so the count is 0 even with a Bluetooth keyboard** (and 0 with the soft keyboard up, which is the wanted half). An Android platform layer
   that reads `InputDevice` can supply the real count through `nue_backend_input::keyboard_count` later.
 * Behaviour without a version change of the layout: `nue_touch_set_mouse_emulation` now drives SDL (`c7c97c8`), and `nue_init` leaves it off.
-* Internal: `nue_backend_input` appended `touch_mouse_emulation` and `keyboard_count`.
+* Internal: `nue_backend_input` appended `touch_mouse_emulation` and `keyboard_count`; `nue_platform_ops` appended `keyboard_count` (platform layers add keyboards the backend cannot see and push
+  `NUE_EVENT_KEYBOARD_ADDED/REMOVED` themselves; the core sums both counts). The Android layer wires it (nue-android); real Bluetooth/USB-OTG hotplug and the virtual-device filter on OEM ROMs need a device to verify.
 
 ## 0.1.4 (additive; core, approved by the user for the 64-bit guest memory model)
 

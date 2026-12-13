@@ -98,7 +98,8 @@ NUE_API const uint8_t* NUE_CALL nue_key_get_state_array(void);
 /* Hardware keyboards currently connected (changes arrive as NUE_EVENT_KEYBOARD_ADDED / NUE_EVENT_KEYBOARD_REMOVED). An on-screen keyboard (Android, iOS soft
  * keyboard, nue_text_input_show_screen_keyboard) is not a keyboard here, so a phone without a Bluetooth/USB keyboard reports 0 even while the soft keyboard is up.
  * Windows, Linux, macOS: SDL's keyboard list (a laptop's built-in keyboard counts). iOS: keyboards that GameController reports (hardware only). Android: SDL3 does
- * not enumerate keyboards there yet, so this is 0 even with a Bluetooth keyboard (the null backend and the other platforms are exact). */
+ * not enumerate keyboards, so the Android platform layer supplies the physical ones (InputDevice: SOURCE_KEYBOARD, alphabetic, not virtual) through
+ * nue_platform_ops::keyboard_count; until a build wires it this is 0 there even with a Bluetooth keyboard. The null backend and the other platforms are exact. */
 NUE_API nue_bool NUE_CALL nue_keyboard_is_present(void);
 NUE_API uint32_t NUE_CALL nue_keyboard_get_count(void);
 
