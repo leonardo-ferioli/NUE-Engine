@@ -17,6 +17,10 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
 * The SDK installs completely (`nue::entry`, `nue::assets` exported under those names, tools, docs, SDL3 for static SDKs) and `samples/consume_sdk` proves it, see `docs/ABI.md` 3.1.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
 
+## 0.1.7 (additive; core, requested by the upscale module)
+
+* `upscale.h`: constant `NUE_UPSCALE_OUTPUT_BACKBUFFER` (0xFFFFFFFE) for `nue_upscale_inputs.output`: the provider writes directly into the backbuffer. Dispatch validation accepts it like any texture id.
+
 ## 0.1.6 (additive; core, requested by the user: FSR, frame generation, every upscaler up to NVIDIA's)
 
 * New header `include/nue/upscale.h` (included by `nue.h`), design in `UPSCALING.md`: `nue_upscale_list` (providers with caps, renderers, version, availability and the reason when not available), `nue_upscale_create/destroy`

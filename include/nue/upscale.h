@@ -112,6 +112,8 @@ typedef struct nue_upscale_desc {
 } nue_upscale_desc;
 
 #define NUE_UPSCALE_NO_TEXTURE 0xFFFFFFFFu
+/* nue_upscale_inputs.output only: the provider writes straight into the backbuffer of the nue_gfx (a bgfx view without framebuffer) instead of a texture of the application. */
+#define NUE_UPSCALE_OUTPUT_BACKBUFFER 0xFFFFFFFEu
 
 enum { NUE_UPSCALE_RESET_HISTORY = 1u << 0 };   /* nue_upscale_inputs.flags: camera cut, teleport, resize: drop the accumulated frames */
 

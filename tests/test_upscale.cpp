@@ -276,6 +276,13 @@ TEST_CASE(dispatch_validates_inputs_counts_frames_and_reaches_the_provider) {
     CHECK_EQ(g_dispatches, 0);
 
     in = inputs_all();
+    in.output = NUE_UPSCALE_OUTPUT_BACKBUFFER;   // straight into the backbuffer: a valid output
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_OK);
+    CHECK_EQ(g_last.output, NUE_UPSCALE_OUTPUT_BACKBUFFER);
+    CHECK_EQ(g_dispatches, 1);
+    g_dispatches = 0;
+
+    in = inputs_all();
     in.jitter_x = 0.25f;
     CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_OK);
     CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_OK);
@@ -285,7 +292,7 @@ TEST_CASE(dispatch_validates_inputs_counts_frames_and_reaches_the_provider) {
     nue_upscale_stats st;
     NUE_STRUCT_INIT(&st);
     CHECK_EQ(nue_upscale_get_stats(up, &st), NUE_OK);
-    CHECK_EQ(st.frames_rendered, 2u);
+    CHECK_EQ(st.frames_rendered, 3u);   // the backbuffer dispatch and the two above
     nue_upscale_destroy(up);
 
     // NONE accepts anything and does nothing

@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr64'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
-version core 4102
+version core 4103
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
@@ -354,6 +354,7 @@ core define NUE_MAX_GPUS 8
 core define NUE_SCANCODE_COUNT 512
 core define NUE_SUBSYSTEM_ALL_DEFAULT 4294967295
 core define NUE_UPSCALE_NO_TEXTURE 4294967295
+core define NUE_UPSCALE_OUTPUT_BACKBUFFER 4294967294
 core enum NUE_APP_CONTINUE 0
 core enum NUE_APP_QUIT_FAILURE 2
 core enum NUE_APP_QUIT_OK 1
