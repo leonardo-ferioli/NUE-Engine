@@ -5,7 +5,7 @@
 #include "nue_test.h"
 
 #include "internal/upscale_provider.h"
-#include "../src/upscale/reference.h"
+#include "reference.h"
 
 #include <cmath>
 #include <cstring>

@@ -5,7 +5,7 @@
 #include "nue_test.h"
 #include "test_env.h"
 
-#include "../../../src/upscale/reference.h"
+#include "reference.h"
 
 #include <bgfx/bgfx.h>
 
@@ -20,11 +20,11 @@ namespace {
 constexpr int kSrcW = 16, kSrcH = 12;
 
 // A source with flat areas, a gradient, a hard vertical edge, a diagonal and colour, in 8-bit steps (the reference gets the same quantised values).
-std::vector<uint8_t> make_source() {
-    std::vector<uint8_t> px(size_t(kSrcW) * kSrcH * 4);
-    for (int y = 0; y < kSrcH; ++y)
-        for (int x = 0; x < kSrcW; ++x) {
-            uint8_t* p = &px[(size_t(y) * kSrcW + x) * 4];
+std::vector<uint8_t> make_source(int w = kSrcW, int h = kSrcH) {
+    std::vector<uint8_t> px(size_t(w) * h * 4);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            uint8_t* p = &px[(size_t(y) * w + x) * 4];
             const int edge = x < 8 ? 40 : 210;
             const int diag = x > y ? 200 : 60;
             const int grad = 20 + x * 13;
@@ -60,7 +60,9 @@ struct Case {
 };
 
 // Runs one provider: render `src` at its size into an RGBA8 target of (tw, th), destination rectangle (ox, oy, dw, dh), and reads the whole target back.
-bool run_provider(nue_gfx g, nue_upscaler id, bgfx::TextureHandle src, int dw, int dh, int tw, int th, int ox, int oy, std::vector<uint8_t>& out) {
+// cw, ch: nue_upscale_inputs.color_width / color_height (0 = the handle's render size).
+bool run_provider(nue_gfx g, nue_upscaler id, bgfx::TextureHandle src, int dw, int dh, int tw, int th, int ox, int oy, std::vector<uint8_t>& out, int cw = 0,
+                  int ch = 0) {
     nue_upscale_desc d;
     NUE_STRUCT_INIT(&d);
     d.upscaler = id;
@@ -96,6 +98,8 @@ bool run_provider(nue_gfx g, nue_upscaler id, bgfx::TextureHandle src, int dw, i
     in.output = target.idx;
     in.output_x = ox;
     in.output_y = oy;
+    in.color_width = cw;
+    in.color_height = ch;
     const nue_result r = nue_upscale_dispatch(up, &in);
     CHECK_EQ(r, NUE_OK);
     bgfx::TextureRegion dst_region, src_region;
@@ -215,6 +219,47 @@ void run_on(nue_renderer rend) {
             CHECK_EQ(outside_changed, 0);
             CHECK_EQ(inside_bad, 0);
         }
+    }
+
+    // the colour's real size differs from the handle's render size (a game at its own resolution): 20x15 into 32x24 on a handle that computed 16x12
+    {
+        const std::vector<uint8_t> big_px = make_source(20, 15);
+        const Image big_img = to_image(big_px, 20, 15);
+        bgfx::TextureHandle big = bgfx::createTexture2D(20, 15, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
+                                                        bgfx::copy(big_px.data(), uint32_t(big_px.size())));
+        for (nue_upscaler id : {NUE_UPSCALER_BILINEAR, NUE_UPSCALER_FSR1}) {
+            std::vector<uint8_t> out;
+            if (!run_provider(g, id, big, 32, 24, 32, 24, 0, 0, out, 20, 15)) continue;
+            const Image want = id == NUE_UPSCALER_BILINEAR ? bilinear(big_img, 32, 24) : fsr1(big_img, 32, 24, 0.8f);
+            float worst = 0.0f;
+            for (int y = 0; y < 24; ++y)
+                for (int x = 0; x < 32; ++x) {
+                    const uint8_t* p = &out[(size_t(y) * 32 + x) * 4];
+                    const Rgb w = want.get(x, y);
+                    worst = std::max(worst, std::max(std::max(std::fabs(p[0] / 255.0f - w.r), std::fabs(p[1] / 255.0f - w.g)), std::fabs(p[2] / 255.0f - w.b)));
+                }
+            std::printf("    %-22s colour 20x15 given -> 32x24: max error %.2f/255\n", nue_upscaler_name(id), double(worst * 255.0f));
+            CHECK(worst <= 2.0f / 255.0f);
+        }
+        // CAS only sharpens: a colour that is not the output size is refused
+        nue_upscale_desc d;
+        NUE_STRUCT_INIT(&d);
+        d.upscaler = NUE_UPSCALER_CAS;
+        d.quality = NUE_UPSCALE_QUALITY;
+        d.output_width = 32;
+        d.output_height = 24;
+        nue_upscale up = nullptr;
+        CHECK_EQ(nue_upscale_create(g, &d, &up), NUE_OK);
+        nue_upscale_inputs in;
+        NUE_STRUCT_INIT(&in);
+        in.color = big.idx;
+        in.depth = in.motion = in.exposure = in.reactive = NUE_UPSCALE_NO_TEXTURE;
+        in.output = NUE_UPSCALE_OUTPUT_BACKBUFFER;
+        in.color_width = 20;
+        in.color_height = 15;
+        CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_ERR_INVALID_ARGUMENT);
+        nue_upscale_destroy(up);
+        bgfx::destroy(big);
     }
 
     bgfx::destroy(cas_src);

@@ -420,7 +420,11 @@ nue_result sp_dispatch(void* impl, const nue_upscale_inputs* in) {
     }
     Gpu& g = im->gpu;
     const int32_t ow = im->desc.output_width, oh = im->desc.output_height;
-    const int32_t sw = im->render_w, sh = im->render_h;
+    // the colour's real size (API 0.1.11: a game that picks its own resolution), else the handle's render size
+    const int32_t sw = in->color_width > 0 ? in->color_width : im->render_w;
+    const int32_t sh = in->color_height > 0 ? in->color_height : im->render_h;
+    if (im->kind == NUE_UPSCALER_CAS && (sw != ow || sh != oh))
+        return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "CAS only sharpens: the colour (%dx%d) must have the output size (%dx%d)", sw, sh, ow, oh);
     const bgfx::TextureHandle color = {uint16_t(in->color)};
     const float maxv = (im->desc.flags & NUE_UPSCALE_HDR) ? 65504.0f : 1.0f;
 

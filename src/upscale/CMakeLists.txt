@@ -20,3 +20,8 @@ if(NUE_WITH_GFX)
         target_compile_definitions(nue_upscale_obj PRIVATE __STDC_LIMIT_MACROS __STDC_FORMAT_MACROS __STDC_CONSTANT_MACROS)
     endif()
 endif()
+
+# The module's tests (tests/upscale, owner: this module), like src/assets adds tests/assets.
+if(NUE_BUILD_TESTS AND EXISTS "${PROJECT_SOURCE_DIR}/tests/upscale/CMakeLists.txt")
+    add_subdirectory("${PROJECT_SOURCE_DIR}/tests/upscale" "${CMAKE_BINARY_DIR}/tests_upscale")
+endif()

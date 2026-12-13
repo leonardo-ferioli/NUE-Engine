@@ -11,7 +11,7 @@ The API, the registry, quality factors, render size, jitter and input validation
 | `fsr_temporal.cpp` | `FSR2`, `FSR3` | registered, never available yet: the probe reports the renderer in use and compute support, and why it cannot run (see below) |
 | `vendor_runtime.cpp` | `XESS`, `DLSS` | registered, never available yet: the probe reports the renderer, the GPU vendor and whether the vendor runtime is next to the game (see below) |
 | `probe_util.h` | per-device facts for probes | renderer in use, PCI vendor, compute, "runtime next to the executable" (never loads it) |
-| `reference.h` | CPU reference of the six spatial filters | the exact math of the shaders; used by `tests/test_upscale_providers.cpp` (CPU) and `tests/gfx/gpu/test_upscale_providers.cpp` (GPU vs CPU) |
+| `reference.h` | CPU reference of the six spatial filters | the exact math of the shaders; used by `tests/upscale/test_providers.cpp` (CPU) and `tests/upscale/gpu/test_providers.cpp` (GPU vs CPU) |
 | `nis_coefficients.h` | NIS filter tables (`coef_scale`, `coef_usm`) | NVIDIA's data, MIT |
 | `shaders/*.sc`, `shaders/generated/*.bin.h` | the fragment shaders and their compiled form (DXBC, DXIL, SPIR-V, GLSL 330, ESSL 300, Metal) | regenerate with `tools/upscale/compile_shaders.ps1` after editing a `.sc` (instructions inside); the headers are committed, building never needs shaderc |
 | `THIRD_PARTY_NOTICES.md` | AMD (FSR 1, CAS) and NVIDIA (NIS) MIT notices | the ported files repeat their notice |
@@ -21,6 +21,8 @@ Provider details:
 * **Inputs**: colour only (`nue_upscale_desc.provides = 0` is enough). `output` is a bgfx texture created with `BGFX_TEXTURE_RT`, or
   `NUE_UPSCALE_OUTPUT_BACKBUFFER` (API 0.1.7) to draw into the back buffer of the `nue_gfx`. `output_x` / `output_y` (API 0.1.10) place the
   `output_width` x `output_height` result inside the target (a letterbox rectangle); only the view rectangle moves, the pixels outside are not touched.
+  `color_width` / `color_height` (API 0.1.11): the real size of the colour when the game draws at its own resolution; the spatial providers use it as the source
+  size (CAS, which never scales, refuses a colour that is not the output size).
 * **Sampling convention**: output pixel (x, y) reads the source at `(x + 0.5) * src / dst - 0.5`, clamp to edge; row 0 of a render target is row 0 of the output on
   every renderer (the triangle's texture coordinates follow `bgfx::Caps::originBottomLeft`).
 * **HDR** (`NUE_UPSCALE_HDR`): BILINEAR, BICUBIC and LANCZOS (clamped to 65504). CAS, FSR1 and NIS are SDR-only formulas (they clamp to 0..1) and refuse HDR in
@@ -39,10 +41,56 @@ Provider details:
 
 ## Verified on a GPU
 
-`tests/gfx/gpu/test_upscale_providers.cpp` (ctest `nue_gfx_gpu_upscale_providers`, needs `NUE_WITH_GFX=ON`) runs every spatial provider on a real renderer WITHOUT a
+`tests/upscale/gpu/test_providers.cpp` (ctest `nue_upscale_gpu_providers`, needs `NUE_WITH_GFX=ON`; the tests of `tests/upscale` are added by this module's CMakeLists.txt) runs every spatial provider on a real renderer WITHOUT a
 window (`NUE_GFX_OFFSCREEN`), reads the result back and compares it with `reference.h`, plus the destination rectangle. Run on 2026-12-13, Windows x64, AMD Radeon
 (integrated): Direct3D 11, Direct3D 12 and Vulkan, worst error 0.76/255 (FSR 1), every pixel within 2/255, bars untouched. Not run: OpenGL (offscreen needs a window),
 Metal, GLES, other GPU vendors, 32-bit.
+
+## Example: the legacy D3D9 game (code of the port, not of NUE)
+
+The D3D9 layer (`nue_legacy/d3d9_gfx.hpp`) offers a present hook: it clears the window, then lets the hook draw the game's back buffer into the letterbox rectangle
+instead of its own blit. The port's glue, with the menu's saved choice (`nue_upscale_settings`, API 0.1.8):
+
+```cpp
+struct Upscaling {
+    nue_gfx gfx = nullptr;
+    nue_upscale up = nullptr;
+    uint32_t w = 0, h = 0;   // the rectangle the handle was made for
+};
+
+bool upscale_present(const nue::d3d9::PresentSource& s, void* user) {
+    auto* u = static_cast<Upscaling*>(user);
+    if (!u->up || u->w != s.w || u->h != s.h) {   // first frame, window resized, or the menu changed the setting (destroy u->up then)
+        if (u->up) nue_upscale_destroy(u->up);
+        u->up = nullptr;
+        nue_upscale_settings st;
+        NUE_STRUCT_INIT(&st);
+        nue_upscale_settings_load(&st);
+        if (NUE_FAILED(nue_upscale_create_from_settings(u->gfx, &st, int32_t(s.w), int32_t(s.h), 0, 0, &u->up))) return false;
+        u->w = s.w;
+        u->h = s.h;
+    }
+    nue_upscaler_info info;
+    NUE_STRUCT_INIT(&info);
+    nue_upscale_get_info(u->up, &info);
+    if (info.id == NUE_UPSCALER_NONE) return false;                  // nothing to do: the layer blits as before
+    nue_upscale_inputs in;
+    NUE_STRUCT_INIT(&in);
+    in.color = s.texture_idx;
+    in.depth = in.motion = in.exposure = in.reactive = NUE_UPSCALE_NO_TEXTURE;
+    in.output = NUE_UPSCALE_OUTPUT_BACKBUFFER;
+    in.output_x = s.x;
+    in.output_y = s.y;
+    in.color_width = int32_t(s.width);                                // the game's own resolution
+    in.color_height = int32_t(s.height);
+    return nue_upscale_dispatch(u->up, &in) == NUE_OK;               // false: the layer falls back to its blit
+}
+
+// after create_gfx_device:  device->set_present_hook(upscale_present, &upscaling);
+```
+
+The game keeps choosing its resolution; for the advertised quality, the launcher can set it to `nue_upscale_get_render_size`. Only spatial providers fit this path:
+the temporal ones need depth, motion vectors and jitter that this hook does not carry.
 
 ## Detection and the game's menu
 
@@ -85,7 +133,7 @@ What is missing, in order:
    render thread of the `nue_gfx` with the inputs the core already checked against `caps`; `destroy` frees the state. After `NUE_GFX_NOTIFY_DEVICE_RESET` rebuild GPU
    resources on the next dispatch.
 4. Add the file to `CMakeLists.txt` here. A new spatial filter: a `.sc` in `shaders/`, its CPU twin in `reference.h`, regenerate the headers, a case in `spatial.cpp`.
-5. Test without a GPU in `tests/test_upscale_providers.cpp` (reference pixels, table, entry points); the fake-provider pattern of `tests/test_upscale.cpp` covers
+5. Test without a GPU in `tests/upscale/test_providers.cpp` (reference pixels, table, entry points); the fake-provider pattern of `tests/test_upscale.cpp` covers
    the registry; a real GPU check belongs to the gfx tests.
 
 ## What does NOT go in here
