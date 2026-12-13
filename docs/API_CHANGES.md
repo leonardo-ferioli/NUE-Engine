@@ -17,6 +17,15 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
 * The SDK installs completely (`nue::entry`, `nue::assets` exported under those names, tools, docs, SDL3 for static SDKs) and `samples/consume_sdk` proves it, see `docs/ABI.md` 3.1.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
 
+## 0.1.6 (additive; core, requested by the user: FSR, frame generation, every upscaler up to NVIDIA's)
+
+* New header `include/nue/upscale.h` (included by `nue.h`), design in `UPSCALING.md`: `nue_upscale_list` (providers with caps, renderers, version, availability and the reason when not available), `nue_upscale_create/destroy`
+  (`nue_upscale_desc`: provider or AUTO, quality mode, output size, `provides` = the inputs the app can supply, frame generation level), `nue_upscale_get_render_size`, `nue_upscale_set_output_size/quality/framegen`,
+  `nue_upscale_quality_scale`, `nue_upscale_get_jitter_phase_count`, `nue_upscale_get_jitter` (Halton 2,3), `nue_upscale_dispatch` (`nue_upscale_inputs`: colour, depth, motion, exposure, reactive, output as bgfx texture ids),
+  `nue_upscale_get_stats`, `nue_upscaler_name`; enums `nue_upscaler` (NONE, BILINEAR, BICUBIC, LANCZOS, CAS, FSR1, NIS, FSR2, FSR3, FSR4, XESS, DLSS, plugin range), `nue_upscale_quality`, `nue_framegen_mode`.
+* Internal contract for providers (gfx session, plugin modules): `src/core/internal/upscale_provider.h` (`nue_upscaler_ops`, `nue_internal_register_upscaler`). Only `NONE` ships in the core: **no real upscaler exists yet**.
+  Tests: `nue_test_upscale` (fake providers, NOOP gfx). Handles die with their `nue_gfx`.
+
 ## 0.1.5 (additive; core, requested by the port's touch HUD)
 
 * `input.h`: `nue_keyboard_is_present`, `nue_keyboard_get_count` (hardware keyboards only: an on-screen keyboard never counts). `app.h`: events `NUE_EVENT_KEYBOARD_ADDED` / `NUE_EVENT_KEYBOARD_REMOVED`

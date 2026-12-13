@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr64'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
-version core 4101
+version core 4102
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
@@ -353,6 +353,7 @@ core define NUE_MAX_FINGERS 16
 core define NUE_MAX_GPUS 8
 core define NUE_SCANCODE_COUNT 512
 core define NUE_SUBSYSTEM_ALL_DEFAULT 4294967295
+core define NUE_UPSCALE_NO_TEXTURE 4294967295
 core enum NUE_APP_CONTINUE 0
 core enum NUE_APP_QUIT_FAILURE 2
 core enum NUE_APP_QUIT_OK 1
@@ -636,6 +637,10 @@ core enum NUE_FMT_RGBA16F 8
 core enum NUE_FMT_RGBA32F 9
 core enum NUE_FMT_RGBA4444 3
 core enum NUE_FMT_RGBA8 0
+core enum NUE_FRAMEGEN_OFF 0
+core enum NUE_FRAMEGEN_X2 1
+core enum NUE_FRAMEGEN_X3 2
+core enum NUE_FRAMEGEN_X4 3
 core enum NUE_GAME_HINT_GAMEPLAY 1
 core enum NUE_GAME_HINT_LOADING 3
 core enum NUE_GAME_HINT_MENU 2
@@ -1022,6 +1027,44 @@ core enum NUE_THREAD_PRIORITY_HIGH 4
 core enum NUE_THREAD_PRIORITY_LOW 1
 core enum NUE_THREAD_PRIORITY_NORMAL 2
 core enum NUE_THREAD_PRIORITY_REALTIME 5
+core enum NUE_UPSCALER_AUTO 0
+core enum NUE_UPSCALER_BICUBIC 3
+core enum NUE_UPSCALER_BILINEAR 2
+core enum NUE_UPSCALER_CAS 5
+core enum NUE_UPSCALER_DLSS 12
+core enum NUE_UPSCALER_FSR1 6
+core enum NUE_UPSCALER_FSR2 8
+core enum NUE_UPSCALER_FSR3 9
+core enum NUE_UPSCALER_FSR4 10
+core enum NUE_UPSCALER_LANCZOS 4
+core enum NUE_UPSCALER_NIS 7
+core enum NUE_UPSCALER_NONE 1
+core enum NUE_UPSCALER_PLUGIN_BASE 4096
+core enum NUE_UPSCALER_XESS 11
+core enum NUE_UPSCALE_AUTO_EXPOSURE 16
+core enum NUE_UPSCALE_BALANCED 3
+core enum NUE_UPSCALE_CAP_FRAME_GEN 128
+core enum NUE_UPSCALE_CAP_HDR 256
+core enum NUE_UPSCALE_CAP_ML 1024
+core enum NUE_UPSCALE_CAP_NEEDS_DEPTH 4
+core enum NUE_UPSCALE_CAP_NEEDS_EXPOSURE 32
+core enum NUE_UPSCALE_CAP_NEEDS_JITTER 16
+core enum NUE_UPSCALE_CAP_NEEDS_MOTION 8
+core enum NUE_UPSCALE_CAP_REACTIVE_MASK 512
+core enum NUE_UPSCALE_CAP_SHARPEN 64
+core enum NUE_UPSCALE_CAP_SPATIAL 1
+core enum NUE_UPSCALE_CAP_TEMPORAL 2
+core enum NUE_UPSCALE_CUSTOM 6
+core enum NUE_UPSCALE_HDR 1
+core enum NUE_UPSCALE_INFINITE_FAR 4
+core enum NUE_UPSCALE_INVERTED_DEPTH 2
+core enum NUE_UPSCALE_LOW_RES_MOTION 8
+core enum NUE_UPSCALE_NATIVE_AA 0
+core enum NUE_UPSCALE_PERFORMANCE 4
+core enum NUE_UPSCALE_QUALITY 2
+core enum NUE_UPSCALE_RESET_HISTORY 1
+core enum NUE_UPSCALE_ULTRA_PERFORMANCE 5
+core enum NUE_UPSCALE_ULTRA_QUALITY 1
 core enum NUE_VM_CAN_ALIGN 1
 core enum NUE_VM_CAN_EXEC 2
 core enum NUE_VM_EXEC 4
@@ -1596,6 +1639,48 @@ core field nue_timer_desc.period_ns off=8 size=8
 core field nue_timer_desc.priority off=56 size=4
 core field nue_timer_desc.struct_size off=0 size=4
 core field nue_timer_desc.userdata off=40 size=8
+core field nue_upscale_desc.custom_scale off=12 size=4
+core field nue_upscale_desc.flags off=24 size=4
+core field nue_upscale_desc.framegen off=36 size=4
+core field nue_upscale_desc.output_height off=20 size=4
+core field nue_upscale_desc.output_width off=16 size=4
+core field nue_upscale_desc.provides off=28 size=4
+core field nue_upscale_desc.quality off=8 size=4
+core field nue_upscale_desc.reserved off=40 size=16
+core field nue_upscale_desc.sharpness off=32 size=4
+core field nue_upscale_desc.struct_size off=0 size=4
+core field nue_upscale_desc.upscaler off=4 size=4
+core field nue_upscale_inputs.color off=8 size=4
+core field nue_upscale_inputs.delta_time_ms off=44 size=4
+core field nue_upscale_inputs.depth off=12 size=4
+core field nue_upscale_inputs.exposure off=20 size=4
+core field nue_upscale_inputs.exposure_value off=40 size=4
+core field nue_upscale_inputs.far_z off=52 size=4
+core field nue_upscale_inputs.flags off=4 size=4
+core field nue_upscale_inputs.fov_y_radians off=56 size=4
+core field nue_upscale_inputs.jitter_x off=32 size=4
+core field nue_upscale_inputs.jitter_y off=36 size=4
+core field nue_upscale_inputs.motion off=16 size=4
+core field nue_upscale_inputs.near_z off=48 size=4
+core field nue_upscale_inputs.output off=28 size=4
+core field nue_upscale_inputs.reactive off=24 size=4
+core field nue_upscale_inputs.reserved off=60 size=16
+core field nue_upscale_inputs.struct_size off=0 size=4
+core field nue_upscale_stats.frames_generated off=8 size=4
+core field nue_upscale_stats.frames_rendered off=4 size=4
+core field nue_upscale_stats.gpu_ms off=12 size=4
+core field nue_upscale_stats.reserved off=16 size=16
+core field nue_upscale_stats.struct_size off=0 size=4
+core field nue_upscaler_info.available off=84 size=1
+core field nue_upscaler_info.caps off=72 size=4
+core field nue_upscaler_info.id off=4 size=4
+core field nue_upscaler_info.max_framegen off=80 size=4
+core field nue_upscaler_info.name off=8 size=32
+core field nue_upscaler_info.reason off=85 size=96
+core field nue_upscaler_info.renderers off=76 size=4
+core field nue_upscaler_info.reserved off=184 size=16
+core field nue_upscaler_info.struct_size off=0 size=4
+core field nue_upscaler_info.version off=40 size=32
 core field nue_vec3.x off=0 size=4
 core field nue_vec3.y off=4 size=4
 core field nue_vec3.z off=8 size=4
@@ -2034,6 +2119,20 @@ core function nue_trace_enabled
 core function nue_trace_end
 core function nue_trace_start
 core function nue_trace_stop
+core function nue_upscale_create
+core function nue_upscale_destroy
+core function nue_upscale_dispatch
+core function nue_upscale_get_info
+core function nue_upscale_get_jitter
+core function nue_upscale_get_jitter_phase_count
+core function nue_upscale_get_render_size
+core function nue_upscale_get_stats
+core function nue_upscale_list
+core function nue_upscale_quality_scale
+core function nue_upscale_set_framegen
+core function nue_upscale_set_output_size
+core function nue_upscale_set_quality
+core function nue_upscaler_name
 core function nue_vfs_clear_cache
 core function nue_vfs_create_directory
 core function nue_vfs_exists
@@ -2191,6 +2290,10 @@ core struct nue_stat size=40 align=8
 core struct nue_system_info size=1896 align=8
 core struct nue_thread_desc size=32 align=8
 core struct nue_timer_desc size=64 align=8
+core struct nue_upscale_desc size=56 align=4
+core struct nue_upscale_inputs size=76 align=4
+core struct nue_upscale_stats size=32 align=4
+core struct nue_upscaler_info size=200 align=4
 core struct nue_vec3 size=12 align=4
 core struct nue_verify_progress size=40 align=8
 core struct nue_verify_result size=280 align=4
