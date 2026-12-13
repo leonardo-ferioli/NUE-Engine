@@ -364,6 +364,10 @@ NUE_API nue_result NUE_CALL nue_upscale_dispatch(nue_upscale up, const nue_upsca
     std::memcpy(&full, in, std::min<size_t>(in->struct_size, sizeof(full)));
     full.struct_size = sizeof(full);
     if (full.output_x < 0 || full.output_y < 0) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_upscale_dispatch: output_x / output_y must be >= 0");
+    if (full.color_width < 0 || full.color_height < 0) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_upscale_dispatch: color_width / color_height must be >= 0");
+    if ((caps & NUE_UPSCALE_CAP_TEMPORAL) && (full.color_width || full.color_height) && (full.color_width != u->render_w || full.color_height != u->render_h))
+        return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_upscale_dispatch: '%s' is temporal and needs the colour at the render size %dx%d, not %dx%d", u->info.name, u->render_w, u->render_h,
+                          full.color_width, full.color_height);
     ++u->frames;
     const nue_upscaler_ops* ops = u->ops;
     void* impl = u->impl;

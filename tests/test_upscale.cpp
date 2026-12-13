@@ -323,6 +323,35 @@ TEST_CASE(dispatch_validates_inputs_counts_frames_and_reaches_the_provider) {
     CHECK_EQ(nue_upscale_dispatch(none, &bare), NUE_ERR_INVALID_HANDLE);
 }
 
+TEST_CASE(colour_size_override_spatial_any_temporal_exact) {
+    Scene s;
+    nue_internal_register_upscaler(&kSpatial);
+    nue_internal_register_upscaler(&kTemporal);
+    nue_upscale up = nullptr;
+    nue_upscale_desc d = desc_for(NUE_UPSCALER_FSR1, NUE_UPSCALE_QUALITY);   // render size 2560x1440
+    CHECK_EQ(nue_upscale_create(s.gfx, &d, &up), NUE_OK);
+    nue_upscale_inputs in = inputs_all();
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_OK);
+    CHECK_EQ(g_last.color_width, 0); CHECK_EQ(g_last.color_height, 0);   // 0, 0 = the handle's render size
+    in.color_width = 1281; in.color_height = 721;                         // the game picked its own resolution
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_OK);
+    CHECK_EQ(g_last.color_width, 1281); CHECK_EQ(g_last.color_height, 721);
+    in.color_width = -1;
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_ERR_INVALID_ARGUMENT);
+    nue_upscale_destroy(up);
+
+    d = desc_for(NUE_UPSCALER_DLSS, NUE_UPSCALE_QUALITY);
+    d.provides = NUE_UPSCALE_CAP_NEEDS_DEPTH | NUE_UPSCALE_CAP_NEEDS_MOTION | NUE_UPSCALE_CAP_NEEDS_JITTER;
+    CHECK_EQ(nue_upscale_create(s.gfx, &d, &up), NUE_OK);
+    in = inputs_all();
+    in.color_width = 2560; in.color_height = 1440;                         // equal to the render size: fine
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_OK);
+    in.color_width = 2561;                                                  // temporal: must match
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_ERR_INVALID_ARGUMENT);
+    CHECK(std::strstr(nue_get_last_error_message(), "render size") != nullptr);
+    nue_upscale_destroy(up);
+}
+
 TEST_CASE(handles_die_with_their_gfx_context) {
     Scene s;
     nue_internal_register_upscaler(&kSpatial);
@@ -436,5 +465,6 @@ TEST_MAIN_BEGIN
     RUN(auto_picks_the_strongest_provider_the_app_can_feed);
     RUN(jitter_follows_the_ratio_and_spatial_providers_have_none);
     RUN(dispatch_validates_inputs_counts_frames_and_reaches_the_provider);
+    RUN(colour_size_override_spatial_any_temporal_exact);
     RUN(handles_die_with_their_gfx_context);
 TEST_MAIN_END
