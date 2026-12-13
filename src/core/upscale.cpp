@@ -43,7 +43,14 @@ nue_result none_dispatch(void*, const nue_upscale_inputs*) { return NUE_OK_NOOP;
 const nue_upscaler_ops kNone = {sizeof(nue_upscaler_ops), NUE_UPSCALER_NONE, "None", none_probe, none_create, nullptr, none_configure, none_dispatch, nullptr, nullptr};
 
 Registry& R() {
-    static Registry* r = [] { auto* x = new Registry(); x->providers.push_back(&kNone); return x; }();
+    static Registry* r = [] {
+        auto* x = new Registry();
+        x->providers.push_back(&kNone);
+        uint32_t n = 0;
+        const nue_upscaler_ops* const* builtin = nue_upscale_builtin_providers(&n);   // src/upscale: the providers that ship inside libnue
+        for (uint32_t i = 0; builtin && i < n; ++i) x->providers.push_back(builtin[i]);
+        return x;
+    }();
     return *r;
 }
 

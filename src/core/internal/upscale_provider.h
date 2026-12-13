@@ -35,6 +35,9 @@ typedef struct nue_upscaler_ops {
     float (*quality_scale)(nue_upscale_quality quality, float custom_scale);
 } nue_upscaler_ops;
 
+/* The providers that ship inside libnue (src/upscale); the core reads this table when its registry is created. A build without the module returns an empty table. */
+const nue_upscaler_ops* const* nue_upscale_builtin_providers(uint32_t* out_count);
+
 /* NUE_ERR_ALREADY_EXISTS when the id is taken, NUE_ERR_INVALID_ARGUMENT for a malformed table. [any] */
 nue_result nue_internal_register_upscaler(const nue_upscaler_ops* ops);
 /* Test hook: forget every provider registered after the built-in NONE. */

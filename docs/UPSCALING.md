@@ -58,9 +58,15 @@ Handles are destroyed with their gfx context.
 
 ## 5. Plan
 
-1. (done in 0.1.6) API, registry, quality tables, jitter sequence, validation of inputs, `NONE`, tests with a fake provider.
-2. gfx session: built-in spatial providers as bgfx shaders (`BILINEAR`, `BICUBIC`, `LANCZOS`, `CAS`, `FSR1`, `NIS`) and the render-size plumbing in `nue_gfx` (backbuffer at output size,
-   scene at render size). This already gives an upscaling option to the 64-bit game that needs nothing from its engine.
-3. gfx session: native command hook for D3D12/Vulkan; plugin modules `FSR2/3` first (open source), then `XESS`, `DLSS`.
+Who does what: **core** = the API, the registry and the plumbing (`src/core/upscale.cpp`); **upscale module** (`src/upscale`, its own session, see its README) = every provider, one
+file each, including the adapters of the vendor SDKs; **gfx** = only what the providers need from bgfx and the OS graphics API (an access point to bgfx views/programs/textures and the
+native command hook); **legacy D3D9 layer** = the temporal inputs.
+
+1. (done in 0.1.6) API, registry, quality tables, jitter sequence, validation of inputs, `NONE`, tests with a fake provider. (done after 0.1.6) the module `src/upscale` with the
+   build wiring (`nue_upscale_obj`) and `BILINEAR` as a registered placeholder that reports "planned" and refuses to run.
+2. gfx: the access point to bgfx (create a view and program, draw a full-screen triangle sampling a texture id into another) and the render-size plumbing in `nue_gfx` (backbuffer at output
+   size, scene at render size). upscale module: the spatial providers on top of it (`BILINEAR`, `BICUBIC`, `LANCZOS`, `CAS`, `FSR1`, `NIS`). This already gives the 64-bit game an upscaling
+   option that needs nothing from its engine.
+3. gfx: native command hook for D3D12/Vulkan. upscale module: plugin modules `FSR2/3` first (open source), then `XESS`, `DLSS`.
 4. Legacy D3D9 layer: depth and camera matrices to the temporal providers; velocity for moving objects is open.
 5. Frame generation providers (FSR3 FG, XeSS-FG, DLSS FG) after 3.

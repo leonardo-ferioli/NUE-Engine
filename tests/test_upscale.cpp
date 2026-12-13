@@ -69,6 +69,42 @@ nue_upscale_inputs inputs_all() {
 
 }  // namespace
 
+// Must run before any Scene: a Scene resets the registry to NONE only. Checks what src/upscale registers inside libnue.
+TEST_CASE(the_upscale_module_lists_its_planned_providers_as_unavailable) {
+    Engine e;
+    nue_gfx_desc gd;
+    NUE_STRUCT_INIT(&gd);
+    gd.renderer = NUE_RENDERER_NOOP;
+    nue_gfx gfx = nullptr;
+    CHECK_EQ(nue_gfx_create(&gd, &gfx), NUE_OK);
+    nue_upscaler_info infos[16];
+    for (auto& i : infos) NUE_STRUCT_INIT(&i);
+    uint32_t n = 0;
+    CHECK_EQ(nue_upscale_list(gfx, infos, 16, &n), NUE_OK);
+    CHECK(n >= 2);
+    CHECK_EQ(infos[0].id, NUE_UPSCALER_NONE);
+    bool bilinear = false;
+    for (uint32_t i = 0; i < n && i < 16; ++i) {
+        if (infos[i].id != NUE_UPSCALER_BILINEAR) continue;
+        bilinear = true;
+        CHECK(!infos[i].available);
+        CHECK((infos[i].caps & NUE_UPSCALE_CAP_SPATIAL) != 0);
+        CHECK(infos[i].reason[0] != 0);
+    }
+    CHECK(bilinear);
+    nue_upscale up = nullptr;
+    nue_upscale_desc d = desc_for(NUE_UPSCALER_BILINEAR, NUE_UPSCALE_QUALITY);
+    CHECK_EQ(nue_upscale_create(gfx, &d, &up), NUE_ERR_UNSUPPORTED);   // honest: it cannot run yet
+    d = desc_for(NUE_UPSCALER_AUTO, NUE_UPSCALE_QUALITY);
+    CHECK_EQ(nue_upscale_create(gfx, &d, &up), NUE_OK);   // AUTO skips what is unavailable and ends on NONE
+    nue_upscaler_info chosen;
+    NUE_STRUCT_INIT(&chosen);
+    nue_upscale_get_info(up, &chosen);
+    CHECK_EQ(chosen.id, NUE_UPSCALER_NONE);
+    nue_upscale_destroy(up);
+    nue_gfx_destroy(gfx);
+}
+
 TEST_CASE(list_starts_with_none_and_reports_why_a_provider_is_unavailable) {
     Scene s;
     CHECK_EQ(nue_internal_register_upscaler(&kSpatial), NUE_OK);
@@ -281,6 +317,7 @@ TEST_CASE(handles_die_with_their_gfx_context) {
 }
 
 TEST_MAIN_BEGIN
+    RUN(the_upscale_module_lists_its_planned_providers_as_unavailable);
     RUN(list_starts_with_none_and_reports_why_a_provider_is_unavailable);
     RUN(quality_modes_give_the_render_size);
     RUN(create_checks_availability_inputs_and_frame_generation);
