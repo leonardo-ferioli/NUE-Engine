@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr32'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
-version core 4105
+version core 4106
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
@@ -1682,6 +1682,8 @@ core field nue_upscale_inputs.jitter_y off=36 size=4
 core field nue_upscale_inputs.motion off=16 size=4
 core field nue_upscale_inputs.near_z off=48 size=4
 core field nue_upscale_inputs.output off=28 size=4
+core field nue_upscale_inputs.output_x off=76 size=4
+core field nue_upscale_inputs.output_y off=80 size=4
 core field nue_upscale_inputs.reactive off=24 size=4
 core field nue_upscale_inputs.reserved off=60 size=16
 core field nue_upscale_inputs.struct_size off=0 size=4
@@ -2333,7 +2335,7 @@ core struct nue_system_info size=1896 align=8
 core struct nue_thread_desc size=24 align=8
 core struct nue_timer_desc size=48 align=8
 core struct nue_upscale_desc size=56 align=4
-core struct nue_upscale_inputs size=76 align=4
+core struct nue_upscale_inputs size=84 align=4
 core struct nue_upscale_settings size=40 align=4
 core struct nue_upscale_stats size=32 align=4
 core struct nue_upscaler_info size=200 align=4
