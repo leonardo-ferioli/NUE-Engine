@@ -283,6 +283,22 @@ TEST_CASE(dispatch_validates_inputs_counts_frames_and_reaches_the_provider) {
     CHECK_EQ(g_dispatches, 1);
     g_dispatches = 0;
 
+    // the destination rectangle (letterbox) reaches the provider; a negative corner is refused; a caller with the 0.1.9 struct (no output_x/y) sees 0, 0
+    in = inputs_all();
+    in.output_x = 140; in.output_y = 60;
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_OK);
+    CHECK_EQ(g_last.output_x, 140); CHECK_EQ(g_last.output_y, 60);
+    in.output_x = -1;
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_ERR_INVALID_ARGUMENT);
+    in = inputs_all();
+    in.struct_size = uint32_t(offsetof(nue_upscale_inputs, reserved) + sizeof(in.reserved));   // old layout
+    in.output_x = 7;   // beyond the declared size: must not be read
+    g_last.output_x = 99;
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_OK);
+    CHECK_EQ(g_last.output_x, 0); CHECK_EQ(g_last.output_y, 0);
+    CHECK_EQ(g_last.struct_size, uint32_t(sizeof(nue_upscale_inputs)));
+    g_dispatches = 0;
+
     in = inputs_all();
     in.jitter_x = 0.25f;
     CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_OK);
@@ -293,7 +309,7 @@ TEST_CASE(dispatch_validates_inputs_counts_frames_and_reaches_the_provider) {
     nue_upscale_stats st;
     NUE_STRUCT_INIT(&st);
     CHECK_EQ(nue_upscale_get_stats(up, &st), NUE_OK);
-    CHECK_EQ(st.frames_rendered, 3u);   // the backbuffer dispatch and the two above
+    CHECK_EQ(st.frames_rendered, 5u);   // the backbuffer, letterbox and old-layout dispatches (the negative corner is refused before counting) and the two above
     nue_upscale_destroy(up);
 
     // NONE accepts anything and does nothing
@@ -305,6 +321,35 @@ TEST_CASE(dispatch_validates_inputs_counts_frames_and_reaches_the_provider) {
     CHECK_EQ(nue_upscale_dispatch(none, &bare), NUE_OK_NOOP);
     nue_upscale_destroy(none);
     CHECK_EQ(nue_upscale_dispatch(none, &bare), NUE_ERR_INVALID_HANDLE);
+}
+
+TEST_CASE(colour_size_override_spatial_any_temporal_exact) {
+    Scene s;
+    nue_internal_register_upscaler(&kSpatial);
+    nue_internal_register_upscaler(&kTemporal);
+    nue_upscale up = nullptr;
+    nue_upscale_desc d = desc_for(NUE_UPSCALER_FSR1, NUE_UPSCALE_QUALITY);   // render size 2560x1440
+    CHECK_EQ(nue_upscale_create(s.gfx, &d, &up), NUE_OK);
+    nue_upscale_inputs in = inputs_all();
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_OK);
+    CHECK_EQ(g_last.color_width, 0); CHECK_EQ(g_last.color_height, 0);   // 0, 0 = the handle's render size
+    in.color_width = 1281; in.color_height = 721;                         // the game picked its own resolution
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_OK);
+    CHECK_EQ(g_last.color_width, 1281); CHECK_EQ(g_last.color_height, 721);
+    in.color_width = -1;
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_ERR_INVALID_ARGUMENT);
+    nue_upscale_destroy(up);
+
+    d = desc_for(NUE_UPSCALER_DLSS, NUE_UPSCALE_QUALITY);
+    d.provides = NUE_UPSCALE_CAP_NEEDS_DEPTH | NUE_UPSCALE_CAP_NEEDS_MOTION | NUE_UPSCALE_CAP_NEEDS_JITTER;
+    CHECK_EQ(nue_upscale_create(s.gfx, &d, &up), NUE_OK);
+    in = inputs_all();
+    in.color_width = 2560; in.color_height = 1440;                         // equal to the render size: fine
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_OK);
+    in.color_width = 2561;                                                  // temporal: must match
+    CHECK_EQ(nue_upscale_dispatch(up, &in), NUE_ERR_INVALID_ARGUMENT);
+    CHECK(std::strstr(nue_get_last_error_message(), "render size") != nullptr);
+    nue_upscale_destroy(up);
 }
 
 TEST_CASE(handles_die_with_their_gfx_context) {
@@ -420,5 +465,6 @@ TEST_MAIN_BEGIN
     RUN(auto_picks_the_strongest_provider_the_app_can_feed);
     RUN(jitter_follows_the_ratio_and_spatial_providers_have_none);
     RUN(dispatch_validates_inputs_counts_frames_and_reaches_the_provider);
+    RUN(colour_size_override_spatial_any_temporal_exact);
     RUN(handles_die_with_their_gfx_context);
 TEST_MAIN_END
