@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr64'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
-version core 4103
+version core 4104
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
@@ -1667,6 +1667,13 @@ core field nue_upscale_inputs.output off=28 size=4
 core field nue_upscale_inputs.reactive off=24 size=4
 core field nue_upscale_inputs.reserved off=60 size=16
 core field nue_upscale_inputs.struct_size off=0 size=4
+core field nue_upscale_settings.custom_scale off=12 size=4
+core field nue_upscale_settings.framegen off=20 size=4
+core field nue_upscale_settings.quality off=8 size=4
+core field nue_upscale_settings.reserved off=24 size=16
+core field nue_upscale_settings.sharpness off=16 size=4
+core field nue_upscale_settings.struct_size off=0 size=4
+core field nue_upscale_settings.upscaler off=4 size=4
 core field nue_upscale_stats.frames_generated off=8 size=4
 core field nue_upscale_stats.frames_rendered off=4 size=4
 core field nue_upscale_stats.gpu_ms off=12 size=4
@@ -1898,6 +1905,8 @@ core function nue_frame_limiter_reset
 core function nue_frame_limiter_wait
 core function nue_frame_mark
 core function nue_frame_set_log_interval
+core function nue_framegen_from_name
+core function nue_framegen_name
 core function nue_free
 core function nue_gamepad_add_mapping
 core function nue_gamepad_add_mappings_from_file
@@ -2121,6 +2130,7 @@ core function nue_trace_end
 core function nue_trace_start
 core function nue_trace_stop
 core function nue_upscale_create
+core function nue_upscale_create_from_settings
 core function nue_upscale_destroy
 core function nue_upscale_dispatch
 core function nue_upscale_get_info
@@ -2129,10 +2139,16 @@ core function nue_upscale_get_jitter_phase_count
 core function nue_upscale_get_render_size
 core function nue_upscale_get_stats
 core function nue_upscale_list
+core function nue_upscale_quality_from_name
+core function nue_upscale_quality_name
 core function nue_upscale_quality_scale
 core function nue_upscale_set_framegen
 core function nue_upscale_set_output_size
 core function nue_upscale_set_quality
+core function nue_upscale_settings_load
+core function nue_upscale_settings_save
+core function nue_upscaler_from_key
+core function nue_upscaler_key
 core function nue_upscaler_name
 core function nue_vfs_clear_cache
 core function nue_vfs_create_directory
@@ -2293,6 +2309,7 @@ core struct nue_thread_desc size=32 align=8
 core struct nue_timer_desc size=64 align=8
 core struct nue_upscale_desc size=56 align=4
 core struct nue_upscale_inputs size=76 align=4
+core struct nue_upscale_settings size=40 align=4
 core struct nue_upscale_stats size=32 align=4
 core struct nue_upscaler_info size=200 align=4
 core struct nue_vec3 size=12 align=4

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <mutex>
 #include <set>
+#include <string>
 #include <vector>
 
 struct nue_upscale_s {
@@ -194,7 +195,8 @@ NUE_API nue_result NUE_CALL nue_upscale_create(nue_gfx gfx, const nue_upscale_de
     std::vector<const nue_upscaler_ops*> all;
     { std::lock_guard<std::mutex> lock(r.mutex); all = r.providers; }
 
-    auto fits = [&](const nue_upscaler_info& i) { return i.available && (i.caps & kNeedsMask & ~desc->provides) == 0 && desc->framegen <= i.max_framegen; };
+    // AUTO: frame generation is a wish, not a filter: the best provider the application can feed is chosen and the level is lowered to what it offers
+    auto fits = [&](const nue_upscaler_info& i) { return i.available && (i.caps & kNeedsMask & ~desc->provides) == 0; };
     const nue_upscaler_ops* chosen = nullptr;
     nue_upscaler_info info;
     if (desc->upscaler == NUE_UPSCALER_AUTO) {
@@ -233,6 +235,7 @@ NUE_API nue_result NUE_CALL nue_upscale_create(nue_gfx gfx, const nue_upscale_de
     std::memcpy(&u->desc, desc, std::min<size_t>(desc->struct_size, sizeof(u->desc)));
     u->desc.struct_size = sizeof(u->desc);
     u->desc.upscaler = chosen->id;
+    if (u->desc.framegen > info.max_framegen) u->desc.framegen = info.max_framegen;   // AUTO ending on a provider without the requested level
     compute_render_size(*u);
     const nue_result cr = chosen->create(gfx, &u->desc, u->render_w, u->render_h, &u->impl);
     if (NUE_FAILED(cr)) { delete u; return cr; }
@@ -361,6 +364,114 @@ NUE_API nue_result NUE_CALL nue_upscale_dispatch(nue_upscale up, const nue_upsca
     lock_.unlock();
     return ops->dispatch(impl, in);
 }
+
+}  // extern "C"
+
+// ---- menu helper: stable keys, settings in the config store, creation with fallback -----------------------------------------------------------------------
+
+namespace {
+struct KeyName { nue_upscaler id; const char* key; };
+const KeyName kUpscalerKeys[] = {
+    {NUE_UPSCALER_AUTO, "auto"}, {NUE_UPSCALER_NONE, "none"}, {NUE_UPSCALER_BILINEAR, "bilinear"}, {NUE_UPSCALER_BICUBIC, "bicubic"}, {NUE_UPSCALER_LANCZOS, "lanczos"},
+    {NUE_UPSCALER_CAS, "cas"}, {NUE_UPSCALER_FSR1, "fsr1"}, {NUE_UPSCALER_NIS, "nis"}, {NUE_UPSCALER_FSR2, "fsr2"}, {NUE_UPSCALER_FSR3, "fsr3"}, {NUE_UPSCALER_FSR4, "fsr4"},
+    {NUE_UPSCALER_XESS, "xess"}, {NUE_UPSCALER_DLSS, "dlss"}};
+const char* const kQualityNames[] = {"native_aa", "ultra_quality", "quality", "balanced", "performance", "ultra_performance", "custom"};
+const char* const kFramegenNames[] = {"off", "x2", "x3", "x4"};
+
+const char* const kKeyUpscaler = "gfx.upscale.upscaler";
+const char* const kKeyQuality = "gfx.upscale.quality";
+const char* const kKeyCustom = "gfx.upscale.custom_scale";
+const char* const kKeySharp = "gfx.upscale.sharpness";
+const char* const kKeyFramegen = "gfx.upscale.framegen";
+
+std::string config_string(const char* key) {
+    char buf[64];
+    size_t n = 0;
+    if (NUE_FAILED(nue_config_get_string(key, "", buf, sizeof(buf), &n))) return {};
+    return buf;
+}
+}  // namespace
+
+extern "C" {
+
+NUE_API const char* NUE_CALL nue_upscaler_key(nue_upscaler u) {
+    for (const KeyName& k : kUpscalerKeys) if (k.id == u) return k.key;
+    return "unknown";   // plugin ids have no stable key: they are not persisted by name
+}
+NUE_API const char* NUE_CALL nue_upscale_quality_name(nue_upscale_quality q) { return q <= NUE_UPSCALE_CUSTOM ? kQualityNames[q] : "unknown"; }
+NUE_API const char* NUE_CALL nue_framegen_name(nue_framegen_mode m) { return m <= NUE_FRAMEGEN_X4 ? kFramegenNames[m] : "unknown"; }
+
+NUE_API nue_upscaler NUE_CALL nue_upscaler_from_key(const char* key) {
+    if (!key) return NUE_UPSCALER_AUTO;
+    for (const KeyName& k : kUpscalerKeys) if (std::strcmp(k.key, key) == 0) return k.id;
+    return NUE_UPSCALER_AUTO;
+}
+NUE_API nue_upscale_quality NUE_CALL nue_upscale_quality_from_name(const char* name) {
+    if (!name) return NUE_UPSCALE_QUALITY;
+    for (uint32_t i = 0; i <= NUE_UPSCALE_CUSTOM; ++i) if (std::strcmp(kQualityNames[i], name) == 0) return nue_upscale_quality(i);
+    return NUE_UPSCALE_QUALITY;
+}
+NUE_API nue_framegen_mode NUE_CALL nue_framegen_from_name(const char* name) {
+    if (!name) return NUE_FRAMEGEN_OFF;
+    for (uint32_t i = 0; i <= NUE_FRAMEGEN_X4; ++i) if (std::strcmp(kFramegenNames[i], name) == 0) return nue_framegen_mode(i);
+    return NUE_FRAMEGEN_OFF;
+}
+
+NUE_API nue_result NUE_CALL nue_upscale_settings_load(nue_upscale_settings* out) {
+    if (!out || out->struct_size < offsetof(nue_upscale_settings, reserved)) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_upscale_settings_load: null or short struct");
+    const uint32_t keep = out->struct_size;
+    nue_upscale_settings s;
+    std::memset(&s, 0, sizeof(s));
+    s.struct_size = sizeof(s);
+    s.upscaler = nue_upscaler_from_key(config_string(kKeyUpscaler).c_str());
+    s.quality = nue_upscale_quality_from_name(config_string(kKeyQuality).c_str());
+    s.custom_scale = float(nue_config_get_double(kKeyCustom, 1.5));
+    s.sharpness = float(std::min(1.0, std::max(0.0, nue_config_get_double(kKeySharp, 0.5))));
+    s.framegen = nue_framegen_from_name(config_string(kKeyFramegen).c_str());
+    std::memcpy(out, &s, keep < sizeof(s) ? keep : sizeof(s));
+    out->struct_size = keep;
+    return NUE_OK;
+}
+
+NUE_API nue_result NUE_CALL nue_upscale_settings_save(const nue_upscale_settings* s) {
+    if (!s || s->struct_size < offsetof(nue_upscale_settings, reserved)) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_upscale_settings_save: null or short struct");
+    if (s->quality > NUE_UPSCALE_CUSTOM || s->framegen > NUE_FRAMEGEN_X4) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_upscale_settings_save: unknown quality or frame generation mode");
+    if (s->upscaler >= NUE_UPSCALER_PLUGIN_BASE) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_upscale_settings_save: plugin providers have no stable key");
+    nue_result r = nue_config_set_string(kKeyUpscaler, nue_upscaler_key(s->upscaler));
+    if (NUE_FAILED(r)) return r;
+    r = nue_config_set_string(kKeyQuality, nue_upscale_quality_name(s->quality));
+    if (NUE_FAILED(r)) return r;
+    r = nue_config_set_double(kKeyCustom, double(s->custom_scale));
+    if (NUE_FAILED(r)) return r;
+    r = nue_config_set_double(kKeySharp, double(std::min(1.0f, std::max(0.0f, s->sharpness))));
+    if (NUE_FAILED(r)) return r;
+    return nue_config_set_string(kKeyFramegen, nue_framegen_name(s->framegen));
+}
+
+NUE_API nue_result NUE_CALL nue_upscale_create_from_settings(nue_gfx gfx, const nue_upscale_settings* s, int32_t w, int32_t h, uint32_t provides, uint32_t flags, nue_upscale* out) {
+    if (!s || s->struct_size < offsetof(nue_upscale_settings, reserved)) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_upscale_create_from_settings: null or short settings");
+    nue_upscale_desc d;
+    NUE_STRUCT_INIT(&d);
+    d.upscaler = s->upscaler;
+    d.quality = s->quality;
+    d.custom_scale = s->custom_scale;
+    d.output_width = w; d.output_height = h;
+    d.flags = flags;
+    d.provides = provides;
+    d.sharpness = s->sharpness;
+    d.framegen = s->framegen;
+    nue_result r = nue_upscale_create(gfx, &d, out);
+    if (r == NUE_ERR_UNSUPPORTED || (r == NUE_ERR_INVALID_ARGUMENT && d.upscaler != NUE_UPSCALER_AUTO && w > 0 && h > 0 && gfx)) {
+        // the saved provider is not usable on this device (or the game cannot feed it): same rule as AUTO
+        d.upscaler = NUE_UPSCALER_AUTO;
+        r = nue_upscale_create(gfx, &d, out);
+    }
+    return r;
+}
+
+}  // extern "C"
+
+extern "C" {
 
 NUE_API nue_result NUE_CALL nue_upscale_get_stats(nue_upscale up, nue_upscale_stats* out) {
     if (!out) return NUE_ERR_INVALID_ARGUMENT;

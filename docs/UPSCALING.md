@@ -1,8 +1,9 @@
-# Upscaling and frame generation (`include/nue/upscale.h`, API 0.1.6)
+# Upscaling and frame generation (`include/nue/upscale.h`, API 0.1.8)
 
-Status: **the API and the provider registry exist and are tested with a fake provider; no real upscaler is implemented yet.** `nue_upscale_list` reports what is
-registered and what is available on this machine; today that is only `NONE` (plain scale). The real providers are written by the gfx session (built-in shaders) and
-by optional plugin modules (vendor SDKs). This page says what is possible, what each kind needs and what is not decided. Nothing here was run on a GPU.
+Status: **the API, the provider registry and the menu helper are in the core and tested with fake providers on a NOOP gfx.** The providers live in `src/upscale` (the upscale
+session, branch `upscale`: the spatial ones BILINEAR, BICUBIC, LANCZOS, CAS, FSR1 and NIS on bgfx, and honest per-device probes for FSR2, FSR3, XeSS and DLSS); that session reports
+what it ran, the core has not run any of them on a GPU. `nue_upscale_list` reports what is registered and what is available on this machine. This page says what is possible,
+what each kind needs and what is not decided.
 
 ## 1. What the API gives an application
 
@@ -15,6 +16,11 @@ by optional plugin modules (vendor SDKs). This page says what is possible, what 
 * **Frame generation** as a mode of the same handle (`OFF`, `X2`, `X3`, `X4`), reported by `nue_upscale_get_info` (`max_framegen`) and `nue_upscale_get_stats`.
 * **Quality modes** shared by every provider: native AA (1.0x), ultra quality (1.3x), quality (1.5x), balanced (1.7x), performance (2.0x), ultra performance (3.0x), custom.
   These are the factors of the FSR 2/3, DLSS and XeSS tables; a provider may refine one (documented in its info).
+
+* A **menu helper** (0.1.8) so every game builds the same switch: `nue_upscale_settings` + `nue_upscale_settings_load/save` (config keys `gfx.upscale.upscaler`, `.quality`,
+  `.custom_scale`, `.sharpness`, `.framegen`; stable key strings from `nue_upscaler_key`, `nue_upscale_quality_name`, `nue_framegen_name`) and `nue_upscale_create_from_settings`,
+  which falls back like AUTO when the saved provider is not available on this device and lowers frame generation to what the chosen provider offers. The game's menu lists
+  `nue_upscale_list` (never a fixed list), saves the choice and recreates it at the next start; `nue_upscale_get_info` says what was really chosen. The menu itself is the game's.
 
 The provider list (names are the public ones; the version string says which release is linked):
 

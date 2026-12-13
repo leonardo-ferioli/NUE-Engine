@@ -69,8 +69,9 @@ nue_upscale_inputs inputs_all() {
 
 }  // namespace
 
-// Must run before any Scene: a Scene resets the registry to NONE only. Checks what src/upscale registers inside libnue.
-TEST_CASE(the_upscale_module_lists_its_planned_providers_as_unavailable) {
+// Must run before any Scene: a Scene resets the registry to NONE only. Checks what src/upscale registers inside libnue: on a NOOP gfx (no renderer) the providers of the
+// module are listed but unavailable, and AUTO ends on NONE.
+TEST_CASE(the_upscale_module_registers_its_providers_and_none_runs_on_a_noop_gfx) {
     Engine e;
     nue_gfx_desc gd;
     NUE_STRUCT_INIT(&gd);
@@ -323,8 +324,96 @@ TEST_CASE(handles_die_with_their_gfx_context) {
     CHECK_EQ(g_destroyed, 2);
 }
 
+TEST_CASE(menu_keys_round_trip) {
+    const nue_upscaler all[] = {NUE_UPSCALER_AUTO, NUE_UPSCALER_NONE, NUE_UPSCALER_BILINEAR, NUE_UPSCALER_BICUBIC, NUE_UPSCALER_LANCZOS, NUE_UPSCALER_CAS, NUE_UPSCALER_FSR1,
+                                NUE_UPSCALER_NIS, NUE_UPSCALER_FSR2, NUE_UPSCALER_FSR3, NUE_UPSCALER_FSR4, NUE_UPSCALER_XESS, NUE_UPSCALER_DLSS};
+    for (nue_upscaler u : all) CHECK_EQ(nue_upscaler_from_key(nue_upscaler_key(u)), u);
+    CHECK_STR(nue_upscaler_key(NUE_UPSCALER_FSR1), "fsr1");
+    CHECK_STR(nue_upscaler_key(NUE_UPSCALER_DLSS), "dlss");
+    CHECK_EQ(nue_upscaler_from_key("nonsense"), NUE_UPSCALER_AUTO);
+    CHECK_EQ(nue_upscaler_from_key(nullptr), NUE_UPSCALER_AUTO);
+    for (uint32_t q = 0; q <= NUE_UPSCALE_CUSTOM; ++q) CHECK_EQ(nue_upscale_quality_from_name(nue_upscale_quality_name(nue_upscale_quality(q))), nue_upscale_quality(q));
+    CHECK_EQ(nue_upscale_quality_from_name("nonsense"), NUE_UPSCALE_QUALITY);
+    for (uint32_t m = 0; m <= NUE_FRAMEGEN_X4; ++m) CHECK_EQ(nue_framegen_from_name(nue_framegen_name(nue_framegen_mode(m))), nue_framegen_mode(m));
+    CHECK_STR(nue_framegen_name(NUE_FRAMEGEN_X2), "x2");
+    CHECK_EQ(nue_framegen_from_name("nonsense"), NUE_FRAMEGEN_OFF);
+}
+
+TEST_CASE(settings_default_save_and_load) {
+    Scene s;
+    nue_upscale_settings st;
+    NUE_STRUCT_INIT(&st);
+    CHECK_EQ(nue_upscale_settings_load(&st), NUE_OK);   // nothing saved yet
+    CHECK_EQ(st.upscaler, NUE_UPSCALER_AUTO);
+    CHECK_EQ(st.quality, NUE_UPSCALE_QUALITY);
+    CHECK_NEAR(st.custom_scale, 1.5, 1e-6);
+    CHECK_NEAR(st.sharpness, 0.5, 1e-6);
+    CHECK_EQ(st.framegen, NUE_FRAMEGEN_OFF);
+
+    st.upscaler = NUE_UPSCALER_FSR1; st.quality = NUE_UPSCALE_CUSTOM; st.custom_scale = 2.25f; st.sharpness = 0.8f; st.framegen = NUE_FRAMEGEN_X2;
+    CHECK_EQ(nue_upscale_settings_save(&st), NUE_OK);
+    char key[32] = {0};
+    size_t key_size = 0;
+    nue_config_get_string("gfx.upscale.upscaler", "", key, sizeof(key), &key_size);
+    CHECK_STR(key, "fsr1");
+    nue_upscale_settings back;
+    NUE_STRUCT_INIT(&back);
+    CHECK_EQ(nue_upscale_settings_load(&back), NUE_OK);
+    CHECK_EQ(back.upscaler, NUE_UPSCALER_FSR1);
+    CHECK_EQ(back.quality, NUE_UPSCALE_CUSTOM);
+    CHECK_NEAR(back.custom_scale, 2.25, 1e-6);
+    CHECK_NEAR(back.sharpness, 0.8, 1e-6);
+    CHECK_EQ(back.framegen, NUE_FRAMEGEN_X2);
+
+    st.quality = nue_upscale_quality(NUE_UPSCALE_CUSTOM + 3);
+    CHECK_EQ(nue_upscale_settings_save(&st), NUE_ERR_INVALID_ARGUMENT);
+    st.quality = NUE_UPSCALE_QUALITY;
+    st.upscaler = nue_upscaler(NUE_UPSCALER_PLUGIN_BASE + 1);
+    CHECK_EQ(nue_upscale_settings_save(&st), NUE_ERR_INVALID_ARGUMENT);
+    nue_config_remove("gfx.upscale.upscaler"); nue_config_remove("gfx.upscale.quality"); nue_config_remove("gfx.upscale.custom_scale");
+    nue_config_remove("gfx.upscale.sharpness"); nue_config_remove("gfx.upscale.framegen");
+}
+
+TEST_CASE(create_from_settings_falls_back_to_what_this_device_has) {
+    Scene s;
+    nue_internal_register_upscaler(&kSpatial);   // this "device" has FSR1 only
+    nue_upscale_settings st;
+    NUE_STRUCT_INIT(&st);
+    st.upscaler = NUE_UPSCALER_DLSS;   // saved on another machine
+    st.quality = NUE_UPSCALE_BALANCED;
+    st.framegen = NUE_FRAMEGEN_X2;
+    nue_upscale up = nullptr;
+    CHECK_EQ(nue_upscale_create_from_settings(s.gfx, &st, 1920, 1080, 0, 0, &up), NUE_OK);
+    nue_upscaler_info info;
+    NUE_STRUCT_INIT(&info);
+    nue_upscale_get_info(up, &info);
+    CHECK_EQ(info.id, NUE_UPSCALER_FSR1);          // the fallback is reported
+    int32_t w, h;
+    nue_upscale_get_render_size(up, &w, &h);
+    CHECK_EQ(w, 1129); CHECK_EQ(h, 635);          // 1920 / 1.7, 1080 / 1.7
+    nue_upscale_destroy(up);
+
+    nue_upscale_settings fsr1;
+    NUE_STRUCT_INIT(&fsr1);
+    fsr1.upscaler = NUE_UPSCALER_FSR1;
+    CHECK_EQ(nue_upscale_create_from_settings(s.gfx, &fsr1, 1920, 1080, 0, 0, &up), NUE_OK);   // available: kept
+    nue_upscale_get_info(up, &info);
+    CHECK_EQ(info.id, NUE_UPSCALER_FSR1);
+    nue_upscale_destroy(up);
+
+    nue_internal_reset_upscalers();   // nothing but NONE: still creates, frame generation lowered to what NONE has
+    CHECK_EQ(nue_upscale_create_from_settings(s.gfx, &st, 1920, 1080, 0, 0, &up), NUE_OK);
+    nue_upscale_get_info(up, &info);
+    CHECK_EQ(info.id, NUE_UPSCALER_NONE);
+    CHECK_EQ(nue_upscale_set_framegen(up, NUE_FRAMEGEN_OFF), NUE_OK_NOOP);   // it was already lowered to OFF
+    nue_upscale_destroy(up);
+}
+
 TEST_MAIN_BEGIN
-    RUN(the_upscale_module_lists_its_planned_providers_as_unavailable);
+    RUN(the_upscale_module_registers_its_providers_and_none_runs_on_a_noop_gfx);
+    RUN(menu_keys_round_trip);
+    RUN(settings_default_save_and_load);
+    RUN(create_from_settings_falls_back_to_what_this_device_has);
     RUN(list_starts_with_none_and_reports_why_a_provider_is_unavailable);
     RUN(quality_modes_give_the_render_size);
     RUN(create_checks_availability_inputs_and_frame_generation);
