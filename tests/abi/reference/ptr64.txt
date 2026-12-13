@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr64'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
-version core 4104
+version core 4105
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
@@ -663,6 +663,7 @@ core enum NUE_GFX_NOTIFY_RESIZED 1
 core enum NUE_GFX_NOTIFY_RESUMED 4
 core enum NUE_GFX_NOTIFY_SUSPENDED 3
 core enum NUE_GFX_NOTIFY_VSYNC_CHANGED 2
+core enum NUE_GFX_OFFSCREEN 256
 core enum NUE_GFX_PREPARE_ONLY 16
 core enum NUE_GFX_SINGLE_THREADED 32
 core enum NUE_GFX_SRGB_BACKBUFFER 8
@@ -1419,6 +1420,23 @@ core field nue_gfx_native.reserved off=100 size=20
 core field nue_gfx_native.single_threaded off=73 size=1
 core field nue_gfx_native.struct_size off=0 size=4
 core field nue_gfx_native.window off=8 size=32
+core field nue_gfx_native_pass.command_list off=16 size=8
+core field nue_gfx_native_pass.device off=8 size=8
+core field nue_gfx_native_pass.frame_index off=48 size=4
+core field nue_gfx_native_pass.queue off=24 size=8
+core field nue_gfx_native_pass.renderer off=4 size=4
+core field nue_gfx_native_pass.reserved off=52 size=20
+core field nue_gfx_native_pass.struct_size off=0 size=4
+core field nue_gfx_native_pass.vk_instance off=32 size=8
+core field nue_gfx_native_pass.vk_physical_device off=40 size=8
+core field nue_gfx_native_texture.height off=28 size=4
+core field nue_gfx_native_texture.native_format off=16 size=4
+core field nue_gfx_native_texture.renderer off=4 size=4
+core field nue_gfx_native_texture.reserved off=32 size=16
+core field nue_gfx_native_texture.resource off=8 size=8
+core field nue_gfx_native_texture.state off=20 size=4
+core field nue_gfx_native_texture.struct_size off=0 size=4
+core field nue_gfx_native_texture.width off=24 size=4
 core field nue_gpu_caps.compute off=171 size=1
 core field nue_gpu_caps.dedicated_memory_bytes off=176 size=8
 core field nue_gpu_caps.format off=12 size=128
@@ -1931,12 +1949,15 @@ core function nue_get_version
 core function nue_get_version_string
 core function nue_gfx_add_evictor
 core function nue_gfx_add_listener
+core function nue_gfx_add_pre_device_hook
+core function nue_gfx_add_vulkan_extension
 core function nue_gfx_apply_pending
 core function nue_gfx_create
 core function nue_gfx_destroy
 core function nue_gfx_get_caps
 core function nue_gfx_get_gpu_caps
 core function nue_gfx_get_native
+core function nue_gfx_get_native_texture
 core function nue_gfx_get_renderer
 core function nue_gfx_get_shader_cache_dir
 core function nue_gfx_get_state
@@ -1949,11 +1970,13 @@ core function nue_gfx_notify_initialized
 core function nue_gfx_present
 core function nue_gfx_remove_evictor
 core function nue_gfx_remove_listener
+core function nue_gfx_remove_pre_device_hook
 core function nue_gfx_report_device_lost
 core function nue_gfx_request_capture
 core function nue_gfx_reset_device
 core function nue_gfx_resize
 core function nue_gfx_resume
+core function nue_gfx_schedule_native_pass
 core function nue_gfx_set_auto_events
 core function nue_gfx_set_vsync
 core function nue_gfx_suspend
@@ -2279,6 +2302,8 @@ core struct nue_gamepad_state size=32 align=8
 core struct nue_gfx_caps size=236 align=4
 core struct nue_gfx_desc size=136 align=8
 core struct nue_gfx_native size=120 align=8
+core struct nue_gfx_native_pass size=72 align=8
+core struct nue_gfx_native_texture size=48 align=8
 core struct nue_gpu_caps size=216 align=8
 core struct nue_gpu_info size=160 align=8
 core struct nue_guid size=16 align=1
