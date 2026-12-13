@@ -170,6 +170,17 @@ void push_memory_pressure(int android_pressure) {
     nue_internal_push_event(&e);
 }
 
+// Physical keyboard attached / removed. The payload is the key payload: device_id = Android InputDevice id tagged with
+// 0x40000000 so it cannot collide with SDL ids (informative only, the API exposes a count, not ids).
+void push_keyboard_event(bool added, int32_t android_device_id) {
+    nue_event e;
+    std::memset(&e, 0, sizeof e);
+    e.type = added ? NUE_EVENT_KEYBOARD_ADDED : NUE_EVENT_KEYBOARD_REMOVED;
+    e.window_id = 0;
+    e.payload.key.device_id = keyboard_nue_id(android_device_id);
+    nue_internal_push_event(&e);
+}
+
 void push(uint32_t type) {
     nue_event e;
     std::memset(&e, 0, sizeof e);
@@ -292,8 +303,9 @@ void p_pump(void) {
             break;
         case NUE_ANDROID_EVENT_AUDIO_ROUTE: push(NUE_EVENT_AUDIO_ROUTE_CHANGED); break;
         case NUE_ANDROID_EVENT_KEYBOARD:
-            // TODO(core API 0.1.5): push NUE_EVENT_KEYBOARD_ADDED / REMOVED with id keyboard_nue_id(ev.i[0]) and answer
-            // nue_keyboard_get_count through the platform hook, as soon as nue-core publishes the contract.
+            // The registry was updated before this event was queued, so nue_keyboard_get_count() is already right inside
+            // a handler. Keyboards present at start arrive as one ADDED each (NueInput enumerates them in onCreate).
+            push_keyboard_event(ev.i[1] != 0, ev.i[0]);
             break;
         case NUE_ANDROID_EVENT_THERMAL: push(NUE_EVENT_THERMAL_CHANGED); break;
         case NUE_ANDROID_EVENT_BATTERY_SAVER: push(NUE_EVENT_LOW_POWER_MODE_CHANGED); break;
