@@ -8,7 +8,8 @@ The API, the registry, quality factors, render size, jitter and input validation
 | file | providers | status |
 |---|---|---|
 | `spatial.cpp` | `BILINEAR`, `BICUBIC` (Catmull-Rom), `LANCZOS` (a = 3), `CAS` (FidelityFX CAS), `FSR1` (FidelityFX EASU + RCAS), `NIS` (NVIDIA Image Scaling 1.0.3) | real: bgfx views + precompiled shaders; available on any live renderer (D3D11/12, Vulkan, Metal, OpenGL, GLES); not available on NOOP or in a build without `NUE_WITH_GFX` |
-| `fsr_temporal.cpp` | `FSR2`, `FSR3` | registered, never available yet: the probe reports the renderer in use and compute support, and why it cannot run (see below) |
+| `fsr2/fsr2.cpp`, `fsr2/ffx/`, `fsr2/shaders/` | `FSR2` (AMD FidelityFX FSR 2.2.1) | real: AMD's shaders unchanged on bgfx compute, available on live D3D11/12, Vulkan, Metal renderers with compute; verified offscreen on D3D11/12/Vulkan |
+| `fsr_temporal.cpp` | `FSR3` | registered, never available yet: the probe reports the renderer in use, and why it cannot run (see below) |
 | `vendor_runtime.cpp` | `XESS`, `DLSS` | registered, never available yet: the probe reports the renderer, the GPU vendor and whether the vendor runtime is next to the game (see below) |
 | `probe_util.h` | per-device facts for probes | renderer in use, PCI vendor, compute, "runtime next to the executable" (never loads it) |
 | `reference.h` | CPU reference of the six spatial filters | the exact math of the shaders; used by `tests/upscale/test_providers.cpp` (CPU) and `tests/upscale/gpu/test_providers.cpp` (GPU vs CPU) |
@@ -98,16 +99,24 @@ the temporal ones need depth, motion vectors and jitter that this hook does not 
 (at most 95 characters, never cut; the tests check it), `caps`, `max_framegen` and `version`. A menu shows the available ones as choices and the others greyed
 with their reason, plus the quality modes and, when `max_framegen` allows it, frame generation. Nothing in the game hard-codes the list.
 
-## FSR 2 and FSR 3: what exists and what blocks them
+## FSR 2 (real) and FSR 3 (blocked)
 
-* **FSR 2** (2.2, AMD, MIT-form licence: source and shaders may be ported with the notice). AMD documents a custom backend interface (`FfxFsr2Interface`: resources,
-  pipelines, compute jobs). Plan: implement it on **bgfx compute** inside this module, so FSR 2 needs no native hook and can reach D3D11/12, Vulkan (desktop and
-  Android) and Metal (iOS). Not started. To check per renderer: compute, and typed UAV loads of RGBA16 (AMD's requirement).
+* **FSR 2** (2.2.1, AMD, MIT-form licence, `fsr2/ffx/LICENSE.txt`). AMD's shader headers are copied unchanged into `fsr2/ffx/`; `fsr2/ffx_fsr2_callbacks_bgfx.h`
+  replaces AMD's `ffx_fsr2_callbacks_hlsl.h` (SRVs as bgfx samplers, UAVs as bgfx images, constants as bgfx uniforms), `fsr2/shaders/cs_fsr2_*.sc` are AMD's seven
+  passes as bgfx compute shaders, `fsr2/fsr2.cpp` is the host side of AMD's `fsr2Dispatch` (resources, ping-pong, clears, constants, dispatch sizes). bgfx's shaderc
+  takes HLSL for DXBC/DXIL and, through glslang's HLSL front end, for SPIR-V and Metal, so AMD's code needs no translation. Views 240..245 (passes) and 246 (copy
+  of FSR 2's RGBA16F output into the caller's target at `output_x` / `output_y`).
+  * Inputs: colour, depth (standard: 0 = near; `NUE_UPSCALE_INVERTED_DEPTH` is refused for now), motion vectors at the render size in pixels (current minus
+    previous position), the jitter of `nue_upscale_get_jitter` (the colour at pixel i shows the scene at i + 0.5 - jitter, i.e. the projection is moved by
+    +jitter), exposure (texture, `exposure_value` or `NUE_UPSCALE_AUTO_EXPOSURE`), reactive mask (optional), near/far/fov for the depth model. LDR only
+    (`NUE_UPSCALE_HDR` refused for now); `sharpness` > 0 runs RCAS. Render size at least 64 pixels on its longest side.
+  * Verified (`tests/upscale/gpu/test_fsr2.cpp`, offscreen, AMD Radeon, Direct3D 11 / 12 / Vulkan identical): a scene with detail finer than the render
+    resolution, 128x96 -> 256x192, mean error against the scene at output resolution: bilinear of one frame 0.106, FSR 2 after 1 frame 0.049, after 48 frames
+    0.043 (0.030 with RCAS), panning 0.5 px/frame with exact motion vectors 0.064; the same run with the jitter's sign flipped gives 0.17 (the convention is the
+    right one). Not run: Metal (compiled only), other GPU vendors, a real game (the D3D9 layer gives no motion vectors for moving objects: they would ghost).
 * **FSR 3** (AMD FidelityFX SDK: upscaler 3.1.x, frame generation): the SDK licence allows redistribution in **binary form only** and forbids reverse
-  engineering, so nothing of it can be ported here. FSR 3 would load the SDK runtime at run time, D3D12 / Vulkan only, through the gfx native hook (below);
+  engineering, so nothing of it can be ported here. FSR 3 would load the SDK runtime at run time, D3D12 / Vulkan only, through the gfx native hook (API 0.1.9);
   frame generation also replaces the swap chain (proxy `IDXGISwapChain4` / replaced `VkSwapchainKHR`), gfx-side work. Not on iOS (no Metal backend).
-* Both need depth, motion vectors and a jittered projection from the game every frame. The legacy D3D9 layer can derive camera motion from depth and matrices,
-  not the motion of moving objects: cars and traffic would ghost.
 
 ## XeSS and DLSS: what exists and what blocks them (FSR 3 shares points 1 and 4)
 
