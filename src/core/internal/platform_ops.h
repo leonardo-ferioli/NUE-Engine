@@ -133,6 +133,13 @@ typedef struct nue_platform_ops {
     nue_result (*window_request_refresh)(const nue_native_window* window, float refresh_hz, float frame_limit_fps);
     /* On-screen keyboard (Steam Deck/gamescope, TV UIs). */
     nue_result (*screen_keyboard)(const nue_native_window* window, nue_bool show);
+
+    /* ---- appended in 0.1.5 ------------------------------------------------------------------------------------------------------------------ */
+    /* Hardware keyboards the platform knows about and the backend does not (Android: SDL3 registers none; InputDevice SOURCE_KEYBOARD, KEYBOARD_TYPE_ALPHABETIC, not virtual).
+     * nue_keyboard_get_count() = the backend's count + this one, so never report a keyboard SDL also reports. Never count an on-screen keyboard. May be called from any
+     * thread. The layer announces changes itself with nue_internal_push_event: NUE_EVENT_KEYBOARD_ADDED / REMOVED, window_id 0, payload.key.device_id = its id (one ADDED per
+     * keyboard present when its registry starts), updating what this function returns BEFORE it pushes the event. */
+    uint32_t (*keyboard_count)(void);
 } nue_platform_ops;
 
 /* Implemented by the platform sessions (one of these exists per OS): */
