@@ -120,9 +120,43 @@ Flag `NUE_GFX_CAPTURE`, then `nue_gfx_request_capture(fn, ud)` (one shot): `fn` 
 | `nue_sample_hello_gfx` | `samples/hello_gfx` | clear + coloured triangle + textured quad with bgfx's pre-compiled shaders (every renderer, no shader compiler); `--noop --frames N` runs headless |
 | `nue_gfx_smoke` (ctest) | the sample with `--noop --frames 30` on the null backend through bgfx's Noop renderer | CI (when `NUE_WITH_GFX=ON`) |
 | `nue_gfx_test_lifecycle` (ctest) | `tests/gfx/test_lifecycle.cpp`: names, config overrides, adopted windows and handle mapping, state machine, listeners, cache dir, budget with eviction, NOOP presents | CI, with and without the module |
+| `nue_gfx_gpu_offscreen` (ctest) | `tests/gfx/gpu/test_offscreen.cpp`: the real renderers **without a window** (`NUE_GFX_OFFSCREEN`): Direct3D 11, Direct3D 12, Vulkan (a renderer that cannot start is skipped with a message): clear into a texture, blit, `bgfx::read` back, native passes (order, device / queue / command list, native texture and its state), resize, argument rules | CI and by hand (needs the module; skips where there is no GPU) |
 | `nue_gfx_local_renderers_hidden` (ctest label `gpu`) | `tests/gfx/local`: real renderers (D3D11 required; Vulkan, D3D12, OpenGL if present) on **hidden** windows (never shown, never fullscreen): caps, clear + draw + pixel read-back, resize, suspend/resume, device reset, budget | only with `-DNUE_GFX_LOCAL_TESTS=ON`, by hand on a machine with a GPU |
 
-## 10. Status (honest)
+## 10. Offscreen contexts, native access, reserved views (API 0.1.9)
+
+**`NUE_GFX_OFFSCREEN`**: a real renderer (Direct3D 11/12, Vulkan; Metal and OpenGL are initialised the same way but OpenGL on Windows makes a window of its own, so it is not tried by the
+tests) with no window and no swap chain: `bgfx::init` gets no native window handle, `width`/`height` come from the descriptor, `nue_gfx_present` submits the frame, `nue_gfx_resize` changes the
+size bgfx reports. For GPU tests and tools that draw into textures (`bgfx::readTexture` of a `BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK` texture); nothing is ever shown and there is no sound.
+
+**The bgfx patch.** bgfx has no public API to record into the OS command list, to learn the native object behind a texture or to ask Vulkan for extensions. `cmake/NueBgfxPatch.cmake` applies a
+small patch to the bgfx checkout at configure time (bgfx is a submodule of bgfx.cmake that is not forked): three new files from `third_party/patches/bgfx` (`include/bgfx/nue_native.h`,
+`src/nue_native_p.h`, `src/nue_native.cpp`) and single-line anchored insertions marked `NUE-PATCH:<id>` in `bgfx_p.h`, `bgfx.cpp`, `renderer_d3d11.cpp`, `renderer_d3d12.cpp` and
+`renderer_vk.cpp` (every anchor must occur exactly once, so a bgfx update that moves one stops the configure instead of silently dropping the feature; running it twice changes nothing). The
+submodule shows as modified in `git status`: expected. What it adds:
+
+| Piece | Behaviour |
+|---|---|
+| `nue_gfx_schedule_native_pass(gfx, after_view, fn, ud)` | one shot for the next `nue_gfx_present`: bgfx's render thread calls `fn` after the commands of `after_view` (in the frame's view order, `setViewOrder` included) and before the first command of a later view; at the end of the frame when no later view has commands. At most 8 per frame, run in view order |
+| Direct3D 11 | `command_list` = the immediate `ID3D11DeviceContext*`; afterwards bgfx re-binds render target, viewport, topology, shaders, blend/depth and compute state, so the pass need not restore them |
+| Direct3D 12 | `command_list` = the open `ID3D12GraphicsCommandList*`, `queue` = the `ID3D12CommandQueue*`; bgfx has flushed its batch and kicked the list before the pass and sets its root signature, descriptor heaps and pipeline state again before its next draw |
+| Vulkan | `command_list` = the primary `VkCommandBuffer` with **no render pass open** (bgfx ends it when a pass is due and begins again when it needs one), `queue`, `vk_instance`, `vk_physical_device`, and the queue **family index in `nue_gfx_native_pass.reserved[0]`** |
+| `nue_gfx_get_native_texture(gfx, id, &t)` | `resource` (`ID3D11Resource*` / `ID3D12Resource*` / `VkImage`), `native_format`, size, and **`state`** (`D3D12_RESOURCE_STATES` / `VkImageLayout` bgfx tracks) which is only given inside a native pass (0 outside: reading it from the API thread would race the render thread). It fails with `NUE_ERR_BAD_STATE` until bgfx has processed the frame that created the texture. A texture created with `BGFX_TEXTURE_COMPUTE_WRITE` has the UAV flag (D3D12 `ALLOW_UNORDERED_ACCESS`) / `STORAGE` usage (Vulkan); the pass must leave every resource in the state it found |
+| `nue_gfx_add_vulkan_extension(name, device_level)` | read by `nue_gfx_create` for Vulkan contexts and added after bgfx's own list; unsupported names are skipped and traced, never fatal. Feature structs (timeline semaphores, buffer device address...) a vendor SDK needs in the `VkDeviceCreateInfo` chain are **not** handled: a provider that needs them reports itself unavailable |
+| `nue_gfx_add_pre_device_hook` | run by the core right before the device or instance exists (nothing to do in the bgfx half) |
+
+Not done: Metal (the entry points answer `NUE_ERR_UNSUPPORTED` on it), OpenGL, frame generation that replaces the swap chain (FSR 3 FG), a hook before the Vulkan device is created for
+features, the callback from the render thread when `NUE_GFX_SINGLE_THREADED` is set differs only in the thread (the callback then runs inside `nue_gfx_present`).
+
+**Views reserved by the engine.** bgfx has 256 views and the draw order is the view id order. Applications and the Direct3D 9 layer (`next_view_++`) use ids **below 240**. Reserved:
+
+| Views | Owner |
+|---|---|
+| 240..247 | `nue upscale compute`: compute passes of the upscaling module (FSR 2 on bgfx compute, about 8 passes, one view each) |
+| 248, 249 | `nue upscale`: the spatial upscalers (FSR 1 uses both); the vendor native passes are scheduled after 249 |
+| 250..255 | free: a user interface at native resolution drawn after the upscale needs an id above the upscaler's |
+
+## 11. Status (honest)
 
 | Piece | State |
 |---|---|
@@ -135,3 +169,5 @@ Flag `NUE_GFX_CAPTURE`, then `nue_gfx_request_capture(fn, ud)` (one shot): `fn` 
 | Device lost on real hardware | the path is covered by `report_device_lost` + `reset_device` in tests; a real TDR was not provoked |
 | eviction hook ordering with the texture module's own budget hook | open point (first registrant owns the engine hook) |
 | Fatal errors other than device lost keep running | by design, documented |
+| `NUE_GFX_OFFSCREEN` (Direct3D 11, 12, Vulkan) | implemented and **run** without any window on the dev machine (AMD Radeon Graphics): context, read-back of a cleared texture, resize bookkeeping, 81 checks (`nue_gfx_gpu_offscreen`); OpenGL and Metal not tried |
+| Native passes, native textures, extra Vulkan extensions (bgfx patch) | implemented and **run** on Direct3D 11, Direct3D 12 and Vulkan (x64, offscreen): passes arrive in view order (also for views without commands and at the end of the frame), one shot, with device / command list / queue (Vulkan: also instance and physical device), the native texture and its real state inside the pass (D3D12 `0x4` render target, Vulkan `0x2` colour attachment). **Not run**: an actual vendor SDK recording into the list (none is in the repo), the extra Vulkan extensions with a real name (the list is empty in the test), Metal (not implemented), 32-bit (not compiled), Linux, Android and iOS (CI compiles Android and iOS only) |

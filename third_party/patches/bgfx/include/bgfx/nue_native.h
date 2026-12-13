@@ -1,0 +1,69 @@
+/*
+ * NUE patch for bgfx (third_party/patches/bgfx, applied by cmake/NueBgfxPatch.cmake): native access for modules that must record work with the OS graphics API
+ * (vendor upscalers and frame generators: FSR 3, XeSS, DLSS). Not part of upstream bgfx. Documented in docs/GFX.md ("Native access and the bgfx patch").
+ *
+ *   scheduleNativePass     the API thread (the one that calls bgfx::frame) asks for `fn` to be run by bgfx's render thread while it records the frame that the NEXT
+ *                          bgfx::frame submits, after the commands of view `_afterView` (in the frame's view order) and before the first command of any later view;
+ *                          at the end of the frame when no later view has commands. One shot, at most kMaxNativePasses per frame.
+ *   getNativeTextureInfo   the native object behind a bgfx texture; valid only inside a native pass (render thread).
+ *   addVulkanExtension     extra Vulkan instance / device extension to request in addition to bgfx's own; before bgfx::init; an unsupported one is skipped.
+ *
+ * What the callback may assume: Direct3D 11 the immediate context (bgfx re-binds its own state after the pass); Direct3D 12 an open graphics command list (bgfx sets
+ * its root signature and descriptor heaps again before its next draw); Vulkan a primary command buffer with NO render pass open (bgfx begins one again when needed).
+ * The callback must leave the resources it uses in the state it found them (NativeTextureInfo::state).
+ */
+#ifndef BGFX_NUE_NATIVE_H_HEADER_GUARD
+#define BGFX_NUE_NATIVE_H_HEADER_GUARD
+
+#include <bgfx/bgfx.h>
+
+namespace bgfx
+{
+namespace nue
+{
+	constexpr uint32_t kMaxNativePasses = 8;
+
+	struct NativePassInfo
+	{
+		RendererType::Enum type;
+		void*    device;            //!< ID3D11Device*, ID3D12Device*, VkDevice
+		void*    commandList;       //!< ID3D11DeviceContext*, ID3D12GraphicsCommandList*, VkCommandBuffer
+		void*    queue;             //!< ID3D12CommandQueue*, VkQueue; NULL on Direct3D 11
+		void*    vkInstance;        //!< VkInstance (Vulkan only)
+		void*    vkPhysicalDevice;  //!< VkPhysicalDevice (Vulkan only)
+		uint32_t vkQueueFamily;     //!< family index of `queue` (Vulkan only)
+		uint32_t frameIndex;        //!< frame in flight being recorded
+	};
+
+	typedef void (*NativePassFn)(void* _userData, const NativePassInfo* _info);
+
+	struct NativeTextureInfo
+	{
+		uint64_t  resource;         //!< ID3D11Resource*, ID3D12Resource*, VkImage
+		uint32_t  format;           //!< DXGI_FORMAT, VkFormat
+		uint32_t  state;            //!< D3D12_RESOURCE_STATES, VkImageLayout (0 on Direct3D 11)
+		uint32_t  width;
+		uint32_t  height;
+	};
+
+	struct PassSlot
+	{
+		ViewId       afterView;
+		ViewId       order;     //!< position of afterView in the view order, taken when the frame was handed to the render thread
+		NativePassFn fn;
+		void*        user;
+	};
+
+	/// Call from the thread that calls bgfx::frame (the API thread). Returns false when the frame is full.
+	bool scheduleNativePass(ViewId _afterView, NativePassFn _fn, void* _userData);
+
+	/// Render thread, inside a native pass.
+	bool getNativeTextureInfo(TextureHandle _handle, NativeTextureInfo* _info);
+
+	/// Before bgfx::init. The name is copied.
+	void addVulkanExtension(const char* _name, bool _deviceLevel);
+
+} // namespace nue
+} // namespace bgfx
+
+#endif // BGFX_NUE_NATIVE_H_HEADER_GUARD
