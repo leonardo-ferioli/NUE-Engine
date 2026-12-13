@@ -19,7 +19,8 @@ The API, the registry, quality factors, render size, jitter and input validation
 Provider details:
 
 * **Inputs**: colour only (`nue_upscale_desc.provides = 0` is enough). `output` is a bgfx texture created with `BGFX_TEXTURE_RT`, or
-  `NUE_UPSCALE_OUTPUT_BACKBUFFER` (API 0.1.7) to draw into the back buffer of the `nue_gfx`.
+  `NUE_UPSCALE_OUTPUT_BACKBUFFER` (API 0.1.7) to draw into the back buffer of the `nue_gfx`. `output_x` / `output_y` (API 0.1.10) place the
+  `output_width` x `output_height` result inside the target (a letterbox rectangle); only the view rectangle moves, the pixels outside are not touched.
 * **Sampling convention**: output pixel (x, y) reads the source at `(x + 0.5) * src / dst - 0.5`, clamp to edge; row 0 of a render target is row 0 of the output on
   every renderer (the triangle's texture coordinates follow `bgfx::Caps::originBottomLeft`).
 * **HDR** (`NUE_UPSCALE_HDR`): BILINEAR, BICUBIC and LANCZOS (clamped to 65504). CAS, FSR1 and NIS are SDR-only formulas (they clamp to 0..1) and refuse HDR in

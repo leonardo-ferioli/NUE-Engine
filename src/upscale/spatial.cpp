@@ -265,9 +265,11 @@ struct Pass {
 const uint32_t kLinear = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIP_POINT;
 const uint32_t kPoint = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_MIP_POINT;
 
-void run_pass(const Gpu& g, const Pass& p, const float* nis_params) {
+// (ox, oy): top-left corner of the destination rectangle inside the target (nue_upscale_inputs.output_x / output_y); the triangle covers the view rectangle, and the
+// shaders work in coordinates relative to it, so only the view rectangle moves.
+void run_pass(const Gpu& g, const Pass& p, const float* nis_params, int32_t ox = 0, int32_t oy = 0) {
     bgfx::setViewName(p.view, "nue upscale");
-    bgfx::setViewRect(p.view, 0, 0, uint16_t(p.dst_w), uint16_t(p.dst_h));
+    bgfx::setViewRect(p.view, uint16_t(ox), uint16_t(oy), uint16_t(p.dst_w), uint16_t(p.dst_h));
     bgfx::setViewFrameBuffer(p.view, p.target);
     bgfx::setViewClear(p.view, BGFX_CLEAR_NONE);
     bgfx::setViewTransform(p.view, nullptr, nullptr);
@@ -432,11 +434,16 @@ nue_result sp_dispatch(void* impl, const nue_upscale_inputs* in) {
     }
 
     const float sharp = std::min(std::max(im->desc.sharpness, 0.0f), 1.0f);
+    const int32_t ox = in->output_x, oy = in->output_y;   // the core refuses negative values
+    if (ox + ow > 65535 || oy + oh > 65535) {
+        if (own_target) bgfx::destroy(target);
+        return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_upscale_dispatch: destination rectangle out of range");
+    }
     switch (im->kind) {
-        case NUE_UPSCALER_BILINEAR: run_pass(g, {kViewFirst, FS_BILINEAR, color, sw, sh, target, ow, oh, kLinear, 0.0f, maxv}, nullptr); break;
-        case NUE_UPSCALER_BICUBIC: run_pass(g, {kViewFirst, FS_BICUBIC, color, sw, sh, target, ow, oh, kLinear, 0.0f, maxv}, nullptr); break;
-        case NUE_UPSCALER_LANCZOS: run_pass(g, {kViewFirst, FS_LANCZOS, color, sw, sh, target, ow, oh, kPoint, 0.0f, maxv}, nullptr); break;
-        case NUE_UPSCALER_CAS: run_pass(g, {kViewFirst, FS_CAS, color, sw, sh, target, ow, oh, kPoint, sharp, 1.0f}, nullptr); break;
+        case NUE_UPSCALER_BILINEAR: run_pass(g, {kViewFirst, FS_BILINEAR, color, sw, sh, target, ow, oh, kLinear, 0.0f, maxv}, nullptr, ox, oy); break;
+        case NUE_UPSCALER_BICUBIC: run_pass(g, {kViewFirst, FS_BICUBIC, color, sw, sh, target, ow, oh, kLinear, 0.0f, maxv}, nullptr, ox, oy); break;
+        case NUE_UPSCALER_LANCZOS: run_pass(g, {kViewFirst, FS_LANCZOS, color, sw, sh, target, ow, oh, kPoint, 0.0f, maxv}, nullptr, ox, oy); break;
+        case NUE_UPSCALER_CAS: run_pass(g, {kViewFirst, FS_CAS, color, sw, sh, target, ow, oh, kPoint, sharp, 1.0f}, nullptr, ox, oy); break;
         case NUE_UPSCALER_FSR1: {
             if (!bgfx::isValid(g.mid) || g.mid_w != ow || g.mid_h != oh) {
                 if (bgfx::isValid(g.mid)) bgfx::destroy(g.mid);
@@ -452,14 +459,14 @@ nue_result sp_dispatch(void* impl, const nue_upscale_inputs* in) {
             }
             run_pass(g, {kViewFirst, FS_EASU, color, sw, sh, g.mid, ow, oh, kPoint, 0.0f, 1.0f}, nullptr);
             run_pass(g, {bgfx::ViewId(kViewFirst + 1), FS_RCAS, bgfx::getTexture(g.mid), ow, oh, target, ow, oh, kPoint, ref::rcas_strength_from_sharpness(sharp), 1.0f},
-                     nullptr);
+                     nullptr, ox, oy);
             break;
         }
         case NUE_UPSCALER_NIS: {
             const ref::NisConfig c = ref::nis_config(sharp);
             const float nis[12] = {c.detectRatio,   c.detectThres, c.minContrastRatio, c.ratioNorm,          c.contrastBoost, c.eps,
                                    c.sharpStartY,   c.sharpScaleY, c.sharpStrengthMin, c.sharpStrengthScale, c.sharpLimitMin, c.sharpLimitScale};
-            run_pass(g, {kViewFirst, FS_NIS, color, sw, sh, target, ow, oh, kLinear, 0.0f, 1.0f}, nis);
+            run_pass(g, {kViewFirst, FS_NIS, color, sw, sh, target, ow, oh, kLinear, 0.0f, 1.0f}, nis, ox, oy);
             break;
         }
         default: break;
