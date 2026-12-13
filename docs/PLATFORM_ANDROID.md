@@ -161,8 +161,8 @@ a device counts when it has `SOURCE_KEYBOARD`, `getKeyboardType() == KEYBOARD_TY
 also announce a keyboard source are not counted. `NueInput` feeds it from `InputManager.InputDeviceListener` (live hot-plug) and enumerates the
 devices present at start, so every attached keyboard produces one "added" at startup. State is available now through the extension table
 (`nue.android.v1`: `keyboard_count`, `keyboard_list`) and the C API (`nue_android_keyboard_count/list`); ids handed to the core are
-`keyboard_nue_id(androidDeviceId)` = `0x40000000 | id`, so they cannot collide with SDL ids. The hook into core's keyboard API (platform-ops entry +
-`NUE_EVENT_KEYBOARD_ADDED/REMOVED` pushed from `pump`) is pending nue-core's 0.1.5 contract. Verified: the counting rules and hot-plug sequences on the
+`keyboard_nue_id(androidDeviceId)` = `0x40000000 | id`, so they cannot collide with SDL ids. The hook into core's keyboard API is wired: platform op `keyboard_count` (nue_keyboard_get_count() = SDL count + ours, SDL gives 0 on Android) and
+`NUE_EVENT_KEYBOARD_ADDED/REMOVED` (window_id 0, `payload.key.device_id`) pushed from `pump`, one ADDED per keyboard already present at start; the registry is updated before the event is queued. Verified: the counting rules and hot-plug sequences on the
 host. NOT verified: that a real Bluetooth / USB keyboard reports exactly these source/type values on every device (some cheap dongles report
 `KEYBOARD_TYPE_NON_ALPHABETIC`), anything on an emulator or phone.
 

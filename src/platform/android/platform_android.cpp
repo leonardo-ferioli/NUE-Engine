@@ -878,6 +878,9 @@ nue_result p_perf_hint_report(void* impl, int64_t ns) {
 
 // ---------------------------------------------------------------------------------------------------- haptics
 
+// Physical alphabetic keyboards (Bluetooth, USB OTG, docks); never the on-screen keyboard. Any thread (registry under lock).
+uint32_t p_keyboard_count(void) { return nue_android_keyboard_count(); }
+
 nue_bool p_haptics_available(void) { return nue_android_has_vibrator() ? NUE_TRUE : NUE_FALSE; }
 
 nue_result p_haptics_vibrate(uint32_t duration_ms, float intensity) {
@@ -1014,6 +1017,7 @@ extern "C" const nue_platform_ops* nue_platform_android_get_ops(void) {
         g_ops.perf_hint_report = p_perf_hint_report;
         g_ops.haptics_available = p_haptics_available;
         g_ops.haptics_vibrate = p_haptics_vibrate;
+        g_ops.keyboard_count = p_keyboard_count; // SDL3 registers no keyboard on Android: the whole count is ours
         g_ops.crash_install = p_crash_install;
         g_ops.crash_uninstall = p_crash_uninstall;
         g_ops.crash_write_dump = p_crash_write_dump;
