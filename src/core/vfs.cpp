@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <fstream>
 #include <map>
 #include <set>
 #include <utility>
@@ -279,6 +280,18 @@ void vfs_init(const InitInfo& info) {
     if (temp.empty()) {
         if (!info.user_data_path.empty()) temp = native_join(user, "temp");
         else { temp = native_join(os_temp_dir(), "nue-" + info.org_name + "-" + info.app_id + "-" + std::to_string(os_process_id())); V().owned_temp = temp; }
+    }
+
+    // documents (read-only, never created): the user's own Documents folder, e.g. where a port keeps per-game folders. Environment override > platform layer > the OS rule.
+    // Deterministic runs (tests) get it only through NUE_DOCUMENTS_DIR so they do not depend on the machine.
+    {
+        std::string docs = os_getenv("NUE_DOCUMENTS_DIR");
+        if (docs.empty() && !(info.flags & NUE_INIT_DETERMINISTIC)) {
+            docs = root_from_platform(NUE_ROOT_DOCUMENTS, info);
+            if (docs.empty()) docs = os_documents_dir();
+        }
+        nue_stat st;
+        if (!docs.empty() && os_stat_path(docs, &st) && st.kind == NUE_ENTRY_DIRECTORY) add_mount("documents", docs, NUE_MOUNT_READ_ONLY, false);
     }
 
     add_mount("user", user, NUE_MOUNT_CREATE_DIRECTORY, false);

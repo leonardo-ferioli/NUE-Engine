@@ -8,11 +8,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 #include <utility>
 
 #if defined(_WIN32)
 #  include <windows.h>
+#  include <shlobj.h>
 #else
 #  include <fcntl.h>
 #  include <sys/mman.h>
@@ -551,6 +553,50 @@ std::string os_getenv(const char* name) {
 #else
     const char* v = std::getenv(name);
     return v ? v : "";
+#endif
+}
+
+// The user's Documents folder: NUE_DOCUMENTS_DIR (override) > the OS (Windows known folder, which follows OneDrive redirection; XDG_DOCUMENTS_DIR from the environment or
+// ~/.config/user-dirs.dirs; ~/Documents on macOS and as the last resort on Linux). Android and iOS: empty (the platform layers answer NUE_ROOT_DOCUMENTS).
+std::string os_documents_dir() {
+    std::string over = os_getenv("NUE_DOCUMENTS_DIR");
+    if (!over.empty()) return over;
+#if defined(_WIN32)
+    PWSTR w = nullptr;
+    static const GUID kFolderIdDocuments = {0xFDD39AD0, 0x238F, 0x46AF, {0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7}};
+    std::string out;
+    if (SUCCEEDED(SHGetKnownFolderPath(kFolderIdDocuments, 0, nullptr, &w)) && w) out = from_path(fs::path(std::wstring(w)));
+    if (w) CoTaskMemFree(w);
+    if (out.empty()) { const std::string profile = os_getenv("USERPROFILE"); if (!profile.empty()) out = profile + "\\Documents"; }
+    return out;
+#elif defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+    return std::string();
+#else
+    const std::string home = os_getenv("HOME");
+#  if defined(__APPLE__)
+    return home.empty() ? std::string() : home + "/Documents";
+#  else
+    std::string xdg = os_getenv("XDG_DOCUMENTS_DIR");
+    if (xdg.empty()) {
+        std::string cfg = os_getenv("XDG_CONFIG_HOME");
+        if (cfg.empty() && !home.empty()) cfg = home + "/.config";
+        std::ifstream f(cfg + "/user-dirs.dirs");
+        std::string line;
+        while (f && std::getline(f, line)) {
+            const std::string key = "XDG_DOCUMENTS_DIR=";
+            size_t p = line.find_first_not_of(" \t");
+            if (p == std::string::npos || line.compare(p, key.size(), key) != 0) continue;
+            std::string v = line.substr(p + key.size());
+            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+            const std::string h = "$HOME";
+            if (v.compare(0, h.size(), h) == 0) v = home + v.substr(h.size());
+            xdg = v;
+            break;
+        }
+    }
+    if (xdg.empty() && !home.empty()) xdg = home + "/Documents";
+    return xdg;
+#  endif
 #endif
 }
 

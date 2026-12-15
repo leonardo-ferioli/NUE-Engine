@@ -2,7 +2,7 @@
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
 version audio 7
-version core 4107
+version core 4110
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
@@ -1490,6 +1490,7 @@ core enum NUE_RENDERER_VULKAN 4
 core enum NUE_ROOT_CACHE 3
 core enum NUE_ROOT_CUSTOM 100
 core enum NUE_ROOT_DATA 1
+core enum NUE_ROOT_DOCUMENTS 6
 core enum NUE_ROOT_SETTINGS 4
 core enum NUE_ROOT_TEMP 5
 core enum NUE_ROOT_USER 2
@@ -1647,6 +1648,8 @@ core enum NUE_THREAD_PRIORITY_HIGH 4
 core enum NUE_THREAD_PRIORITY_LOW 1
 core enum NUE_THREAD_PRIORITY_NORMAL 2
 core enum NUE_THREAD_PRIORITY_REALTIME 5
+core enum NUE_UPSCALER_ANF 18
+core enum NUE_UPSCALER_ARM_ASR 13
 core enum NUE_UPSCALER_AUTO 0
 core enum NUE_UPSCALER_BICUBIC 3
 core enum NUE_UPSCALER_BILINEAR 2
@@ -1657,9 +1660,13 @@ core enum NUE_UPSCALER_FSR2 8
 core enum NUE_UPSCALER_FSR3 9
 core enum NUE_UPSCALER_FSR4 10
 core enum NUE_UPSCALER_LANCZOS 4
+core enum NUE_UPSCALER_METALFX_SPATIAL 14
+core enum NUE_UPSCALER_METALFX_TEMPORAL 15
 core enum NUE_UPSCALER_NIS 7
 core enum NUE_UPSCALER_NONE 1
 core enum NUE_UPSCALER_PLUGIN_BASE 4096
+core enum NUE_UPSCALER_SGSR1 16
+core enum NUE_UPSCALER_SGSR2 17
 core enum NUE_UPSCALER_XESS 11
 core enum NUE_UPSCALE_AUTO_EXPOSURE 16
 core enum NUE_UPSCALE_BALANCED 3

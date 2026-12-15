@@ -113,6 +113,7 @@ TEST_CASE(scalers_keep_a_flat_image_flat) {
         CHECK(all_equal_to(easu(s, dw, dh), c, 1e-5f));
         CHECK(all_equal_to(fsr1(s, dw, dh, 0.8f), c, 1e-5f));
         CHECK(all_equal_to(nis(s, dw, dh, 0.5f), c, 2e-3f));   // the NIS kernels sum to 1 within the 4-decimal rounding of NVIDIA's tables
+        CHECK(all_equal_to(sgsr1(s, dw, dh, 1.0f), c, 1e-5f));  // no edge: SGSR 1 is its bilinear centre tap
     }
     CHECK(all_equal_to(cas(s, 1.0f), c, 1e-5f));
     CHECK(all_equal_to(rcas(s, 1.0f), c, 1e-5f));
@@ -134,7 +135,8 @@ TEST_CASE(catmull_rom_reproduces_a_linear_ramp_inside_the_image) {
 
 TEST_CASE(edge_scalers_do_not_ring_out_of_range) {
     const Image s = step_x(16, 8, 8);
-    for (const Image& d : {bilinear(s, 32, 16), bicubic(s, 32, 16), lanczos(s, 32, 16), easu(s, 32, 16), fsr1(s, 32, 16, 1.0f), nis(s, 32, 16, 1.0f)})
+    for (const Image& d : {bilinear(s, 32, 16), bicubic(s, 32, 16), lanczos(s, 32, 16), easu(s, 32, 16), fsr1(s, 32, 16, 1.0f), nis(s, 32, 16, 1.0f),
+                           sgsr1(s, 32, 16, 1.0f)})
         CHECK(all_in_range(d, 0.0f, 1.0f));
     // EASU never leaves the range of the 2x2 texels around the sample: on a 0.2 / 0.8 step it stays inside [0.2, 0.8]
     CHECK(all_in_range(easu(s, 32, 16), 0.2f - 1e-6f, 0.8f + 1e-6f));
@@ -209,16 +211,62 @@ TEST_CASE(nis_follows_a_diagonal_edge_and_sharpens) {
     CHECK(transition(n) >= 1);
 }
 
+TEST_CASE(sgsr1_sharpens_an_edge_and_stays_in_the_neighbourhood) {
+    const Image s = bilinear(step_x(8, 8, 4), 16, 8);   // a soft edge
+    const Image b = bilinear(s, 32, 16), q = sgsr1(s, 32, 16, 1.0f), soft = sgsr1(s, 32, 16, 0.0f);
+    // SGSR 1 only changes pixels whose 2x2 neighbourhood has an edge (edge vote > 8/255): far from the edge it is bilinear
+    CHECK_NEAR(q.get(2, 8).r, b.get(2, 8).r, 1e-6f);
+    CHECK_NEAR(q.get(29, 8).r, b.get(29, 8).r, 1e-6f);
+    // across the edge it is steeper than bilinear (more with edge sharpness 2 than 1), and stays inside the range of the source (clamp to min4 / max4)
+    auto steepest = [](const Image& im) {
+        float m = 0.0f;
+        for (int x = 1; x < im.w; ++x) m = std::max(m, im.get(x, 8).r - im.get(x - 1, 8).r);
+        return m;
+    };
+    std::printf("  steepest step across the edge: sgsr1 %.4f (edge sharpness 1: %.4f), bilinear %.4f\n", steepest(q), steepest(soft), steepest(b));
+    CHECK(steepest(q) > steepest(b));
+    CHECK(steepest(q) >= steepest(soft));
+    // a scene with detail near the render resolution (periods 5 and 9 output pixels), 2x: closer to the scene sampled at the output resolution than bilinear
+    for (float period : {5.0f, 9.0f}) {
+        auto scene = [&](float x, float y) { return 0.5f + 0.4f * std::sin(6.2831853f * x / period) * std::cos(6.2831853f * y / (period + 1.0f)); };
+        Image lo(64, 48), hi(128, 96);
+        for (int y = 0; y < 48; ++y)
+            for (int x = 0; x < 64; ++x) {
+                const float v = scene((float(x) + 0.5f) * 2.0f, (float(y) + 0.5f) * 2.0f);
+                lo.set(x, y, {v, v, v});
+            }
+        for (int y = 0; y < 96; ++y)
+            for (int x = 0; x < 128; ++x) {
+                const float v = scene(float(x) + 0.5f, float(y) + 0.5f);
+                hi.set(x, y, {v, v, v});
+            }
+        auto err = [&](const Image& im) {
+            double e = 0.0;
+            int n = 0;
+            for (int y = 8; y < 88; ++y)
+                for (int x = 8; x < 120; ++x) {
+                    e += std::fabs(im.get(x, y).r - hi.get(x, y).r);
+                    ++n;
+                }
+            return float(e / n);
+        };
+        const float eb = err(bilinear(lo, 128, 96)), eq = err(sgsr1(lo, 128, 96, 1.0f));
+        std::printf("  period %.0f: mean error bilinear %.4f, sgsr1 %.4f\n", double(period), double(eb), double(eq));
+        CHECK(eq < eb);
+    }
+}
+
 // ---- the built-in providers in libnue
 
 TEST_CASE(builtin_table_has_every_spatial_provider_and_the_vendor_probes) {
     uint32_t n = 0;
     const nue_upscaler_ops* const* t = nue_upscale_builtin_providers(&n);
     CHECK(t != nullptr);
-    CHECK_EQ(n, 10u);
-    const nue_upscaler want[] = {NUE_UPSCALER_BILINEAR, NUE_UPSCALER_BICUBIC, NUE_UPSCALER_LANCZOS, NUE_UPSCALER_CAS,
-                                 NUE_UPSCALER_FSR1,     NUE_UPSCALER_NIS,     NUE_UPSCALER_FSR2,    NUE_UPSCALER_FSR3,
-                                 NUE_UPSCALER_XESS,     NUE_UPSCALER_DLSS};
+    CHECK_EQ(n, 16u);
+    const nue_upscaler want[] = {NUE_UPSCALER_BILINEAR, NUE_UPSCALER_BICUBIC, NUE_UPSCALER_LANCZOS, NUE_UPSCALER_CAS,  NUE_UPSCALER_FSR1,
+                                 NUE_UPSCALER_NIS,      NUE_UPSCALER_FSR2,    NUE_UPSCALER_FSR3,    NUE_UPSCALER_XESS, NUE_UPSCALER_DLSS,
+                                 NUE_UPSCALER_SGSR1,    NUE_UPSCALER_SGSR2,   NUE_UPSCALER_ARM_ASR, NUE_UPSCALER_ANF,  NUE_UPSCALER_METALFX_SPATIAL,
+                                 NUE_UPSCALER_METALFX_TEMPORAL};
     for (nue_upscaler id : want) {
         const nue_upscaler_ops* o = builtin(id);
         CHECK(o != nullptr);
@@ -235,15 +283,15 @@ TEST_CASE(list_on_a_noop_gfx_shows_all_unavailable_with_reasons) {
     gd.renderer = NUE_RENDERER_NOOP;
     nue_gfx gfx = nullptr;
     CHECK_EQ(nue_gfx_create(&gd, &gfx), NUE_OK);
-    nue_upscaler_info infos[16];
+    nue_upscaler_info infos[32];
     for (auto& i : infos) NUE_STRUCT_INIT(&i);
     uint32_t n = 0;
-    CHECK_EQ(nue_upscale_list(gfx, infos, 16, &n), NUE_OK);
-    CHECK_EQ(n, 11u);   // NONE + 10
+    CHECK_EQ(nue_upscale_list(gfx, infos, 32, &n), NUE_OK);
+    CHECK_EQ(n, 17u);   // NONE + 16
     CHECK_EQ(infos[0].id, NUE_UPSCALER_NONE);
     CHECK(infos[0].available);
     int spatial = 0, temporal = 0;
-    for (uint32_t i = 1; i < n && i < 16; ++i) {
+    for (uint32_t i = 1; i < n && i < 32; ++i) {
         const nue_upscaler_info& in = infos[i];
         CHECK(!in.available);          // a NOOP renderer draws nothing
         CHECK(in.reason[0] != 0);
@@ -251,13 +299,13 @@ TEST_CASE(list_on_a_noop_gfx_shows_all_unavailable_with_reasons) {
             ++spatial;
             CHECK((in.caps & (NUE_UPSCALE_CAP_NEEDS_DEPTH | NUE_UPSCALE_CAP_NEEDS_MOTION | NUE_UPSCALE_CAP_NEEDS_JITTER)) == 0);
             CHECK((in.renderers & (1u << NUE_RENDERER_NOOP)) == 0);
-            CHECK((in.renderers & (1u << NUE_RENDERER_D3D11)) != 0);
+            if (in.id != NUE_UPSCALER_METALFX_SPATIAL) CHECK((in.renderers & (1u << NUE_RENDERER_D3D11)) != 0);   // MetalFX: Metal only
         }
         if (in.caps & NUE_UPSCALE_CAP_TEMPORAL) {
             ++temporal;
             CHECK((in.caps & NUE_UPSCALE_CAP_NEEDS_DEPTH) && (in.caps & NUE_UPSCALE_CAP_NEEDS_MOTION) && (in.caps & NUE_UPSCALE_CAP_NEEDS_JITTER));
         }
-        const bool sharp = in.id == NUE_UPSCALER_CAS || in.id == NUE_UPSCALER_FSR1 || in.id == NUE_UPSCALER_NIS;
+        const bool sharp = in.id == NUE_UPSCALER_CAS || in.id == NUE_UPSCALER_FSR1 || in.id == NUE_UPSCALER_NIS || in.id == NUE_UPSCALER_SGSR1;
         if (in.caps & NUE_UPSCALE_CAP_SPATIAL) CHECK(((in.caps & NUE_UPSCALE_CAP_SHARPEN) != 0) == sharp);
         if (in.id == NUE_UPSCALER_FSR3) {   // frame generation is advertised (for the menu) although not available yet
             CHECK_EQ(in.max_framegen, NUE_FRAMEGEN_X2);
@@ -269,8 +317,8 @@ TEST_CASE(list_on_a_noop_gfx_shows_all_unavailable_with_reasons) {
         CHECK(std::strlen(in.reason) < sizeof(in.reason) - 1);   // the menu shows it: never cut by the 96-byte field
         std::printf("  %-22s available=%d reason=%s\n", in.name, int(in.available), in.reason);
     }
-    CHECK_EQ(spatial, 6);
-    CHECK_EQ(temporal, 4);
+    CHECK_EQ(spatial, 8);
+    CHECK_EQ(temporal, 8);
     nue_gfx_destroy(gfx);
 }
 
@@ -290,7 +338,8 @@ TEST_CASE(auto_falls_back_to_none_and_explicit_requests_say_why) {
     CHECK_EQ(nue_upscale_get_info(up, &chosen), NUE_OK);
     CHECK_EQ(chosen.id, NUE_UPSCALER_NONE);
     nue_upscale_destroy(up);
-    for (nue_upscaler id : {NUE_UPSCALER_BILINEAR, NUE_UPSCALER_FSR1, NUE_UPSCALER_NIS, NUE_UPSCALER_FSR2, NUE_UPSCALER_FSR3, NUE_UPSCALER_XESS, NUE_UPSCALER_DLSS}) {
+    for (nue_upscaler id : {NUE_UPSCALER_BILINEAR, NUE_UPSCALER_FSR1, NUE_UPSCALER_NIS, NUE_UPSCALER_FSR2, NUE_UPSCALER_FSR3, NUE_UPSCALER_XESS, NUE_UPSCALER_DLSS,
+                            NUE_UPSCALER_SGSR1, NUE_UPSCALER_SGSR2, NUE_UPSCALER_ARM_ASR, NUE_UPSCALER_ANF, NUE_UPSCALER_METALFX_SPATIAL, NUE_UPSCALER_METALFX_TEMPORAL}) {
         nue_upscale_desc x = desc_for(id, NUE_UPSCALE_QUALITY);
         x.provides = d.provides;
         up = nullptr;
@@ -343,6 +392,51 @@ TEST_CASE(provider_entry_points_without_a_device) {
     CHECK_EQ(st.frames_rendered, 0u);
     bic->destroy(impl);
 
+    // FSR 2 has HDR and inverted-depth permutations; motion vectors at the output size are refused (create and configure)
+    const nue_upscaler_ops* fsr2 = builtin(NUE_UPSCALER_FSR2);
+    d = desc_for(NUE_UPSCALER_FSR2, NUE_UPSCALE_QUALITY);
+    d.flags = NUE_UPSCALE_HDR | NUE_UPSCALE_INVERTED_DEPTH | NUE_UPSCALE_INFINITE_FAR;
+    impl = nullptr;
+    CHECK_EQ(fsr2->create(nullptr, &d, 1280, 720, &impl), NUE_OK);
+    CHECK(impl != nullptr);
+    d.flags |= NUE_UPSCALE_LOW_RES_MOTION;
+    CHECK_EQ(fsr2->configure(impl, &d, 1280, 720), NUE_ERR_UNSUPPORTED);
+    fsr2->destroy(impl);
+    impl = nullptr;
+    CHECK_EQ(fsr2->create(nullptr, &d, 1280, 720, &impl), NUE_ERR_UNSUPPORTED);
+    CHECK(impl == nullptr);
+    nue_upscaler_info fi;
+    NUE_STRUCT_INIT(&fi);
+    fsr2->probe(nullptr, &fi);
+    CHECK((fi.caps & NUE_UPSCALE_CAP_HDR) != 0);
+
+    // Arm ASR: the same permutations and refusals as FSR 2 (it is derived from it), plus the minimum render size
+    const nue_upscaler_ops* asr = builtin(NUE_UPSCALER_ARM_ASR);
+    CHECK(asr != nullptr);
+    if (asr) {
+        d = desc_for(NUE_UPSCALER_ARM_ASR, NUE_UPSCALE_BALANCED);
+        d.flags = NUE_UPSCALE_HDR | NUE_UPSCALE_INVERTED_DEPTH | NUE_UPSCALE_INFINITE_FAR;
+        impl = nullptr;
+        CHECK_EQ(asr->create(nullptr, &d, 1129, 635, &impl), NUE_OK);
+        CHECK(impl != nullptr);
+        CHECK_EQ(asr->configure(impl, &d, 40, 30), NUE_ERR_INVALID_ARGUMENT);   // below 64 pixels on the longest side
+        d.flags |= NUE_UPSCALE_LOW_RES_MOTION;
+        CHECK_EQ(asr->configure(impl, &d, 1129, 635), NUE_ERR_UNSUPPORTED);
+#if defined(NUE_HAS_GFX)
+        CHECK_EQ(asr->dispatch(impl, &in), NUE_OK_NOOP);   // no live renderer
+#endif
+        asr->destroy(impl);
+        impl = nullptr;
+        CHECK_EQ(asr->create(nullptr, &d, 1129, 635, &impl), NUE_ERR_UNSUPPORTED);
+        CHECK(impl == nullptr);
+        NUE_STRUCT_INIT(&fi);
+        asr->probe(nullptr, &fi);
+        CHECK((fi.caps & NUE_UPSCALE_CAP_HDR) != 0);
+        CHECK((fi.caps & NUE_UPSCALE_CAP_SHARPEN) != 0);
+        CHECK(!fi.available);
+        CHECK(asr->quality_scale == nullptr);   // NUE's render scale (the shader preset follows the quality mode)
+    }
+
     // the vendor providers refuse to create until they are integrated
     const nue_upscaler_ops* dlss = builtin(NUE_UPSCALER_DLSS);
     d = desc_for(NUE_UPSCALER_DLSS, NUE_UPSCALE_QUALITY);
@@ -359,6 +453,7 @@ TEST_MAIN_BEGIN
     RUN(sharpeners_raise_edge_contrast_and_leave_flat_areas);
     RUN(nis_tables_and_config_are_nvidias);
     RUN(nis_follows_a_diagonal_edge_and_sharpens);
+    RUN(sgsr1_sharpens_an_edge_and_stays_in_the_neighbourhood);
     RUN(builtin_table_has_every_spatial_provider_and_the_vendor_probes);
     RUN(list_on_a_noop_gfx_shows_all_unavailable_with_reasons);
     RUN(auto_falls_back_to_none_and_explicit_requests_say_why);

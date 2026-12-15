@@ -1,4 +1,4 @@
-// Built-in spatial upscalers (include/nue/upscale.h): BILINEAR, BICUBIC, LANCZOS, CAS, FSR1 (EASU + RCAS) and NIS. Each one is one or two bgfx views that draw
+// Built-in spatial upscalers (include/nue/upscale.h): BILINEAR, BICUBIC, LANCZOS, CAS, FSR1 (EASU + RCAS), NIS and SGSR1 (Qualcomm). Each one is one or two bgfx views that draw
 // a screen-covering triangle with a fragment shader (src/upscale/shaders/*.sc, precompiled into shaders/generated/*.bin.h by tools/upscale/compile_shaders.ps1).
 // They need only the colour image. The math of every shader is src/upscale/reference.h (the CPU reference the tests use).
 //
@@ -35,13 +35,14 @@
 #include "shaders/generated/fs_easu.bin.h"
 #include "shaders/generated/fs_rcas.bin.h"
 #include "shaders/generated/fs_nis.bin.h"
+#include "shaders/generated/fs_sgsr1.bin.h"
 #endif
 
 namespace nueup {
 namespace {
 
 bool has_hdr(nue_upscaler id) { return id == NUE_UPSCALER_BILINEAR || id == NUE_UPSCALER_BICUBIC || id == NUE_UPSCALER_LANCZOS; }
-bool has_sharpen(nue_upscaler id) { return id == NUE_UPSCALER_CAS || id == NUE_UPSCALER_FSR1 || id == NUE_UPSCALER_NIS; }
+bool has_sharpen(nue_upscaler id) { return id == NUE_UPSCALER_CAS || id == NUE_UPSCALER_FSR1 || id == NUE_UPSCALER_NIS || id == NUE_UPSCALER_SGSR1; }
 
 uint32_t renderer_mask() {
     return (1u << NUE_RENDERER_D3D11) | (1u << NUE_RENDERER_D3D12) | (1u << NUE_RENDERER_VULKAN) | (1u << NUE_RENDERER_METAL) | (1u << NUE_RENDERER_OPENGL) |
@@ -52,7 +53,7 @@ uint32_t renderer_mask() {
 
 constexpr bgfx::ViewId kViewFirst = 248;
 
-enum Fs { FS_BILINEAR, FS_BICUBIC, FS_LANCZOS, FS_CAS, FS_EASU, FS_RCAS, FS_NIS, FS_COUNT };
+enum Fs { FS_BILINEAR, FS_BICUBIC, FS_LANCZOS, FS_CAS, FS_EASU, FS_RCAS, FS_NIS, FS_SGSR1, FS_COUNT };
 
 struct ShaderBlobs {
     const uint8_t *dxbc, *dxil, *spv, *glsl, *essl, *mtl;
@@ -61,7 +62,8 @@ struct ShaderBlobs {
 #define NUE_UPSCALE_BLOBS(n) {n##_dxbc, n##_dxil, n##_spv, n##_glsl, n##_essl, n##_mtl, sizeof(n##_dxbc), sizeof(n##_dxil), sizeof(n##_spv), sizeof(n##_glsl), sizeof(n##_essl), sizeof(n##_mtl)}
 const ShaderBlobs kVs = NUE_UPSCALE_BLOBS(vs_upscale);
 const ShaderBlobs kFs[FS_COUNT] = {NUE_UPSCALE_BLOBS(fs_bilinear), NUE_UPSCALE_BLOBS(fs_bicubic), NUE_UPSCALE_BLOBS(fs_lanczos), NUE_UPSCALE_BLOBS(fs_cas),
-                                   NUE_UPSCALE_BLOBS(fs_easu),     NUE_UPSCALE_BLOBS(fs_rcas),    NUE_UPSCALE_BLOBS(fs_nis)};
+                                   NUE_UPSCALE_BLOBS(fs_easu),     NUE_UPSCALE_BLOBS(fs_rcas),    NUE_UPSCALE_BLOBS(fs_nis),
+                                   NUE_UPSCALE_BLOBS(fs_sgsr1)};
 #undef NUE_UPSCALE_BLOBS
 
 // The compiled shader of the running renderer, or an invalid handle when this module has no profile for it.
@@ -209,6 +211,7 @@ bool uses(nue_upscaler kind, Fs fs) {
         case NUE_UPSCALER_CAS: return fs == FS_CAS;
         case NUE_UPSCALER_FSR1: return fs == FS_EASU || fs == FS_RCAS;
         case NUE_UPSCALER_NIS: return fs == FS_NIS;
+        case NUE_UPSCALER_SGSR1: return fs == FS_SGSR1;
         default: return false;
     }
 }
@@ -333,6 +336,7 @@ void sp_probe(nue_gfx gfx, nue_upscaler_info* info) {
     if (info->id == NUE_UPSCALER_FSR1) std::snprintf(info->version, sizeof(info->version), "1.0 (EASU+RCAS)");
     if (info->id == NUE_UPSCALER_CAS) std::snprintf(info->version, sizeof(info->version), "1.0");
     if (info->id == NUE_UPSCALER_NIS) std::snprintf(info->version, sizeof(info->version), "1.0.3");
+    if (info->id == NUE_UPSCALER_SGSR1) std::snprintf(info->version, sizeof(info->version), "1 (mobile, RGBA)");
 #if defined(NUE_HAS_GFX)
     nue_gfx_native n;
     if (!gfx) {
@@ -473,6 +477,8 @@ nue_result sp_dispatch(void* impl, const nue_upscale_inputs* in) {
             run_pass(g, {kViewFirst, FS_NIS, color, sw, sh, target, ow, oh, kLinear, 0.0f, 1.0f}, nis, ox, oy);
             break;
         }
+        // Qualcomm's EdgeSharpness 1..2 (its default 2 = sharpness 1); bilinear sampler for the centre tap, the gathers read texel centres
+        case NUE_UPSCALER_SGSR1: run_pass(g, {kViewFirst, FS_SGSR1, color, sw, sh, target, ow, oh, kLinear, 1.0f + sharp, 1.0f}, nullptr, ox, oy); break;
         default: break;
     }
     if (own_target) bgfx::destroy(target);   // bgfx keeps it alive until the frame that uses it was rendered
@@ -498,13 +504,14 @@ float cas_quality_scale(nue_upscale_quality, float) { return 1.0f; }
 }  // namespace
 
 #define NUE_SPATIAL_OPS(ID, NAME, QS) {sizeof(nue_upscaler_ops), ID, NAME, sp_probe, sp_create, sp_destroy, sp_configure, sp_dispatch, sp_stats, QS}
-extern const nue_upscaler_ops kBilinear, kBicubic, kLanczos, kCas, kFsr1, kNis;
+extern const nue_upscaler_ops kBilinear, kBicubic, kLanczos, kCas, kFsr1, kNis, kSgsr1;
 const nue_upscaler_ops kBilinear = NUE_SPATIAL_OPS(NUE_UPSCALER_BILINEAR, "Bilinear", nullptr);
 const nue_upscaler_ops kBicubic = NUE_SPATIAL_OPS(NUE_UPSCALER_BICUBIC, "Bicubic", nullptr);
 const nue_upscaler_ops kLanczos = NUE_SPATIAL_OPS(NUE_UPSCALER_LANCZOS, "Lanczos", nullptr);
 const nue_upscaler_ops kCas = NUE_SPATIAL_OPS(NUE_UPSCALER_CAS, "FidelityFX CAS", cas_quality_scale);
 const nue_upscaler_ops kFsr1 = NUE_SPATIAL_OPS(NUE_UPSCALER_FSR1, "FSR 1", nullptr);
 const nue_upscaler_ops kNis = NUE_SPATIAL_OPS(NUE_UPSCALER_NIS, "NVIDIA Image Scaling", nis_quality_scale);
+const nue_upscaler_ops kSgsr1 = NUE_SPATIAL_OPS(NUE_UPSCALER_SGSR1, "Snapdragon GSR 1", nullptr);
 #undef NUE_SPATIAL_OPS
 
 }  // namespace nueup

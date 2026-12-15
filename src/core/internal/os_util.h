@@ -59,6 +59,7 @@ void os_vm_release(void* base, size_t size);
 std::string os_executable_dir();       // directory of the running executable, '/' separated, no trailing slash
 std::string os_temp_dir();
 std::string os_getenv(const char* name);
+std::string os_documents_dir();        // the user's Documents folder ('' when there is none or the platform layer owns it); NUE_DOCUMENTS_DIR overrides
 uint32_t os_process_id();
 
 // Case folding used by path matching: ASCII + Latin-1/Greek/Cyrillic simple folding on UTF-8 text.
