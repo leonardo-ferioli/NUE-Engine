@@ -63,6 +63,7 @@ struct nue_compressor_s {
     float last_gr_db = 0;
     std::vector<float> rms;                 // per channel mean-square state (RMS detector)
     float auto_gain = 1.0f;
+    std::atomic<uint32_t> quality{0};       // >= 2: no RMS detector
     void apply(const CompParams& np) {
         p = np;
         att = std::exp(-1.0f / (0.001f * p.attack_ms * float(rate)));
@@ -118,7 +119,7 @@ NUE_API void NUE_CALL nue_compressor_process(nue_compressor c, float* x, uint32_
     CompParams np;
     if (c->box.get(np, c->seen)) c->apply(np);
     const uint32_t ch = c->ch;
-    const bool rms = (c->p.flags & NUE_COMPRESSOR_RMS_DETECT) != 0;
+    const bool rms = (c->p.flags & NUE_COMPRESSOR_RMS_DETECT) != 0 && c->quality.load(std::memory_order_relaxed) < 2;
     const float rms_k = std::exp(-1.0f / (0.005f * float(c->rate)));            // 5 ms window
     float worst_gr = 0;
     for (uint32_t f = 0; f < frames; ++f) {
@@ -143,6 +144,12 @@ NUE_API void NUE_CALL nue_compressor_process(nue_compressor c, float* x, uint32_
         worst_gr = std::max(worst_gr, c->gr);
     }
     c->last_gr_db = -worst_gr;
+}
+
+NUE_API nue_result NUE_CALL nue_compressor_set_quality(nue_compressor c, nue_dsp_quality quality) {
+    if (!c || quality > NUE_QUALITY_MINIMAL) return NUE_ERR_INVALID_ARGUMENT;
+    c->quality.store(quality, std::memory_order_relaxed);
+    return NUE_OK;
 }
 
 NUE_API float NUE_CALL nue_compressor_gain_reduction_db(nue_compressor c) { return c ? c->last_gr_db : 0.0f; }
@@ -203,6 +210,7 @@ struct nue_limiter_s {
     float rel_gain = 1.0f;
     float last_gr_db = 0;
     uint32_t pos = 0, dpos = 0;
+    std::atomic<uint32_t> quality{0};       // >= 2: sample peak detection instead of true peak
     void apply(const LimParams& np) {
         p = np;
         rel_coef = std::exp(-1.0f / (0.001f * p.release_ms * float(rate)));
@@ -255,6 +263,12 @@ NUE_API nue_result NUE_CALL nue_limiter_set_params(nue_limiter l, const nue_limi
     return NUE_OK;
 }
 
+NUE_API nue_result NUE_CALL nue_limiter_set_quality(nue_limiter l, nue_dsp_quality quality) {
+    if (!l || quality > NUE_QUALITY_MINIMAL) return NUE_ERR_INVALID_ARGUMENT;
+    l->quality.store(quality, std::memory_order_relaxed);
+    return NUE_OK;
+}
+
 NUE_API uint32_t NUE_CALL nue_limiter_latency_frames(nue_limiter l) { return l ? l->dly : 0; }
 NUE_API float NUE_CALL nue_limiter_gain_reduction_db(nue_limiter l) { return l ? l->last_gr_db : 0.0f; }
 
@@ -263,7 +277,7 @@ NUE_API void NUE_CALL nue_limiter_process(nue_limiter l, float* x, uint32_t fram
     LimParams np;
     if (l->box.get(np, l->seen)) l->apply(np);
     const uint32_t ch = l->ch, look = l->look;
-    const bool tp = (l->flags & NUE_LIMITER_TRUE_PEAK) != 0;
+    const bool tp = (l->flags & NUE_LIMITER_TRUE_PEAK) != 0 && l->quality.load(std::memory_order_relaxed) < 2;
     float worst = 1.0f;
     for (uint32_t f = 0; f < frames; ++f) {
         float* s = x + size_t(f) * ch;
@@ -377,6 +391,12 @@ NUE_API nue_result NUE_CALL nue_drc_set_mode(nue_drc d, nue_drc_mode mode) {
     if (!d || mode < NUE_DRC_OFF || mode > NUE_DRC_NIGHT) return NUE_ERR_INVALID_ARGUMENT;
     d->mode.store(mode);
     return NUE_OK;
+}
+
+NUE_API nue_result NUE_CALL nue_drc_set_quality(nue_drc d, nue_dsp_quality quality) {
+    if (!d) return NUE_ERR_INVALID_ARGUMENT;
+    nue_result a = nue_compressor_set_quality(d->comp, quality);
+    return NUE_FAILED(a) ? a : nue_limiter_set_quality(d->lim, quality);
 }
 
 NUE_API uint32_t NUE_CALL nue_drc_latency_frames(nue_drc d) { return d ? nue_limiter_latency_frames(d->lim) : 0; }

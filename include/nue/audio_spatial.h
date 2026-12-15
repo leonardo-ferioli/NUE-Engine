@@ -23,7 +23,7 @@
 
 /* Version of the audio API group (audio_codec.h, audio_dsp.h, audio_spatial.h share it); see docs/ABI.md 3.2. */
 #ifndef NUE_AUDIO_API_VERSION
-#define NUE_AUDIO_API_VERSION 2u
+#define NUE_AUDIO_API_VERSION 3u
 #endif
 
 #include "nue/base.h"
@@ -116,6 +116,9 @@ typedef struct nue_spatial_desc {
 NUE_API nue_result NUE_CALL nue_spatial_create(const nue_spatial_desc* desc, nue_spatial* out);
 NUE_API void NUE_CALL nue_spatial_destroy(nue_spatial s);
 NUE_API uint32_t NUE_CALL nue_spatial_output_channels(nue_spatial s);
+/* Performance mode (see nue_dsp_quality in audio_dsp.h): BALANCED drops the measured HRTF for the head model and ambisonics above order 1, LOW renders
+ * panning instead of binaural, MINIMAL also drops the occlusion / air absorption filters. Real-time safe. */
+NUE_API nue_result NUE_CALL nue_spatial_set_quality(nue_spatial s, nue_dsp_quality quality);
 
 /* Per-source state (delay lines, smoothed gains). */
 NUE_API nue_result NUE_CALL nue_spatial_source_create(nue_spatial s, nue_spatial_source* out);

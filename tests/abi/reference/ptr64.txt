@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr64'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
-version audio 2
+version audio 3
 version core 4100
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
@@ -401,9 +401,26 @@ audio enum NUE_LOUDNESS_RANGE 8
 audio enum NUE_LOUDNESS_SAMPLE_PEAK 16
 audio enum NUE_LOUDNESS_SHORT_TERM 2
 audio enum NUE_LOUDNESS_TRUE_PEAK 32
+audio enum NUE_PERF_COMPRESSOR 4
+audio enum NUE_PERF_CONVOLVER 3
+audio enum NUE_PERF_DRC 6
+audio enum NUE_PERF_LIMITER 5
+audio enum NUE_PERF_REASON_LOAD 1
+audio enum NUE_PERF_REASON_MANUAL 5
+audio enum NUE_PERF_REASON_MEMORY 3
+audio enum NUE_PERF_REASON_RECOVERED 4
+audio enum NUE_PERF_REASON_START 0
+audio enum NUE_PERF_REASON_UNDERRUN 2
+audio enum NUE_PERF_RESAMPLER 1
+audio enum NUE_PERF_REVERB 2
+audio enum NUE_PERF_SPATIAL 7
 audio enum NUE_PSX_FLAG_END 1
 audio enum NUE_PSX_FLAG_LOOP_REPEAT 2
 audio enum NUE_PSX_FLAG_LOOP_START 4
+audio enum NUE_QUALITY_BALANCED 1
+audio enum NUE_QUALITY_FULL 0
+audio enum NUE_QUALITY_LOW 2
+audio enum NUE_QUALITY_MINIMAL 3
 audio enum NUE_RESAMPLE_BEST 3
 audio enum NUE_RESAMPLE_FAST 0
 audio enum NUE_RESAMPLE_HIGH 2
@@ -529,6 +546,63 @@ audio field nue_loudness_result.struct_size off=0 size=4
 audio field nue_loudness_result.true_peak off=32 size=8
 audio field nue_ms_adpcm_coef.c1 off=0 size=2
 audio field nue_ms_adpcm_coef.c2 off=2 size=2
+audio field nue_perf_caps.cpu_headroom off=20 size=4
+audio field nue_perf_caps.cpu_logical_cores off=16 size=4
+audio field nue_perf_caps.memory_available off=8 size=8
+audio field nue_perf_caps.memory_fraction off=24 size=4
+audio field nue_perf_caps.struct_size off=0 size=4
+audio field nue_perf_costs.convolver_partition off=56 size=8
+audio field nue_perf_costs.dynamics off=80 size=8
+audio field nue_perf_costs.measured_ms off=88 size=8
+audio field nue_perf_costs.resample_voice off=8 size=32
+audio field nue_perf_costs.reverb_full off=40 size=8
+audio field nue_perf_costs.reverb_low off=48 size=8
+audio field nue_perf_costs.spatial_binaural off=72 size=8
+audio field nue_perf_costs.spatial_pan off=64 size=8
+audio field nue_perf_costs.struct_size off=0 size=4
+audio field nue_perf_desc.best_tier off=8 size=4
+audio field nue_perf_desc.degrade_after_ms off=24 size=4
+audio field nue_perf_desc.degrade_load off=16 size=4
+audio field nue_perf_desc.on_change off=32 size=8
+audio field nue_perf_desc.recover_after_ms off=28 size=4
+audio field nue_perf_desc.recover_load off=20 size=4
+audio field nue_perf_desc.start_tier off=4 size=4
+audio field nue_perf_desc.struct_size off=0 size=4
+audio field nue_perf_desc.userdata off=40 size=8
+audio field nue_perf_desc.worst_tier off=12 size=4
+audio field nue_perf_estimate.cpu_fraction off=8 size=8
+audio field nue_perf_estimate.fits off=24 size=1
+audio field nue_perf_estimate.memory_bytes off=16 size=8
+audio field nue_perf_estimate.struct_size off=0 size=4
+audio field nue_perf_estimate.tier off=4 size=4
+audio field nue_perf_plan.block_frames_hint off=16 size=4
+audio field nue_perf_plan.convolver_on off=21 size=1
+audio field nue_perf_plan.hrtf_on off=23 size=1
+audio field nue_perf_plan.ir_fraction off=28 size=4
+audio field nue_perf_plan.max_spatial_mode off=24 size=4
+audio field nue_perf_plan.resample_quality off=8 size=4
+audio field nue_perf_plan.reverb_on off=20 size=1
+audio field nue_perf_plan.struct_size off=0 size=4
+audio field nue_perf_plan.tier off=4 size=4
+audio field nue_perf_plan.true_peak_on off=22 size=1
+audio field nue_perf_plan.voice_scale off=12 size=4
+audio field nue_perf_sample.cpu_load off=8 size=4
+audio field nue_perf_sample.dt_ms off=4 size=4
+audio field nue_perf_sample.memory_pressure off=16 size=4
+audio field nue_perf_sample.struct_size off=0 size=4
+audio field nue_perf_sample.underruns off=12 size=4
+audio field nue_perf_workload.channels off=4 size=4
+audio field nue_perf_workload.convolver_ir_channels off=28 size=4
+audio field nue_perf_workload.convolver_ir_frames off=24 size=4
+audio field nue_perf_workload.convolvers off=20 size=4
+audio field nue_perf_workload.dynamics_chains off=40 size=4
+audio field nue_perf_workload.extra_memory_bytes off=48 size=8
+audio field nue_perf_workload.reverbs off=16 size=4
+audio field nue_perf_workload.sample_rate off=8 size=4
+audio field nue_perf_workload.spatial_mode off=36 size=4
+audio field nue_perf_workload.spatial_sources off=32 size=4
+audio field nue_perf_workload.struct_size off=0 size=4
+audio field nue_perf_workload.voices off=12 size=4
 audio field nue_psx_state.hist1 off=0 size=4
 audio field nue_psx_state.hist2 off=4 size=4
 audio field nue_psx_state.ignore_flags off=8 size=4
@@ -656,18 +730,22 @@ audio function nue_compressor_gain_reduction_db
 audio function nue_compressor_process
 audio function nue_compressor_reset
 audio function nue_compressor_set_params
+audio function nue_compressor_set_quality
 audio function nue_convolver_create
 audio function nue_convolver_destroy
 audio function nue_convolver_dsp
 audio function nue_convolver_latency_frames
+audio function nue_convolver_memory_bytes
 audio function nue_convolver_process
 audio function nue_convolver_reset
+audio function nue_convolver_set_quality
 audio function nue_drc_create
 audio function nue_drc_destroy
 audio function nue_drc_dsp
 audio function nue_drc_latency_frames
 audio function nue_drc_process
 audio function nue_drc_set_mode
+audio function nue_drc_set_quality
 audio function nue_dsp_nibbles_to_samples
 audio function nue_dsp_samples_to_nibbles
 audio function nue_i3dl2_preset
@@ -684,6 +762,7 @@ audio function nue_limiter_latency_frames
 audio function nue_limiter_process
 audio function nue_limiter_reset
 audio function nue_limiter_set_params
+audio function nue_limiter_set_quality
 audio function nue_loudness_add
 audio function nue_loudness_analyze
 audio function nue_loudness_create
@@ -697,24 +776,49 @@ audio function nue_loudness_sample_peak
 audio function nue_loudness_short_term
 audio function nue_loudness_true_peak
 audio function nue_millibel_to_gain
+audio function nue_perf_calibrate
+audio function nue_perf_change_count
+audio function nue_perf_choose_tier
+audio function nue_perf_costs_default
+audio function nue_perf_create
+audio function nue_perf_desc_default
+audio function nue_perf_destroy
+audio function nue_perf_detect
+audio function nue_perf_estimate_tier
+audio function nue_perf_force_tier
+audio function nue_perf_get_plan
+audio function nue_perf_get_tier
+audio function nue_perf_is_automatic
+audio function nue_perf_register
+audio function nue_perf_report
+audio function nue_perf_sample_from_engine
+audio function nue_perf_set_automatic
+audio function nue_perf_tier_name
+audio function nue_perf_unregister
 audio function nue_resample_buffer
 audio function nue_resampler_create
 audio function nue_resampler_destroy
 audio function nue_resampler_flush
 audio function nue_resampler_latency_frames
+audio function nue_resampler_memory_bytes
 audio function nue_resampler_output_frames_for
 audio function nue_resampler_process
 audio function nue_resampler_reset
+audio function nue_resampler_set_quality
 audio function nue_resampler_set_rates
 audio function nue_reverb_create
+audio function nue_reverb_create_q
 audio function nue_reverb_destroy
 audio function nue_reverb_dsp
+audio function nue_reverb_get_quality
+audio function nue_reverb_memory_bytes
 audio function nue_reverb_params_default
 audio function nue_reverb_params_from_eax
 audio function nue_reverb_params_from_i3dl2
 audio function nue_reverb_process
 audio function nue_reverb_reset
 audio function nue_reverb_set_params
+audio function nue_reverb_set_quality
 audio function nue_spatial_active_renderer
 audio function nue_spatial_begin_block
 audio function nue_spatial_create
@@ -724,6 +828,7 @@ audio function nue_spatial_evaluate
 audio function nue_spatial_output_channels
 audio function nue_spatial_render_source
 audio function nue_spatial_set_hrtf
+audio function nue_spatial_set_quality
 audio function nue_spatial_source_create
 audio function nue_spatial_source_destroy
 audio function nue_spatial_source_params_default
@@ -741,6 +846,13 @@ audio struct nue_ima_state size=8 align=4
 audio struct nue_limiter_desc size=28 align=4
 audio struct nue_loudness_result size=40 align=8
 audio struct nue_ms_adpcm_coef size=4 align=2
+audio struct nue_perf_caps size=32 align=8
+audio struct nue_perf_costs size=96 align=8
+audio struct nue_perf_desc size=48 align=8
+audio struct nue_perf_estimate size=32 align=8
+audio struct nue_perf_plan size=32 align=4
+audio struct nue_perf_sample size=20 align=4
+audio struct nue_perf_workload size=56 align=8
 audio struct nue_psx_state size=12 align=4
 audio struct nue_reverb_params size=108 align=4
 audio struct nue_spatial_backend_ops size=40 align=8

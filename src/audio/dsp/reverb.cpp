@@ -8,6 +8,7 @@
 #include "dsp/common.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -87,16 +88,29 @@ struct nue_reverb_s {
     float refl_pan_l = 1, refl_pan_r = 1, late_pan_l = 1, late_pan_r = 1;
     OnePole early_lp_l, early_lp_r;
     float early_lp_a = 1.0f;
+    // quality (performance mode): 0 full, 1 balanced (no modulation / echo), 2 low (4 lines, 2 allpasses, 4 early taps), 3 minimal (off)
+    std::atomic<uint32_t> quality{0};
+    uint32_t cur_q = 0, nl = kLines, na = kAllpass, nt = kEarlyTaps;
+    bool mod_ok = true, echo_ok = true;
+    void apply_quality(uint32_t q) {
+        cur_q = q;
+        nl = q >= 2 ? 4u : kLines;
+        na = q >= 2 ? 2u : kAllpass;
+        nt = q >= 2 ? 4u : kEarlyTaps;
+        mod_ok = q == 0; echo_ok = q == 0;
+        reset();                                                          // lines that sat idle hold stale audio: start clean
+    }
 
-    void init(uint32_t channels, nue_channel_mask m, uint32_t sr) {
-        ch = channels; rate = sr; mask = m;
+    uint32_t min_q = 0;                                                      // best quality this instance was allocated for
+    void init(uint32_t channels, nue_channel_mask m, uint32_t sr, uint32_t q0) {
+        ch = channels; rate = sr; mask = m; min_q = q0;
+        quality.store(q0); cur_q = ~0u;
         lfe_index = (m & NUE_SPK_LFE) ? int(nue_channel_mask_count(m & (NUE_SPK_LFE - 1))) : -1;
-        pre.alloc(uint32_t(0.65f * float(sr)));
-        late_pre.alloc(uint32_t(0.25f * float(sr)));
-        echo.alloc(uint32_t(0.3f * float(sr)));
-        for (uint32_t i = 0; i < kAllpass; ++i) ap[i].alloc(uint32_t(kAllpassMs[i] * 0.001f * float(sr)) + 4);
+        const MemPlan mp = mem_plan(sr, q0);
+        pre.alloc(mp.pre); late_pre.alloc(mp.late_pre); echo.alloc(mp.echo);
+        for (uint32_t i = 0; i < kAllpass; ++i) if (i < mp.allpass) ap[i].alloc(uint32_t(kAllpassMs[i] * 0.001f * float(sr)) + 4); else ap[i].alloc(1);
         for (uint32_t i = 0; i < kLines; ++i) {
-            line[i].alloc(uint32_t(kLineMs[i] * 0.001f * float(sr) * 1.5f) + 64);
+            if (i < mp.lines) line[i].alloc(uint32_t(kLineMs[i] * 0.001f * float(sr) * 1.1f) + 64); else line[i].alloc(1);
             lfo_ph[i] = float(i) * 0.7853982f;
         }
         nue_reverb_params def;
@@ -111,6 +125,17 @@ struct nue_reverb_s {
         for (auto& l : line) l.clear();
         for (auto& d : damp) d.z = 0;
         early_lp_l.z = early_lp_r.z = 0;
+    }
+    struct MemPlan { uint32_t pre, late_pre, echo, allpass, lines; };
+    static MemPlan mem_plan(uint32_t sr, uint32_t q) {
+        const float f = float(sr);
+        MemPlan m;
+        m.pre = q >= 3 ? 1u : uint32_t(0.4f * f);                              // up to 0.3 s reflections delay + the last early tap
+        m.late_pre = q >= 3 ? 1u : uint32_t(0.12f * f);                       // up to 0.1 s late delay
+        m.echo = q >= 1 ? 1u : uint32_t(0.26f * f);                           // echo (0.25 s) only in the full quality
+        m.allpass = q >= 3 ? 0u : (q >= 2 ? 2u : kAllpass);
+        m.lines = q >= 3 ? 0u : (q >= 2 ? 4u : kLines);
+        return m;
     }
     static float pole_for(float ratio_gain, float cos_w) {
         // one pole lowpass (1-p)/(1-p z^-1), DC gain 1, with |H(w)| = ratio_gain (< 1): solve (1-p)^2 = r^2 (1 - 2 p cos w + p^2)
@@ -168,12 +193,20 @@ struct nue_reverb_s {
     void process(float* x, uint32_t frames) {
         nue_reverb_params np;
         if (box.get(np, seen)) design(np);
-        const float sr = float(rate);
+        const uint32_t q = quality.load(std::memory_order_relaxed);
+        if (q != cur_q) apply_quality(q);
         const uint32_t out_ch = ch;
-        const float in_norm = 1.0f / std::sqrt(float(kLines));
+        if (q >= 3) {                                                    // minimal: the reverb is off, the wet signal is silence
+            std::memset(x, 0, size_t(frames) * out_ch * sizeof(float));
+            return;
+        }
+        const float sr = float(rate);
+        const float in_norm = 1.0f / std::sqrt(float(nl));
+        const float mat_scale = nl == 8 ? 0.35355339f : 0.5f;           // 1 / sqrt(nl)
         const float glide = 0.9995f;
-        static const uint32_t kOutRow[7] = {1, 2, 3, 4, 5, 6, 7};      // Hadamard rows used as output taps
-        const uint32_t kInjectRow = 7;                                   // injection pattern: orthogonal to the first six output rows
+        const uint32_t kInjectRow = nl - 1;                              // injection pattern: orthogonal to the output rows
+        const float md_samples = mod_ok ? mod_depth_samples : 0.0f;
+        const float echo_d = echo_ok ? echo_depth : 0.0f;
         for (uint32_t f = 0; f < frames; ++f) {
             float* s = x + size_t(f) * out_ch;
             // input: all channels except the LFE, summed to mono
@@ -186,7 +219,7 @@ struct nue_reverb_s {
             // ---- early reflections (taps of the pre-delay line), alternating between the two sides
             float early_l = 0, early_r = 0;
             const float e0 = early_delay_s * sr;
-            for (uint32_t t = 0; t < kEarlyTaps; ++t) {
+            for (uint32_t t = 0; t < nt; ++t) {
                 const float d = std::max(1.0f, e0 + kEarlyMs[t] * 0.001f * sr);
                 const float v = pre.read(d) * kEarlyGain[t];
                 if (t & 1) early_r += v; else early_l += v;
@@ -197,7 +230,7 @@ struct nue_reverb_s {
             // ---- late field input: delayed, diffused
             late_pre.push(pre.read(std::max(1.0f, e0)));
             float v = late_pre.read(std::max(1.0f, late_delay_samples + 1.0f));
-            for (uint32_t i = 0; i < kAllpass; ++i) {
+            for (uint32_t i = 0; i < na; ++i) {
                 // Schroeder allpass in delay-line form: w = x + g d ; y = d - g w
                 const uint32_t dl = std::max<uint32_t>(uint32_t(kAllpassMs[i] * 0.001f * sr), 1);
                 const float d = ap[i].read_i(dl);
@@ -208,39 +241,40 @@ struct nue_reverb_s {
 
             // ---- FDN
             float out_lines[kLines];
-            for (uint32_t i = 0; i < kLines; ++i) {
+            for (uint32_t i = 0; i < nl; ++i) {
                 len_cur[i] = glide * len_cur[i] + (1.0f - glide) * len_tgt[i];
                 lfo_ph[i] += lfo_inc[i];
                 if (lfo_ph[i] > 2.0f * kPi) lfo_ph[i] -= 2.0f * kPi;
-                if (mod_depth_samples > 0.0f || std::fabs(len_cur[i] - len_tgt[i]) > 0.01f) {
-                    const float d = len_cur[i] + mod_depth_samples * std::sin(lfo_ph[i]);
+                if (md_samples > 0.0f || std::fabs(len_cur[i] - len_tgt[i]) > 0.01f) {
+                    const float d = len_cur[i] + md_samples * std::sin(lfo_ph[i]);
                     out_lines[i] = line[i].read(std::max(d, 2.0f));
                 } else {
                     out_lines[i] = line[i].read_i(uint32_t(len_tgt[i]));
                 }
             }
-            // feedback matrix: the 8x8 Hadamard matrix / sqrt(8) (orthogonal: keeps the energy, mixes every line into every other)
+            // feedback matrix: the nl x nl Hadamard matrix / sqrt(nl) (orthogonal: keeps the energy, mixes every line into every other)
             float mixed[kLines];
-            for (uint32_t i = 0; i < kLines; ++i) mixed[i] = out_lines[i];
-            for (uint32_t len = 1; len < kLines; len <<= 1)
-                for (uint32_t i = 0; i < kLines; i += len << 1)
+            for (uint32_t i = 0; i < nl; ++i) mixed[i] = out_lines[i];
+            for (uint32_t len = 1; len < nl; len <<= 1)
+                for (uint32_t i = 0; i < nl; i += len << 1)
                     for (uint32_t j = i; j < i + len; ++j) { const float u = mixed[j], v2 = mixed[j + len]; mixed[j] = u + v2; mixed[j + len] = u - v2; }
-            for (uint32_t i = 0; i < kLines; ++i) {
-                float fb = mixed[i] * 0.35355339f;
+            for (uint32_t i = 0; i < nl; ++i) {
+                float fb = mixed[i] * mat_scale;
                 fb = damp[i].lp(fb, 1.0f - damp_a[i]);                             // one-pole lowpass with DC gain 1
                 line[i].push(fb * g[i] + v * in_norm * hadamard(kInjectRow, i));
             }
             float late_out[7];
             for (uint32_t o = 0; o < 7; ++o) {
+                const uint32_t row = 1 + (o % (nl - 1));                         // Hadamard rows used as output taps (1..7, or 1..3 with four lines)
                 float acc = 0;
-                for (uint32_t i = 0; i < kLines; ++i) acc += hadamard(kOutRow[o], i) * out_lines[i];
-                late_out[o] = acc * 0.35355339f;
+                for (uint32_t i = 0; i < nl; ++i) acc += hadamard(row, i) * out_lines[i];
+                late_out[o] = acc * mat_scale;
             }
 
             // echo: the first late output fed back through a long delay, mixed in at echo_depth
             float echo_v = 0;
-            if (echo_depth > 0.0f) {
-                echo_v = echo.read(echo_len) * echo_depth * 0.5f;
+            if (echo_d > 0.0f) {
+                echo_v = echo.read(echo_len) * echo_d * 0.5f;
                 echo.push(late_out[0] * 0.5f + echo_v * 0.4f);
             } else {
                 echo.push(0.0f);
@@ -292,12 +326,17 @@ NUE_API void NUE_CALL nue_reverb_params_default(nue_reverb_params* p) {
 }
 
 NUE_API nue_result NUE_CALL nue_reverb_create(uint32_t channels, nue_channel_mask mask, uint32_t rate, nue_reverb* out) {
+    return nue_reverb_create_q(channels, mask, rate, NUE_QUALITY_FULL, out);
+}
+
+NUE_API nue_result NUE_CALL nue_reverb_create_q(uint32_t channels, nue_channel_mask mask, uint32_t rate, nue_dsp_quality quality, nue_reverb* out) {
+    if (quality > NUE_QUALITY_MINIMAL) return NUE_ERR_INVALID_ARGUMENT;
     if (!out || channels == 0 || channels > NUE_AUDIO_MAX_CHANNELS || rate < 8000 || rate > 384000) return NUE_ERR_INVALID_ARGUMENT;
     if (!mask) mask = nue_channel_mask_default(channels);
     if (mask && nue_channel_mask_count(mask) != channels) return NUE_ERR_INVALID_ARGUMENT;
     auto* r = new (std::nothrow) nue_reverb_s();
     if (!r) return NUE_ERR_OUT_OF_MEMORY;
-    r->init(channels, mask, rate);
+    r->init(channels, mask, rate, quality);
     r->hf_state.assign(channels, OnePole());
     r->lf_state.assign(channels, OnePole());
     nue_reverb_params def;
@@ -309,6 +348,24 @@ NUE_API nue_result NUE_CALL nue_reverb_create(uint32_t channels, nue_channel_mas
 }
 
 NUE_API void NUE_CALL nue_reverb_destroy(nue_reverb r) { delete r; }
+
+NUE_API nue_result NUE_CALL nue_reverb_set_quality(nue_reverb r, nue_dsp_quality quality) {
+    if (!r || quality > NUE_QUALITY_MINIMAL) return NUE_ERR_INVALID_ARGUMENT;
+    if (quality < r->min_q) quality = r->min_q;                                  // cannot be better than what was allocated
+    r->quality.store(quality, std::memory_order_relaxed);
+    return NUE_OK;
+}
+
+NUE_API nue_dsp_quality NUE_CALL nue_reverb_get_quality(nue_reverb r) { return r ? r->quality.load(std::memory_order_relaxed) : 0; }
+
+NUE_API uint64_t NUE_CALL nue_reverb_memory_bytes(uint32_t channels, uint32_t rate, nue_dsp_quality quality) {
+    auto pow2 = [](uint64_t n) { uint64_t s = 16; while (s < n + 4) s <<= 1; return s; };
+    const nue_reverb_s::MemPlan mp = nue_reverb_s::mem_plan(rate, quality);
+    uint64_t floats = pow2(mp.pre) + pow2(mp.late_pre) + pow2(mp.echo);
+    for (uint32_t i = 0; i < mp.allpass; ++i) floats += pow2(uint64_t(kAllpassMs[i] * 0.001f * float(rate)) + 4);
+    for (uint32_t i = 0; i < mp.lines; ++i) floats += pow2(uint64_t(kLineMs[i] * 0.001f * float(rate) * 1.1f) + 64);
+    return floats * sizeof(float) + sizeof(nue_reverb_s) + uint64_t(channels) * 2 * sizeof(OnePole);
+}
 
 NUE_API void NUE_CALL nue_reverb_reset(nue_reverb r) {
     if (!r) return;

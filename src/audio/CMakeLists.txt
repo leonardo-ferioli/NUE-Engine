@@ -2,6 +2,7 @@
 #   include/nue/audio_codec.h   game audio codecs (ADPCM families) + container decoders (WAV, FLAC, Ogg Vorbis, Ogg Opus) + streaming decode
 #   include/nue/audio_dsp.h     resampler, channel layout conversion, dynamics, loudness (EBU R128), reverb (FDN, convolution), EFX/EAX model
 #   include/nue/audio_spatial.h spatial rendering stage interface (panning, ambisonics, HRTF hooks)
+#   include/nue/audio_perf.h    performance mode: calibration, tier choice by CPU / memory, automatic governor
 #   src/audio/codecs, dsp, spatial   our own code
 #   src/audio/third_party/<name>/    vendored code, original licence kept; listed in docs/THIRD_PARTY_AUDIO.md
 # The module only needs the public engine API. Root contract: the root CMakeLists.txt calls add_subdirectory(src/audio) after the
@@ -33,7 +34,8 @@ file(GLOB NUE_AUDIO_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/*.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/codecs/*.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/dsp/*.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/spatial/*.cpp")
+    "${CMAKE_CURRENT_LIST_DIR}/spatial/*.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/perf/*.cpp")
 add_library(nue_audio STATIC ${NUE_AUDIO_SOURCES})
 add_library(nue::audio ALIAS nue_audio)
 target_include_directories(nue_audio PUBLIC

@@ -21,7 +21,7 @@
 
 /* Version of the audio API group (audio_codec.h, audio_dsp.h, audio_spatial.h share it); see docs/ABI.md 3.2. */
 #ifndef NUE_AUDIO_API_VERSION
-#define NUE_AUDIO_API_VERSION 2u
+#define NUE_AUDIO_API_VERSION 3u
 #endif
 
 #include "nue/base.h"
@@ -54,6 +54,17 @@ NUE_API uint32_t NUE_CALL nue_channel_mask_count(nue_channel_mask mask);
 /* The layout the engine assumes for a plain channel count: 1 FC, 2 FL FR, 3 FL FR FC, 4 quad, 5 5.0, 6 5.1, 7 6.1, 8 7.1. */
 NUE_API nue_channel_mask NUE_CALL nue_channel_mask_default(uint32_t channels);
 
+/* ============================================================================================================ quality levels */
+
+/* Performance mode: every processor below can run at a cheaper level, switched while it runs (real-time safe, no clicks beyond a reverb tail being cut).
+ * audio_perf.h picks the level automatically; an application can also set it by hand. The meaning per processor:
+ *   FULL      everything as designed
+ *   BALANCED  reverb without modulation / echo, convolver on half of its partitions, spatial without HRTF / HOA above 1
+ *   LOW       reverb with 4 lines, 2 allpasses, 4 early taps; convolver on a quarter; limiter on sample peaks; compressor without RMS; binaural -> panning
+ *   MINIMAL   reverb and convolver off (silent wet), spatial panning without tone filters */
+typedef uint32_t nue_dsp_quality;
+enum { NUE_QUALITY_FULL = 0, NUE_QUALITY_BALANCED = 1, NUE_QUALITY_LOW = 2, NUE_QUALITY_MINIMAL = 3 };
+
 /* ============================================================================================================ resampler */
 
 typedef enum nue_resample_quality {
@@ -69,7 +80,10 @@ NUE_DEFINE_HANDLE(nue_resampler);
  * while streaming (nue_resampler_set_rates): small changes glide, larger ones re-design the filter (history is kept). */
 NUE_API nue_result NUE_CALL nue_resampler_create(uint32_t channels, double in_rate, double out_rate, nue_resample_quality quality, nue_resampler* out);
 NUE_API void NUE_CALL nue_resampler_destroy(nue_resampler r);
-NUE_API void NUE_CALL nue_resampler_reset(nue_resampler r);                                 /* clears history, back to the start of a stream */
+NUE_API void NUE_CALL nue_resampler_reset(nue_resampler r);
+/* Changes the filter of a running stream (history is kept). Bytes the resampler holds for these parameters (filter table + buffers). */
+NUE_API nue_result NUE_CALL nue_resampler_set_quality(nue_resampler r, nue_resample_quality quality);
+NUE_API uint64_t NUE_CALL nue_resampler_memory_bytes(uint32_t channels, double in_rate, double out_rate, nue_resample_quality quality);                                 /* clears history, back to the start of a stream */
 NUE_API nue_result NUE_CALL nue_resampler_set_rates(nue_resampler r, double in_rate, double out_rate);
 /* Streaming: consumes up to in_frames and produces up to out_capacity frames; *in_used / *out_frames report what happened. Call again
  * with the unused input when the output is full. Deterministic for the same call sequence. */
@@ -133,6 +147,7 @@ NUE_API void NUE_CALL nue_compressor_desc_default(nue_compressor_desc* desc, uin
 NUE_API nue_result NUE_CALL nue_compressor_create(const nue_compressor_desc* desc, nue_compressor* out);
 NUE_API void NUE_CALL nue_compressor_destroy(nue_compressor c);
 NUE_API void NUE_CALL nue_compressor_reset(nue_compressor c);
+NUE_API nue_result NUE_CALL nue_compressor_set_quality(nue_compressor c, nue_dsp_quality quality);
 NUE_API nue_result NUE_CALL nue_compressor_set_params(nue_compressor c, const nue_compressor_desc* desc);   /* real-time safe; channels / rate cannot change */
 NUE_API void NUE_CALL nue_compressor_process(nue_compressor c, float* samples, uint32_t frames);            /* in place, interleaved */
 NUE_API float NUE_CALL nue_compressor_gain_reduction_db(nue_compressor c);                                   /* last block, <= 0 */
@@ -155,6 +170,7 @@ NUE_API void NUE_CALL nue_limiter_desc_default(nue_limiter_desc* desc, uint32_t 
 NUE_API nue_result NUE_CALL nue_limiter_create(const nue_limiter_desc* desc, nue_limiter* out);
 NUE_API void NUE_CALL nue_limiter_destroy(nue_limiter l);
 NUE_API void NUE_CALL nue_limiter_reset(nue_limiter l);
+NUE_API nue_result NUE_CALL nue_limiter_set_quality(nue_limiter l, nue_dsp_quality quality);        /* >= LOW: sample peaks instead of true peaks; latency unchanged */
 NUE_API nue_result NUE_CALL nue_limiter_set_params(nue_limiter l, const nue_limiter_desc* desc);           /* ceiling and release only; real-time safe */
 NUE_API void NUE_CALL nue_limiter_process(nue_limiter l, float* samples, uint32_t frames);                  /* in place */
 NUE_API uint32_t NUE_CALL nue_limiter_latency_frames(nue_limiter l);
@@ -174,6 +190,7 @@ typedef enum nue_drc_mode {
 NUE_DEFINE_HANDLE(nue_drc);
 NUE_API nue_result NUE_CALL nue_drc_create(uint32_t channels, uint32_t sample_rate, nue_drc_mode mode, nue_drc* out);
 NUE_API void NUE_CALL nue_drc_destroy(nue_drc d);
+NUE_API nue_result NUE_CALL nue_drc_set_quality(nue_drc d, nue_dsp_quality quality);
 NUE_API nue_result NUE_CALL nue_drc_set_mode(nue_drc d, nue_drc_mode mode);        /* real-time safe */
 NUE_API void NUE_CALL nue_drc_process(nue_drc d, float* samples, uint32_t frames);
 NUE_API uint32_t NUE_CALL nue_drc_latency_frames(nue_drc d);
@@ -295,6 +312,12 @@ NUE_API nue_result NUE_CALL nue_i3dl2_preset_by_name(const char* name, nue_i3dl2
 NUE_DEFINE_HANDLE(nue_reverb);
 
 NUE_API nue_result NUE_CALL nue_reverb_create(uint32_t channels, nue_channel_mask mask, uint32_t sample_rate, nue_reverb* out);
+/* The quality is also a memory decision: create_q allocates only what that level needs and the instance can never be set to a better level than it was
+ * created with (set_quality clamps). nue_reverb_create = create_q(FULL). */
+NUE_API nue_result NUE_CALL nue_reverb_create_q(uint32_t channels, nue_channel_mask mask, uint32_t sample_rate, nue_dsp_quality quality, nue_reverb* out);
+NUE_API nue_result NUE_CALL nue_reverb_set_quality(nue_reverb r, nue_dsp_quality quality);
+NUE_API nue_dsp_quality NUE_CALL nue_reverb_get_quality(nue_reverb r);
+NUE_API uint64_t NUE_CALL nue_reverb_memory_bytes(uint32_t channels, uint32_t sample_rate, nue_dsp_quality created_quality);
 NUE_API void NUE_CALL nue_reverb_destroy(nue_reverb r);
 NUE_API void NUE_CALL nue_reverb_reset(nue_reverb r);
 NUE_API nue_result NUE_CALL nue_reverb_set_params(nue_reverb r, const nue_reverb_params* p);   /* real-time safe; delay lengths glide, never click */
@@ -309,6 +332,8 @@ NUE_DEFINE_HANDLE(nue_convolver);
 NUE_API nue_result NUE_CALL nue_convolver_create(uint32_t channels, uint32_t sample_rate, const float* ir, uint32_t ir_frames, uint32_t ir_channels,
                                                  uint32_t ir_sample_rate, uint32_t block_frames, nue_convolver* out);
 NUE_API void NUE_CALL nue_convolver_destroy(nue_convolver c);
+NUE_API nue_result NUE_CALL nue_convolver_set_quality(nue_convolver c, nue_dsp_quality quality);   /* fewer partitions (shorter tail) or bypass */
+NUE_API uint64_t NUE_CALL nue_convolver_memory_bytes(uint32_t ir_frames, uint32_t ir_channels, uint32_t block_frames);
 NUE_API void NUE_CALL nue_convolver_reset(nue_convolver c);
 NUE_API uint32_t NUE_CALL nue_convolver_latency_frames(nue_convolver c);                    /* = block_frames */
 NUE_API void NUE_CALL nue_convolver_process(nue_convolver c, float* samples, uint32_t frames);   /* wet only, like nue_reverb_process */

@@ -6,6 +6,7 @@
 #include "dsp/common.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -89,6 +90,7 @@ struct nue_spatial_s {
     nue_spatial_backend_ops backend{};
     bool has_backend = false;
     const char* active = "pan";
+    std::atomic<uint32_t> quality{0};               // performance mode, see nue_spatial_set_quality
     Hrtf hrtf;
     // block state
     nue_spatial_world world{};
@@ -243,7 +245,7 @@ void panning_gains(const nue_spatial_s& s, float az, float spread, float* gains)
 // One-pole lowpass coefficient for a cutoff in Hz.
 inline float lp_coef(float hz, float rate) { return 1.0f - std::exp(-2.0f * kPi * clampf(hz, 50.0f, 0.45f * rate) / rate); }
 
-void render_pan(nue_spatial_s& s, nue_spatial_source_s& st, const nue_spatial_eval& e, const nue_spatial_source_params& p, const float* mono, uint32_t frames) {
+void render_pan(nue_spatial_s& s, nue_spatial_source_s& st, const nue_spatial_eval& e, const nue_spatial_source_params& p, const float* mono, uint32_t frames, bool tone_filters) {
     std::vector<float>& prev = st.gains;
     if (prev.size() != s.ch) { prev.assign(s.ch, 0.0f); st.primed = false; }
     float g[NUE_AUDIO_MAX_CHANNELS] = {0};
@@ -254,7 +256,7 @@ void render_pan(nue_spatial_s& s, nue_spatial_source_s& st, const nue_spatial_ev
     float cutoff = 22000.0f;
     if (p.occlusion > 0.0f) cutoff = std::min(cutoff, 500.0f + 21500.0f * (1.0f - p.occlusion) * (1.0f - p.occlusion));
     if (p.flags & NUE_SPATIAL_AIR_ABSORPTION) cutoff = std::min(cutoff, clampf(22000.0f * std::exp(-e.distance / std::max(s.world.distance_factor, 1e-3f) / 150.0f), 1500.0f, 22000.0f));
-    const bool filt = cutoff < 0.45f * float(s.rate);
+    const bool filt = tone_filters && cutoff < 0.45f * float(s.rate);
     const float a = lp_coef(cutoff, float(s.rate));
     const float inv = 1.0f / float(frames);
     for (uint32_t f = 0; f < frames; ++f) {
@@ -337,9 +339,10 @@ void render_hrtf(nue_spatial_s& s, nue_spatial_source_s& st, const nue_spatial_e
 }
 
 void render_ambi_encode(nue_spatial_s& s, nue_spatial_source_s& st, const nue_spatial_eval& e, const float* mono, uint32_t frames) {
-    float c[16];
-    // ambisonic frame: x forward, y left, z up
-    sh_coeffs(e.direction.z, -e.direction.x, e.direction.y, s.order, c);
+    float c[16] = {0};
+    // ambisonic frame: x forward, y left, z up; the performance mode caps the encoded order (the missing harmonics stay zero)
+    const uint32_t eff_order = s.quality.load(std::memory_order_relaxed) >= 1 ? std::min<uint32_t>(s.order, 1) : s.order;
+    sh_coeffs(e.direction.z, -e.direction.x, e.direction.y, eff_order, c);
     if (st.ambi_prev.size() != s.ambi_ch) { st.ambi_prev.assign(s.ambi_ch, 0.0f); st.primed = false; }
     for (uint32_t k = 0; k < s.ambi_ch; ++k) c[k] *= e.total_gain;
     if (!st.primed) { for (uint32_t k = 0; k < s.ambi_ch; ++k) st.ambi_prev[k] = c[k]; st.primed = true; }
@@ -355,11 +358,12 @@ void render_builtin(nue_spatial_s& s, nue_spatial_source_s& st, const nue_spatia
     nue_spatial_eval e;
     NUE_STRUCT_INIT(&e);
     eval_scene(s.world, p, e);
+    const uint32_t q = s.quality.load(std::memory_order_relaxed);
     if (s.mode == NUE_SPATIAL_AMBISONIC) { s.active = "ambisonic"; render_ambi_encode(s, st, e, mono, frames); }
-    else if (s.mode == NUE_SPATIAL_BINAURAL && s.ch == 2) {
-        if (s.hrtf.count) { s.active = "hrtf"; render_hrtf(s, st, e, p, mono, frames); }
+    else if (s.mode == NUE_SPATIAL_BINAURAL && s.ch == 2 && q < 2) {                 // LOW and below: plain panning instead of binaural
+        if (s.hrtf.count && q == 0) { s.active = "hrtf"; render_hrtf(s, st, e, p, mono, frames); }
         else { s.active = "binaural"; render_binaural(s, st, e, p, mono, frames); }
-    } else { s.active = "pan"; render_pan(s, st, e, p, mono, frames); }
+    } else { s.active = "pan"; render_pan(s, st, e, p, mono, frames, q < 3); }
 }
 
 }  // namespace
@@ -460,6 +464,12 @@ NUE_API void NUE_CALL nue_spatial_destroy(nue_spatial s) {
     if (!s) return;
     if (s->has_backend && s->backend.destroy) s->backend.destroy(s->backend.userdata);
     delete s;
+}
+
+NUE_API nue_result NUE_CALL nue_spatial_set_quality(nue_spatial s, nue_dsp_quality quality) {
+    if (!s || quality > NUE_QUALITY_MINIMAL) return NUE_ERR_INVALID_ARGUMENT;
+    s->quality.store(quality, std::memory_order_relaxed);
+    return NUE_OK;
 }
 
 NUE_API uint32_t NUE_CALL nue_spatial_output_channels(nue_spatial s) { return s ? s->ch : 0; }
