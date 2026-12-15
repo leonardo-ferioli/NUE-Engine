@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -331,6 +333,67 @@ TEST_CASE(backend_hook_receives_evaluated_sources_and_failures_fall_back) {
     nue_spatial_destroy(s2);
 }
 
+TEST_CASE(sofa_files_load_into_the_binaural_renderer) {
+    // garbage and truncated data are refused cleanly
+    uint8_t junk[256];
+    for (size_t i = 0; i < sizeof(junk); ++i) junk[i] = uint8_t(i * 7);
+    nue_hrtf_set set;
+    CHECK_EQ(nue_hrtf_load_sofa(junk, sizeof(junk), &set), NUE_ERR_CORRUPT);
+    const uint8_t hdf_magic[16] = {0x89, 'H', 'D', 'F', 0x0d, 0x0a, 0x1a, 0x0a};
+    CHECK_EQ(nue_hrtf_load_sofa(hdf_magic, sizeof(hdf_magic), &set), NUE_ERR_CORRUPT);
+    CHECK_EQ(nue_hrtf_load_sofa(nullptr, 0, &set), NUE_ERR_INVALID_ARGUMENT);
+    // a real file when the developer provides one (the repository ships no HRTF data): NUE_TEST_SOFA=<path to a binaural .sofa>
+    const char* path = std::getenv("NUE_TEST_SOFA");
+    if (!path || !*path) { std::printf("  (NUE_TEST_SOFA not set: the real file part is skipped)\n"); return; }
+    FILE* f = std::fopen(path, "rb");
+    CHECK(f != nullptr);
+    if (!f) return;
+    std::vector<uint8_t> bytes;
+    uint8_t buf[65536];
+    size_t got;
+    while ((got = std::fread(buf, 1, sizeof(buf), f)) > 0) bytes.insert(bytes.end(), buf, buf + got);
+    std::fclose(f);
+    CHECK_EQ(nue_hrtf_load_sofa(bytes.data(), bytes.size(), &set), NUE_OK);
+    std::printf("  sofa: %u directions, %u taps, %u Hz\n", set.count, set.ir_frames, set.sample_rate);
+    CHECK(set.count > 100 && set.ir_frames >= 64 && set.sample_rate >= 8000);
+    // find the directions straight ahead and 90 degrees to the right: the right ear is louder for the right direction
+    auto nearest = [&](float az, float el) { uint32_t best = 0; float bd = 1e9f; for (uint32_t i = 0; i < set.count; ++i) { float da = set.azimuth_deg[i] - az; while (da > 180) da -= 360; while (da < -180) da += 360; const float d = da * da + (set.elevation_deg[i] - el) * (set.elevation_deg[i] - el); if (d < bd) { bd = d; best = i; } } return best; };
+    auto energy = [&](uint32_t dir, int ear) { double e = 0; for (uint32_t k = 0; k < set.ir_frames; ++k) { const double v = set.irs[(size_t(dir) * 2 + ear) * set.ir_frames + k]; e += v * v; } return e; };
+    const uint32_t front = nearest(0, 0), right = nearest(90, 0), left = nearest(-90, 0);
+    CHECK(std::fabs(set.azimuth_deg[right] - 90.0f) < 15.0f);
+    CHECK(energy(right, 1) > 2.0 * energy(right, 0));                          // right ear louder for a source on the right
+    CHECK(energy(left, 0) > 2.0 * energy(left, 1));
+    CHECK(energy(front, 0) > 0.3 * energy(front, 1) && energy(front, 0) < 3.0 * energy(front, 0) * 1.0 + energy(front, 1));
+    nue_hrtf_free(&set);
+    // install it and render: the measured set gives the larger level difference of a real head
+    nue_spatial_desc d;
+    NUE_STRUCT_INIT(&d);
+    d.mode = NUE_SPATIAL_BINAURAL; d.sample_rate = 48000;
+    nue_spatial b = nullptr;
+    CHECK_EQ(nue_spatial_create(&d, &b), NUE_OK);
+    CHECK_EQ(nue_spatial_set_hrtf_sofa(b, bytes.data(), bytes.size()), NUE_OK);
+    nue_spatial_world w = world();
+    nue_spatial_source_params p = src_at(1, 0, 0);
+    nue_spatial_source src = nullptr;
+    nue_spatial_source_create(b, &src);
+    std::vector<float> all;
+    uint32_t seed = 9;
+    for (int blk = 0; blk < 20; ++blk) {
+        std::vector<float> in(256), out(512);
+        for (float& v : in) { seed = seed * 1664525u + 1013904223u; v = float(int32_t(seed)) * (0.5f / 2147483648.0f); }
+        nue_spatial_begin_block(b, &w, out.data(), 256);
+        nue_spatial_render_source(src, &p, in.data());
+        nue_spatial_end_block(b);
+        all.insert(all.end(), out.begin(), out.end());
+    }
+    CHECK_STR(nue_spatial_active_renderer(b), "hrtf");
+    const auto pw = channel_power(all, 2, 1000);
+    std::printf("  rendered right source: left/right power %.3f\n", pw[0] / pw[1]);
+    CHECK(pw[1] > 2.0 * pw[0]);
+    nue_spatial_source_destroy(src);
+    nue_spatial_destroy(b);
+}
+
 TEST_MAIN_BEGIN
     RUN(scene_maths_distance_cone_doppler_and_listener_pose);
     RUN(panning_is_constant_power_and_lands_on_the_right_speakers);
@@ -338,4 +401,5 @@ TEST_MAIN_BEGIN
     RUN(measured_hrtf_set_replaces_the_head_model);
     RUN(ambisonic_encode_decode_puts_energy_toward_the_source);
     RUN(backend_hook_receives_evaluated_sources_and_failures_fall_back);
+    RUN(sofa_files_load_into_the_binaural_renderer);
 TEST_MAIN_END

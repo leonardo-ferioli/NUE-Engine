@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr64'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
-version audio 5
+version audio 6
 version core 4100
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
@@ -554,6 +554,13 @@ audio field nue_haptics_out.high_motor off=8 size=4
 audio field nue_haptics_out.low_motor off=4 size=4
 audio field nue_haptics_out.peak off=12 size=4
 audio field nue_haptics_out.struct_size off=0 size=4
+audio field nue_hrtf_set.azimuth_deg off=16 size=8
+audio field nue_hrtf_set.count off=4 size=4
+audio field nue_hrtf_set.elevation_deg off=24 size=8
+audio field nue_hrtf_set.ir_frames off=8 size=4
+audio field nue_hrtf_set.irs off=32 size=8
+audio field nue_hrtf_set.sample_rate off=12 size=4
+audio field nue_hrtf_set.struct_size off=0 size=4
 audio field nue_i3dl2_reverb.decay_hf_ratio off=16 size=4
 audio field nue_i3dl2_reverb.decay_time off=12 size=4
 audio field nue_i3dl2_reverb.density off=40 size=4
@@ -805,6 +812,8 @@ audio function nue_haptics_destroy
 audio function nue_haptics_process
 audio function nue_haptics_reset
 audio function nue_haptics_set_gain
+audio function nue_hrtf_free
+audio function nue_hrtf_load_sofa
 audio function nue_i3dl2_preset
 audio function nue_i3dl2_preset_by_name
 audio function nue_i3dl2_preset_name
@@ -900,6 +909,7 @@ audio function nue_spatial_evaluate
 audio function nue_spatial_output_channels
 audio function nue_spatial_render_source
 audio function nue_spatial_set_hrtf
+audio function nue_spatial_set_hrtf_sofa
 audio function nue_spatial_set_quality
 audio function nue_spatial_source_create
 audio function nue_spatial_source_destroy
@@ -928,6 +938,7 @@ audio struct nue_engine_state size=20 align=4
 audio struct nue_engine_sweep_desc size=64 align=8
 audio struct nue_engine_synth_desc size=40 align=4
 audio struct nue_haptics_out size=16 align=4
+audio struct nue_hrtf_set size=40 align=8
 audio struct nue_i3dl2_reverb size=48 align=4
 audio struct nue_ima_state size=8 align=4
 audio struct nue_latency_info size=28 align=4

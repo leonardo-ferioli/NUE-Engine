@@ -25,7 +25,7 @@ set(NUE_AUDIO_TP "${CMAKE_CURRENT_LIST_DIR}/third_party")
 set(NUE_AUDIO_TP_SOURCES "")
 set(NUE_AUDIO_TP_INCLUDES "")
 set(NUE_AUDIO_TP_DEFINES "")
-foreach(_frag IN ITEMS stb_vorbis dr_flac ebur128 opus signalsmith lc3 minimp3)
+foreach(_frag IN ITEMS stb_vorbis dr_flac ebur128 opus signalsmith lc3 minimp3 mysofa)
     if(EXISTS "${NUE_AUDIO_TP}/${_frag}/nue_fragment.cmake")
         include("${NUE_AUDIO_TP}/${_frag}/nue_fragment.cmake")   # appends to the NUE_AUDIO_TP_* lists, defines NUE_AUDIO_HAVE_<NAME>
     endif()

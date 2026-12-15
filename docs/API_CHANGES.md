@@ -95,3 +95,8 @@ Internal contracts (platform sessions)
 ## audio 5 (additive)
 
 * `audio_codec.h`: `NUE_ACODEC_MP3` (decoder through the streaming API), the LC3 codec (`nue_lc3_*`, Bluetooth LE Audio). `NUE_AUDIO_API_VERSION` is 5.
+
+
+## audio 6 (additive)
+
+* `audio_spatial.h`: SOFA (AES69) HRTF loading: `nue_hrtf_set`, `nue_hrtf_load_sofa`, `nue_hrtf_free`, `nue_spatial_set_hrtf_sofa`. `NUE_AUDIO_API_VERSION` is 6.

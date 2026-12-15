@@ -14,7 +14,7 @@
 #define NUE_AUDIO_FX_H
 
 #ifndef NUE_AUDIO_API_VERSION
-#define NUE_AUDIO_API_VERSION 5u
+#define NUE_AUDIO_API_VERSION 6u
 #endif
 
 #include "nue/base.h"
