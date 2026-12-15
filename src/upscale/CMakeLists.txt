@@ -8,6 +8,7 @@ target_sources(nue_upscale_obj PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/fsr_temporal.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/fsr2/fsr2.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/sgsr2.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/arm_asr/arm_asr.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/vendor_runtime.cpp")
 
 # With the graphics module the spatial providers draw with bgfx: its public headers, not its libraries (those are linked into nue itself, cmake/NueGfx.cmake).

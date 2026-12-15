@@ -1,7 +1,7 @@
 # Third-party notices of src/upscale
 
 The built-in upscalers port published MIT- and BSD-3-Clause-licensed code. The ported files repeat the notice of their source; this page collects them.
-No vendor SDK, header or binary of NVIDIA or Intel is part of this directory (AMD's FSR 2 shader headers are, under their MIT licence): the DLSS and XeSS adapters (`vendor_runtime.cpp`) only look for the vendor's runtime on the
+No vendor SDK, header or binary of NVIDIA or Intel is part of this directory (AMD's FSR 2 and Arm's ASR shader headers are, under their MIT licences): the DLSS and XeSS adapters (`vendor_runtime.cpp`) only look for the vendor's runtime on the
 user's machine and do not include or redistribute any of it (see README.md).
 
 ## AMD FidelityFX Super Resolution 1.0 (EASU, RCAS)
@@ -59,6 +59,39 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+## Arm Accuracy Super Resolution 25.06 (Arm ASR)
+
+Used by: `arm_asr/ffxm/*.h`, `arm_asr/ffxm/fsr2/*.h`, `arm_asr/ffxm/fsr1/ffxm_fsr1.h`, `arm_asr/ffxm/spd/ffxm_spd.h` (Arm's shader headers from `include/gpu`,
+copied unchanged, each with its own notice), `arm_asr/ffxm/ffxm_fsr2_maximum_bias.h` (Arm's host table from `src/components/fsr2`, unchanged),
+`arm_asr/ffxm/LICENSE.txt` (the repository's `LICENSES/MIT.txt`), `arm_asr/ffxm_fsr2_callbacks_bgfx.h` (Arm's `ffxm_fsr2_callbacks_hlsl.h` rewritten for bgfx
+resources), `arm_asr/shaders/cs_asr_*.sc` (Arm's `src/backends/vk/shaders/fsr2/hlsl/*_pass*.hlsl` as bgfx compute shaders), `arm_asr/arm_asr.cpp` (host
+constants and formulas of Arm's `src/components/fsr2/ffxm_fsr2.cpp`). Source: https://github.com/arm/accuracy-super-resolution-generic-library at commit
+0501f490bd9946a2e1806b5363d7ab8a9a6a5e0a (release 25.06). Arm ASR is derived from AMD FidelityFX Super Resolution 2.2.2; both copyright lines are Arm's licence
+text.
+
+```
+Copyright  © 2023 Advanced Micro Devices, Inc.
+Copyright  © 2024-2025 Arm Limited.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## AMD FidelityFX Contrast Adaptive Sharpening (CAS)
