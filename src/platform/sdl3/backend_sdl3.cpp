@@ -5,6 +5,10 @@
 
 #include <SDL3/SDL.h>
 
+#if defined(SDL_PLATFORM_WINDOWS)
+#include "cursor_win32.h"
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -160,6 +164,17 @@ void zero(nue_event& e) { std::memset(&e, 0, sizeof(e)); }
 
 nue_window_id nue_win_from_sdl(SDL_WindowID id) { Win* w = win_of_sdl(id); return w ? w->id : 0; }
 
+// SDL keeps one entry per hardware keyboard (Windows raw input / GameInput, X11 XInput2, Wayland seats, evdev; macOS and the BSDs: the built-in one; iOS:
+// GCKeyboard). The on-screen keyboards of Android and iOS are not SDL keyboards, so they never count. SDL3 3.4 has no Android enumeration at all: key events of
+// a Bluetooth keyboard arrive there, but SDL_GetKeyboards stays empty.
+uint32_t i_keyboard_count() {
+    int n = 0;
+    SDL_KeyboardID* k = SDL_GetKeyboards(&n);
+    if (!k) return 0;
+    SDL_free(k);
+    return n > 0 ? uint32_t(n) : 0;
+}
+
 void translate(const SDL_Event& ev) {
     nue_event e;
     zero(e);
@@ -211,6 +226,9 @@ void translate(const SDL_Event& ev) {
                 case SDL_EVENT_WINDOW_ENTER_FULLSCREEN: t = NUE_EVENT_WINDOW_ENTER_FULLSCREEN; break;
                 default: t = NUE_EVENT_WINDOW_LEAVE_FULLSCREEN; break;
             }
+            if (t == NUE_EVENT_WINDOW_FOCUS_GAINED || t == NUE_EVENT_WINDOW_FOCUS_LOST || t == NUE_EVENT_WINDOW_ENTER_FULLSCREEN || t == NUE_EVENT_WINDOW_LEAVE_FULLSCREEN)
+                NUE_LOGD("sdl3", "window %u: %s", unsigned(w->id), t == NUE_EVENT_WINDOW_FOCUS_GAINED ? "keyboard focus gained" : t == NUE_EVENT_WINDOW_FOCUS_LOST ? "keyboard focus lost" :
+                         t == NUE_EVENT_WINDOW_ENTER_FULLSCREEN ? "entered fullscreen" : "left fullscreen");
             e.payload.window.x = ev.window.data1;
             e.payload.window.y = ev.window.data2;
             if (ev.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED || ev.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) e.payload.window.scale = SDL_GetWindowPixelDensity(w->win);
@@ -229,6 +247,7 @@ void translate(const SDL_Event& ev) {
             e.payload.key.mods = uint16_t(ev.key.mod);
             e.payload.key.down = ev.key.down ? 1 : 0;
             e.payload.key.repeat = ev.key.repeat ? 1 : 0;
+            if (!ev.key.repeat) NUE_LOGD("sdl3", "key %s: scancode %u, window %u", ev.key.down ? "down" : "up", unsigned(ev.key.scancode), unsigned(nue_win_from_sdl(ev.key.windowID)));
             push(ev.key.down ? NUE_EVENT_KEY_DOWN : NUE_EVENT_KEY_UP, nue_win_from_sdl(ev.key.windowID), e);
             break;
         case SDL_EVENT_TEXT_INPUT: {
@@ -255,6 +274,12 @@ void translate(const SDL_Event& ev) {
             push(NUE_EVENT_TEXT_EDITING, nue_win_from_sdl(ev.edit.windowID), e);
             break;
         }
+
+        case SDL_EVENT_KEYBOARD_ADDED: case SDL_EVENT_KEYBOARD_REMOVED:
+            e.payload.key.device_id = uint32_t(ev.kdevice.which);
+            NUE_LOGD("sdl3", "keyboard %u %s (%d connected)", unsigned(ev.kdevice.which), ev.type == SDL_EVENT_KEYBOARD_ADDED ? "added" : "removed", int(i_keyboard_count()));
+            push(ev.type == SDL_EVENT_KEYBOARD_ADDED ? NUE_EVENT_KEYBOARD_ADDED : NUE_EVENT_KEYBOARD_REMOVED, 0, e);
+            break;
 
         case SDL_EVENT_MOUSE_MOTION:
             e.payload.motion.device_id = uint32_t(ev.motion.which);
@@ -333,6 +358,14 @@ void translate(const SDL_Event& ev) {
     }
 }
 
+// SDL watches both hints at run time. SDL_HINT_TOUCH_MOUSE_EVENTS makes touches synthesize mouse events (motion to the touched point, button down, button up on
+// lift; which = SDL_TOUCH_MOUSEID, translated to from_touch); SDL_HINT_MOUSE_TOUCH_EVENTS would make a mouse generate fingers, which NUE never wants.
+void i_touch_mouse_emulation(nue_bool enabled) {
+    NUE_LOGD("sdl3", "touch -> mouse emulation %s", enabled ? "on" : "off");
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, enabled ? "1" : "0");
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+}
+
 // ---- backend entry points ---------------------------------------------------------------------------------------------------------------
 nue_result b_init(const nue_backend_init* init) {
     std::lock_guard<std::mutex> lock(g.mutex);
@@ -343,6 +376,7 @@ nue_result b_init(const nue_backend_init* init) {
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
         SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
     }
+    i_touch_mouse_emulation(NUE_FALSE);   // the documented default: touches are fingers only until nue_touch_set_mouse_emulation(true)
     const nue_subsystem_mask want = init->desc && init->desc->subsystems ? init->desc->subsystems : NUE_SUBSYSTEM_ALL_DEFAULT;
     uint32_t flags = SDL_INIT_EVENTS;
     if (want & NUE_SUBSYSTEM_VIDEO) flags |= SDL_INIT_VIDEO;
@@ -374,7 +408,16 @@ void b_shutdown() {
     for (auto& kv : g.sensors) SDL_CloseSensor(kv.second);
     g.sensors.clear();
     if (g.cursor) { SDL_DestroyCursor(g.cursor); g.cursor = nullptr; }
-    for (auto& kv : g.by_nue) { if (!kv.second->attached && kv.second->win) SDL_DestroyWindow(kv.second->win); delete kv.second; }
+    for (auto& kv : g.by_nue) {
+#if defined(SDL_PLATFORM_WINDOWS)
+        if (kv.second->win) nue_sdl3_win32::detach_window(kv.second->win);
+#endif
+        if (!kv.second->attached && kv.second->win) SDL_DestroyWindow(kv.second->win);
+        delete kv.second;
+    }
+#if defined(SDL_PLATFORM_WINDOWS)
+    nue_sdl3_win32::set_hidden(false);
+#endif
     g.by_nue.clear();
     g.by_sdl.clear();
     SDL_Quit();
@@ -553,6 +596,9 @@ nue_result v_window_create(const nue_window_desc* desc, nue_window_id id, void**
     if (!win) return sdl_fail("SDL_CreateWindow");
     Win* w = new Win();
     w->win = win;
+#if defined(SDL_PLATFORM_WINDOWS)
+    nue_sdl3_win32::attach_window(win);
+#endif
     w->id = id;
     w->attached = attach;
     w->mode = exclusive ? NUE_WINDOW_MODE_EXCLUSIVE : borderless_mode ? NUE_WINDOW_MODE_BORDERLESS : NUE_WINDOW_MODE_WINDOWED;
@@ -587,6 +633,9 @@ void v_window_destroy(void* impl) {
     if (w->relative) SDL_SetWindowRelativeMouseMode(w->win, false);
     SDL_SetWindowMouseRect(w->win, nullptr);
     SDL_SetWindowMouseGrab(w->win, false);   // the pointer is never left captured
+#if defined(SDL_PLATFORM_WINDOWS)
+    nue_sdl3_win32::detach_window(w->win);
+#endif
     if (!w->attached) SDL_DestroyWindow(w->win);
     delete w;
 }
@@ -624,6 +673,8 @@ nue_result v_flash(void* impl, nue_bool until_focused) { return SDL_FlashWindow(
 
 nue_result v_set_mode(void* impl, nue_window_mode mode, const nue_display_mode* m) {
     Win* w = W(impl);
+    NUE_LOGD("sdl3", "window %u: set mode %d (%s, called from the %s thread)", unsigned(w->id), int(mode), w->attached ? "attached window: refused" : "own window",
+             nue_is_event_thread() ? "event" : "a non-event");
     if (w->attached) return NUE_ERR_UNSUPPORTED;
     if (mode == NUE_WINDOW_MODE_EXCLUSIVE && compositor_owns_modes()) mode = NUE_WINDOW_MODE_BORDERLESS;
     if (mode == NUE_WINDOW_MODE_WINDOWED) { w->mode = mode; return SDL_SetWindowFullscreen(w->win, false) ? NUE_OK_PENDING : sdl_fail("SDL_SetWindowFullscreen"); }
@@ -670,7 +721,15 @@ nue_result v_text_input(void* impl, nue_bool start, const nue_rect_i* area, int3
     return NUE_OK;
 }
 
-nue_result v_cursor_visible(nue_bool visible) { return (visible ? SDL_ShowCursor() : SDL_HideCursor()) ? NUE_OK : sdl_fail("SDL_ShowCursor"); }
+nue_result v_cursor_visible(nue_bool visible) {
+    const bool ok = visible ? SDL_ShowCursor() : SDL_HideCursor();
+    if (!ok) return sdl_fail(visible ? "SDL_ShowCursor" : "SDL_HideCursor");
+#if defined(SDL_PLATFORM_WINDOWS)
+    // SDL alone lets the arrow come back when a touch screen / pen / synthesized event moves the pointer: see cursor_win32.cpp
+    nue_sdl3_win32::set_hidden(!visible);
+#endif
+    return NUE_OK;
+}
 
 nue_result v_cursor_kind(nue_cursor_kind kind) {
     SDL_SystemCursor sc = SDL_SYSTEM_CURSOR_DEFAULT;
@@ -840,7 +899,8 @@ nue_bool i_screen_keyboard() { return SDL_HasScreenKeyboardSupport() ? NUE_TRUE 
 
 const nue_backend_input g_input = {
     i_gamepad_enum, i_gamepad_state, i_rumble, i_rumble_triggers, i_led, i_pad_sensor_enable, i_pad_sensor_get, i_add_mapping, i_get_mapping, i_set_player,
-    i_joy_axis, i_joy_button, i_joy_hat, i_sensor_available, i_sensor_enable, i_sensor_get, nullptr, nullptr, i_touch_present, i_mouse_present, i_screen_keyboard};
+    i_joy_axis, i_joy_button, i_joy_hat, i_sensor_available, i_sensor_enable, i_sensor_get, nullptr, nullptr, i_touch_present, i_mouse_present, i_screen_keyboard,
+    i_touch_mouse_emulation, i_keyboard_count};
 
 // ---- audio -------------------------------------------------------------------------------------------------------------------------------
 struct AudioDev {

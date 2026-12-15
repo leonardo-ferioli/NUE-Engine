@@ -697,3 +697,70 @@ TEST(cpu, priority_mapping) {
     CHECK_EQ(nice_from_priority(5), -16);
     for (int p = 1; p <= 5; ++p) CHECK_EQ(priority_from_nice(nice_from_priority(p)), p == 0 ? 2 : p);
 }
+
+// ------------------------------------------------------------------------------------------------------- keyboard
+
+#include "keyboard_registry.hpp"
+
+namespace {
+constexpr uint32_t kBtKeyboard = 0x00000101 | 0x00000201;  // SOURCE_KEYBOARD | SOURCE_DPAD, a typical Bluetooth keyboard
+constexpr uint32_t kGamepadKb = 0x00000401 | 0x01000010 | 0x00000101; // pad that also announces SOURCE_KEYBOARD
+constexpr uint32_t kButtonsOnly = 0x00000101;              // volume / power keys: SOURCE_KEYBOARD, non-alphabetic
+} // namespace
+
+TEST(keyboard, only_physical_alphabetic_keyboards_count) {
+    CHECK(is_physical_alphabetic_keyboard(kBtKeyboard, false, 2));
+    CHECK(!is_physical_alphabetic_keyboard(kBtKeyboard, true, 2));    // the on-screen keyboard (virtual)
+    CHECK(!is_physical_alphabetic_keyboard(kButtonsOnly, false, 1));  // volume / power / remote control
+    CHECK(!is_physical_alphabetic_keyboard(kButtonsOnly, false, 0));  // KEYBOARD_TYPE_NONE
+    CHECK(!is_physical_alphabetic_keyboard(kGamepadKb, false, 2));    // a gamepad is a gamepad
+    CHECK(!is_physical_alphabetic_keyboard(0x00001002, false, 0));    // touchscreen
+    CHECK(!is_physical_alphabetic_keyboard(0x00002002, false, 0));    // mouse
+    CHECK(!is_physical_alphabetic_keyboard(kBtKeyboard, false, 2, false)); // switched off
+}
+
+TEST(keyboard, hot_plug_sequence_and_count) {
+    KeyboardRegistry r;
+    CHECK(!r.present());
+    // startup enumeration: soft keyboard (-1), power key, a Bluetooth keyboard, a gamepad
+    CHECK(r.update(-1, true, kBtKeyboard, true, 2).kind == KeyboardChange::Kind::None);
+    CHECK(r.update(3, true, kButtonsOnly, false, 1).kind == KeyboardChange::Kind::None);
+    KeyboardChange c = r.update(7, true, kBtKeyboard, false, 2);
+    CHECK(c.kind == KeyboardChange::Kind::Added && c.device_id == 7);
+    CHECK(r.update(9, true, kGamepadKb, false, 2).kind == KeyboardChange::Kind::None);
+    CHECK_EQ(r.count(), 1u);
+    CHECK(r.present() && r.contains(7));
+    // a second keyboard (USB OTG), then the first one goes away
+    CHECK(r.update(12, true, kBtKeyboard, false, 2).kind == KeyboardChange::Kind::Added);
+    CHECK_EQ(r.count(), 2u);
+    c = r.update(7, false, 0, false, 0);
+    CHECK(c.kind == KeyboardChange::Kind::Removed && c.device_id == 7);
+    CHECK_EQ(r.count(), 1u);
+    CHECK_EQ(r.ids()[0], 12);
+    c = r.update(12, false, 0, false, 0);
+    CHECK(c.kind == KeyboardChange::Kind::Removed);
+    CHECK(!r.present());
+    CHECK_EQ(r.count(), 0u);
+}
+
+TEST(keyboard, repeated_and_changed_notifications_do_not_duplicate) {
+    KeyboardRegistry r;
+    CHECK(r.update(5, true, kBtKeyboard, false, 2).kind == KeyboardChange::Kind::Added);
+    // onInputDeviceChanged for a device that stays a keyboard: nothing new
+    CHECK(r.update(5, true, kBtKeyboard, false, 2).kind == KeyboardChange::Kind::None);
+    CHECK_EQ(r.count(), 1u);
+    // the same id re-announced as a non-keyboard (e.g. a dock mode switch): removed
+    CHECK(r.update(5, true, kButtonsOnly, false, 1).kind == KeyboardChange::Kind::Removed);
+    CHECK_EQ(r.count(), 0u);
+    // removing an unknown device is not an event
+    CHECK(r.update(99, false, 0, false, 0).kind == KeyboardChange::Kind::None);
+    r.update(5, true, kBtKeyboard, false, 2);
+    r.clear();
+    CHECK(!r.present());
+}
+
+TEST(keyboard, ids_do_not_collide_with_sdl_ids) {
+    CHECK_EQ(keyboard_nue_id(7), 0x40000007u);
+    CHECK(keyboard_nue_id(-1) != keyboard_nue_id(1));
+    CHECK((keyboard_nue_id(123456) & kAndroidKeyboardIdTag) == kAndroidKeyboardIdTag);
+}

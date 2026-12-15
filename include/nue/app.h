@@ -74,6 +74,8 @@ typedef enum nue_event_type {
     NUE_EVENT_KEY_UP,
     NUE_EVENT_TEXT_INPUT,
     NUE_EVENT_TEXT_EDITING,             /* IME composition */
+    NUE_EVENT_KEYBOARD_ADDED,           /* a hardware keyboard was connected: payload.key.device_id = its id (also sent once for each keyboard present at startup) */
+    NUE_EVENT_KEYBOARD_REMOVED,         /* a hardware keyboard was disconnected: payload.key.device_id; see nue_keyboard_is_present */
 
     /* mouse */
     NUE_EVENT_MOUSE_MOTION = 0x400,

@@ -7,6 +7,10 @@
 #include <atomic>
 #include <chrono>
 #include <thread>
+#include <vector>
+#if defined(NUE_TEST_SDL_TOUCH)
+#include <SDL3/SDL.h>
+#endif
 
 struct SdlEngine {
     std::string root;
@@ -220,10 +224,180 @@ TEST_CASE(sdl3_keyboard_and_text_input_state) {
     nue_window_destroy(w);
 }
 
+#if defined(NUE_TEST_SDL_TOUCH)
+// SDL's own entry points for a touch device and a finger (internal to SDL, linked from the static SDL3 in the test): the same path a real touch screen takes.
+extern "C" int SDL_AddTouch(SDL_TouchID id, SDL_TouchDeviceType type, const char* name);
+extern "C" void SDL_AddKeyboard(SDL_KeyboardID keyboardID, const char* name);
+extern "C" void SDL_RemoveKeyboard(SDL_KeyboardID keyboardID);
+extern "C" void SDL_SendMouseMotion(Uint64 timestamp, SDL_Window* window, SDL_MouseID mouseID, bool relative, float x, float y);
+extern "C" void SDL_SendMouseButton(Uint64 timestamp, SDL_Window* window, SDL_MouseID mouseID, Uint8 button, bool down);
+extern "C" void SDL_SendTouch(Uint64 timestamp, SDL_TouchID id, SDL_FingerID fingerid, SDL_Window* window, SDL_EventType type, float x, float y, float pressure);
+
+struct TouchTally { int motion = 0, down = 0, up = 0, from_touch = 0, fingers = 0; float x = -1, y = -1; std::vector<uint32_t> order; };
+
+static TouchTally touch_tap(SDL_Window* sw, float nx, float ny) {
+    nue_flush_events(0, 0xFFFFFF);
+    const SDL_TouchID dev = 77;
+    SDL_SendTouch(0, dev, 1, sw, SDL_EVENT_FINGER_DOWN, nx, ny, 1.0f);
+    SDL_SendTouch(0, dev, 1, sw, SDL_EVENT_FINGER_UP, nx, ny, 0.0f);
+    pump_for(20);
+    TouchTally t;
+    nue_event ev;
+    while (nue_poll_event(&ev)) {
+        switch (ev.type) {
+            case NUE_EVENT_MOUSE_MOTION: ++t.motion; t.from_touch += ev.payload.motion.from_touch; t.order.push_back(ev.type); break;
+            case NUE_EVENT_MOUSE_BUTTON_DOWN:
+                ++t.down; t.x = ev.payload.button.x; t.y = ev.payload.button.y; t.order.push_back(ev.type);
+                CHECK_EQ(ev.payload.button.button, 1u);
+                break;
+            case NUE_EVENT_MOUSE_BUTTON_UP: ++t.up; t.order.push_back(ev.type); break;
+            case NUE_EVENT_FINGER_DOWN: case NUE_EVENT_FINGER_UP: ++t.fingers; break;
+            default: break;
+        }
+    }
+    return t;
+}
+
+TEST_CASE(sdl3_keyboard_presence_follows_sdl_hotplug_and_ignores_the_screen_keyboard) {
+    SdlEngine e;
+    nue_window_desc wd;
+    NUE_STRUCT_INIT(&wd);
+    nue_window w;
+    CHECK_EQ(nue_window_create(&wd, &w), NUE_OK);
+    pump_for(30);
+    nue_flush_events(0, 0xFFFFFF);
+    const uint32_t base = nue_keyboard_get_count();   // the dummy video driver has no keyboards of its own
+
+    SDL_AddKeyboard(501, "test keyboard");
+    pump_for(20);
+    CHECK_EQ(nue_keyboard_get_count(), base + 1);
+    CHECK(nue_keyboard_is_present());
+    bool added = false;
+    nue_event ev;
+    while (nue_poll_event(&ev)) if (ev.type == NUE_EVENT_KEYBOARD_ADDED && ev.payload.key.device_id == 501) added = true;
+    CHECK(added);
+
+    // asking for the on-screen keyboard never changes the count
+    nue_text_input_start(w);
+    nue_text_input_show_screen_keyboard(w, NUE_TRUE);
+    pump_for(20);
+    CHECK_EQ(nue_keyboard_get_count(), base + 1);
+    nue_text_input_stop(w);
+
+    SDL_RemoveKeyboard(501);
+    pump_for(20);
+    CHECK_EQ(nue_keyboard_get_count(), base);
+    bool removed = false;
+    while (nue_poll_event(&ev)) if (ev.type == NUE_EVENT_KEYBOARD_REMOVED && ev.payload.key.device_id == 501) removed = true;
+    CHECK(removed);
+    nue_window_destroy(w);
+}
+
+TEST_CASE(sdl3_touch_mouse_emulation_is_off_by_default_and_follows_the_switch) {
+    SdlEngine e;
+    nue_window_desc wd;
+    NUE_STRUCT_INIT(&wd);
+    wd.width = 400; wd.height = 300;
+    nue_window w;
+    CHECK_EQ(nue_window_create(&wd, &w), NUE_OK);
+    pump_for(30);
+    int n = 0;
+    SDL_Window** wins = SDL_GetWindows(&n);
+    CHECK(wins && n >= 1);
+    SDL_Window* sw = wins ? wins[0] : nullptr;
+    SDL_free(wins);
+    SDL_AddTouch(77, SDL_TOUCH_DEVICE_DIRECT, "test screen");
+
+    // off (documented default): fingers only, no mouse events
+    TouchTally off = touch_tap(sw, 0.25f, 0.5f);
+    CHECK_EQ(off.fingers, 2);
+    CHECK_EQ(off.motion + off.down + off.up, 0);
+
+    // on: motion to the touched point, button down, button up on lift; all flagged from_touch
+    CHECK_EQ(nue_touch_set_mouse_emulation(NUE_TRUE), NUE_OK);
+    TouchTally on = touch_tap(sw, 0.25f, 0.5f);
+    CHECK_EQ(on.fingers, 2);
+    CHECK_EQ(on.down, 1);
+    CHECK_EQ(on.up, 1);
+    CHECK(on.motion >= 1);
+    CHECK_EQ(on.from_touch, on.motion);
+    CHECK(on.x > 99.0f && on.x < 101.0f && on.y > 149.0f && on.y < 151.0f);   // 0.25 * 400, 0.5 * 300
+    CHECK(on.order.size() == 3 && on.order[0] == NUE_EVENT_MOUSE_MOTION && on.order[1] == NUE_EVENT_MOUSE_BUTTON_DOWN && on.order[2] == NUE_EVENT_MOUSE_BUTTON_UP);
+
+    // off again at run time
+    CHECK_EQ(nue_touch_set_mouse_emulation(NUE_FALSE), NUE_OK);
+    TouchTally off2 = touch_tap(sw, 0.5f, 0.5f);
+    CHECK_EQ(off2.fingers, 2);
+    CHECK_EQ(off2.motion + off2.down + off2.up, 0);
+    nue_window_destroy(w);
+}
+#endif
+
+// nue_cursor_set_visible(false) must hold until the application shows the pointer again: cursor kinds, mouse motion, a synthesized mouse
+// event and (when the build can inject them) fingers with the touch-to-mouse emulation on must not bring it back. On Windows the real
+// window procedure also answers WM_SETCURSOR (src/platform/sdl3/cursor_win32.cpp); the dummy driver has no HWND, so that half is
+// NOT exercised here.
+TEST_CASE(sdl3_hidden_cursor_stays_hidden_until_the_application_shows_it) {
+    SdlEngine e;
+    nue_window_desc wd;
+    NUE_STRUCT_INIT(&wd);
+    wd.width = 400; wd.height = 300;
+    nue_window w;
+    CHECK_EQ(nue_window_create(&wd, &w), NUE_OK);
+    pump_for(30);
+    CHECK_EQ(nue_cursor_is_visible(), NUE_TRUE);
+    CHECK_EQ(nue_cursor_set_visible(NUE_FALSE), NUE_OK);
+    CHECK_EQ(nue_cursor_is_visible(), NUE_FALSE);
+    CHECK(!SDL_CursorVisible());
+
+    // changing the cursor kind does not show it again, nor does a repeated hide
+    nue_cursor_set_kind(NUE_CURSOR_HAND);      // the dummy driver may refuse system cursors: the result is not what is tested here
+    nue_cursor_set_kind(NUE_CURSOR_DEFAULT);
+    CHECK_EQ(nue_cursor_set_visible(NUE_FALSE), NUE_OK);
+    CHECK_EQ(nue_cursor_is_visible(), NUE_FALSE);
+    CHECK(!SDL_CursorVisible());
+
+    int n = 0;
+    SDL_Window** wins = SDL_GetWindows(&n);
+    SDL_Window* sw = (wins && n >= 1) ? wins[0] : nullptr;
+    SDL_free(wins);
+    CHECK(sw != nullptr);
+
+#if defined(NUE_TEST_SDL_TOUCH)
+    // pointer motion and clicks from the OS (what a touch screen reporting as an HID mouse produces)
+    SDL_SendMouseMotion(0, sw, SDL_MouseID(1), false, 120.0f, 80.0f);
+    SDL_SendMouseButton(0, sw, SDL_MouseID(1), 1, true);
+    SDL_SendMouseButton(0, sw, SDL_MouseID(1), 1, false);
+    pump_for(20);
+    CHECK_EQ(nue_cursor_is_visible(), NUE_FALSE);
+    CHECK(!SDL_CursorVisible());
+    // fingers with the touch-to-mouse emulation on
+    SDL_AddTouch(78, SDL_TOUCH_DEVICE_DIRECT, "test screen");
+    CHECK_EQ(nue_touch_set_mouse_emulation(NUE_TRUE), NUE_OK);
+    SDL_SendTouch(0, 78, 1, sw, SDL_EVENT_FINGER_DOWN, 0.5f, 0.5f, 1.0f);
+    SDL_SendTouch(0, 78, 1, sw, SDL_EVENT_FINGER_UP, 0.5f, 0.5f, 0.0f);
+    pump_for(20);
+    CHECK_EQ(nue_touch_set_mouse_emulation(NUE_FALSE), NUE_OK);
+    CHECK_EQ(nue_cursor_is_visible(), NUE_FALSE);
+    CHECK(!SDL_CursorVisible());
+#endif
+
+    // only the application shows it again
+    CHECK_EQ(nue_cursor_set_visible(NUE_TRUE), NUE_OK);
+    CHECK_EQ(nue_cursor_is_visible(), NUE_TRUE);
+    CHECK(SDL_CursorVisible());
+    nue_window_destroy(w);
+}
+
 TEST_MAIN_BEGIN
+#if defined(NUE_TEST_SDL_TOUCH)
+    RUN(sdl3_keyboard_presence_follows_sdl_hotplug_and_ignores_the_screen_keyboard);
+    RUN(sdl3_touch_mouse_emulation_is_off_by_default_and_follows_the_switch);
+#endif
     RUN(sdl3_backend_starts_with_dummy_drivers);
     RUN(sdl3_displays_and_windows);
     RUN(sdl3_window_events_reach_the_queue_and_keep_the_snapshot_current);
+    RUN(sdl3_hidden_cursor_stays_hidden_until_the_application_shows_it);
     RUN(sdl3_attached_window_kinds_that_the_platform_lacks_are_refused);
     RUN(sdl3_audio_devices_and_a_callback_stream_run_on_the_dummy_driver);
     RUN(sdl3_mixer_renders_through_a_real_sdl_stream);

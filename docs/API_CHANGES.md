@@ -15,7 +15,61 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
   `nue_file_close`; `nue_file_unmap` rejects pointers that are not live mappings. `NUE_CAP_MMAP_FILES` is reported. Documented in `include/nue/storage.h`.
 * ABI guard (`tests/test_abi.cpp`, `tests/abi/reference`, `tools/abi`): from now on any change of the public layout needs a version bump, see `docs/ABI.md` 3.2.
 * The SDK installs completely (`nue::entry`, `nue::assets` exported under those names, tools, docs, SDL3 for static SDKs) and `samples/consume_sdk` proves it, see `docs/ABI.md` 3.1.
+* `nue_cursor_set_visible(false)` now holds on Windows whatever device moves the pointer (touch screen reporting as an HID mouse, pen, synthesized mouse events). SDL3 only hides the arrow
+  while it has a mouse-focus window and otherwise falls back to the default arrow, so the SDL3 backend subclasses its windows and answers `WM_SETCURSOR` (client area) with
+  `SetCursor(NULL)` while the application keeps the pointer hidden (`src/platform/sdl3/cursor_win32.cpp`). Applied at once on hide/show. Links `comctl32`. Other platforms unchanged.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
+
+## 0.1.11 (additive; core, requested by the upscale module)
+
+* `upscale.h`: `nue_upscale_inputs.color_width` / `color_height` appended (the real size of the colour texture when it differs from `nue_upscale_get_render_size`: a game that picks its own resolution, a CUSTOM scale rounded by a pixel; 0, 0 = the handle's render size, must be >= 0). Spatial providers accept any size; for temporal providers `nue_upscale_dispatch` refuses a size that is not the render size (`NUE_ERR_INVALID_ARGUMENT`).
+
+## 0.1.10 (additive; core, requested by the upscale module)
+
+* `upscale.h`: `nue_upscale_inputs.output_x` / `output_y` appended after `reserved` (top-left corner of the destination rectangle inside `output`, e.g. a letterbox; the size is `nue_upscale_desc.output_width/height`; 0, 0 = whole target; must be >= 0). `nue_upscale_dispatch` copies the caller's inputs into a full-size struct before calling the provider, so older callers (struct_size of 0.1.9) give providers 0, 0.
+
+## 0.1.9 (additive; core, authorised by the user for the upscalers: offscreen context and native access)
+
+* `gfx.h`: flag `NUE_GFX_OFFSCREEN` (a real renderer with no window and no swap chain; width and height required; checked by the core, bgfx init without a native window is the gfx
+  module's); native access for vendor upscalers and frame generators: `nue_gfx_native_texture` + `nue_gfx_get_native_texture`, `nue_gfx_native_pass` + `nue_gfx_native_pass_fn` +
+  `nue_gfx_schedule_native_pass` (D3D11, D3D12, Vulkan, Metal; needs a small bgfx patch, gfx module), `nue_gfx_add_pre_device_hook` / `nue_gfx_remove_pre_device_hook` (run inside
+  `nue_gfx_create` right before the device exists, e.g. Streamline's slInit), `nue_gfx_add_vulkan_extension` (extra instance / device extensions).
+* Internal: `GfxBackend` appended nullable `native_texture` and `schedule_native_pass`; `nuei::gfxi::run_pre_device_hooks` / `extra_vulkan_extensions` (src/core/gfx.cpp). The entry points answer
+  `NUE_ERR_UNSUPPORTED` until the gfx module fills the table entries. Tests: `nue_test_gfx_native` (NOOP only).
+* gfx module (table entries filled in, no layout change): `NUE_GFX_OFFSCREEN` on Direct3D 11 / 12 / Vulkan; `nue_gfx_get_native_texture` and `nue_gfx_schedule_native_pass` on Direct3D 11 / 12 /
+  Vulkan through a bgfx patch (`docs/GFX.md` section 10). Behaviour to know: the Vulkan queue family index of a native pass is `nue_gfx_native_pass.reserved[0]`;
+  `nue_gfx_get_native_texture` is also legal inside a native pass (that runs on bgfx's render thread); `nue_gfx_native_texture.state` is only filled inside a pass (0 outside); bgfx views
+  240..255 are reserved by the engine (`docs/GFX.md`).
+
+## 0.1.8 (additive; core, requested by the upscale module: menu helper)
+
+* `upscale.h`: `nue_upscale_settings`, `nue_upscale_settings_load/save` (config keys `gfx.upscale.*`), `nue_upscale_create_from_settings` (falls back like AUTO when the saved provider is
+  not available on this device), `nue_upscaler_key / nue_upscale_quality_name / nue_framegen_name` and the matching `*_from_key / *_from_name`. Behaviour: `nue_upscale_create` lowers a
+  requested frame generation level to what the provider it ended on offers (AUTO). The game's menu stays in the game; see `UPSCALING.md`.
+
+## 0.1.7 (additive; core, requested by the upscale module)
+
+* `upscale.h`: constant `NUE_UPSCALE_OUTPUT_BACKBUFFER` (0xFFFFFFFE) for `nue_upscale_inputs.output`: the provider writes directly into the backbuffer. Dispatch validation accepts it like any texture id.
+
+## 0.1.6 (additive; core, requested by the user: FSR, frame generation, every upscaler up to NVIDIA's)
+
+* New header `include/nue/upscale.h` (included by `nue.h`), design in `UPSCALING.md`: `nue_upscale_list` (providers with caps, renderers, version, availability and the reason when not available), `nue_upscale_create/destroy`
+  (`nue_upscale_desc`: provider or AUTO, quality mode, output size, `provides` = the inputs the app can supply, frame generation level), `nue_upscale_get_render_size`, `nue_upscale_set_output_size/quality/framegen`,
+  `nue_upscale_quality_scale`, `nue_upscale_get_jitter_phase_count`, `nue_upscale_get_jitter` (Halton 2,3), `nue_upscale_dispatch` (`nue_upscale_inputs`: colour, depth, motion, exposure, reactive, output as bgfx texture ids),
+  `nue_upscale_get_stats`, `nue_upscaler_name`; enums `nue_upscaler` (NONE, BILINEAR, BICUBIC, LANCZOS, CAS, FSR1, NIS, FSR2, FSR3, FSR4, XESS, DLSS, plugin range), `nue_upscale_quality`, `nue_framegen_mode`.
+* Internal contract for providers (gfx session, plugin modules): `src/core/internal/upscale_provider.h` (`nue_upscaler_ops`, `nue_internal_register_upscaler`). Only `NONE` ships in the core: **no real upscaler exists yet**.
+  Tests: `nue_test_upscale` (fake providers, NOOP gfx). Handles die with their `nue_gfx`.
+
+## 0.1.5 (additive; core, requested by the port's touch HUD)
+
+* `input.h`: `nue_keyboard_is_present`, `nue_keyboard_get_count` (hardware keyboards only: an on-screen keyboard never counts). `app.h`: events `NUE_EVENT_KEYBOARD_ADDED` / `NUE_EVENT_KEYBOARD_REMOVED`
+  (`payload.key.device_id`; ADDED is also sent for keyboards present at startup). `null_backend.h`: `nue_null_set_keyboard_present` (default present).
+* Per platform: Windows / Linux / macOS from SDL's keyboard list (laptop built-in keyboards count); iOS from GameController keyboards (hardware only, the soft keyboard is not one);
+  **Android: SDL3 3.4 does not enumerate keyboards, so the count is 0 even with a Bluetooth keyboard** (and 0 with the soft keyboard up, which is the wanted half). An Android platform layer
+  that reads `InputDevice` can supply the real count through `nue_backend_input::keyboard_count` later.
+* Behaviour without a version change of the layout: `nue_touch_set_mouse_emulation` now drives SDL (`c7c97c8`), and `nue_init` leaves it off.
+* Internal: `nue_backend_input` appended `touch_mouse_emulation` and `keyboard_count`; `nue_platform_ops` appended `keyboard_count` (platform layers add keyboards the backend cannot see and push
+  `NUE_EVENT_KEYBOARD_ADDED/REMOVED` themselves; the core sums both counts). The Android layer wires it (nue-android); real Bluetooth/USB-OTG hotplug and the virtual-device filter on OEM ROMs need a device to verify.
 
 ## 0.1.4 (additive; core, approved by the user for the 64-bit guest memory model)
 
