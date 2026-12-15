@@ -24,11 +24,15 @@ Date of every copy: 2026-10-25. **The user reviews the licences afterwards.**
   Cross-checked number by number against `dsound.h` of Wine as mirrored in mingw-w64 (commit `7ce22f6637cc93fd2eb37c8a645908c92bb80bbd`, **LGPL-2.1**).
   Nothing was copied from that file (no code, no comments, own struct layout), but the numbers are identical by nature. **Flagged for the user.**
 
-## Data that was NOT taken
+## Test data with an UNCONFIRMED licence (experiment)
 
-* **`MIT_KEMAR_normal_pinna.sofa`** (libmysofa `share/`): the file itself says "No license provided, ask the author for permission". Not copied. The SOFA loader is tested with
-  a file the developer provides through `NUE_TEST_SOFA` (CIPIC subject 003 from the libmysofa tests: UC Regents licence, any use allowed if the copyright notice is kept; it
-  is 3.5 MB and also not copied into this repository). **No HRTF data ships with the engine.**
+* **`tests/audio/data/MIT_KEMAR_normal_pinna.sofa`** (1.1 MB, copied unchanged from libmysofa `share/`, commit `648eed03`): the MIT KEMAR dummy-head HRTF (Gardner & Martin, MIT Media
+  Lab, 1994) converted to SOFA. The converted file says "No license provided, ask the author for permission"; the original MIT data came with a permission to use, copy or modify
+  "with or without fee". **Added at the project owner's request as an experiment; the licence is not confirmed.** It is used only by `tests/audio/test_spatial.cpp`, is not linked
+  into the library and is not installed (`tests/audio/data/NOTICE.txt` says the same). Before a release that ships the repository's data, either confirm the licence with the MIT
+  Media Lab / the converter or delete the file and point the test at a database with a clear licence through `NUE_TEST_SOFA` (CIPIC subject 003: UC Regents licence, any use if
+  the notice is kept, was also checked locally: 1250 directions, 200 taps).
+* **No HRTF data ships with the engine library itself**: the loader reads whatever file the application gives it.
 
 ## Consulted, not copied
 

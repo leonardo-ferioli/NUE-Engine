@@ -133,7 +133,7 @@ step back up when there is room.
 | 2 resampler / converter | implemented and tested |
 | 3 dynamics, loudness, DRC modes | implemented and tested |
 | 4 reverb (FDN, convolution), EFX / I3DL2 / EAX model | implemented and tested; EAX 1/2 preset tables missing |
-| 5 spatial: pan, binaural model, ambisonics, SOFA HRTF, hooks | implemented and tested (SOFA tested on a real CIPIC file locally, the repository ships no HRTF data); platform spatializer backends not written |
+| 5 spatial: pan, binaural model, ambisonics, SOFA HRTF, hooks | implemented and tested (SOFA tested on the MIT KEMAR file kept in `tests/audio/data` as an experiment with an unconfirmed licence, and locally on CIPIC; the library ships no HRTF data); platform spatializer backends not written |
 | performance mode (tiers, calibration, tier choice by CPU / memory, governor) | implemented and tested |
 | 7 tier 3: time stretch, LC3, engine sound, haptics, latency tracker | implemented and tested |
 | 6 ADM, IAMF | not started (candidates in the research document) |

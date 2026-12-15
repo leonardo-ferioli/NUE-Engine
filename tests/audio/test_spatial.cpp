@@ -342,9 +342,10 @@ TEST_CASE(sofa_files_load_into_the_binaural_renderer) {
     const uint8_t hdf_magic[16] = {0x89, 'H', 'D', 'F', 0x0d, 0x0a, 0x1a, 0x0a};
     CHECK_EQ(nue_hrtf_load_sofa(hdf_magic, sizeof(hdf_magic), &set), NUE_ERR_CORRUPT);
     CHECK_EQ(nue_hrtf_load_sofa(nullptr, 0, &set), NUE_ERR_INVALID_ARGUMENT);
-    // a real file when the developer provides one (the repository ships no HRTF data): NUE_TEST_SOFA=<path to a binaural .sofa>
+    // a real file: NUE_TEST_SOFA=<path to a binaural .sofa> overrides the experimental MIT KEMAR file in tests/audio/data (licence not confirmed, see NOTICE.txt there)
     const char* path = std::getenv("NUE_TEST_SOFA");
-    if (!path || !*path) { std::printf("  (NUE_TEST_SOFA not set: the real file part is skipped)\n"); return; }
+    const std::string fallback = std::string(NUE_AUDIO_TEST_DATA_DIR) + "/MIT_KEMAR_normal_pinna.sofa";
+    if (!path || !*path) path = fallback.c_str();
     FILE* f = std::fopen(path, "rb");
     CHECK(f != nullptr);
     if (!f) return;
