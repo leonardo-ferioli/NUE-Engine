@@ -15,7 +15,7 @@
 
 namespace nueup {
 
-constexpr uint32_t kPciAmd = 0x1002, kPciNvidia = 0x10DE, kPciIntel = 0x8086;
+constexpr uint32_t kPciAmd = 0x1002, kPciNvidia = 0x10DE, kPciIntel = 0x8086, kPciQualcomm = 0x5143;
 
 struct DeviceFacts {
     bool live = false;                       // a real renderer is initialised (not NOOP)

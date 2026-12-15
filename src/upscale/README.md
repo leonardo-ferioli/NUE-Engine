@@ -10,6 +10,7 @@ The API, the registry, quality factors, render size, jitter and input validation
 | `spatial.cpp` | `BILINEAR`, `BICUBIC` (Catmull-Rom), `LANCZOS` (a = 3), `CAS` (FidelityFX CAS), `FSR1` (FidelityFX EASU + RCAS), `NIS` (NVIDIA Image Scaling 1.0.3), `SGSR1` (Qualcomm Snapdragon GSR 1) | real: bgfx views + precompiled shaders; available on any live renderer (D3D11/12, Vulkan, Metal, OpenGL, GLES); not available on NOOP or in a build without `NUE_WITH_GFX` |
 | `fsr2/fsr2.cpp`, `fsr2/ffx/`, `fsr2/shaders/` | `FSR2` (AMD FidelityFX FSR 2.2.1) | real: AMD's shaders unchanged on bgfx compute, available on live D3D11/12, Vulkan, Metal renderers with compute; verified offscreen on D3D11/12/Vulkan |
 | `sgsr2.cpp`, `shaders/fs_sgsr2_*.sc` | `SGSR2` (Qualcomm Snapdragon GSR 2, 2-pass fragment variant) | real: two fragment passes + copy, available on every live renderer (D3D11/12, Vulkan, Metal, OpenGL, GLES); verified offscreen on D3D11/12/Vulkan |
+| `anf/anf.cpp`, `anf/public/` | `ANF` (Qualcomm Adreno Neural Fusion, machine-learning super resolution) | Android + Vulkan + Adreno only, Qualcomm's `libanf.so` loaded at run time (not shipped); compiled only by the Android CI, never run (see below); elsewhere registered with its reason |
 | `fsr_temporal.cpp` | `FSR3` | registered, never available yet: the probe reports the renderer in use, and why it cannot run (see below) |
 | `vendor_runtime.cpp` | `XESS`, `DLSS` | registered, never available yet: the probe reports the renderer, the GPU vendor and whether the vendor runtime is next to the game (see below) |
 | `probe_util.h` | per-device facts for probes | renderer in use, PCI vendor, compute, "runtime next to the executable" (never loads it) |
@@ -127,6 +128,28 @@ Host values follow Qualcomm's Vulkan sample (adreno-gpu-vulkan-code-sample-frame
   SGSR 2 about 1.2-1.4 ms, FSR 2 about 5.1-5.4 ms on Direct3D 12 and Vulkan (one Vulkan run 2.2 / 11.7); not measurable this way on Direct3D 11. So on this
   machine SGSR 2 costs about a quarter of FSR 2 and resolves about half the detail FSR 2 does on a near-Nyquist scene. Not run: Adreno or any mobile GPU,
   Metal, OpenGL / GLES (offscreen needs a window), a real game.
+
+## Adreno Neural Fusion (ANF, Android + Adreno, not run anywhere yet)
+
+Source: https://github.com/SnapdragonGameStudios/adreno-neural-fusion at commit 2f29921da1453acd2fa428cfa05db15e9ef39a85. The public headers (`anf/public/*.h`,
+copied unchanged) are BSD-3-Clause; the SDK itself is the binary `lib/arm64-v8a/libanf.so` under the "QTI No-Login Binary License": redistribution in binary
+form only, only on platforms with a Qualcomm chip, its licence file must ship with it, no reverse engineering. NUE contains and redistributes none of it.
+* **How a game enables it**: put Qualcomm's `libanf.so` in the APK (`lib/arm64-v8a/`, next to libnue) with Qualcomm's LICENSE.txt; run on Vulkan on an Adreno
+  GPU. The user decides about that licence.
+* **What `anf/anf.cpp` does** (Qualcomm's INTEGRATION-GUIDE.md): a gfx pre-device hook (registered by `nue_upscale_builtin_providers`) loads `libanf.so`
+  before the Vulkan device exists, creates the ANF instance, and requests the instance / device extensions ANF reports (`nue_gfx_add_vulkan_extension`). On
+  the first dispatch, inside a gfx native pass, it registers bgfx's Vulkan device (`SetInstanceClientAPIAdapterInfo`), asks `IsTechniqueSupported`, checks the
+  formats / usage / external-memory requirements of every resource against the bgfx images, and creates the technique in recorded mode. Every frame: a bgfx
+  pass turns NUE's motion vectors (render pixels) into ANF's UV displacement (`shaders/fs_anf_motion.sc`, view 240), ANF records into bgfx's command buffer
+  after view 240, a bgfx pass copies ANF's RGBA16F output into the caller's target (view 241). Only 2x exists (ANF's single quality mode): `quality_scale`
+  is 2 for every mode and the output must be exactly twice the render size. HDR, inverted depth and output-size motion vectors are refused (ANF has no
+  such options). Frame generation (`anf_fg.h`) is not wired.
+* **Needs**: the core must build the upscale registry during `nue_init`, before any gfx exists (asked of nue-core), or the hook comes too late and the
+  probe says so.
+* **Not verified at all**: it is only compiled for Android (CI); NUE has never run on an Android device, and this needs an Adreno GPU with `libanf.so`.
+  Assumptions that only a device can confirm: the jitter sign (passed as NUE's), that the images bgfx creates carry the usage ANF asks for, that ANF does
+  not ask for external-memory images (if it does, the probe reason says so and nothing is drawn), and the four-frame delay before a technique is destroyed.
+  The bgfx objects of a handle destroyed outside the render thread stay until bgfx shuts down.
 
 ## FSR 2 (real) and FSR 3 (blocked)
 

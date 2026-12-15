@@ -131,6 +131,14 @@ SPDX-License-Identifier: BSD-3-Clause
 
 Clause 2 applies to binaries: a game or SDK that ships libnue with these providers reproduces this notice in its documentation.
 
+## Qualcomm Adreno Neural Fusion public headers (ANF)
+
+Used by: `anf/public/anf.h`, `anf_sr.h`, `anf_fg.h`, `anf_types.h`, `anf_types_vk.h` (copied unchanged; `anf/public/LICENSE-BSD-3-Clause.txt` is the
+repository's licence file for them) and `anf/anf.cpp` (which calls them). Source: https://github.com/SnapdragonGameStudios/adreno-neural-fusion at commit
+2f29921da1453acd2fa428cfa05db15e9ef39a85. Copyright (c) 2026, Qualcomm Technologies, Inc. and/or its subsidiaries, BSD-3-Clause (the full text is in
+`anf/public/LICENSE-BSD-3-Clause.txt`). The ANF runtime `libanf.so` is NOT part of NUE: it is Qualcomm's binary under the "QTI No-Login Binary License"
+(LICENSE.txt of that repository), which a game that ships it must follow.
+
 ## NVIDIA Image Scaling SDK v1.0.3 (NIS)
 
 Used by: `shaders/fs_nis.sc`, `nis_coefficients.h` (the `coef_scale` / `coef_usm` tables of `NIS_Config.h`), `reference.h` (`nis*`). Source:
