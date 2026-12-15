@@ -17,11 +17,12 @@ val abis: List<String> = providers.gradleProperty("nue.abis").get().split(",").m
 val anfDir: File = rootProject.file("../src/upscale/runtimes/anf").canonicalFile
 val anfLibs = File(anfDir, "jniLibs")
 val anfLicense = File(anfDir, "LICENSE.txt")
-val anfAssets = layout.buildDirectory.dir("generated/anf-assets")
+// A plain folder: the Android SourceSet API refuses Providers. preBuild runs the copy before anything reads it.
+val anfAssets = File(layout.buildDirectory.get().asFile, "generated/anf-assets")
 val copyAnfLicense = tasks.register<Copy>("copyAnfLicense") {
     onlyIf { anfLicense.isFile }
     from(anfLicense)
-    into(anfAssets.map { it.dir("licenses") })
+    into(File(anfAssets, "licenses"))
     rename { "qualcomm-anf-LICENSE.txt" }
 }
 tasks.named("preBuild") { dependsOn(copyAnfLicense) }
