@@ -15,6 +15,9 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
   `nue_file_close`; `nue_file_unmap` rejects pointers that are not live mappings. `NUE_CAP_MMAP_FILES` is reported. Documented in `include/nue/storage.h`.
 * ABI guard (`tests/test_abi.cpp`, `tests/abi/reference`, `tools/abi`): from now on any change of the public layout needs a version bump, see `docs/ABI.md` 3.2.
 * The SDK installs completely (`nue::entry`, `nue::assets` exported under those names, tools, docs, SDL3 for static SDKs) and `samples/consume_sdk` proves it, see `docs/ABI.md` 3.1.
+* `nue_cursor_set_visible(false)` now holds on Windows whatever device moves the pointer (touch screen reporting as an HID mouse, pen, synthesized mouse events). SDL3 only hides the arrow
+  while it has a mouse-focus window and otherwise falls back to the default arrow, so the SDL3 backend subclasses its windows and answers `WM_SETCURSOR` (client area) with
+  `SetCursor(NULL)` while the application keeps the pointer hidden (`src/platform/sdl3/cursor_win32.cpp`). Applied at once on hide/show. Links `comctl32`. Other platforms unchanged.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
 
 ## 0.1.11 (additive; core, requested by the upscale module)
