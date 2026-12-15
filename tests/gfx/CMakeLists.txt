@@ -30,3 +30,20 @@ if(NUE_GFX_LOCAL_TESTS AND NUE_WITH_GFX AND NUE_HAVE_SDL3)
         set_tests_properties(${target} PROPERTIES TIMEOUT 120 LABELS gpu)
     endforeach()
 endif()
+
+# tests/gfx/gpu/test_<name>.cpp: use the real renderers WITHOUT a window (NUE_GFX_OFFSCREEN: nothing is shown, no sound); they skip a renderer that cannot start, so they are safe on
+# machines and CI runners without a GPU. ctest name nue_gfx_gpu_<name>.
+if(NUE_WITH_GFX)
+    file(GLOB NUE_GFX_GPU_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/gpu/test_*.cpp")
+    foreach(src IN LISTS NUE_GFX_GPU_SOURCES)
+        get_filename_component(name "${src}" NAME_WE)
+        string(REGEX REPLACE "^test_" "" short "${name}")
+        set(target nue_gfx_gpu_${short})
+        add_executable(${target} "${src}")
+        set_target_properties(${target} PROPERTIES CXX_STANDARD 20)     # bx headers need C++20
+        target_link_libraries(${target} PRIVATE nue::nue nue_internal bgfx bx bimg)
+        target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+        add_test(NAME ${target} COMMAND ${target})
+        set_tests_properties(${target} PROPERTIES TIMEOUT 180 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+    endforeach()
+endif()

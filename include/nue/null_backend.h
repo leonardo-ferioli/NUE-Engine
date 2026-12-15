@@ -29,6 +29,7 @@ NUE_API nue_result NUE_CALL nue_null_add_gamepad(const char* name, nue_gamepad_t
 NUE_API nue_result NUE_CALL nue_null_remove_gamepad(nue_gamepad_id id);
 NUE_API nue_result NUE_CALL nue_null_set_gamepad_button(nue_gamepad_id id, nue_gamepad_button button, nue_bool down);
 NUE_API nue_result NUE_CALL nue_null_set_gamepad_axis(nue_gamepad_id id, nue_gamepad_axis axis, int16_t value);
+NUE_API nue_result NUE_CALL nue_null_set_keyboard_present(nue_bool present);       /* default present; a change sends NUE_EVENT_KEYBOARD_ADDED / REMOVED (NUE_OK_NOOP when unchanged) */
 NUE_API nue_result NUE_CALL nue_null_touch(uint64_t finger_id, float x, float y, int32_t phase /* 0 down, 1 move, 2 up */);
 NUE_API nue_result NUE_CALL nue_null_set_app_state(nue_app_state state);         /* produces the PAUSING/PAUSED/RESUMING/RESUMED sequence */
 NUE_API nue_result NUE_CALL nue_null_set_thermal_state(nue_thermal_state state);

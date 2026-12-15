@@ -35,6 +35,7 @@
 #include "nue/gfx.h"
 #include "nue/diag.h"
 #include "nue/vm.h"
+#include "nue/upscale.h"
 
 /* Optional modules, present when their headers are installed (owned by their own sessions). */
 #if defined(__has_include)

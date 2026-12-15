@@ -17,6 +17,7 @@
 #include "gpu_caps.hpp"
 #include "import_engine.hpp"
 #include "input_classify.hpp"
+#include "keyboard_registry.hpp"
 #include "lifecycle_model.hpp"
 #include "memory_budget.hpp"
 #include "nue_android.h"
@@ -96,6 +97,7 @@ struct State {
 
     LifecycleModel life;
     LastInputTracker last_input;
+    KeyboardRegistry keyboards; // physical alphabetic keyboards attached (SDL3 knows none on Android)
     AudioFocusModel audio_focus;
     int target_fps = 60;
 

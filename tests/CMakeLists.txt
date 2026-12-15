@@ -29,6 +29,11 @@ foreach(src IN LISTS NUE_TEST_SOURCES)
     endif()
     target_link_libraries(${target} PRIVATE nue::nue nue_internal)
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(short STREQUAL "sdl3" AND NUE_HAVE_SDL3 AND NOT NUE_BUILD_SHARED)
+        # the touch -> mouse emulation test injects touches through SDL's internal SDL_SendTouch, which only a static SDL3 exports
+        target_link_libraries(${target} PRIVATE SDL3::SDL3-static)
+        target_compile_definitions(${target} PRIVATE NUE_TEST_SDL_TOUCH=1)
+    endif()
     if(short STREQUAL "wrapper" AND NOT MSVC)
         # The C++ wrapper promises to build and work without exceptions: this test is compiled that way on purpose (GCC/clang, also clang on Windows).
         target_compile_options(${target} PRIVATE -fno-exceptions)

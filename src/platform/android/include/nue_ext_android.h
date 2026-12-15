@@ -43,6 +43,9 @@ typedef struct nue_ext_android_v1 {
     void (*trace_end)(void);
     void (*trace_counter)(const char *name, int64_t value);
     void (*dump_capabilities)(void);
+    /* appended: physical keyboards (see nue_android.h) */
+    uint32_t (*keyboard_count)(void);
+    uint32_t (*keyboard_list)(int32_t *device_ids, uint32_t capacity);
 } nue_ext_android_v1;
 
 #ifdef __cplusplus

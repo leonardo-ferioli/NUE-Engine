@@ -154,6 +154,18 @@ signal inputs (events watched in `dispatch*Event`, JNI only when the source chan
 (`pad_button_from_keycode`, Xbox-vs-generic right stick detection, radial dead zone), `TYPE_GAME_ROTATION_VECTOR` (tilt-to-steer, not in
 SDL3), device vibration (`VibratorManager`, API 31, with fallback).
 
+**Physical keyboards.** SDL3 3.4 registers no keyboard on Android, so `nue_keyboard_is_present()` / `get_count()` / the
+KEYBOARD_ADDED/REMOVED events cannot come from SDL there. The platform layer keeps its own registry (`logic/keyboard_registry.*`, host-tested):
+a device counts when it has `SOURCE_KEYBOARD`, `getKeyboardType() == KEYBOARD_TYPE_ALPHABETIC` and `!isVirtual()`, and it is not a gamepad
+(`classify_sources` gives pads priority). So the on-screen keyboard, volume / power / headset-hook keys, remote-control buttons and gamepads that
+also announce a keyboard source are not counted. `NueInput` feeds it from `InputManager.InputDeviceListener` (live hot-plug) and enumerates the
+devices present at start, so every attached keyboard produces one "added" at startup. State is available now through the extension table
+(`nue.android.v1`: `keyboard_count`, `keyboard_list`) and the C API (`nue_android_keyboard_count/list`); ids handed to the core are
+`keyboard_nue_id(androidDeviceId)` = `0x40000000 | id`, so they cannot collide with SDL ids. The hook into core's keyboard API is wired: platform op `keyboard_count` (nue_keyboard_get_count() = SDL count + ours, SDL gives 0 on Android) and
+`NUE_EVENT_KEYBOARD_ADDED/REMOVED` (window_id 0, `payload.key.device_id`) pushed from `pump`, one ADDED per keyboard already present at start; the registry is updated before the event is queued. Verified: the counting rules and hot-plug sequences on the
+host. NOT verified: that a real Bluetooth / USB keyboard reports exactly these source/type values on every device (some cheap dongles report
+`KEYBOARD_TYPE_NON_ALPHABETIC`), anything on an emulator or phone.
+
 ## 7. Graphics support, memory, diagnostics
 * **GPU probe** (`android_gpu_probe.cpp`, own thread, <= a few hundred ms): Vulkan loaded with `dlopen`; device name, vendor id, API
   version, driver version, device-local heap, `framebufferColorSampleCounts`, and for BC1-3/4-5/6H-7, ETC2, ASTC 4x4, D24S8, D32S8,
