@@ -12,3 +12,5 @@ endforeach()
 list(APPEND NUE_AUDIO_TP_INCLUDES "${_nue_mysofa}" "${_nue_mysofa}/src/hrtf" "${_nue_mysofa}/src/hdf" "${_nue_zlib}")
 # zlib symbols are renamed (z_inflate...) so that the module never clashes with a zlib the application links itself
 list(APPEND NUE_AUDIO_TP_DEFINES Z_PREFIX)
+# glibc declares le64toh / be64toh (<endian.h>) only with _DEFAULT_SOURCE; the sources are compiled as strict C99 there
+list(APPEND NUE_AUDIO_TP_DEFINES _DEFAULT_SOURCE)
