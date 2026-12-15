@@ -22,7 +22,7 @@
 #include "nue/base.h"
 
 #ifndef NUE_AUDIO_API_VERSION
-#define NUE_AUDIO_API_VERSION 3u
+#define NUE_AUDIO_API_VERSION 4u
 #endif
 
 #include "nue/audio_dsp.h"

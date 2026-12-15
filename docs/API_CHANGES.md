@@ -89,4 +89,4 @@ Internal contracts (platform sessions)
 ## audio 3 (additive)
 
 * New header `audio_perf.h`: performance mode (`nue_perf_*`: calibration, tier choice by CPU and memory, automatic governor). `audio_dsp.h`: `nue_dsp_quality`, `nue_*_set_quality`, `nue_reverb_create_q`, `nue_*_memory_bytes`, `nue_resampler_set_quality`. `audio_spatial.h`: `nue_spatial_set_quality`.
-* New header `audio_fx.h`: time stretch / pitch (`nue_stretch_*`), engine sound (`nue_engine_synth_*`, `nue_engine_sweep_*`), haptics from audio (`nue_haptics_*`), latency tracker (`nue_latency_*`). `NUE_AUDIO_API_VERSION` is 3.
+* New header `audio_fx.h`: time stretch / pitch (`nue_stretch_*`), engine sound (`nue_engine_synth_*`, `nue_engine_sweep_*`), haptics from audio (`nue_haptics_*`), latency tracker (`nue_latency_*`). `NUE_AUDIO_API_VERSION` is 4 (3 was the performance mode; every additive change of the group needs a higher number).

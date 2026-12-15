@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr64'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
-version audio 3
+version audio 4
 version core 4100
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
@@ -393,6 +393,10 @@ audio enum NUE_DRC_SPEAKERS 1
 audio enum NUE_DRC_TV 3
 audio enum NUE_EA_XA_V1 1
 audio enum NUE_EA_XA_V2 2
+audio enum NUE_LATENCY_WIRED 0
+audio enum NUE_LATENCY_WIRELESS 2
+audio enum NUE_LATENCY_WIRELESS_HIGH 3
+audio enum NUE_LATENCY_WIRELESS_LOW 1
 audio enum NUE_LIMITER_TRUE_PEAK 1
 audio enum NUE_LOUDNESS_ALL 63
 audio enum NUE_LOUDNESS_INTEGRATED 4
@@ -447,6 +451,7 @@ audio enum NUE_SPK_TBR 131072
 audio enum NUE_SPK_TFC 8192
 audio enum NUE_SPK_TFL 4096
 audio enum NUE_SPK_TFR 16384
+audio enum NUE_STRETCH_CHEAPER 1
 audio field nue_adec_dsp_channel.coef off=0 size=32
 audio field nue_adec_dsp_channel.hist1 off=32 size=2
 audio field nue_adec_dsp_channel.hist2 off=34 size=2
@@ -518,6 +523,36 @@ audio field nue_eax_reverb.room off=0 size=4
 audio field nue_eax_reverb.room_hf off=4 size=4
 audio field nue_eax_reverb.room_lf off=8 size=4
 audio field nue_eax_reverb.room_rolloff_factor off=92 size=4
+audio field nue_engine_state.boost off=12 size=4
+audio field nue_engine_state.limiter off=16 size=1
+audio field nue_engine_state.rpm off=4 size=4
+audio field nue_engine_state.struct_size off=0 size=4
+audio field nue_engine_state.throttle off=8 size=4
+audio field nue_engine_sweep_desc.frames off=16 size=4
+audio field nue_engine_sweep_desc.grain off=48 size=8
+audio field nue_engine_sweep_desc.grain_count off=56 size=4
+audio field nue_engine_sweep_desc.output_rate off=60 size=4
+audio field nue_engine_sweep_desc.pcm off=8 size=8
+audio field nue_engine_sweep_desc.rpm_count off=40 size=4
+audio field nue_engine_sweep_desc.rpm_max off=28 size=4
+audio field nue_engine_sweep_desc.rpm_min off=24 size=4
+audio field nue_engine_sweep_desc.rpm_pos off=32 size=8
+audio field nue_engine_sweep_desc.sample_rate off=20 size=4
+audio field nue_engine_sweep_desc.struct_size off=0 size=4
+audio field nue_engine_synth_desc.brightness off=24 size=4
+audio field nue_engine_synth_desc.cylinders off=8 size=4
+audio field nue_engine_synth_desc.idle_rpm off=12 size=4
+audio field nue_engine_synth_desc.intake_noise off=28 size=4
+audio field nue_engine_synth_desc.redline_rpm off=16 size=4
+audio field nue_engine_synth_desc.roughness off=20 size=4
+audio field nue_engine_synth_desc.sample_rate off=4 size=4
+audio field nue_engine_synth_desc.seed off=36 size=4
+audio field nue_engine_synth_desc.struct_size off=0 size=4
+audio field nue_engine_synth_desc.turbo off=32 size=4
+audio field nue_haptics_out.high_motor off=8 size=4
+audio field nue_haptics_out.low_motor off=4 size=4
+audio field nue_haptics_out.peak off=12 size=4
+audio field nue_haptics_out.struct_size off=0 size=4
 audio field nue_i3dl2_reverb.decay_hf_ratio off=16 size=4
 audio field nue_i3dl2_reverb.decay_time off=12 size=4
 audio field nue_i3dl2_reverb.density off=40 size=4
@@ -532,6 +567,13 @@ audio field nue_i3dl2_reverb.room_hf off=4 size=4
 audio field nue_i3dl2_reverb.room_rolloff_factor off=8 size=4
 audio field nue_ima_state.predictor off=0 size=4
 audio field nue_ima_state.step_index off=4 size=4
+audio field nue_latency_info.cls off=12 size=4
+audio field nue_latency_info.jitter_ms off=8 size=4
+audio field nue_latency_info.route_changed off=16 size=1
+audio field nue_latency_info.samples off=24 size=4
+audio field nue_latency_info.smoothed_ms off=4 size=4
+audio field nue_latency_info.struct_size off=0 size=4
+audio field nue_latency_info.video_delay_ms off=20 size=4
 audio field nue_limiter_desc.ceiling_db off=12 size=4
 audio field nue_limiter_desc.channels off=4 size=4
 audio field nue_limiter_desc.flags off=24 size=4
@@ -748,11 +790,31 @@ audio function nue_drc_set_mode
 audio function nue_drc_set_quality
 audio function nue_dsp_nibbles_to_samples
 audio function nue_dsp_samples_to_nibbles
+audio function nue_engine_sweep_create
+audio function nue_engine_sweep_destroy
+audio function nue_engine_sweep_render
+audio function nue_engine_synth_create
+audio function nue_engine_synth_desc_default
+audio function nue_engine_synth_destroy
+audio function nue_engine_synth_firing_hz
+audio function nue_engine_synth_render
+audio function nue_engine_synth_set_state
+audio function nue_haptics_create
+audio function nue_haptics_destroy
+audio function nue_haptics_process
+audio function nue_haptics_reset
+audio function nue_haptics_set_gain
 audio function nue_i3dl2_preset
 audio function nue_i3dl2_preset_by_name
 audio function nue_i3dl2_preset_name
 audio function nue_ima_decode_nibble
 audio function nue_ir_generate_room
+audio function nue_latency_classify
+audio function nue_latency_tracker_add
+audio function nue_latency_tracker_add_stream
+audio function nue_latency_tracker_create
+audio function nue_latency_tracker_destroy
+audio function nue_latency_tracker_get
 audio function nue_limiter_create
 audio function nue_limiter_desc_default
 audio function nue_limiter_destroy
@@ -833,6 +895,17 @@ audio function nue_spatial_source_create
 audio function nue_spatial_source_destroy
 audio function nue_spatial_source_params_default
 audio function nue_spatial_world_default
+audio function nue_stretch_buffer
+audio function nue_stretch_create
+audio function nue_stretch_destroy
+audio function nue_stretch_flush
+audio function nue_stretch_input_latency
+audio function nue_stretch_output_latency
+audio function nue_stretch_process
+audio function nue_stretch_reset
+audio function nue_stretch_set_formant_factor
+audio function nue_stretch_set_pitch_factor
+audio function nue_stretch_set_pitch_semitones
 audio struct nue_adec_dsp_channel size=36 align=2
 audio struct nue_adec_info size=136 align=8
 audio struct nue_adec_raw_desc size=88 align=8
@@ -841,8 +914,13 @@ audio struct nue_compressor_desc size=44 align=4
 audio struct nue_dsp_state size=8 align=4
 audio struct nue_ea_xa_state size=8 align=4
 audio struct nue_eax_reverb size=108 align=4
+audio struct nue_engine_state size=20 align=4
+audio struct nue_engine_sweep_desc size=64 align=8
+audio struct nue_engine_synth_desc size=40 align=4
+audio struct nue_haptics_out size=16 align=4
 audio struct nue_i3dl2_reverb size=48 align=4
 audio struct nue_ima_state size=8 align=4
+audio struct nue_latency_info size=28 align=4
 audio struct nue_limiter_desc size=28 align=4
 audio struct nue_loudness_result size=40 align=8
 audio struct nue_ms_adpcm_coef size=4 align=2
