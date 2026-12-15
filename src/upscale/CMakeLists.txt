@@ -17,7 +17,7 @@ target_sources(nue_upscale_obj PRIVATE
 # registered stub. OBJCXX is enabled by the root CMakeLists on Apple; source properties are directory scoped and nue_upscale_obj lives in the root directory.
 if(APPLE)
     target_sources(nue_upscale_obj PRIVATE "${CMAKE_CURRENT_LIST_DIR}/metalfx/metalfx.mm")
-    set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/metalfx/metalfx.mm" TARGET_DIRECTORY nue_upscale_obj APPEND PROPERTY COMPILE_OPTIONS "-fobjc-arc")
+    set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/metalfx/metalfx.mm" TARGET_DIRECTORY nue_upscale_obj APPEND PROPERTY COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(nue_upscale_obj PUBLIC "-framework Foundation" "-framework Metal" "-weak_framework MetalFX")
 else()
     target_sources(nue_upscale_obj PRIVATE "${CMAKE_CURRENT_LIST_DIR}/metalfx/metalfx_other.cpp")
