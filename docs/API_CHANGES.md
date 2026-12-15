@@ -84,3 +84,9 @@ Internal contracts (platform sessions)
 ## audio 2 (additive)
 
 * `audio_codec.h`: `nue_adpcm_ea_xas_v0_decode_frame` (EA XAS v0, the 0x13-byte "Ginsu" frames), `nue_adpcm_ea_xa_decode_frame_ex` (EA-XA ADPCM frame or 61-byte 0xEE PCM frame), `NUE_ACODEC_EA_XAS_V0`, `NUE_EA_XAS_V0_*` and `NUE_EA_XA_PCM_FRAME_BYTES`. `NUE_ACODEC_EA_XA` streams now accept the mixed frame grammar. `NUE_AUDIO_API_VERSION` is 2.
+
+
+## audio 3 (additive)
+
+* New header `audio_perf.h`: performance mode (`nue_perf_*`: calibration, tier choice by CPU and memory, automatic governor). `audio_dsp.h`: `nue_dsp_quality`, `nue_*_set_quality`, `nue_reverb_create_q`, `nue_*_memory_bytes`, `nue_resampler_set_quality`. `audio_spatial.h`: `nue_spatial_set_quality`.
+* New header `audio_fx.h`: time stretch / pitch (`nue_stretch_*`), engine sound (`nue_engine_synth_*`, `nue_engine_sweep_*`), haptics from audio (`nue_haptics_*`), latency tracker (`nue_latency_*`). `NUE_AUDIO_API_VERSION` is 3.

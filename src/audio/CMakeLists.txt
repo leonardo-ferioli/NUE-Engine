@@ -3,6 +3,7 @@
 #   include/nue/audio_dsp.h     resampler, channel layout conversion, dynamics, loudness (EBU R128), reverb (FDN, convolution), EFX/EAX model
 #   include/nue/audio_spatial.h spatial rendering stage interface (panning, ambisonics, HRTF hooks)
 #   include/nue/audio_perf.h    performance mode: calibration, tier choice by CPU / memory, automatic governor
+#   include/nue/audio_fx.h      time stretch / pitch, engine sound, haptics, latency tracker
 #   src/audio/codecs, dsp, spatial   our own code
 #   src/audio/third_party/<name>/    vendored code, original licence kept; listed in docs/THIRD_PARTY_AUDIO.md
 # The module only needs the public engine API. Root contract: the root CMakeLists.txt calls add_subdirectory(src/audio) after the
@@ -24,7 +25,7 @@ set(NUE_AUDIO_TP "${CMAKE_CURRENT_LIST_DIR}/third_party")
 set(NUE_AUDIO_TP_SOURCES "")
 set(NUE_AUDIO_TP_INCLUDES "")
 set(NUE_AUDIO_TP_DEFINES "")
-foreach(_frag IN ITEMS stb_vorbis dr_flac ebur128 opus)
+foreach(_frag IN ITEMS stb_vorbis dr_flac ebur128 opus signalsmith)
     if(EXISTS "${NUE_AUDIO_TP}/${_frag}/nue_fragment.cmake")
         include("${NUE_AUDIO_TP}/${_frag}/nue_fragment.cmake")   # appends to the NUE_AUDIO_TP_* lists, defines NUE_AUDIO_HAVE_<NAME>
     endif()
@@ -35,7 +36,8 @@ file(GLOB NUE_AUDIO_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/codecs/*.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/dsp/*.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/spatial/*.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/perf/*.cpp")
+    "${CMAKE_CURRENT_LIST_DIR}/perf/*.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/fx/*.cpp")
 add_library(nue_audio STATIC ${NUE_AUDIO_SOURCES})
 add_library(nue::audio ALIAS nue_audio)
 target_include_directories(nue_audio PUBLIC
