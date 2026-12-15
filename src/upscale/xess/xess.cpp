@@ -11,8 +11,9 @@
 // flags change; old contexts are destroyed by a later pass four frames after their last use.
 // Not wired: Direct3D 11 (libxess_dx11.dll, Intel GPUs only) and Vulkan (XeSS needs instance / device extensions and device features enabled when bgfx
 // creates its device): the probe says so.
-// NOT RUN: libxess.dll is not on this machine; tests/upscale/gpu/test_temporal.cpp runs the XeSS battery when the DLL sits next to the test executable and
-// says why it skipped otherwise. Unverified until then: the jitter sign (NUE's convention is passed as is), the motion-vector sign (-1 scale), the states.
+// Run on 2026-12-15 on an AMD Radeon iGPU (D3D12, libxess.dll from XeSS SDK 3.0.2, now kept in src/upscale/runtimes/xess): it executes without errors but
+// the output is corrupted (see xess_probe), so the probe offers XeSS on Intel GPUs only, where it has not run. Unverified: the jitter sign (NUE's convention
+// is passed as is), the motion-vector sign (-1 scale).
 #include "internal/core_internal.h"
 #include "internal/upscale_provider.h"
 #include "../probe_util.h"
@@ -307,6 +308,13 @@ void xess_probe(nue_gfx gfx, nue_upscaler_info* info) {
     }
     if (f.renderer == NUE_RENDERER_VULKAN) {
         std::snprintf(info->reason, sizeof(info->reason), "XeSS on Vulkan is not wired (needs device features before bgfx): use D3D12");
+        return;
+    }
+    // Measured on 2026-12-15 (AMD Radeon integrated, Direct3D 12, libxess.dll 2.0.2.68 of XeSS SDK 3.0.2): XeSS runs and reports no error, but its output
+    // has wrong (mostly 0) pixels in a regular pattern, growing with the scale and with history, even on a flat grey image (2x: 20% after 1 frame, 27% after
+    // 32). Not isolated (NUE's integration or XeSS's DP4a path on that GPU). Until it is, XeSS is offered on Intel GPUs only, where it is untested here.
+    if (f.vendor != kPciIntel) {
+        std::snprintf(info->reason, sizeof(info->reason), "XeSS gave corrupted output on non-Intel GPUs in NUE's tests: Intel GPUs only for now");
         return;
     }
     Runtime& r = rt();

@@ -179,6 +179,17 @@ de0fb9c1c510661c571164e1418ceca8101dab69, `inc/` (Copyright (c) 2026 Intel Corpo
 copied from `inc/MIT.txt`). The XeSS runtime (`libxess.dll`) is NOT part of NUE: it is under the Intel Simplified Software License (LICENSE.txt of that
 repository), which a game that ships it must follow.
 
+## Vendor binaries kept in the repository (src/upscale/runtimes; the user's decision, 2026-12-15)
+
+Not open source and not under NUE's licence: unmodified vendor binaries, each under its own licence file next to it, which must accompany every copy.
+* `runtimes/xess/win-x64/libxess.dll`: Intel XeSS SDK 3.0.2 runtime (https://github.com/intel/xess/releases/tag/v3.0.2). Licence: `runtimes/xess/LICENSE.txt`
+  (Intel Simplified Software License, October 2022: use and redistribution in binary form only, without modification, reproducing Intel's copyright notice
+  and these terms; no reverse engineering, decompilation, disassembly or modification "including during execution"; Intel's name not to be used to endorse
+  derived products), plus `runtimes/xess/third-party-programs.txt`.
+* `runtimes/anf/jniLibs/arm64-v8a/libanf.so`: Qualcomm Adreno Neural Fusion runtime (adreno-neural-fusion 2f29921). Licence: `runtimes/anf/LICENSE.txt`
+  (QTI No-Login Binary License: redistribution in binary form only; it may only operate with platforms containing a Qualcomm chip; the licence file must be
+  included; no reverse engineering; revocable; Qualcomm's names and marks not to be used).
+
 ## NVIDIA Image Scaling SDK v1.0.3 (NIS)
 
 Used by: `shaders/fs_nis.sc`, `nis_coefficients.h` (the `coef_scale` / `coef_usm` tables of `NIS_Config.h`), `reference.h` (`nis*`). Source:

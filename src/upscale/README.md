@@ -11,9 +11,9 @@ The API, the registry, quality factors, render size, jitter and input validation
 | `fsr2/fsr2.cpp`, `fsr2/ffx/`, `fsr2/shaders/` | `FSR2` (AMD FidelityFX FSR 2.2.1) | real: AMD's shaders unchanged on bgfx compute, available on live D3D11/12, Vulkan, Metal renderers with compute; verified offscreen on D3D11/12/Vulkan |
 | `sgsr2.cpp`, `shaders/fs_sgsr2_*.sc` | `SGSR2` (Qualcomm Snapdragon GSR 2, 2-pass fragment variant) | real: two fragment passes + copy, available on every live renderer (D3D11/12, Vulkan, Metal, OpenGL, GLES); verified offscreen on D3D11/12/Vulkan |
 | `arm_asr/arm_asr.cpp`, `arm_asr/ffxm/`, `arm_asr/shaders/` | `ARM_ASR` (Arm Accuracy Super Resolution 25.06) | real: Arm's shaders unchanged on bgfx compute (its fragment passes as compute shaders), available on live D3D11/12, Vulkan, Metal renderers with compute; verified offscreen on D3D11/12/Vulkan |
-| `anf/anf.cpp`, `anf/public/` | `ANF` (Qualcomm Adreno Neural Fusion, machine-learning super resolution) | Android + Vulkan + Adreno only, Qualcomm's `libanf.so` loaded at run time (not shipped); compiled only by the Android CI, never run (see below); elsewhere registered with its reason |
+| `anf/anf.cpp`, `anf/public/`, `runtimes/anf/` | `ANF` (Qualcomm Adreno Neural Fusion, machine-learning super resolution) | Android + Vulkan + Adreno only, Qualcomm's `libanf.so` (in the repository) loaded at run time; compiled only by the Android CI, never run (see below); elsewhere registered with its reason |
 | `fsr_temporal.cpp` | `FSR3` | registered, never available yet: the probe reports the renderer in use, and why it cannot run (see below) |
-| `xess/xess.cpp`, `xess/inc/` | `XESS` (Intel XeSS) | Direct3D 12 through the game's `libxess.dll` (loaded at run time, not shipped); never run here (no DLL); D3D11 / Vulkan not wired (see below) |
+| `xess/xess.cpp`, `xess/inc/`, `runtimes/xess/` | `XESS` (Intel XeSS) | Direct3D 12 through Intel's `libxess.dll` (in the repository, loaded at run time); runs here on AMD but its output is corrupted, so it is offered on Intel GPUs only (see below); D3D11 / Vulkan not wired |
 | `metalfx/metalfx.mm`, `metalfx/metalfx_other.cpp` | `METALFX_SPATIAL`, `METALFX_TEMPORAL` (Apple MetalFX) | Apple + Metal renderer, macOS 13 / iOS 16, MetalFX.framework weak-linked; never compiled with gfx or run (see below); elsewhere registered with its reason |
 | `vendor_runtime.cpp` | `DLSS` | registered, never available yet: the probe reports the renderer, the GPU vendor and whether the runtime is next to the game (see below) |
 | `probe_util.h` | per-device facts for probes | renderer in use, PCI vendor, compute, "runtime next to the executable" (never loads it) |
@@ -220,8 +220,10 @@ the repository. `metalfx/metalfx.mm` (Objective-C++, ARC) links `MetalFX.framewo
 Source: https://github.com/SnapdragonGameStudios/adreno-neural-fusion at commit 2f29921da1453acd2fa428cfa05db15e9ef39a85. The public headers (`anf/public/*.h`,
 copied unchanged) are BSD-3-Clause; the SDK itself is the binary `lib/arm64-v8a/libanf.so` under the "QTI No-Login Binary License": redistribution in binary
 form only, only on platforms with a Qualcomm chip, its licence file must ship with it, no reverse engineering. NUE contains and redistributes none of it.
-* **How a game enables it**: put Qualcomm's `libanf.so` in the APK (`lib/arm64-v8a/`, next to libnue) with Qualcomm's LICENSE.txt; run on Vulkan on an Adreno
-  GPU. The user decides about that licence.
+* **Runtime in the repository** (the user's decision, confirmed 2026-12-15): `runtimes/anf/jniLibs/arm64-v8a/libanf.so`, 9.0 MB, unmodified, git blob
+  617d1946c6e1537691aae9d2fc12de8d74175c14 of adreno-neural-fusion 2f29921, SHA-256 284e8a1e0ec0a572eb56b1d06c778def9db0cd09e4ea20564caaa9612089384c) with
+  `runtimes/anf/LICENSE.txt` (QTI No-Login Binary License), which must accompany it. It has to be inside the APK next to libnue.so: packaging it in the AAR
+  is the Android module's (asked of nue-android); `cmake --install` of an Android arm64 build puts it in `lib/` with its licence.
 * **What `anf/anf.cpp` does** (Qualcomm's INTEGRATION-GUIDE.md): a gfx pre-device hook (registered by `nue_upscale_builtin_providers`) loads `libanf.so`
   before the Vulkan device exists, creates the ANF instance, and requests the instance / device extensions ANF reports (`nue_gfx_add_vulkan_extension`). On
   the first dispatch, inside a gfx native pass, it registers bgfx's Vulkan device (`SetInstanceClientAPIAdapterInfo`), asks `IsTechniqueSupported`, checks the
@@ -277,17 +279,24 @@ Licences, checked on 2026-12-15 in the vendors' repositories (full notes with qu
   `sl.common.dll`, `sl.dlss.dll` and `nvngx_dlss.dll` (RTX SDK licence: NVIDIA GPUs only, NVIDIA's notice / marks, notify NVIDIA before a commercial release).
 
 XeSS (`xess/xess.cpp`):
-* **How a game enables it**: put Intel's `libxess.dll` (and its licence files; it needs the MSVC runtime 14.40 or later) next to the executable and run on
-  Direct3D 12. On other GPUs XeSS uses its SM 6.4 + DP4a path.
+* **Runtime in the repository** (the user's decision, confirmed 2026-12-15 knowing its size): `runtimes/xess/win-x64/libxess.dll`, 77.8 MB, from the official release
+  https://github.com/intel/xess/releases/tag/v3.0.2 (`XeSS_SDK_3.0.2.zip`, `bin/libxess.dll`, file version 2.0.2.68, Authenticode signature by Intel
+  Corporation valid, SHA-256 251659dd84a3e84de67c886a4186e01f3eca49b00641906fe38bb6b807e5d5b7), unmodified, with `runtimes/xess/LICENSE.txt` and
+  `third-party-programs.txt` from the same zip, which must travel with it. CMake copies it next to the upscale GPU tests and `cmake --install` puts it in
+  `bin/` with its licences in `share/licenses/xess` (Windows x64). It needs the MSVC runtime 14.40 or later.
 * **What it does**: loads `libxess.dll` from the executable's directory only (full path), and inside a gfx native pass on bgfx's command list creates the
   context (`xessForceLegacyScaleFactors`: XeSS's input size per mode equals NUE's 1.3 / 1.5 / 1.7 / 2.0 / 3.0; `xessSetVelocityScale(-1, -1)`: XeSS takes
   previous minus current), initialises it (LDR unless `NUE_UPSCALE_HDR`, inverted depth, auto exposure from the desc flags), and every frame transitions the
   resources to the states XeSS requires and back, executes, and copies its RGBA16F output into the caller's target. Exposure / reactive textures and
   output-size motion vectors are not wired (refused). Direct3D 11 (Intel-only DLL) and Vulkan (XeSS needs device features when bgfx creates its device) are
   not wired: the probe says so.
-* **Not run**: `libxess.dll` is not on this machine (downloading it needs the user's OK). `tests/upscale/gpu/test_temporal.cpp` runs the full battery for
-  XeSS on Direct3D 12 when the DLL is next to the test executable and prints why it skipped otherwise (today: "libxess.dll not installed next to the game").
-  The jitter sign and the motion-vector sign are therefore unverified.
+* **Measured on this machine (AMD Radeon integrated, Direct3D 12)**: XeSS runs, reports no error (logging callback silent), the run is deterministic and the
+  same single- or multi-threaded and with RGBA8 or RGBA16F colour, but its output is corrupted: pixels at (mostly) 0 in a regular pattern, even on a flat
+  grey image, growing with the scale factor and with history (flat grey at 960x540 -> 1920x1080: 1x 0% after 1 frame / 1.9% after 32; 1.3x 4.9% / 13%;
+  1.5x 7.6% / 18%; 2x 20% / 27%), and depending on the jitter sign (2x, first frame: 20% with NUE's sign, 3.8% with the opposite, 21% with no jitter). On
+  the 128x96 -> 256x192 battery: 0.186 after 1 frame and 0.215 after 48 against 0.106 for bilinear. The cause is not isolated (NUE's integration or XeSS's
+  DP4a path on this GPU); Intel's own sample was not run for comparison. **So the probe offers XeSS on Intel GPUs only** (where it has not run); on other
+  GPUs it reports "XeSS gave corrupted output on non-Intel GPUs in NUE's tests", and AUTO never picks it there.
 
 DLSS (`vendor_runtime.cpp`): still a probe (NVIDIA adapter, Streamline or `nvngx_dlss.dll` next to the executable). The Streamline route is the only one that fits
 this repository; what it needs that NUE does not have yet: `slInit` before the device (possible now: a gfx pre-device hook registered from the registry
