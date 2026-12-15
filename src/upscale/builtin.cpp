@@ -9,7 +9,8 @@ extern const nue_upscaler_ops kSgsr2;                                           
 extern const nue_upscaler_ops kAnf;                                                // anf/anf.cpp
 void anf_register_pre_device_hook();                                               // anf/anf.cpp
 extern const nue_upscaler_ops kFsr3;                                               // fsr_temporal.cpp
-extern const nue_upscaler_ops kXess, kDlss;                                        // vendor_runtime.cpp
+extern const nue_upscaler_ops kXess;                                               // xess/xess.cpp
+extern const nue_upscaler_ops kDlss;                                               // vendor_runtime.cpp
 }  // namespace nueup
 
 namespace {

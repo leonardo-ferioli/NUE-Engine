@@ -12,7 +12,8 @@ The API, the registry, quality factors, render size, jitter and input validation
 | `sgsr2.cpp`, `shaders/fs_sgsr2_*.sc` | `SGSR2` (Qualcomm Snapdragon GSR 2, 2-pass fragment variant) | real: two fragment passes + copy, available on every live renderer (D3D11/12, Vulkan, Metal, OpenGL, GLES); verified offscreen on D3D11/12/Vulkan |
 | `anf/anf.cpp`, `anf/public/` | `ANF` (Qualcomm Adreno Neural Fusion, machine-learning super resolution) | Android + Vulkan + Adreno only, Qualcomm's `libanf.so` loaded at run time (not shipped); compiled only by the Android CI, never run (see below); elsewhere registered with its reason |
 | `fsr_temporal.cpp` | `FSR3` | registered, never available yet: the probe reports the renderer in use, and why it cannot run (see below) |
-| `vendor_runtime.cpp` | `XESS`, `DLSS` | registered, never available yet: the probe reports the renderer, the GPU vendor and whether the vendor runtime is next to the game (see below) |
+| `xess/xess.cpp`, `xess/inc/` | `XESS` (Intel XeSS) | Direct3D 12 through the game's `libxess.dll` (loaded at run time, not shipped); never run here (no DLL); D3D11 / Vulkan not wired (see below) |
+| `vendor_runtime.cpp` | `DLSS` | registered, never available yet: the probe reports the renderer, the GPU vendor and whether the runtime is next to the game (see below) |
 | `probe_util.h` | per-device facts for probes | renderer in use, PCI vendor, compute, "runtime next to the executable" (never loads it) |
 | `reference.h` | CPU reference of the seven spatial filters | the exact math of the shaders; used by `tests/upscale/test_providers.cpp` (CPU) and `tests/upscale/gpu/test_providers.cpp` (GPU vs CPU) |
 | `nis_coefficients.h` | NIS filter tables (`coef_scale`, `coef_usm`) | NVIDIA's data, MIT |
@@ -176,20 +177,37 @@ form only, only on platforms with a Qualcomm chip, its licence file must ship wi
   engineering, so nothing of it can be ported here. FSR 3 would load the SDK runtime at run time, D3D12 / Vulkan only, through the gfx native hook (API 0.1.9);
   frame generation also replaces the swap chain (proxy `IDXGISwapChain4` / replaced `VkSwapchainKHR`), gfx-side work. Not on iOS (no Metal backend).
 
-## XeSS and DLSS: what exists and what blocks them (FSR 3 shares points 1 and 4)
+## XeSS (Direct3D 12, runtime supplied by the game) and DLSS (blocked)
 
-They are registered (so `nue_upscale_list` shows them, AUTO skips them) and their probe is honest: XeSS looks for `libxess.dll`, DLSS for Streamline
-(`sl.interposer.dll`) or `nvngx_dlss.dll` next to the executable and for an NVIDIA adapter (PCI 0x10DE). Nothing of either vendor is compiled in, loaded or committed.
-What is missing, in order:
+Licences, checked on 2026-12-15 in the vendors' repositories (full notes with quotes: the session notes `upscale-xess-dlss-research.md`):
+* **XeSS** (intel/xess): the public headers are MIT since commit de0fb9c1c510661c571164e1418ceca8101dab69 ("Update license to MIT for public headers
+  only"; the v3.0.2 release tag still has Intel's proprietary header text). `xess/inc/xess.h` and `xess_d3d12.h` are copied unchanged from that commit with
+  `xess/inc/MIT.txt`. The runtime (`libxess.dll` for D3D12 / Vulkan, `libxess_dx11.dll` for D3D11) is under the Intel Simplified Software License:
+  redistribution in binary form only, unmodified, with Intel's copyright notice and terms (and `third-party-programs.txt`), no reverse engineering. NUE does
+  not contain it; the user decides whether a game ships it.
+* **DLSS through NGX** (NVIDIA/DLSS v310.9.16): headers `LicenseRef-NvidiaProprietary`, the RTX SDK licence forbids subjecting the SDK to an open-source
+  licence, and the NGX entry points are in NVIDIA's static library (`nvsdk_ngx_*.lib`) that would have to be linked into libnue: not possible in this MIT
+  repository and not "load if present".
+* **DLSS through Streamline** (NVIDIA-RTX/Streamline v2.14.16): headers MIT (except `sl_nvperf.h`); the game ships NVIDIA's signed `sl.interposer.dll`,
+  `sl.common.dll`, `sl.dlss.dll` and `nvngx_dlss.dll` (RTX SDK licence: NVIDIA GPUs only, NVIDIA's notice / marks, notify NVIDIA before a commercial release).
 
-1. **Native access in the gfx module** (gfx session): the native resource of a bgfx texture (`ID3D12Resource*` / `VkImage` / `ID3D11Resource*` and its state) and a
-   point inside bgfx's frame to record into its command list (D3D12 / Vulkan; D3D11 can use the immediate context). bgfx has no public entry for either.
-2. **Streamline** must be initialised (`slInit`) before the D3D / Vulkan device exists, i.e. inside `nue_gfx_create`, and it needs an NVIDIA application id for
-   DLSS. That is a gfx-side change too.
-3. **Licences**: the NVIDIA RTX SDK licence limits the DLSS SDK to systems with NVIDIA GPUs and forbids placing it under an open-source licence, so a DLSS adapter
-   built with the SDK cannot be part of this MIT repository: it has to be a separate plugin module (and NVIDIA asks to be notified before a commercial release).
-   The XeSS headers carry `SPDX-License-Identifier: MIT`; the redistribution terms of `libxess.dll` were not verified.
-4. **Engine data**: both need depth, motion vectors and a jittered projection from the game (docs/UPSCALING.md section 2).
+XeSS (`xess/xess.cpp`):
+* **How a game enables it**: put Intel's `libxess.dll` (and its licence files; it needs the MSVC runtime 14.40 or later) next to the executable and run on
+  Direct3D 12. On other GPUs XeSS uses its SM 6.4 + DP4a path.
+* **What it does**: loads `libxess.dll` from the executable's directory only (full path), and inside a gfx native pass on bgfx's command list creates the
+  context (`xessForceLegacyScaleFactors`: XeSS's input size per mode equals NUE's 1.3 / 1.5 / 1.7 / 2.0 / 3.0; `xessSetVelocityScale(-1, -1)`: XeSS takes
+  previous minus current), initialises it (LDR unless `NUE_UPSCALE_HDR`, inverted depth, auto exposure from the desc flags), and every frame transitions the
+  resources to the states XeSS requires and back, executes, and copies its RGBA16F output into the caller's target. Exposure / reactive textures and
+  output-size motion vectors are not wired (refused). Direct3D 11 (Intel-only DLL) and Vulkan (XeSS needs device features when bgfx creates its device) are
+  not wired: the probe says so.
+* **Not run**: `libxess.dll` is not on this machine (downloading it needs the user's OK). `tests/upscale/gpu/test_temporal.cpp` runs the full battery for
+  XeSS on Direct3D 12 when the DLL is next to the test executable and prints why it skipped otherwise (today: "libxess.dll not installed next to the game").
+  The jitter sign and the motion-vector sign are therefore unverified.
+
+DLSS (`vendor_runtime.cpp`): still a probe (NVIDIA adapter, Streamline or `nvngx_dlss.dll` next to the executable). The Streamline route is the only one that fits
+this repository; what it needs that NUE does not have yet: `slInit` before the device (a gfx pre-device hook, which needs the upscale registry built during
+`nue_init`, asked of nue-core), the swap chain upgraded through `slUpgradeInterface` (Streamline's present hook: a gfx-side change), a Vulkan device created
+after `slInit` with Streamline's extensions and queues, an NVIDIA application id, and an NVIDIA RTX GPU to test on (this machine has none).
 
 ## Add a provider
 

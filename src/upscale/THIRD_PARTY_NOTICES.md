@@ -139,6 +139,13 @@ repository's licence file for them) and `anf/anf.cpp` (which calls them). Source
 `anf/public/LICENSE-BSD-3-Clause.txt`). The ANF runtime `libanf.so` is NOT part of NUE: it is Qualcomm's binary under the "QTI No-Login Binary License"
 (LICENSE.txt of that repository), which a game that ships it must follow.
 
+## Intel XeSS public headers
+
+Used by: `xess/inc/xess.h`, `xess/inc/xess_d3d12.h` (copied unchanged) and `xess/xess.cpp`. Source: https://github.com/intel/xess at commit
+de0fb9c1c510661c571164e1418ceca8101dab69, `inc/` (Copyright (c) 2026 Intel Corporation, SPDX-License-Identifier: MIT; the full text is `xess/inc/MIT.txt`,
+copied from `inc/MIT.txt`). The XeSS runtime (`libxess.dll`) is NOT part of NUE: it is under the Intel Simplified Software License (LICENSE.txt of that
+repository), which a game that ships it must follow.
+
 ## NVIDIA Image Scaling SDK v1.0.3 (NIS)
 
 Used by: `shaders/fs_nis.sc`, `nis_coefficients.h` (the `coef_scale` / `coef_usm` tables of `NIS_Config.h`), `reference.h` (`nis*`). Source:

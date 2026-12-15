@@ -436,6 +436,18 @@ void run_on(nue_renderer rend) {
     print_battery("SGSR 2", bil, sgsr2, false);
     check_battery(bil, fsr2);
     check_battery(bil, sgsr2);
+    // XeSS (xess/xess.cpp): Direct3D 12 with libxess.dll next to this executable; otherwise the provider says why and the battery is skipped
+    for (uint32_t i = 0; i < n && i < 32; ++i)
+        if (infos[i].id == NUE_UPSCALER_XESS) {
+            if (!infos[i].available) {
+                std::printf("    XeSS skipped: %s\n", infos[i].reason);
+                break;
+            }
+            const Battery xess = run_battery(g, NUE_UPSCALER_XESS, false);
+            print_battery("XeSS", bil, xess, false);
+            check_battery(bil, xess);
+            std::printf("    GPU time of XeSS per frame, 960x540 -> 1920x1080: %.3f ms\n", double(time_provider(g, NUE_UPSCALER_XESS)));
+        }
     const float t_fsr2 = time_provider(g, NUE_UPSCALER_FSR2), t_sgsr2 = time_provider(g, NUE_UPSCALER_SGSR2);
     std::printf("    GPU time of the upscaler per frame, 960x540 -> 1920x1080 (median frame with it minus without, 32 frames): FSR 2 %.3f ms, SGSR 2 %.3f ms\n",
                 double(t_fsr2), double(t_sgsr2));
