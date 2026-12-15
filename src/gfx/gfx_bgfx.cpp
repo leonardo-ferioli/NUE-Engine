@@ -437,7 +437,7 @@ nue_result be_request_capture(nue_gfx g, nue_gfx_capture_fn fn, void* ud) {
 // ---- native access (needs the bgfx patch, cmake/NueBgfxPatch.cmake; Direct3D 11, Direct3D 12 and Vulkan) -----------------------------------
 
 bool native_renderer_type(bgfx::RendererType::Enum t) {
-    return t == bgfx::RendererType::Direct3D11 || t == bgfx::RendererType::Direct3D12 || t == bgfx::RendererType::Vulkan;
+    return t == bgfx::RendererType::Direct3D11 || t == bgfx::RendererType::Direct3D12 || t == bgfx::RendererType::Vulkan || t == bgfx::RendererType::Metal;
 }
 
 nue_renderer from_bgfx(bgfx::RendererType::Enum t) {
@@ -454,7 +454,7 @@ nue_renderer from_bgfx(bgfx::RendererType::Enum t) {
 
 nue_result be_native_texture(nue_gfx, uint32_t texture, nue_gfx_native_texture* out) {
     const bgfx::RendererType::Enum type = bgfx::getRendererType();
-    if (!native_renderer_type(type)) return nuei::fail(NUE_ERR_UNSUPPORTED, "native textures exist for Direct3D 11, Direct3D 12 and Vulkan only");
+    if (!native_renderer_type(type)) return nuei::fail(NUE_ERR_UNSUPPORTED, "native textures exist for Direct3D 11, Direct3D 12, Vulkan and Metal only");
     if (texture >= UINT16_MAX) return nuei::fail(NUE_ERR_INVALID_HANDLE, "not a bgfx texture id");
     bgfx::nue::NativeTextureInfo info;
     if (!bgfx::nue::getNativeTextureInfo(bgfx::TextureHandle{uint16_t(texture)}, &info))
@@ -499,7 +499,7 @@ void pass_trampoline(void* ud, const bgfx::nue::NativePassInfo* info) {
 }
 
 nue_result be_schedule_native_pass(nue_gfx g, uint16_t after_view, nue_gfx_native_pass_fn fn, void* userdata) {
-    if (!native_renderer_type(bgfx::getRendererType())) return nuei::fail(NUE_ERR_UNSUPPORTED, "native passes exist for Direct3D 11, Direct3D 12 and Vulkan only");
+    if (!native_renderer_type(bgfx::getRendererType())) return nuei::fail(NUE_ERR_UNSUPPORTED, "native passes exist for Direct3D 11, Direct3D 12, Vulkan and Metal only");
     std::unique_ptr<PassCall> call(new (std::nothrow) PassCall{g, fn, userdata});
     if (!call) return NUE_ERR_OUT_OF_MEMORY;
     if (!bgfx::nue::scheduleNativePass(after_view, pass_trampoline, call.get())) return nuei::fail(NUE_ERR_BUSY, "too many native passes in one frame (%u) or a bad view id", unsigned(bgfx::nue::kMaxNativePasses));

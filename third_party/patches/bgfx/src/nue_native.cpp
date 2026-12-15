@@ -18,6 +18,9 @@ namespace bgfx
 #if BGFX_CONFIG_RENDERER_VULKAN
 	namespace vk { bool nueTextureInfo(TextureHandle _handle, nue::NativeTextureInfo* _info); }
 #endif
+#if BGFX_CONFIG_RENDERER_METAL
+	namespace mtl { bool nueTextureInfo(TextureHandle _handle, nue::NativeTextureInfo* _info); }
+#endif
 
 namespace nue
 {
@@ -88,6 +91,9 @@ namespace nue
 #endif
 #if BGFX_CONFIG_RENDERER_VULKAN
 		case RendererType::Vulkan:     return vk::nueTextureInfo(_handle, _info);
+#endif
+#if BGFX_CONFIG_RENDERER_METAL
+		case RendererType::Metal:      return mtl::nueTextureInfo(_handle, _info);
 #endif
 		default: break;
 		}

@@ -132,6 +132,19 @@ jobs:
           cmake --preset android-arm64
           cmake --build --preset android-arm64
 
+  gfx-ios:
+    name: ios-arm64-gfx
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Configure and build nue_gfx on Metal (build only, unsigned; nothing runs)
+        run: |
+          brew install ninja || true
+          cmake --preset ios-arm64-gfx
+          cmake --build --preset ios-arm64-gfx
+
   ios:
     name: ios-arm64
     runs-on: macos-latest
