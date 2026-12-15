@@ -1,7 +1,8 @@
 // xess_d3d12_check: does XeSS-SR compute correctly on THIS GPU and driver? A minimal Direct3D 12 program, without bgfx or NUE: its own device, a flat grey
 // colour (128/255), constant depth, zero motion, XeSS-SR run for N frames with the Halton (2,3) - 0.5 jitter NUE uses, the output read back and every pixel
 // compared with the input grey. A correct XeSS gives "bad 0.0000". Written for src/upscale/xess (README "XeSS"): on an AMD Radeon Vega 8 (Renoir) it gives
-// bad 0.1997 at 2x, the same as through NUE, while WARP gives 0.0000.
+// bad 0.1997 at 2x, the same as through NUE, while WARP gives 0.0000. Works with XeSS 1.1 to 3.0 (build it against the headers of the DLL's own SDK; 1.1 needs
+// igxess.dll / XeFX*.dll next to libxess.dll). Pass the DLL as a full path with backslashes (its dependencies are looked up next to it).
 //
 // Build (Windows x64, clang or MSVC; the XeSS headers are NUE's copy, MIT):
 //   clang++ -std=c++17 -O1 -I src/upscale/xess/inc tools/upscale/xess_d3d12_check.cpp -o xess_d3d12_check.exe -ld3d12 -ldxgi
@@ -82,11 +83,18 @@ int main(int argc, char** argv) {
     const bool c16 = std::strcmp(argv[4], "rgba16f") == 0; const bool out_same = std::strcmp(argv[5], "same") == 0;
     const float jsign = float(std::atof(argv[6])); const bool legacy = std::atoi(argv[7]) != 0;
     const int ow = 1920, oh = 1080, rw = int(std::lround(ow / scale)), rh = int(std::lround(oh / scale));
-    HMODULE dll = LoadLibraryA(argv[1]); if (!dll) { std::printf("cannot load %s\n", argv[1]); return 1; }
+    HMODULE dll = LoadLibraryExA(argv[1], nullptr, LOAD_WITH_ALTERED_SEARCH_PATH); if (!dll) { std::printf("cannot load %s (error %lu; give a full path with backslashes)\n", argv[1], GetLastError()); return 1; }
+    {   // which file was really loaded, and the version it reports
+        char path[MAX_PATH] = {}; GetModuleFileNameA(dll, path, MAX_PATH);
+        auto GetVersion = (decltype(&xessGetVersion))GetProcAddress(dll, "xessGetVersion");
+        xess_version_t ver = {}; if (GetVersion) GetVersion(&ver);
+        std::printf("loaded %s, xessGetVersion %u.%u.%u\n", path, unsigned(ver.major), unsigned(ver.minor), unsigned(ver.patch));
+    }
     auto CreateContext = (decltype(&xessD3D12CreateContext))GetProcAddress(dll, "xessD3D12CreateContext");
     auto Init = (decltype(&xessD3D12Init))GetProcAddress(dll, "xessD3D12Init");
     auto Execute = (decltype(&xessD3D12Execute))GetProcAddress(dll, "xessD3D12Execute");
-    auto Legacy = (decltype(&xessForceLegacyScaleFactors))GetProcAddress(dll, "xessForceLegacyScaleFactors");
+    using PfnLegacy = xess_result_t (*)(xess_context_handle_t, bool);   // xessForceLegacyScaleFactors: XeSS 1.3 and later only
+    auto Legacy = (PfnLegacy)GetProcAddress(dll, "xessForceLegacyScaleFactors");
     auto Destroy = (decltype(&xessDestroyContext))GetProcAddress(dll, "xessDestroyContext");
     auto GetInputRes = (decltype(&xessGetInputResolution))GetProcAddress(dll, "xessGetInputResolution");
 
@@ -129,10 +137,11 @@ int main(int argc, char** argv) {
 
     xess_context_handle_t ctx = nullptr;
     xess_result_t r = CreateContext(c.dev, &ctx); std::printf("create %d\n", int(r)); if (r != XESS_RESULT_SUCCESS) return 1;
-    if (legacy) Legacy(ctx, true);
+    if (legacy && Legacy) Legacy(ctx, true);   // absent before XeSS 1.3
     xess_d3d12_init_params_t ip = {}; ip.outputResolution.x = ow; ip.outputResolution.y = oh;
-    ip.qualitySetting = scale > 2.5f ? XESS_QUALITY_SETTING_ULTRA_PERFORMANCE : scale > 1.85f ? XESS_QUALITY_SETTING_PERFORMANCE : scale > 1.6f ? XESS_QUALITY_SETTING_BALANCED
-                      : scale > 1.4f ? XESS_QUALITY_SETTING_QUALITY : scale > 1.15f ? XESS_QUALITY_SETTING_ULTRA_QUALITY : XESS_QUALITY_SETTING_AA;
+    // xess_quality_settings_t values (stable since XeSS 1.0; AA = 106 exists from 1.3): 100 ultra performance, 101 performance, 102 balanced, 103 quality,
+    // 104 ultra quality
+    ip.qualitySetting = xess_quality_settings_t(scale > 2.5f ? 100 : scale > 1.85f ? 101 : scale > 1.6f ? 102 : scale > 1.4f ? 103 : scale > 1.15f ? 104 : 106);
     ip.initFlags = c16 ? XESS_INIT_FLAG_NONE : XESS_INIT_FLAG_LDR_INPUT_COLOR;
     r = Init(ctx, &ip); std::printf("init %d\n", int(r)); if (r != XESS_RESULT_SUCCESS) return 1;
     xess_2d_t inres = {}; xess_2d_t outres = {uint32_t(ow), uint32_t(oh)};

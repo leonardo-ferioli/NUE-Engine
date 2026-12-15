@@ -297,7 +297,12 @@ XeSS (`xess/xess.cpp`):
   NUE (own device, textures in the states Intel's guide requires, output in the colour's format), gives the same 20% on that GPU, and 0% on WARP
   (Microsoft's software Direct3D 12 renderer, which does not use the AMD driver), at 2x and 1.5x, with RGBA8 and RGBA16F colour, over 8 frames. The D3D12
   debug layer could not be used (the Windows "Graphics Tools" feature is not installed). XeSS's guide asks non-Intel GPUs for SM 6.4 with hardware DP4a;
-  this GCN iGPU reports SM 6.5. Other non-Intel GPUs (AMD RDNA, NVIDIA) are untested, so the probe offers XeSS on Intel GPUs only and says why elsewhere
+  this GCN iGPU reports SM 6.5, and `dot4add_i8packed` / `dot4add_u8packed` compute right on it (65,536 random cases each, 0 wrong), so the wrong result
+  comes from another part of XeSS's kernels, which cannot be narrowed further without disassembling Intel's shaders (their licence forbids it). Every
+  XeSS version tried fails the same way on that GPU and passes on WARP (flat grey, 2x, 1 frame / 32 frames): 3.0.2 (DLL 2.0.2.68), 2.1.1 (2.0.2.68) and
+  1.3.1 (1.3.1.32) 20.0% / 27.2% wrong; 1.2.0 (1.2.0.13) and 1.1.0 (1.1.0.21) 50.0% / 50.0%. XeSS on Vulkan cannot run there: the AMD Vulkan driver
+  (20.40.78.02) lacks what XeSS needs and xessVKCreateContext returns XESS_RESULT_ERROR_UNSUPPORTED_DEVICE. Not tried: another AMD driver (the installed
+  one is the Surface OEM package). Other non-Intel GPUs (AMD RDNA, NVIDIA) are untested, so the probe offers XeSS on Intel GPUs only and says why elsewhere
   ("Intel GPUs only: XeSS computed wrong pixels on the AMD driver tested (Vega)"); AUTO never picks it there. Run the check tool on another GPU before
   opening it up. NUE's output texture now takes the colour's format, as Intel's guide requires (it made no difference on this GPU).
 
