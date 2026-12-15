@@ -1,6 +1,10 @@
 // nue_bgfx_tests: the bgfx adapter on bgfx's Noop renderer (no window, no GPU): BgfxOptions::external_init, where bgfx belongs to someone else
 // (the engine's nue_gfx in MANAGED mode) and the adapter must neither initialise nor shut it down, and must give back every object it made.
 #include "nue/bgfx_gpu.hpp"
+#include "layer/fixed_function.hpp"
+#include "nue/shader/d3d9_to_spirv.hpp"
+#include "shader_container.hpp"
+#include <filesystem>
 #include <bgfx/bgfx.h>
 #include <cstdio>
 #include <cstring>
@@ -126,7 +130,28 @@ static void test_view_limit() {
     CHECK(g->present(0) == Status::ok);
 }
 
+// The compiled-shader cache: one pack file per folder, appended when a shader is new, read whole by the next user of the folder.
+static void test_shader_cache_pack() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "nue_bgfx_tests_cache";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    d3d9::FfPixelKey key;
+    key.stage_count = 1;
+    key.stage[0].color_op = 3;   // SELECTARG1 of the diffuse colour
+    shader::TranslateResult translated;
+    CHECK(shader::translate_to_spirv(d3d9::build_ff_pixel(key), shader::TranslateOptions{}, translated));
+    gpu::ContainerResult first, second, third;
+    CHECK(gpu::build_container(translated, gpu::ShaderTarget::spirv, first, dir.string()) && !first.from_cache && !first.bytes.empty());
+    CHECK(gpu::build_container(translated, gpu::ShaderTarget::spirv, second, dir.string()) && second.from_cache && second.bytes == first.bytes);
+    CHECK(fs::exists(dir / "shaders.nsp") && fs::file_size(dir / "shaders.nsp") == 4 + 16 + first.bytes.size());
+    // another spelling of the folder is another pack object: it reads the file written above
+    CHECK(gpu::build_container(translated, gpu::ShaderTarget::spirv, third, (dir / ".").string()) && third.from_cache && third.bytes == first.bytes);
+    fs::remove_all(dir, ec);
+}
+
 int main() {
+    test_shader_cache_pack();
     test_external_init_leaves_bgfx_alive();
     test_own_init_still_works();
     test_view_limit();

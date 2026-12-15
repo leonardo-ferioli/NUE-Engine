@@ -108,6 +108,15 @@ int main() {
             draw_frame(d, tex.value);
             check(d.present() == Status::ok && seen.calls == 2, "no hook: not called");
 
+            // transient buffers: draw_up takes from the transient vertex buffer; the peak follows the frames and starts again after a reset
+            const GfxDeviceStats ts = dev->stats();
+            check(ts.transient_vb_frame > 0 && ts.transient_vb_peak >= ts.transient_vb_frame && ts.transient_vb_failures == 0 && ts.transient_ib_failures == 0,
+                  "the transient vertex bytes of a frame are counted");
+            dev->reset_transient_peaks();
+            check(dev->stats().transient_vb_peak == 0, "reset_transient_peaks");
+            draw_frame(d, tex.value);
+            check(d.present() == Status::ok && dev->stats().transient_vb_peak == dev->stats().transient_vb_frame, "the peak starts again from the next frame");
+
             // suspended (Android: the surface is gone): a lost device, nothing is drawn
             check(nue_gfx_suspend(gfx) == NUE_OK, "nue_gfx_suspend");
             check(d.test_cooperative_level() == Status::device_lost, "suspended: D3DERR_DEVICELOST");

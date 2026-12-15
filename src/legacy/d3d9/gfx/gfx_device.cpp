@@ -121,7 +121,17 @@ public:
     }
 
     Device& device() override { return front_; }
-    GfxDeviceStats stats() const override { GfxDeviceStats s = stats_; s.generation = generation_; return s; }
+    GfxDeviceStats stats() const override {
+        GfxDeviceStats s = stats_;
+        s.generation = generation_;
+        const gpu::BgfxStats& b = gpu_->stats();
+        s.transient_vb_frame = b.transient_vb_frame; s.transient_ib_frame = b.transient_ib_frame;
+        s.transient_vb_peak = b.transient_vb_peak; s.transient_ib_peak = b.transient_ib_peak;
+        s.transient_vb_failures = b.transient_vb_failures; s.transient_ib_failures = b.transient_ib_failures;
+        s.bgfx_transient_vb_peak = b.bgfx_transient_vb_peak; s.bgfx_transient_ib_peak = b.bgfx_transient_ib_peak;
+        return s;
+    }
+    void reset_transient_peaks() override { gpu_->reset_transient_peaks(); }
 
     // ---- the lifecycle, on the render thread
     // nue_gfx's state, after letting it apply what other threads recorded (resume, resize) and after following a device it re-created.

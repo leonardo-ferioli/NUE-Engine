@@ -205,6 +205,7 @@ public:
     void destroy(Texture) override;
     void destroy(Program) override;
     void set_window_size(uint32_t width, uint32_t height) override;
+    void reset_transient_peaks() override { stats_.transient_vb_peak = stats_.transient_ib_peak = 0; stats_.bgfx_transient_vb_peak = stats_.bgfx_transient_ib_peak = 0; }
     void set_present_hook(PresentHook hook, void* user) override { options_.present_hook = hook; options_.present_hook_user = user; }
     std::string profile_report() const override;
     std::string audit() const override;
@@ -241,6 +242,7 @@ private:
     uint64_t uniform_sets_ = 0, uniform_skips_ = 0;
     void set_constants(bgfx::UniformHandle u, Bytes data, std::vector<std::byte>& last);
     uint32_t window_width_ = 0, window_height_ = 0;
+    uint64_t transient_vb_bytes_ = 0, transient_ib_bytes_ = 0;   // taken by the frame being built
     uint32_t next_view_ = 0, current_view_ = 0, pass_draws_ = 0;
     bool pass_open_ = false;
     uint32_t pass_rect_[4] = {};
@@ -281,15 +283,19 @@ bool BgfxGpuImpl::take_view(uint32_t& view, const char* what) {
 std::string BgfxGpuImpl::audit() const {
     const bgfx::Stats* st = bgfx::getStats();
     const bgfx::Caps* caps = bgfx::getCaps();
-    char text[700];
+    char text[1000];
     if (!st || !caps) return "bgfx not running";
     std::snprintf(text, sizeof text,
                   "bgfx handles in use / limit: textures %u/%u, vertex buffers %u/%u, index buffers %u/%u, frame buffers %u/%u, vertex layouts %zu/%u, programs %u/%u, shaders %u/%u, uniforms %u/%u; "
-                  "texture memory %.0f MB, render target memory %.0f MB; failed creations %llu; window back buffer %ux%u",
+                  "texture memory %.0f MB, render target memory %.0f MB; failed creations %llu; window back buffer %ux%u; "
+                  "transient vertex / index KB: last frame %llu / %llu, peak %llu / %llu (bgfx %lld / %lld), refused %llu / %llu",
                   unsigned(st->numTextures), caps->limits.maxTextures, unsigned(st->numVertexBuffers), caps->limits.maxVertexBuffers, unsigned(st->numIndexBuffers), caps->limits.maxIndexBuffers,
                   unsigned(st->numFrameBuffers), caps->limits.maxFrameBuffers, layouts_.size(), caps->limits.maxVertexLayouts, unsigned(st->numPrograms), caps->limits.maxPrograms,
                   unsigned(st->numShaders), caps->limits.maxShaders, unsigned(st->numUniforms), caps->limits.maxUniforms, double(st->textureMemoryUsed) / 1048576.0, double(st->rtMemoryUsed) / 1048576.0,
-                  (unsigned long long)stats_.failed_creates, unsigned(st->width), unsigned(st->height));
+                  (unsigned long long)stats_.failed_creates, unsigned(st->width), unsigned(st->height),
+                  (unsigned long long)(stats_.transient_vb_frame >> 10), (unsigned long long)(stats_.transient_ib_frame >> 10), (unsigned long long)(stats_.transient_vb_peak >> 10),
+                  (unsigned long long)(stats_.transient_ib_peak >> 10), (long long)(stats_.bgfx_transient_vb_peak >> 10), (long long)(stats_.bgfx_transient_ib_peak >> 10),
+                  (unsigned long long)stats_.transient_vb_failures, (unsigned long long)stats_.transient_ib_failures);
     return text;
 }
 
@@ -483,16 +489,18 @@ Result<Buffer> BgfxGpuImpl::allocate_transient(uint32_t bytes, uint32_t stride, 
     if (index) {
         const bool wide = stride == 4;
         const uint32_t count = bytes / stride;
-        if (bgfx::getAvailTransientIndexBuffer(count, wide) < count) { fail("transient index buffer exhausted (draws are skipped)"); return {Status::out_of_memory, {}}; }
+        if (bgfx::getAvailTransientIndexBuffer(count, wide) < count) { ++stats_.transient_ib_failures; fail("transient index buffer exhausted (draws are skipped)"); return {Status::out_of_memory, {}}; }
         bgfx::allocTransientIndexBuffer(&e.tib, count, wide);
+        transient_ib_bytes_ += uint64_t(count) * (wide ? 4 : 2);
         out = MutableBytes(reinterpret_cast<std::byte*>(e.tib.data), size_t(count) * stride);
     } else {
         const uint32_t count = std::max(1u, bytes / std::max(stride, 1u));
         bgfx::VertexLayout layout;
         layout.begin().add(bgfx::Attrib::Position, 4, bgfx::AttribType::Uint8, true).end();
         layout.m_stride = uint16_t(stride);
-        if (bgfx::getAvailTransientVertexBuffer(count, layout) < count) { fail("transient vertex buffer exhausted (draws are skipped)"); return {Status::out_of_memory, {}}; }
+        if (bgfx::getAvailTransientVertexBuffer(count, layout) < count) { ++stats_.transient_vb_failures; fail("transient vertex buffer exhausted (draws are skipped)"); return {Status::out_of_memory, {}}; }
         bgfx::allocTransientVertexBuffer(&e.tvb, count, layout);
+        transient_vb_bytes_ += uint64_t(count) * stride + stride - 1;   // bgfx aligns each allocation to its stride: at most stride - 1 bytes more
         out = MutableBytes(reinterpret_cast<std::byte*>(e.tvb.data), size_t(count) * stride);
     }
     return {Status::ok, Buffer{buffers_.add(e)}};
@@ -766,6 +774,7 @@ void BgfxGpuImpl::draw_quad(uint32_t view, bgfx::TextureHandle source, uint32_t 
     bgfx::VertexLayout layout;
     layout.begin().add(bgfx::Attrib::Position, 4, bgfx::AttribType::Float).add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float).end();
     bgfx::allocTransientVertexBuffer(&tvb, 3, layout);
+    transient_vb_bytes_ += 3u * layout.getStride() + layout.getStride() - 1;
     auto u = [&](float x) { return uv[0] + (uv[2] - uv[0]) * (0.5f + 0.5f * x); };
     auto v = [&](float y) { return uv[1] + (uv[3] - uv[1]) * (0.5f - 0.5f * y); };
     const float verts[3][6] = {{-1, -1, 0, 1, u(-1), v(-1)}, {3, -1, 0, 1, u(3), v(-1)}, {-1, 3, 0, 1, u(-1), v(3)}};
@@ -816,11 +825,17 @@ Status BgfxGpuImpl::present(uint32_t) {
         const FitRect fit = visible_set_ ? fit_aspect(backbuffer_.width, backbuffer_.height, visible_[0], visible_[1], uint32_t(visible_[2]), uint32_t(visible_[3]))
                                          : fit_aspect(backbuffer_.width, backbuffer_.height, 0, 0, window_width_, window_height_);
         // the two highest views of the adapter's range: after every pass of the frame, below the engine's views
+        // The bars are cleared only when there are bars: a picture that covers the window is drawn over all of it (a full-window clear is one more
+        // pass over the window's pixels, which a shared-memory GPU pays in bandwidth every frame).
+        const bool covers = fit.x <= 0 && fit.y <= 0 && int64_t(fit.x) + int64_t(fit.width) >= int64_t(window_width_) && int64_t(fit.y) + int64_t(fit.height) >= int64_t(window_height_);
         const uint32_t clear_view = view_limit() - 2;
-        bgfx::setViewFrameBuffer(uint16_t(clear_view), BGFX_INVALID_HANDLE);
-        bgfx::setViewRect(uint16_t(clear_view), 0, 0, uint16_t(window_width_), uint16_t(window_height_));
-        bgfx::setViewClear(uint16_t(clear_view), BGFX_CLEAR_COLOR, 0x000000ff, 1.0f, 0);
-        bgfx::touch(uint16_t(clear_view));
+        if (!covers) {
+            bgfx::setViewFrameBuffer(uint16_t(clear_view), BGFX_INVALID_HANDLE);
+            bgfx::setViewRect(uint16_t(clear_view), 0, 0, uint16_t(window_width_), uint16_t(window_height_));
+            bgfx::setViewClear(uint16_t(clear_view), BGFX_CLEAR_COLOR, 0x000000ff, 1.0f, 0);
+            bgfx::touch(uint16_t(clear_view));
+            ++stats_.window_clears;
+        }
         bool hooked = false;
         if (options_.present_hook) {
             PresentSource source;
@@ -850,6 +865,13 @@ Status BgfxGpuImpl::present(uint32_t) {
         if (st->gpuTimerFreq) { stats_.gpu_ms = 1000.0 * double(st->gpuTimeEnd - st->gpuTimeBegin) / double(st->gpuTimerFreq); prof_gpu_ms_ += stats_.gpu_ms; }
         if (st->cpuTimerFreq) { stats_.render_cpu_ms = 1000.0 * double(st->cpuTimeEnd - st->cpuTimeBegin) / double(st->cpuTimerFreq); stats_.wait_render_ms = 1000.0 * double(st->waitRender) / double(st->cpuTimerFreq); stats_.wait_submit_ms = 1000.0 * double(st->waitSubmit) / double(st->cpuTimerFreq); }
         if (st->cpuTimerFreq) { prof_render_cpu_ms_ += 1000.0 * double(st->cpuTimeEnd - st->cpuTimeBegin) / double(st->cpuTimerFreq); prof_wait_render_ms_ += 1000.0 * double(st->waitRender) / double(st->cpuTimerFreq); prof_wait_submit_ms_ += 1000.0 * double(st->waitSubmit) / double(st->cpuTimerFreq); }
+    }
+    stats_.transient_vb_frame = transient_vb_bytes_; stats_.transient_ib_frame = transient_ib_bytes_;
+    stats_.transient_vb_peak = std::max(stats_.transient_vb_peak, transient_vb_bytes_); stats_.transient_ib_peak = std::max(stats_.transient_ib_peak, transient_ib_bytes_);
+    transient_vb_bytes_ = transient_ib_bytes_ = 0;
+    if (const bgfx::Stats* st = bgfx::getStats()) {
+        stats_.bgfx_transient_vb_peak = std::max<int64_t>(stats_.bgfx_transient_vb_peak, st->transientVbUsed);
+        stats_.bgfx_transient_ib_peak = std::max<int64_t>(stats_.bgfx_transient_ib_peak, st->transientIbUsed);
     }
     ++frame_;
     next_view_ = 0;

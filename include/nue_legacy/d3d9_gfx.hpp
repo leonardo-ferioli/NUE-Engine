@@ -42,9 +42,15 @@ struct GfxDeviceStats {
     uint64_t lost_presents = 0;    // presents refused while the device was lost
     uint64_t lost_draws = 0;       // draws and clears dropped while the device was lost
     uint64_t presents_by_hook = 0; // frames whose picture the present hook drew (see set_present_hook)
+    // bgfx's transient vertex / index buffers (nue_gfx_desc's transient sizes), counted at every allocation: bytes taken by the last frame, the largest
+    // frame since the device was made or reset_transient_peaks(), and allocations refused because the buffer was full (each is a skipped draw).
+    // bgfx_transient_*_peak: bgfx's own Stats::transientVbUsed / transientIbUsed, largest seen. Size the buffers from the peaks of a long race, with margin.
+    uint64_t transient_vb_frame = 0, transient_ib_frame = 0, transient_vb_peak = 0, transient_ib_peak = 0;
+    uint64_t transient_vb_failures = 0, transient_ib_failures = 0;
+    int64_t bgfx_transient_vb_peak = 0, bgfx_transient_ib_peak = 0;
 };
 
-// bgfx views: the layer uses 0..239 only; its present clears the window on 238 and blits on 239. 240..255 are the engine's (upscalers 240..249, the
+// bgfx views: the layer uses 0..239 only; its present clears the black bars on 238 (only when the picture does not cover the window) and blits on 239. 240..255 are the engine's (upscalers 240..249, the
 // interface drawn over the picture 250..255).
 //
 // What present would draw into the window, for a present hook (an upscaler, nue_upscale) that draws it instead.
@@ -56,7 +62,7 @@ struct PresentSource {
     uint32_t w = 0, h = 0;
     uint32_t window_width = 0, window_height = 0;
 };
-// Called inside device().present(), on the render thread, after the window was cleared (view 238) and before nue_gfx_present. The hook draws the back
+// Called inside device().present(), on the render thread, after the bars around the rectangle were cleared (view 238; no clear when the rectangle covers the window) and before nue_gfx_present. The hook draws the back
 // buffer into the window inside the rectangle on its own views (240..249) and returns true; false = it drew nothing (upscaler unavailable or off) and
 // the layer blits the back buffer itself (view 239). The texture handle is valid for this call: it changes when the game resets the device or nue_gfx
 // re-creates its device.
@@ -71,6 +77,7 @@ public:
     virtual Layer& layer() = 0;   // statistics, reports and debug aids of the layer (LayerStats, audit())
     // Null = the layer's own blit. Takes effect at the next present; may be changed between frames (upscaler switched on or off).
     virtual void set_present_hook(PresentHook hook, void* user) = 0;
+    virtual void reset_transient_peaks() = 0;   // the transient peaks of stats() start again from the next frame (e.g. after each log line)
 };
 
 // Makes the layer on `gfx`, which must be a MANAGED context (bgfx initialised by nue_gfx_create; NUE_GFX_PREPARE_ONLY is refused) created on this
