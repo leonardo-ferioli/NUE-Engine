@@ -7,7 +7,9 @@ and the mixer; it changes neither `audio.h` nor `mixer.h`. Headers (not included
 |---|---|
 | `nue/audio_codec.h` | game ADPCM block decoders, streaming decoder `nue_adec` (WAV, FLAC, Ogg Vorbis, Ogg Opus, raw PSX / DSP / XAS / EA-XA / IMA / MS / Xbox), prefetch stream |
 | `nue/audio_dsp.h` | resampler, channel mixer, HQ converter, compressor, limiter, dynamic range modes, EBU R128 loudness, FDN reverb with EFX / EAX / I3DL2 model, convolver |
-| `nue/audio_spatial.h` | scene maths, panning, binaural, ambisonics, HRTF hook, platform / object-audio backend hook |
+| `nue/audio_spatial.h` | scene maths, panning, binaural, ambisonics, HRTF (SOFA files), platform / object-audio backend hook |
+| `nue/audio_perf.h` | performance mode: calibration, tier choice by CPU and memory, automatic governor |
+| `nue/audio_fx.h` | time stretch / pitch, engine sound (synth and rev-sweep player), haptics from audio, latency tracker |
 
 Research and licences: [NUE_RESEARCH_AUDIO.md](NUE_RESEARCH_AUDIO.md), [THIRD_PARTY_AUDIO.md](THIRD_PARTY_AUDIO.md). Requests to other areas: [REQUESTS_audio.md](REQUESTS_audio.md).
 
@@ -40,6 +42,8 @@ Reverb and convolver effects return the **wet signal only**; set the effect's `w
 | FLAC | - | yes | **bit exact** against embedded PCM, seek exact |
 | Ogg Vorbis | - | yes (whole compressed file is read into memory) | tone frequency / level per channel, 5.1 channel order, seek |
 | Ogg Opus | - | yes (own Ogg reader, 200 ms pre-roll on seek) | tone level, length, seek error < 0.005, tags with loop points |
+| MP3 (minimp3) | - | yes (the file is held in memory, sample exact seek, gapless with a Xing / LAME tag) | tone level, exact length, seek exact |
+| LC3 (liblc3) | `nue_lc3_*`: 7.5 / 10 ms frames, 8-48 kHz, any channel count, packet loss concealment | - | 96 kbps / channel round trip: 73 dB SNR |
 
 Loop points come from WAV `smpl`, Vorbis comments (`LOOPSTART`, `LOOPEND` or `LOOPLENGTH`, FLAC / Vorbis / Opus) or the raw description; `nue_adec_set_loop(dec, n)`
 wraps inside the decoder, so a voice never sees the seam. Seeking is sample exact for every codec; ADPCM streams keep a state checkpoint every 256 codec frames.
@@ -83,20 +87,55 @@ head model are horizontal. Gains and delays glide between blocks (no clicks). `n
 13 `Spatializer`, Apple PHASE, ADM or IAMF renderers attach: they receive the evaluated sources of the block, and if one fails the built-in renderer takes over for
 that block. **No platform spatializer is implemented yet**; each needs a request to its platform session once the API surface is confirmed from official documentation.
 
+## Performance mode (`audio_perf.h`)
+
+A governor that keeps the sound running on a machine that cannot keep up, in the order the user asked for: decide before starting, step down when saturated,
+step back up when there is room.
+
+* **Tiers** (`nue_dsp_quality`): FULL, BALANCED, LOW, MINIMAL. Every processor can be switched while it runs: the reverb loses modulation and echo, then runs with 4 lines
+  instead of 8 (the decay time stays right: T60 1.49 / 1.50 / 1.50 s), then is off; the convolver uses half, a quarter, none of its partitions; the limiter detects
+  sample peaks instead of true peaks; the compressor drops the RMS detector; spatial goes HRTF -> head model -> panning -> panning without tone filters; the resampler
+  changes its filter (history kept). `nue_perf_get_plan(tier)` gives the numbers for what the application owns (voice count scale 1 / 0.75 / 0.5 / 0.35, block size,
+  resample quality, share of an impulse response worth loading).
+* **Before it starts**: `nue_perf_calibrate()` times the real processors on this CPU for about 50 ms (cached), `nue_perf_detect()` reads the free memory and cores from the
+  engine, `nue_perf_choose_tier(costs, caps, workload)` estimates CPU (fraction of one core) and memory (`nue_*_memory_bytes`) of the workload at each tier and returns the
+  best tier that fits, or MINIMAL with `fits = false` when nothing fits, so the application can warn instead of stuttering. Memory is a real saving, not only CPU:
+  `nue_reverb_create_q` allocates only what its level needs (345 KiB at FULL, 211 KiB at LOW at 48 kHz).
+* **While it runs**: feed `nue_perf_report` a sample every 10-50 ms (`nue_perf_sample_from_engine` builds it from the mixer / stream stats and the OS memory pressure). A
+  load above 80 % for 120 ms (60 ms above 100 %) or any underrun steps one tier down (never twice within 250 ms); OS memory pressure HIGH / CRITICAL forces BALANCED / LOW at
+  once and blocks climbing; 5 s below 45 % load climbs one tier, and a step up that does not hold doubles the wait (up to 60 s), so it cannot oscillate. Registered
+  processors (`nue_perf_register`) are switched by the governor itself; a callback tells the application (to scale its voices).
+* **The user's switch**: `nue_perf_force_tier` pins a tier ("performance mode" on), `nue_perf_set_automatic` hands it back.
+* Not covered: the mixer's own voice limit and block size belong to core (the plan tells the numbers; applying them is the application's job), and the decoders (Vorbis / Opus
+  decode cost is small next to the processors above).
+
+## Effects and tools (`audio_fx.h`)
+
+* **Time stretch / pitch** (`nue_stretch_*`, signalsmith-stretch): speed and pitch independent, streaming with a fixed seed (deterministic). Measured: 2x slower keeps 440 Hz
+  (440 +-2), +12 semitones at the same speed gives 880 Hz, a silent channel stays silent. `NUE_STRETCH_CHEAPER` halves the window for weak devices.
+* **Engine sound**: `nue_engine_synth` (additive firing harmonics of rpm / 60 * cylinders / 2, load makes it brighter, lumpy idle, intake hiss, turbo whine, rev limiter chop)
+  and `nue_engine_sweep` (the Ginsu method: scrub a recorded rev sweep by RPM, loop the grain around the position of that RPM, re-pitch by rpm / rpm of the grain,
+  cross-fade 20 ms). The sweep player hits the wanted frequency within 0.1 % on a synthetic sweep.
+* **Haptics** (`nue_haptics_*`): two motor strengths from the audio (bass below 150 Hz -> heavy motor, above 800 Hz -> light motor), fast attack, slow release.
+* **Latency tracker** (`nue_latency_tracker_*`): median of the last samples of `nue_audio_stream_get_latency`, a new route (two samples beyond the jump) restarts the
+  average, classification wired / wireless low / wireless / high and the video delay that matches the sound.
+
 ## Tests
 
-`ctest --preset <name>` runs `nue_audio_test_codec`, `_formats`, `_dsp`, `_spatial`: null backend only, no device, deterministic. Fixtures: `tests/audio/gen_adpcm_vectors.py`
+`ctest --preset <name>` runs `nue_audio_test_codec`, `_formats`, `_dsp`, `_spatial`, `_perf`, `_fx`: null backend only, no device, deterministic. Fixtures: `tests/audio/gen_adpcm_vectors.py`
 (independent reference decoders, run with plain Python) and `gen_fixtures.py` (needs `pip install soundfile numpy`; Vorbis / Opus / FLAC files made with libsndfile).
 
 ## Status
 
 | Item | State |
 |---|---|
-| 1 codecs and streaming | implemented and tested (Windows x64 and x86 run; Linux x64 not run locally, left to CI) |
+| 1 codecs and streaming (ADPCM families, WAV, FLAC, Vorbis, Opus, MP3, LC3) | implemented and tested |
 | 2 resampler / converter | implemented and tested |
 | 3 dynamics, loudness, DRC modes | implemented and tested |
 | 4 reverb (FDN, convolution), EFX / I3DL2 / EAX model | implemented and tested; EAX 1/2 preset tables missing |
-| 5 spatial: pan, binaural model, ambisonics, hooks | implemented and tested; SOFA loader and platform backends not written |
+| 5 spatial: pan, binaural model, ambisonics, SOFA HRTF, hooks | implemented and tested (SOFA tested on a real CIPIC file locally, the repository ships no HRTF data); platform spatializer backends not written |
+| performance mode (tiers, calibration, tier choice by CPU / memory, governor) | implemented and tested |
+| 7 tier 3: time stretch, LC3, engine sound, haptics, latency tracker | implemented and tested |
 | 6 ADM, IAMF | not started (candidates in the research document) |
-| 7 tier 3 (time stretch, voice chat, LC3, engine sound, haptics) | not started |
-| `tools/nue_audio` | `info`, `decode`, `loudness`, `raw` (headerless ADPCM / PCM to WAV); no DSP commands yet |
+| tier 3: voice chat helpers (RNNoise, WebRTC audio processing) | not started: the Opus encoder is compiled in, nothing is wrapped |
+| `tools/nue_audio` | `info`, `decode`, `loudness`, `raw`; no DSP commands yet |

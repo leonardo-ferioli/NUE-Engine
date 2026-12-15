@@ -24,7 +24,7 @@ is vendored. **Decision** says what the engine does today.
 | Need | Candidates | Licence (verified) | Decision |
 |---|---|---|---|
 | Panning | VBAP (Pulkki 1997), OpenAL Soft, libspatialaudio | - / LGPL | Own 2D VBAP and sine law. |
-| HRTF binaural | **Steam Audio** (Valve), **libmysofa** (Symonics), OpenAL Soft (MHR), libspatialaudio | Steam Audio: Apache-2.0; libmysofa: BSD-3-Clause (header read; needs zlib and a SOFA file); OpenAL Soft: LGPL | Own spherical head model (Woodworth delay + head shadow) as the always-available fallback; **measured HRTFs plug in through `nue_spatial_set_hrtf`**. The SOFA reader (libmysofa + zlib, or a small netCDF/HDF5 subset) is the next step and belongs in `tools/nue_audio` so the runtime needs no HDF5. Steam Audio is Apache-2.0 and ships the SOFA/HRTF pipeline, occlusion, propagation and reflection simulation; it is a large C++ library with a prebuilt binary distribution, so it is **an optional backend candidate**, not vendored. |
+| HRTF binaural | **Steam Audio** (Valve), **libmysofa** (Symonics), OpenAL Soft (MHR), libspatialaudio | Steam Audio: Apache-2.0; libmysofa: BSD-3-Clause (header read; needs zlib and a SOFA file); OpenAL Soft: LGPL | Own spherical head model (Woodworth delay + head shadow) as the always-available fallback; **measured HRTFs plug in through `nue_spatial_set_hrtf`**. The SOFA reader is done (libmysofa + zlib inflate, `nue_hrtf_load_sofa`); no HRTF data is shipped. Steam Audio is Apache-2.0 and ships the SOFA/HRTF pipeline, occlusion, propagation and reflection simulation; it is a large C++ library with a prebuilt binary distribution, so it is **an optional backend candidate**, not vendored. |
 | Ambisonics | **Resonance Audio** (resonance-audio), libspatialaudio | Resonance Audio: Apache-2.0; libspatialaudio: LGPL-2.1 | Own encode (ACN/SN3D orders 1..3) and a regularised mode-matching decoder with max-rE weights; Resonance Audio is the reference for a future higher-order/room-aware path (Apache-2.0, can be vendored). Limitation: on 5.1 the decoder is approximate (horizontal harmonics only). |
 | Platform spatializers | Windows Sonic / Dolby Atmos for Headphones (`ISpatialAudioClient`, Windows 10+, Windows Spatial Audio API), Android 13 `android.media.Spatializer`, Apple PHASE / `AVAudioEnvironmentNode` | OS APIs | **Hook only**: `nue_spatial_backend_ops` receives evaluated sources and writes the mix; a failing backend falls back to the built-in renderer. Entry points are to be confirmed against Microsoft Learn / Android / Apple documentation by the platform sessions before implementation (requests will be written when they start; none of these APIs was called in this session). |
 | Object audio: ADM | **EBU ADM Renderer** (ebu_adm_renderer, Python reference, BSD-3-Clause-Clear), **libear** (ebu/libear, Apache-2.0), **BEAR** (ebu/bear, Apache-2.0) | as listed (LICENSE files read) | Not started. libear is the C++ renderer to vendor when a game needs ADM; the hook above is where it connects. |
@@ -35,8 +35,11 @@ is vendored. **Decision** says what the engine does today.
 
 | Need | Candidate | Licence (verified) | Note |
 |---|---|---|---|
-| Time stretch / pitch | **signalsmith-stretch** | MIT | header only, C++11; first candidate. |
+| Time stretch / pitch | **signalsmith-stretch** (+ signalsmith-linear) | MIT (both LICENSE files read) | **Vendored**, wrapped as `nue_stretch_*` (2026-12-14). |
 | Voice chat | libopus encoder (already compiled in), WebRTC audio processing (BSD-3), **RNNoise** | RNNoise BSD-3-Clause | |
-| LE Audio | **liblc3** (Google) | Apache-2.0 | |
+| LE Audio | **liblc3** (Google) | Apache-2.0 (LICENSE read) | **Vendored**, wrapped as `nue_lc3_*` with packet loss concealment. |
+| MP3 | **minimp3** (lieff) | CC0 | **Vendored** (2026-12-14); MP3 patents ended in 2017. |
+| SOFA HRTF files | **libmysofa** (BSD-3) + zlib (inflate only) | BSD-3-Clause style; zlib licence | **Vendored** reader only (the lookup / resample files need the Speex resampler and were left out). The HRTF data files are not shipped: the MIT KEMAR file in libmysofa says "No license provided". |
 | Bluetooth latency | none needed beyond `nue_audio_stream_get_latency` | - | |
-| Engine sound synthesis, haptics from audio | none found worth vendoring | - | own work |
+| Engine sound synthesis, haptics from audio, Bluetooth latency | none found worth vendoring | - | own work (`audio_fx.h`), see AUDIO.md |
+| Performance governor | none | - | own work (`audio_perf.h`) |
