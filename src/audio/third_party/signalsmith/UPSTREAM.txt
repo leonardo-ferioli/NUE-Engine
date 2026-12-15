@@ -1,0 +1,7 @@
+Time stretch / pitch shift: signalsmith-stretch v1.3.2 and the signalsmith-linear FFT/STFT headers it needs (both header only, C++11).
+Source:   https://github.com/Signalsmith-Audio/signalsmith-stretch  commit 88061fd4eda56a2353c5d65c74aa3f4ccf76f9da  (signalsmith-stretch.h, LICENSE.txt -> LICENSE-stretch.txt)
+          https://github.com/Signalsmith-Audio/linear              commit 7bb1c8f36794d6980080ce817c91f8da8fe56a66  (stft.h, fft.h, linear.h, approx.h -> signalsmith-linear/, LICENSE.txt -> LICENSE-linear.txt)
+Licence:  MIT (Copyright (c) 2022 Geraint Luff / Signalsmith Audio Ltd.; the linear library (c) 2025 Signalsmith Audio)
+Changes:  none to the files. The upstream wrapper headers (include/signalsmith-*/...) were not copied: the real headers sit where the includes expect them.
+          Not copied: the platform backends of linear (pffft, IPP, Accelerate, CMSIS, xsimd), the command line tool, the web demo.
+Used by:  src/audio/fx/stretch.cpp

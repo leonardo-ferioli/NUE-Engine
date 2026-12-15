@@ -132,3 +132,32 @@ Internal contracts (platform sessions)
   `nue_window_get_*` is never older than the events that announce a change.
 * `include/nue/app.h`: the engine loop also runs inside the OS entry point on mobile (SDL_main); no special mobile call path. `nue_app_run` keeps the loop alive in the background.
 * Public C ABI: no change.
+
+## audio 1 (new API group `audio`, additive)
+
+* New headers `include/nue/audio_codec.h`, `audio_dsp.h`, `audio_spatial.h` (library `nue::audio`, not included by `nue.h`), group version `NUE_AUDIO_API_VERSION 1`. Nothing in the core headers changed.
+* `tools/abi/gen_abi_probe.py`: the three headers map to the `audio` group (one-line change to `GROUPS`, requested in `docs/REQUESTS_audio.md`). References refreshed for `ptr64` and `ptr32`.
+
+## audio 2 (additive)
+
+* `audio_codec.h`: `nue_adpcm_ea_xas_v0_decode_frame` (EA XAS v0, the 0x13-byte "Ginsu" frames), `nue_adpcm_ea_xa_decode_frame_ex` (EA-XA ADPCM frame or 61-byte 0xEE PCM frame), `NUE_ACODEC_EA_XAS_V0`, `NUE_EA_XAS_V0_*` and `NUE_EA_XA_PCM_FRAME_BYTES`. `NUE_ACODEC_EA_XA` streams now accept the mixed frame grammar. `NUE_AUDIO_API_VERSION` is 2.
+
+
+## audio 3 (additive)
+
+* New header `audio_perf.h`: performance mode (`nue_perf_*`: calibration, tier choice by CPU and memory, automatic governor). `audio_dsp.h`: `nue_dsp_quality`, `nue_*_set_quality`, `nue_reverb_create_q`, `nue_*_memory_bytes`, `nue_resampler_set_quality`. `audio_spatial.h`: `nue_spatial_set_quality`.
+* New header `audio_fx.h`: time stretch / pitch (`nue_stretch_*`), engine sound (`nue_engine_synth_*`, `nue_engine_sweep_*`), haptics from audio (`nue_haptics_*`), latency tracker (`nue_latency_*`). `NUE_AUDIO_API_VERSION` is 4 (3 was the performance mode; every additive change of the group needs a higher number).
+
+
+## audio 5 (additive)
+
+* `audio_codec.h`: `NUE_ACODEC_MP3` (decoder through the streaming API), the LC3 codec (`nue_lc3_*`, Bluetooth LE Audio). `NUE_AUDIO_API_VERSION` is 5.
+
+
+## audio 6 (additive)
+
+* `audio_spatial.h`: SOFA (AES69) HRTF loading: `nue_hrtf_set`, `nue_hrtf_load_sofa`, `nue_hrtf_free`, `nue_spatial_set_hrtf_sofa`. `NUE_AUDIO_API_VERSION` is 6.
+
+## audio 7 (additive)
+
+* `audio_dsp.h`: the 113 EFX / EAX reverb presets: `NUE_EFX_PRESET_COUNT`, `nue_efx_preset_name`, `nue_efx_preset`, `nue_efx_preset_by_name`. `NUE_AUDIO_API_VERSION` is 7.
