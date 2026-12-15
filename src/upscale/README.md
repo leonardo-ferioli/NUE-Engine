@@ -1,26 +1,155 @@
 # src/upscale: the providers of `include/nue/upscale.h`
 
-One file per provider. The API, the registry, quality factors, render size, jitter and input validation are the core's (`src/core/upscale.cpp`,
-contract in `src/core/internal/upscale_provider.h`); a provider here only does the GPU work and answers "can I run on this machine".
-Design and plan: `docs/UPSCALING.md`.
+The API, the registry, quality factors, render size, jitter and input validation are the core's (`src/core/upscale.cpp`, contract in
+`src/core/internal/upscale_provider.h`); a provider here only does the GPU work and answers "can I run on this machine". Design and plan: `docs/UPSCALING.md`.
+
+## What is here
+
+| file | providers | status |
+|---|---|---|
+| `spatial.cpp` | `BILINEAR`, `BICUBIC` (Catmull-Rom), `LANCZOS` (a = 3), `CAS` (FidelityFX CAS), `FSR1` (FidelityFX EASU + RCAS), `NIS` (NVIDIA Image Scaling 1.0.3) | real: bgfx views + precompiled shaders; available on any live renderer (D3D11/12, Vulkan, Metal, OpenGL, GLES); not available on NOOP or in a build without `NUE_WITH_GFX` |
+| `fsr2/fsr2.cpp`, `fsr2/ffx/`, `fsr2/shaders/` | `FSR2` (AMD FidelityFX FSR 2.2.1) | real: AMD's shaders unchanged on bgfx compute, available on live D3D11/12, Vulkan, Metal renderers with compute; verified offscreen on D3D11/12/Vulkan |
+| `fsr_temporal.cpp` | `FSR3` | registered, never available yet: the probe reports the renderer in use, and why it cannot run (see below) |
+| `vendor_runtime.cpp` | `XESS`, `DLSS` | registered, never available yet: the probe reports the renderer, the GPU vendor and whether the vendor runtime is next to the game (see below) |
+| `probe_util.h` | per-device facts for probes | renderer in use, PCI vendor, compute, "runtime next to the executable" (never loads it) |
+| `reference.h` | CPU reference of the six spatial filters | the exact math of the shaders; used by `tests/upscale/test_providers.cpp` (CPU) and `tests/upscale/gpu/test_providers.cpp` (GPU vs CPU) |
+| `nis_coefficients.h` | NIS filter tables (`coef_scale`, `coef_usm`) | NVIDIA's data, MIT |
+| `shaders/*.sc`, `shaders/generated/*.bin.h` | the fragment shaders and their compiled form (DXBC, DXIL, SPIR-V, GLSL 330, ESSL 300, Metal) | regenerate with `tools/upscale/compile_shaders.ps1` after editing a `.sc` (instructions inside); the headers are committed, building never needs shaderc |
+| `THIRD_PARTY_NOTICES.md` | AMD (FSR 1, CAS) and NVIDIA (NIS) MIT notices | the ported files repeat their notice |
+
+Provider details:
+
+* **Inputs**: colour only (`nue_upscale_desc.provides = 0` is enough). `output` is a bgfx texture created with `BGFX_TEXTURE_RT`, or
+  `NUE_UPSCALE_OUTPUT_BACKBUFFER` (API 0.1.7) to draw into the back buffer of the `nue_gfx`. `output_x` / `output_y` (API 0.1.10) place the
+  `output_width` x `output_height` result inside the target (a letterbox rectangle); only the view rectangle moves, the pixels outside are not touched.
+  `color_width` / `color_height` (API 0.1.11): the real size of the colour when the game draws at its own resolution; the spatial providers use it as the source
+  size (CAS, which never scales, refuses a colour that is not the output size).
+* **Sampling convention**: output pixel (x, y) reads the source at `(x + 0.5) * src / dst - 0.5`, clamp to edge; row 0 of a render target is row 0 of the output on
+  every renderer (the triangle's texture coordinates follow `bgfx::Caps::originBottomLeft`).
+* **HDR** (`NUE_UPSCALE_HDR`): BILINEAR, BICUBIC and LANCZOS (clamped to 65504). CAS, FSR1 and NIS are SDR-only formulas (they clamp to 0..1) and refuse HDR in
+  `create`. FSR 1 expects perceptual (gamma-encoded) colour, as AMD documents.
+* **Sharpness** (`nue_upscale_desc.sharpness`, 0..1): CAS (FidelityFX `sharpness`), FSR1 (RCAS: `2 * (1 - sharpness)` stops, 1 = sharpest), NIS (NIS `sharpness`).
+* **Scale**: CAS never scales (render size = output size, the core does that). NIS is defined from 1x to 2x (NVIDIA's limit): its `quality_scale` caps every mode at
+  2.0x, so ULTRA_PERFORMANCE renders at half size instead of a third.
+* **Ports**: CAS/EASU/RCAS follow `ffx_cas.h` / `ffx_fsr1.h` in full precision (exact reciprocals and square roots instead of the FidelityFX approximations), so they
+  are not bit-exact with AMD's shaders. NIS is the NVScaler compute path rewritten per pixel (each fragment reads its own 6x6 luma window instead of a shared tile):
+  the same arithmetic, more texture reads (36 colour reads + up to 20 coefficient reads per pixel).
+* **bgfx views**: `248` and `249` (FSR 1 uses both). Draw a native-resolution UI after the upscale in a view above 249. One dispatch per gfx per frame (two
+  dispatches in one frame would share the views). To be confirmed with the gfx session (docs/GFX.md has no table of engine views yet).
+* **Lifetime**: GPU objects are created on the first dispatch (render thread). `destroy` from any thread parks them; the next dispatch frees them, and so does
+  `NUE_GFX_NOTIFY_DESTROYING` when it arrives on the thread that dispatched. It can also arrive on another thread (window destroyed before the gfx): then the
+  handles are dropped and bgfx frees them at shutdown. After `nue_gfx_reset_device` (new `generation`) the next dispatch recreates them.
+
+## Verified on a GPU
+
+`tests/upscale/gpu/test_providers.cpp` (ctest `nue_upscale_gpu_providers`, needs `NUE_WITH_GFX=ON`; the tests of `tests/upscale` are added by this module's CMakeLists.txt) runs every spatial provider on a real renderer WITHOUT a
+window (`NUE_GFX_OFFSCREEN`), reads the result back and compares it with `reference.h`, plus the destination rectangle. Run on 2026-12-13, Windows x64, AMD Radeon
+(integrated): Direct3D 11, Direct3D 12 and Vulkan, worst error 0.76/255 (FSR 1), every pixel within 2/255, bars untouched. Not run: OpenGL (offscreen needs a window),
+Metal, GLES, other GPU vendors, 32-bit.
+
+## Example: the legacy D3D9 game (code of the port, not of NUE)
+
+The D3D9 layer (`nue_legacy/d3d9_gfx.hpp`) offers a present hook: it clears the window, then lets the hook draw the game's back buffer into the letterbox rectangle
+instead of its own blit. The port's glue, with the menu's saved choice (`nue_upscale_settings`, API 0.1.8):
+
+```cpp
+struct Upscaling {
+    nue_gfx gfx = nullptr;
+    nue_upscale up = nullptr;
+    uint32_t w = 0, h = 0;   // the rectangle the handle was made for
+};
+
+bool upscale_present(const nue::d3d9::PresentSource& s, void* user) {
+    auto* u = static_cast<Upscaling*>(user);
+    if (!u->up || u->w != s.w || u->h != s.h) {   // first frame, window resized, or the menu changed the setting (destroy u->up then)
+        if (u->up) nue_upscale_destroy(u->up);
+        u->up = nullptr;
+        nue_upscale_settings st;
+        NUE_STRUCT_INIT(&st);
+        nue_upscale_settings_load(&st);
+        if (NUE_FAILED(nue_upscale_create_from_settings(u->gfx, &st, int32_t(s.w), int32_t(s.h), 0, 0, &u->up))) return false;
+        u->w = s.w;
+        u->h = s.h;
+    }
+    nue_upscaler_info info;
+    NUE_STRUCT_INIT(&info);
+    nue_upscale_get_info(u->up, &info);
+    if (info.id == NUE_UPSCALER_NONE) return false;                  // nothing to do: the layer blits as before
+    nue_upscale_inputs in;
+    NUE_STRUCT_INIT(&in);
+    in.color = s.texture_idx;
+    in.depth = in.motion = in.exposure = in.reactive = NUE_UPSCALE_NO_TEXTURE;
+    in.output = NUE_UPSCALE_OUTPUT_BACKBUFFER;
+    in.output_x = s.x;
+    in.output_y = s.y;
+    in.color_width = int32_t(s.width);                                // the game's own resolution
+    in.color_height = int32_t(s.height);
+    return nue_upscale_dispatch(u->up, &in) == NUE_OK;               // false: the layer falls back to its blit
+}
+
+// after create_gfx_device:  device->set_present_hook(upscale_present, &upscaling);
+```
+
+The game keeps choosing its resolution; for the advertised quality, the launcher can set it to `nue_upscale_get_render_size`. Only spatial providers fit this path:
+the temporal ones need depth, motion vectors and jitter that this hook does not carry.
+
+## Detection and the game's menu
+
+`nue_upscale_list` is the only source a game menu needs: every provider is listed on every platform with `available` and a `reason` written for the player
+(at most 95 characters, never cut; the tests check it), `caps`, `max_framegen` and `version`. A menu shows the available ones as choices and the others greyed
+with their reason, plus the quality modes and, when `max_framegen` allows it, frame generation. Nothing in the game hard-codes the list.
+
+## FSR 2 (real) and FSR 3 (blocked)
+
+* **FSR 2** (2.2.1, AMD, MIT-form licence, `fsr2/ffx/LICENSE.txt`). AMD's shader headers are copied unchanged into `fsr2/ffx/`; `fsr2/ffx_fsr2_callbacks_bgfx.h`
+  replaces AMD's `ffx_fsr2_callbacks_hlsl.h` (SRVs as bgfx samplers, UAVs as bgfx images, constants as bgfx uniforms), `fsr2/shaders/cs_fsr2_*.sc` are AMD's seven
+  passes as bgfx compute shaders, `fsr2/fsr2.cpp` is the host side of AMD's `fsr2Dispatch` (resources, ping-pong, clears, constants, dispatch sizes). bgfx's shaderc
+  takes HLSL for DXBC/DXIL and, through glslang's HLSL front end, for SPIR-V and Metal, so AMD's code needs no translation. Views 240..245 (passes) and 246 (copy
+  of FSR 2's RGBA16F output into the caller's target at `output_x` / `output_y`).
+  * Inputs: colour, depth (standard: 0 = near; `NUE_UPSCALE_INVERTED_DEPTH` is refused for now), motion vectors at the render size in pixels (current minus
+    previous position), the jitter of `nue_upscale_get_jitter` (the colour at pixel i shows the scene at i + 0.5 - jitter, i.e. the projection is moved by
+    +jitter), exposure (texture, `exposure_value` or `NUE_UPSCALE_AUTO_EXPOSURE`), reactive mask (optional), near/far/fov for the depth model. LDR only
+    (`NUE_UPSCALE_HDR` refused for now); `sharpness` > 0 runs RCAS. Render size at least 64 pixels on its longest side.
+  * Verified (`tests/upscale/gpu/test_fsr2.cpp`, offscreen, AMD Radeon, Direct3D 11 / 12 / Vulkan identical): a scene with detail finer than the render
+    resolution, 128x96 -> 256x192, mean error against the scene at output resolution: bilinear of one frame 0.106, FSR 2 after 1 frame 0.049, after 48 frames
+    0.043 (0.030 with RCAS), panning 0.5 px/frame with exact motion vectors 0.064; the same run with the jitter's sign flipped gives 0.17 (the convention is the
+    right one). Not run: Metal (compiled only), other GPU vendors, a real game (the D3D9 layer gives no motion vectors for moving objects: they would ghost).
+* **FSR 3** (AMD FidelityFX SDK: upscaler 3.1.x, frame generation): the SDK licence allows redistribution in **binary form only** and forbids reverse
+  engineering, so nothing of it can be ported here. FSR 3 would load the SDK runtime at run time, D3D12 / Vulkan only, through the gfx native hook (API 0.1.9);
+  frame generation also replaces the swap chain (proxy `IDXGISwapChain4` / replaced `VkSwapchainKHR`), gfx-side work. Not on iOS (no Metal backend).
+
+## XeSS and DLSS: what exists and what blocks them (FSR 3 shares points 1 and 4)
+
+They are registered (so `nue_upscale_list` shows them, AUTO skips them) and their probe is honest: XeSS looks for `libxess.dll`, DLSS for Streamline
+(`sl.interposer.dll`) or `nvngx_dlss.dll` next to the executable and for an NVIDIA adapter (PCI 0x10DE). Nothing of either vendor is compiled in, loaded or committed.
+What is missing, in order:
+
+1. **Native access in the gfx module** (gfx session): the native resource of a bgfx texture (`ID3D12Resource*` / `VkImage` / `ID3D11Resource*` and its state) and a
+   point inside bgfx's frame to record into its command list (D3D12 / Vulkan; D3D11 can use the immediate context). bgfx has no public entry for either.
+2. **Streamline** must be initialised (`slInit`) before the D3D / Vulkan device exists, i.e. inside `nue_gfx_create`, and it needs an NVIDIA application id for
+   DLSS. That is a gfx-side change too.
+3. **Licences**: the NVIDIA RTX SDK licence limits the DLSS SDK to systems with NVIDIA GPUs and forbids placing it under an open-source licence, so a DLSS adapter
+   built with the SDK cannot be part of this MIT repository: it has to be a separate plugin module (and NVIDIA asks to be notified before a commercial release).
+   The XeSS headers carry `SPDX-License-Identifier: MIT`; the redistribution terms of `libxess.dll` were not verified.
+4. **Engine data**: both need depth, motion vectors and a jittered projection from the game (docs/UPSCALING.md section 2).
 
 ## Add a provider
 
-1. Copy `bilinear.cpp`, give the table its `nue_upscaler` id (`NUE_UPSCALER_PLUGIN_BASE + n` for ids that are not in the public enum).
+1. Write the `nue_upscaler_ops` table (`NUE_UPSCALER_PLUGIN_BASE + n` for ids that are not in the public enum) and add it to `builtin.cpp`.
 2. `probe` is called for every `nue_upscale_list` / `create`: set `caps` (spatial or temporal, what it needs, sharpen, frame generation), `renderers`, `max_framegen`,
    `version`, `available`, and a `reason` whenever it is not available or has a caveat. It must be cheap and must not create GPU objects.
 3. `create` receives the validated descriptor and the render size; `configure` is called when the output size, quality or frame generation change; `dispatch` runs on the
    render thread of the `nue_gfx` with the inputs the core already checked against `caps`; `destroy` frees the state. After `NUE_GFX_NOTIFY_DEVICE_RESET` rebuild GPU
    resources on the next dispatch.
-4. Add the file to `CMakeLists.txt` here and the table to `builtin.cpp`.
-5. Test with the fake-provider pattern of `tests/test_upscale.cpp`; a real GPU check belongs to the gfx tests.
+4. Add the file to `CMakeLists.txt` here. A new spatial filter: a `.sc` in `shaders/`, its CPU twin in `reference.h`, regenerate the headers, a case in `spatial.cpp`.
+5. Test without a GPU in `tests/upscale/test_providers.cpp` (reference pixels, table, entry points); the fake-provider pattern of `tests/test_upscale.cpp` covers
+   the registry; a real GPU check belongs to the gfx tests.
 
 ## What does NOT go in here
 
 * Vendor SDKs and their binaries (FSR 2/3/4 libraries, XeSS, DLSS/NGX/Streamline): optional **plugin modules** loaded at run time, registered with
   `nue_internal_register_upscaler` from their own entry point. Nothing licensed is committed to this public repository.
-* Window, device, swapchain and bgfx initialisation: the gfx module. This module consumes what it exposes (bgfx views and programs, and the native command hook for
-  D3D12 / Vulkan once it exists).
+* Window, device, swapchain and bgfx initialisation: the gfx module. This module consumes what it exposes (`nue_gfx_get_native`, listeners) and bgfx's public API.
 
 ## Ownership
 
