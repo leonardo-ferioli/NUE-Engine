@@ -509,3 +509,7 @@ NUE_API nue_result NUE_CALL nue_upscale_get_stats(nue_upscale up, nue_upscale_st
 }
 
 }  // extern "C"
+
+namespace nuei {
+void upscale_registry_init() { (void)R(); }
+}  // namespace nuei
