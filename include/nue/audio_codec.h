@@ -23,7 +23,7 @@
 
 /* Version of the audio API group (audio_codec.h, audio_dsp.h, audio_spatial.h share it); see docs/ABI.md 3.2. */
 #ifndef NUE_AUDIO_API_VERSION
-#define NUE_AUDIO_API_VERSION 4u
+#define NUE_AUDIO_API_VERSION 5u
 #endif
 
 #include "nue/base.h"
@@ -143,7 +143,8 @@ typedef enum nue_acodec {
     NUE_ACODEC_FLAC,
     NUE_ACODEC_VORBIS,
     NUE_ACODEC_OPUS,
-    NUE_ACODEC_EA_XAS_V0                /* mono, 0x13-byte frames, see nue_adpcm_ea_xas_v0_decode_frame */
+    NUE_ACODEC_EA_XAS_V0,               /* mono, 0x13-byte frames, see nue_adpcm_ea_xas_v0_decode_frame */
+    NUE_ACODEC_MP3                      /* MPEG-1/2/2.5 layer 1-3, mono or stereo, gapless when the file has a Xing / LAME tag */
 } nue_acodec;
 
 /* A random access byte source. `read` fills up to `size` bytes at `offset` and stores how many were read (short reads only at the end).
@@ -250,6 +251,23 @@ NUE_API uint64_t NUE_CALL nue_adec_stream_underruns(nue_adec_stream s);
  * and returns the full count (underrun counted). */
 NUE_API uint32_t NUE_CALL nue_adec_stream_pull_f32(void* stream, void* out, uint32_t frame_count);
 NUE_API uint32_t NUE_CALL nue_adec_stream_pull_s16(void* stream, void* out, uint32_t frame_count);
+
+/* ============================================================================================================ LC3 (Bluetooth LE Audio) */
+
+/* LC3 encodes fixed frames of 7.5 or 10 ms at 8, 16, 24, 32 or 48 kHz. Every channel is coded on its own into the same number of bytes; the frame holds
+ * `channels` blocks of bytes_per_channel bytes in channel order. PCM is interleaved 16-bit, one frame = nue_lc3_frame_samples() frames. */
+NUE_DEFINE_HANDLE(nue_lc3_encoder);
+NUE_DEFINE_HANDLE(nue_lc3_decoder);
+NUE_API uint32_t NUE_CALL nue_lc3_frame_samples(uint32_t frame_us, uint32_t sample_rate);                 /* 0 for unsupported combinations */
+NUE_API uint32_t NUE_CALL nue_lc3_frame_bytes(uint32_t frame_us, uint32_t bitrate_per_channel);          /* 20 .. 400 */
+NUE_API uint32_t NUE_CALL nue_lc3_delay_samples(uint32_t frame_us, uint32_t sample_rate);                /* algorithmic delay of encode + decode */
+NUE_API nue_result NUE_CALL nue_lc3_encoder_create(uint32_t frame_us, uint32_t sample_rate, uint32_t channels, uint32_t bytes_per_channel, nue_lc3_encoder* out);
+NUE_API void NUE_CALL nue_lc3_encoder_destroy(nue_lc3_encoder e);
+NUE_API nue_result NUE_CALL nue_lc3_encode(nue_lc3_encoder e, const int16_t* pcm, uint8_t* out);        /* out: channels * bytes_per_channel bytes */
+NUE_API nue_result NUE_CALL nue_lc3_decoder_create(uint32_t frame_us, uint32_t sample_rate, uint32_t channels, nue_lc3_decoder* out);
+NUE_API void NUE_CALL nue_lc3_decoder_destroy(nue_lc3_decoder d);
+/* in == NULL decodes a lost frame with packet loss concealment. Returns NUE_OK_PARTIAL when a frame was concealed (lost or damaged). */
+NUE_API nue_result NUE_CALL nue_lc3_decode(nue_lc3_decoder d, const uint8_t* in, uint32_t bytes_per_channel, int16_t* pcm);
 
 #ifdef __cplusplus
 } /* extern "C" */

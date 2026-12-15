@@ -1,0 +1,5 @@
+set(_nue_lc3_dir "${CMAKE_CURRENT_LIST_DIR}")
+foreach(_f attdet bits bwdet energy lc3 ltpf mdct plc sns spec tables tns)
+    list(APPEND NUE_AUDIO_TP_SOURCES "${_nue_lc3_dir}/src/${_f}.c")
+endforeach()
+list(APPEND NUE_AUDIO_TP_INCLUDES "${_nue_lc3_dir}/include" "${_nue_lc3_dir}/src")

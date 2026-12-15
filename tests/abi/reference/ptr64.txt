@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr64'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
-version audio 4
+version audio 5
 version core 4100
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
@@ -369,6 +369,7 @@ audio enum NUE_ACODEC_EA_XAS_V0 18
 audio enum NUE_ACODEC_FLAC 15
 audio enum NUE_ACODEC_IMA_WAV 8
 audio enum NUE_ACODEC_IMA_XBOX 9
+audio enum NUE_ACODEC_MP3 19
 audio enum NUE_ACODEC_MS_ADPCM 10
 audio enum NUE_ACODEC_OPUS 17
 audio enum NUE_ACODEC_PCM_F32LE 7
@@ -815,6 +816,15 @@ audio function nue_latency_tracker_add_stream
 audio function nue_latency_tracker_create
 audio function nue_latency_tracker_destroy
 audio function nue_latency_tracker_get
+audio function nue_lc3_decode
+audio function nue_lc3_decoder_create
+audio function nue_lc3_decoder_destroy
+audio function nue_lc3_delay_samples
+audio function nue_lc3_encode
+audio function nue_lc3_encoder_create
+audio function nue_lc3_encoder_destroy
+audio function nue_lc3_frame_bytes
+audio function nue_lc3_frame_samples
 audio function nue_limiter_create
 audio function nue_limiter_desc_default
 audio function nue_limiter_destroy
