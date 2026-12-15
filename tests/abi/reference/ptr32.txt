@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr32'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
-version core 4109
+version core 4110
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
@@ -872,6 +872,7 @@ core enum NUE_RENDERER_VULKAN 4
 core enum NUE_ROOT_CACHE 3
 core enum NUE_ROOT_CUSTOM 100
 core enum NUE_ROOT_DATA 1
+core enum NUE_ROOT_DOCUMENTS 6
 core enum NUE_ROOT_SETTINGS 4
 core enum NUE_ROOT_TEMP 5
 core enum NUE_ROOT_USER 2
