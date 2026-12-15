@@ -21,7 +21,7 @@
 
 /* Version of the audio API group (audio_codec.h, audio_dsp.h, audio_spatial.h share it); see docs/ABI.md 3.2. */
 #ifndef NUE_AUDIO_API_VERSION
-#define NUE_AUDIO_API_VERSION 6u
+#define NUE_AUDIO_API_VERSION 7u
 #endif
 
 #include "nue/base.h"
@@ -308,6 +308,13 @@ NUE_API float NUE_CALL nue_millibel_to_gain(int32_t mb);                        
 NUE_API const char* NUE_CALL nue_i3dl2_preset_name(uint32_t index);
 NUE_API nue_result NUE_CALL nue_i3dl2_preset(uint32_t index, nue_i3dl2_reverb* out);
 NUE_API nue_result NUE_CALL nue_i3dl2_preset_by_name(const char* name, nue_i3dl2_reverb* out);   /* case-insensitive, spaces and underscores ignored */
+
+/* The 113 EFX / EAX reverb environments (EAX 1.0 and 2.0 environments such as GENERIC, PADDEDCELL, ROOM, CAVE, ARENA, FOREST, UNDERWATER, plus I3DL2 and game
+ * presets), already in the units of nue_reverb_params. Names are the EFX_REVERB_PRESET_* suffixes ("CASTLE_LARGEROOM"); lookup ignores case, spaces, '_' and '-'. */
+#define NUE_EFX_PRESET_COUNT 113
+NUE_API const char* NUE_CALL nue_efx_preset_name(uint32_t index);
+NUE_API nue_result NUE_CALL nue_efx_preset(uint32_t index, nue_reverb_params* out);
+NUE_API nue_result NUE_CALL nue_efx_preset_by_name(const char* name, nue_reverb_params* out);
 
 NUE_DEFINE_HANDLE(nue_reverb);
 

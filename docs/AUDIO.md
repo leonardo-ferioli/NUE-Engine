@@ -74,8 +74,10 @@ NFSU2 itself does its own decoding in game code and uses DirectSound as a single
   Limits: `decay_hf_ratio > 1` and `decay_lf_ratio` are accepted but not modelled in the loop (HF cannot decay slower than the mids here); the pan vectors use only
   their left/right part; early reflections are a fixed 8 tap pattern, not a room simulation.
 
-**EAX presets**: the 26 EAX 1.0 environments and the EAX 2.0 preset tables are *not* in the repository (see NUE_RESEARCH_AUDIO.md). A DirectSound layer that receives EAX
-property sets converts them with `nue_reverb_params_from_eax`; a table for the environment ids can be added to `i3dl2.cpp` once its numbers come from a source we can name.
+**EAX / EFX presets** (`nue_efx_preset*`): 113 environments in the units of `nue_reverb_params` (GENERIC, PADDEDCELL, ROOM, ... CAVE, ARENA, FOREST, UNDERWATER, castle, factory, sports, ...),
+the EAX 1.0 / 2.0 environments among them, looked up by index or name. The numbers come from OpenAL Soft's `efx-presets.h` (licence flagged in THIRD_PARTY_AUDIO.md). A DirectSound layer
+that receives an EAX environment id picks the preset by name; one that receives EAX property sets converts them with `nue_reverb_params_from_eax`. The test renders every preset
+through the reverb and checks the ranges and that the output is finite.
 
 ## Spatial (`audio_spatial.h`)
 
@@ -132,7 +134,7 @@ step back up when there is room.
 | 1 codecs and streaming (ADPCM families, WAV, FLAC, Vorbis, Opus, MP3, LC3) | implemented and tested |
 | 2 resampler / converter | implemented and tested |
 | 3 dynamics, loudness, DRC modes | implemented and tested |
-| 4 reverb (FDN, convolution), EFX / I3DL2 / EAX model | implemented and tested; EAX 1/2 preset tables missing |
+| 4 reverb (FDN, convolution), EFX / I3DL2 / EAX model, 113 EFX / EAX presets | implemented and tested |
 | 5 spatial: pan, binaural model, ambisonics, SOFA HRTF, hooks | implemented and tested (SOFA tested on the MIT KEMAR file kept in `tests/audio/data` as an experiment with an unconfirmed licence, and locally on CIPIC; the library ships no HRTF data); platform spatializer backends not written |
 | performance mode (tiers, calibration, tier choice by CPU / memory, governor) | implemented and tested |
 | 7 tier 3: time stretch, LC3, engine sound, haptics, latency tracker | implemented and tested |

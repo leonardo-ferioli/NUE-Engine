@@ -100,3 +100,7 @@ Internal contracts (platform sessions)
 ## audio 6 (additive)
 
 * `audio_spatial.h`: SOFA (AES69) HRTF loading: `nue_hrtf_set`, `nue_hrtf_load_sofa`, `nue_hrtf_free`, `nue_spatial_set_hrtf_sofa`. `NUE_AUDIO_API_VERSION` is 6.
+
+## audio 7 (additive)
+
+* `audio_dsp.h`: the 113 EFX / EAX reverb presets: `NUE_EFX_PRESET_COUNT`, `nue_efx_preset_name`, `nue_efx_preset`, `nue_efx_preset_by_name`. `NUE_AUDIO_API_VERSION` is 7.

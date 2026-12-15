@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr64'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
-version audio 6
+version audio 7
 version core 4100
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
@@ -357,6 +357,7 @@ audio define NUE_EA_XA_FRAME_BYTES 15
 audio define NUE_EA_XA_FRAME_SAMPLES 28
 audio define NUE_EA_XA_PCM_FRAME_BYTES 61
 audio define NUE_EA_XA_STEREO_FRAME_BYTES 30
+audio define NUE_EFX_PRESET_COUNT 113
 audio define NUE_I3DL2_PRESET_COUNT 30
 audio define NUE_PSX_FRAME_BYTES 16
 audio define NUE_PSX_FRAME_SAMPLES 28
@@ -798,6 +799,9 @@ audio function nue_drc_set_mode
 audio function nue_drc_set_quality
 audio function nue_dsp_nibbles_to_samples
 audio function nue_dsp_samples_to_nibbles
+audio function nue_efx_preset
+audio function nue_efx_preset_by_name
+audio function nue_efx_preset_name
 audio function nue_engine_sweep_create
 audio function nue_engine_sweep_destroy
 audio function nue_engine_sweep_render
