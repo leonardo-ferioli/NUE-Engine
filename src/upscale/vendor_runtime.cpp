@@ -1,8 +1,8 @@
-// XESS and DLSS: the temporal vendor upscalers, registered so that nue_upscale_list says honestly what this machine has and what is still missing.
+// DLSS: the NVIDIA temporal upscaler, registered so that nue_upscale_list says honestly what this machine has and what is still missing (XeSS moved to
+// xess/xess.cpp, where it runs on Direct3D 12 through libxess.dll). Also the temporal caps and refusals shared by the temporal providers.
 //
 // Nothing of the vendors is in this repository or linked into libnue: no header, no library, no binary (docs/UPSCALING.md section 3). The probe only looks
 // at the renderer in use, the GPU vendor and whether the vendor runtime sits next to the executable (the directory a game ships it in). It does not load it:
-//   * XeSS (Intel): libxess.dll; the headers say MIT, the redistribution terms of the DLL were not verified.
 //   * DLSS (NVIDIA): through Streamline (sl.interposer.dll + the feature DLLs) or NGX (nvngx_dlss.dll). The NVIDIA RTX SDK licence restricts the SDK to
 //     systems with NVIDIA GPUs and forbids putting it under an open-source licence: a plugin module built from it cannot live in this public MIT repository.
 //
@@ -28,29 +28,6 @@ nue_result temporal_refuse_dispatch(void*, const nue_upscale_inputs*) { return N
 namespace {
 
 constexpr uint32_t kNativeApis = (1u << NUE_RENDERER_D3D11) | (1u << NUE_RENDERER_D3D12) | (1u << NUE_RENDERER_VULKAN);
-
-void xess_probe(nue_gfx gfx, nue_upscaler_info* info) {
-    info->caps = kTemporalCaps | NUE_UPSCALE_CAP_ML;
-    info->renderers = kNativeApis;   // D3D11: Intel GPUs only (xess_d3d11.h)
-    info->max_framegen = NUE_FRAMEGEN_OFF;   // XeSS frame generation is a separate SDK, not wired
-    info->available = NUE_FALSE;
-    const DeviceFacts f = device_facts(gfx);
-#if defined(_WIN32)
-    if (reason_wrong_renderer(f, kNativeApis, "D3D12, Vulkan or D3D11", info)) return;
-    if (f.live && f.renderer == NUE_RENDERER_D3D11 && f.vendor != kPciIntel) {
-        std::snprintf(info->reason, sizeof(info->reason), "XeSS on D3D11 needs an Intel GPU: use D3D12 or Vulkan");
-        return;
-    }
-    if (!runtime_next_to_exe("libxess.dll")) {
-        std::snprintf(info->reason, sizeof(info->reason), "libxess.dll not installed next to the game");
-        return;
-    }
-    std::snprintf(info->reason, sizeof(info->reason), "libxess.dll found; waits for the gfx native D3D12/Vulkan hook");
-#else
-    (void)f;
-    std::snprintf(info->reason, sizeof(info->reason), "XeSS is wired for Windows only");
-#endif
-}
 
 void dlss_probe(nue_gfx gfx, nue_upscaler_info* info) {
     info->caps = kTemporalCaps | NUE_UPSCALE_CAP_ML;
@@ -79,8 +56,7 @@ void dlss_probe(nue_gfx gfx, nue_upscaler_info* info) {
 
 }  // namespace
 
-extern const nue_upscaler_ops kXess, kDlss;
-const nue_upscaler_ops kXess = {sizeof(nue_upscaler_ops), NUE_UPSCALER_XESS, "XeSS", xess_probe, temporal_refuse_create, nullptr, nullptr, temporal_refuse_dispatch, nullptr, nullptr};
+extern const nue_upscaler_ops kDlss;
 const nue_upscaler_ops kDlss = {sizeof(nue_upscaler_ops), NUE_UPSCALER_DLSS, "DLSS", dlss_probe, temporal_refuse_create, nullptr, nullptr, temporal_refuse_dispatch, nullptr, nullptr};
 
 }  // namespace nueup

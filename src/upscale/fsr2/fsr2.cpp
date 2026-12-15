@@ -3,7 +3,7 @@
 // buffers, the dispatch sequence and sizes. FSR 2 writes its own RGBA16F output; a final draw copies it into the caller's target (texture or back buffer, at
 // output_x / output_y).
 //
-// Inputs (nue_upscale_inputs): colour, depth (device depth, 0 = near unless NUE_UPSCALE_INVERTED_DEPTH, which this permutation refuses), motion vectors in
+// Inputs (nue_upscale_inputs): colour (LDR, or HDR linear with NUE_UPSCALE_HDR), depth (device depth, 0 = near; 1 = near with NUE_UPSCALE_INVERTED_DEPTH), motion vectors in
 // render pixels (current minus previous position: the scale is -1 / render size), jitter in render pixels as nue_upscale_get_jitter gives it, optional
 // exposure texture / exposure_value / NUE_UPSCALE_AUTO_EXPOSURE, optional reactive mask. Renderers: D3D11, D3D12, Vulkan (verified offscreen) and Metal (compiled,
 // never run here). Views 240..246 (docs/GFX.md section 10): one per pass, then the copy. Threads and lifetime as spatial.cpp: GPU objects live on the render
@@ -21,6 +21,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <utility>
 #include <map>
 #include <vector>
 
@@ -30,10 +31,17 @@
 #include "ffx/ffx_fsr2_maximum_bias.h"
 #include "shaders/generated/cs_fsr2_luminance_pyramid.bin.h"
 #include "shaders/generated/cs_fsr2_reconstruct_previous_depth.bin.h"
+#include "shaders/generated/cs_fsr2_reconstruct_previous_depth_hdr.bin.h"
+#include "shaders/generated/cs_fsr2_reconstruct_previous_depth_inv.bin.h"
+#include "shaders/generated/cs_fsr2_reconstruct_previous_depth_hdr_inv.bin.h"
 #include "shaders/generated/cs_fsr2_depth_clip.bin.h"
+#include "shaders/generated/cs_fsr2_depth_clip_inv.bin.h"
 #include "shaders/generated/cs_fsr2_lock.bin.h"
+#include "shaders/generated/cs_fsr2_lock_inv.bin.h"
 #include "shaders/generated/cs_fsr2_accumulate.bin.h"
+#include "shaders/generated/cs_fsr2_accumulate_hdr.bin.h"
 #include "shaders/generated/cs_fsr2_accumulate_sharpen.bin.h"
+#include "shaders/generated/cs_fsr2_accumulate_sharpen_hdr.bin.h"
 #include "shaders/generated/cs_fsr2_rcas.bin.h"
 #include "../shaders/generated/vs_upscale.bin.h"
 #include "../shaders/generated/fs_bilinear.bin.h"
@@ -48,7 +56,7 @@ namespace {
 constexpr uint32_t kFsr2Renderers = (1u << NUE_RENDERER_D3D11) | (1u << NUE_RENDERER_D3D12) | (1u << NUE_RENDERER_VULKAN) | (1u << NUE_RENDERER_METAL);
 
 void fsr2_probe(nue_gfx gfx, nue_upscaler_info* info) {
-    info->caps = (kTemporalCaps & ~NUE_UPSCALE_CAP_HDR) | NUE_UPSCALE_CAP_SHARPEN;   // LDR permutation only
+    info->caps = kTemporalCaps | NUE_UPSCALE_CAP_SHARPEN;   // LDR and HDR permutations
     info->renderers = kFsr2Renderers;
     info->max_framegen = NUE_FRAMEGEN_OFF;
     info->available = NUE_FALSE;
@@ -82,9 +90,17 @@ struct Blobs {
     uint32_t dxbc_n, dxil_n, spv_n, mtl_n;
 };
 #define NUE_FSR2_BLOBS(n) {n##_dxbc, n##_dxil, n##_spv, n##_mtl, sizeof(n##_dxbc), sizeof(n##_dxil), sizeof(n##_spv), sizeof(n##_mtl)}
-const Blobs kPassBlobs[P_COUNT] = {NUE_FSR2_BLOBS(cs_fsr2_luminance_pyramid), NUE_FSR2_BLOBS(cs_fsr2_reconstruct_previous_depth), NUE_FSR2_BLOBS(cs_fsr2_depth_clip),
-                                   NUE_FSR2_BLOBS(cs_fsr2_lock),              NUE_FSR2_BLOBS(cs_fsr2_accumulate),                 NUE_FSR2_BLOBS(cs_fsr2_accumulate_sharpen),
-                                   NUE_FSR2_BLOBS(cs_fsr2_rcas)};
+// Per permutation (V_HDR: FFX_FSR2_OPTION_HDR_COLOR_INPUT, V_INV: FFX_FSR2_OPTION_INVERTED_DEPTH); a pass whose AMD code does not read an option shares its blob.
+enum Variant { V_HDR = 1, V_INV = 2, V_COUNT = 4 };
+const Blobs kPassBlobs[V_COUNT][P_COUNT] = {
+    {NUE_FSR2_BLOBS(cs_fsr2_luminance_pyramid), NUE_FSR2_BLOBS(cs_fsr2_reconstruct_previous_depth), NUE_FSR2_BLOBS(cs_fsr2_depth_clip), NUE_FSR2_BLOBS(cs_fsr2_lock),
+     NUE_FSR2_BLOBS(cs_fsr2_accumulate), NUE_FSR2_BLOBS(cs_fsr2_accumulate_sharpen), NUE_FSR2_BLOBS(cs_fsr2_rcas)},
+    {NUE_FSR2_BLOBS(cs_fsr2_luminance_pyramid), NUE_FSR2_BLOBS(cs_fsr2_reconstruct_previous_depth_hdr), NUE_FSR2_BLOBS(cs_fsr2_depth_clip), NUE_FSR2_BLOBS(cs_fsr2_lock),
+     NUE_FSR2_BLOBS(cs_fsr2_accumulate_hdr), NUE_FSR2_BLOBS(cs_fsr2_accumulate_sharpen_hdr), NUE_FSR2_BLOBS(cs_fsr2_rcas)},
+    {NUE_FSR2_BLOBS(cs_fsr2_luminance_pyramid), NUE_FSR2_BLOBS(cs_fsr2_reconstruct_previous_depth_inv), NUE_FSR2_BLOBS(cs_fsr2_depth_clip_inv),
+     NUE_FSR2_BLOBS(cs_fsr2_lock_inv), NUE_FSR2_BLOBS(cs_fsr2_accumulate), NUE_FSR2_BLOBS(cs_fsr2_accumulate_sharpen), NUE_FSR2_BLOBS(cs_fsr2_rcas)},
+    {NUE_FSR2_BLOBS(cs_fsr2_luminance_pyramid), NUE_FSR2_BLOBS(cs_fsr2_reconstruct_previous_depth_hdr_inv), NUE_FSR2_BLOBS(cs_fsr2_depth_clip_inv),
+     NUE_FSR2_BLOBS(cs_fsr2_lock_inv), NUE_FSR2_BLOBS(cs_fsr2_accumulate_hdr), NUE_FSR2_BLOBS(cs_fsr2_accumulate_sharpen_hdr), NUE_FSR2_BLOBS(cs_fsr2_rcas)}};
 const Blobs kCopyVs = NUE_FSR2_BLOBS(vs_upscale);
 const Blobs kCopyFs = NUE_FSR2_BLOBS(fs_bilinear);
 #undef NUE_FSR2_BLOBS
@@ -126,6 +142,7 @@ struct Gpu {
     bgfx::UniformHandle srv[S_COUNT];
     bgfx::UniformHandle u_fsr2 = BGFX_INVALID_HANDLE, u_pass = BGFX_INVALID_HANDLE, u_params = BGFX_INVALID_HANDLE;
     Textures t;
+    int variant = 0;                          // the permutation of the programs (V_HDR | V_INV)
     int32_t rw = 0, rh = 0, ow = 0, oh = 0;   // sizes the textures were made for (0 = none)
     Gpu() {
         for (auto& p : pass) p = BGFX_INVALID_HANDLE;
@@ -251,9 +268,10 @@ struct Vertex {
     float x, y, z, u, v;
 };
 
-bool create_programs(Gpu& g) {
+bool create_programs(Gpu& g, int variant) {
+    g.variant = variant;
     for (int i = 0; i < P_COUNT; ++i) {
-        bgfx::ShaderHandle cs = make_shader(kPassBlobs[i]);
+        bgfx::ShaderHandle cs = make_shader(kPassBlobs[variant][i]);
         if (!bgfx::isValid(cs)) return false;
         g.pass[i] = bgfx::createProgram(cs, true);
         if (!bgfx::isValid(g.pass[i])) return false;
@@ -278,12 +296,14 @@ bool create_programs(Gpu& g) {
     return bgfx::isValid(g.copy) && bgfx::isValid(g.vb);
 }
 
-// A texture usable as UAV and SRV, filled with zeros (FSR 2 clears its resources before the first frame).
-bgfx::TextureHandle make_uav(int32_t w, int32_t h, bgfx::TextureFormat::Enum fmt, uint32_t bytes_per_texel, bool mips = false) {
+// A texture usable as UAV and SRV, filled with zeros (FSR 2 clears its resources before the first frame), or with a 32-bit value.
+bgfx::TextureHandle make_uav(int32_t w, int32_t h, bgfx::TextureFormat::Enum fmt, uint32_t bytes_per_texel, bool mips = false, uint32_t fill32 = 0) {
     const uint64_t flags = BGFX_TEXTURE_COMPUTE_WRITE | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
     if (mips) return bgfx::createTexture2D(uint16_t(w), uint16_t(h), true, 1, fmt, flags);   // cleared on the first dispatch (reset)
     const bgfx::Memory* m = bgfx::alloc(uint32_t(w) * uint32_t(h) * bytes_per_texel);
     std::memset(m->data, 0, m->size);
+    if (fill32 != 0 && bytes_per_texel == 4)
+        for (uint32_t i = 0; i < m->size / 4u; ++i) std::memcpy(m->data + i * 4u, &fill32, 4);
     return bgfx::createTexture2D(uint16_t(w), uint16_t(h), false, 1, fmt, flags, m);
 }
 
@@ -311,7 +331,8 @@ bool formats_supported() {
 void create_textures(Gpu& g, int32_t rw, int32_t rh, int32_t ow, int32_t oh) {
     Textures& t = g.t;
     t.prepared = make_uav(rw, rh, bgfx::TextureFormat::RGBA16F, 8);
-    t.recon_depth = make_uav(rw, rh, bgfx::TextureFormat::R32U, 4);
+    // the far depth as the lock pass stores it for the next frame (ffx_fsr2_lock.h ClearResourcesForNextFrame): 1.0f, or 0 with inverted depth
+    t.recon_depth = make_uav(rw, rh, bgfx::TextureFormat::R32U, 4, false, (g.variant & V_INV) ? 0u : 0x3f800000u);
     for (int i = 0; i < 2; ++i) {
         t.dilated_mv[i] = make_uav(rw, rh, bgfx::TextureFormat::RG16F, 4);
         t.lock_status[i] = make_uav(ow, oh, bgfx::TextureFormat::RG16F, 4);
@@ -353,12 +374,16 @@ const uint32_t kPointClamp = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_
 
 #endif  // NUE_HAS_GFX
 
-nue_result fsr2_create(nue_gfx gfx, const nue_upscale_desc* desc, int32_t rw, int32_t rh, void** out) {
-    if (desc->flags & NUE_UPSCALE_HDR) return nuei::fail(NUE_ERR_UNSUPPORTED, "FSR 2: HDR colour is not built yet (LDR permutation only)");
-    if (desc->flags & NUE_UPSCALE_INVERTED_DEPTH) return nuei::fail(NUE_ERR_UNSUPPORTED, "FSR 2: inverted depth is not built yet (standard depth only)");
+nue_result check_desc(const nue_upscale_desc* desc, int32_t rw, int32_t rh) {
     if (desc->flags & NUE_UPSCALE_LOW_RES_MOTION)   // upscale.h: this flag says the motion vectors are at the OUTPUT size
         return nuei::fail(NUE_ERR_UNSUPPORTED, "FSR 2: motion vectors at the output size are not built yet");
     if (std::max(rw, rh) < 64) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "FSR 2: the render size must be at least 64 pixels on its longest side");
+    return NUE_OK;
+}
+
+nue_result fsr2_create(nue_gfx gfx, const nue_upscale_desc* desc, int32_t rw, int32_t rh, void** out) {
+    const nue_result r = check_desc(desc, rw, rh);
+    if (NUE_FAILED(r)) return r;
     auto* im = new Impl();
     im->gfx = gfx;
     im->desc = *desc;
@@ -392,7 +417,9 @@ void fsr2_destroy(void* impl) {
 
 nue_result fsr2_configure(void* impl, const nue_upscale_desc* desc, int32_t rw, int32_t rh) {
     auto* im = static_cast<Impl*>(impl);
-    im->desc = *desc;
+    const nue_result r = check_desc(desc, rw, rh);
+    if (NUE_FAILED(r)) return r;
+    im->desc = *desc;   // a change of NUE_UPSCALE_HDR / INVERTED_DEPTH rebuilds the programs on the next dispatch
     im->render_w = rw;
     im->render_h = rh;
     im->first = true;   // the resources follow the new sizes on the next dispatch; history is gone
@@ -413,10 +440,16 @@ nue_result fsr2_dispatch(void* impl, const nue_upscale_inputs* in) {
         im->gpu = Gpu();
         im->has_gpu = false;
     }
+    const bool inverted = (im->desc.flags & NUE_UPSCALE_INVERTED_DEPTH) != 0;
+    const int variant = ((im->desc.flags & NUE_UPSCALE_HDR) ? V_HDR : 0) | (inverted ? V_INV : 0);
+    if (im->has_gpu && im->gpu.variant != variant) {   // configure() changed the permutation: new programs and resources (the history is reset anyway)
+        destroy_gpu(im->gpu);
+        im->has_gpu = false;
+    }
     Gpu& g = im->gpu;
     if (!im->has_gpu) {
         if (!formats_supported()) return nuei::fail(NUE_ERR_UNSUPPORTED, "FSR 2: this renderer lacks compute or a storage-image format FSR 2 needs");
-        if (!create_programs(g)) {
+        if (!create_programs(g, variant)) {
             destroy_gpu(g);
             return nuei::fail(NUE_ERR_UNSUPPORTED, "FSR 2: no compute shaders for this renderer");
         }
@@ -481,10 +514,12 @@ nue_result fsr2_dispatch(void* impl, const nue_upscale_inputs* in) {
     const float near_z = in->near_z > 0.0f ? in->near_z : 0.1f, far_z = in->far_z > 0.0f ? in->far_z : 1000.0f;
     const float fov_y = in->fov_y_radians > 0.0f ? in->fov_y_radians : 1.0f;
     const bool infinite = (im->desc.flags & NUE_UPSCALE_INFINITE_FAR) != 0;
-    const float fmin = std::min(near_z, far_z), fmax = std::max(near_z, far_z);
+    float fmin = std::min(near_z, far_z), fmax = std::max(near_z, far_z);   // setupDeviceDepthToViewSpaceDepthParams: the order of near / far does not matter
+    if (inverted) std::swap(fmin, fmax);
     const float q = fmax / (fmin - fmax);
-    const float elem_c = infinite ? (-1.0f - 1.1920929e-07f) : q;
-    const float elem_e = infinite ? (-fmin - 1.1920929e-07f) : q * fmin;
+    // infinite far (upscale.h: far_z ignored): AMD's terms with the near plane, -near - eps (standard) or near (inverted)
+    const float elem_c = infinite ? (inverted ? 1.1920929e-07f : (-1.0f - 1.1920929e-07f)) : q;
+    const float elem_e = infinite ? (inverted ? near_z : (-near_z - 1.1920929e-07f)) : q * fmin;
     const float aspect = float(rw) / float(rh);
     const float cot_half_fov = std::cos(0.5f * fov_y) / std::sin(0.5f * fov_y);
     const float prev_pre_exposure = im->pre_exposure;
