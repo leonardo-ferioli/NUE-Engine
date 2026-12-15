@@ -10,6 +10,22 @@ val sdl3Dir: String = providers.gradleProperty("nue.sdl3.dir").get()
 val sdl3Root: File = rootProject.file(sdl3Dir).canonicalFile
 val abis: List<String> = providers.gradleProperty("nue.abis").get().split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
+// Qualcomm's Adreno Neural Fusion runtime (src/upscale/runtimes/anf, branch upscale): libnue's ANF provider dlopen()s "libanf.so" at run time and never links
+// it, so it only has to sit next to libnue.so inside the APK. arm64-v8a only; other ABIs have no libanf.so and the provider reports itself unavailable.
+// Its licence (QTI No-Login Binary License: binary redistribution only, only on Qualcomm platforms, the licence text must accompany it) is shipped in the AAR's
+// assets. Both are skipped when the folder is not in the tree (a branch without the upscale work), so the AAR still builds.
+val anfDir: File = rootProject.file("../src/upscale/runtimes/anf").canonicalFile
+val anfLibs = File(anfDir, "jniLibs")
+val anfLicense = File(anfDir, "LICENSE.txt")
+val anfAssets = layout.buildDirectory.dir("generated/anf-assets")
+val copyAnfLicense = tasks.register<Copy>("copyAnfLicense") {
+    onlyIf { anfLicense.isFile }
+    from(anfLicense)
+    into(anfAssets.map { it.dir("licenses") })
+    rename { "qualcomm-anf-LICENSE.txt" }
+}
+tasks.named("preBuild") { dependsOn(copyAnfLicense) }
+
 android {
     namespace = "org.nue.engine"
     compileSdk = 36
@@ -45,6 +61,10 @@ android {
         getByName("main") {
             // SDL3's Java side (SDLActivity, SDLSurface, audio / HID / controller managers).
             java.srcDir(File(sdl3Root, "android-project/app/src/main/java"))
+            if (File(anfLibs, "arm64-v8a/libanf.so").isFile) {
+                jniLibs.srcDir(anfLibs)
+                assets.srcDir(anfAssets)
+            }
         }
     }
 
