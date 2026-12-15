@@ -5,6 +5,10 @@
 
 #include <SDL3/SDL.h>
 
+#if defined(SDL_PLATFORM_WINDOWS)
+#include "cursor_win32.h"
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -404,7 +408,16 @@ void b_shutdown() {
     for (auto& kv : g.sensors) SDL_CloseSensor(kv.second);
     g.sensors.clear();
     if (g.cursor) { SDL_DestroyCursor(g.cursor); g.cursor = nullptr; }
-    for (auto& kv : g.by_nue) { if (!kv.second->attached && kv.second->win) SDL_DestroyWindow(kv.second->win); delete kv.second; }
+    for (auto& kv : g.by_nue) {
+#if defined(SDL_PLATFORM_WINDOWS)
+        if (kv.second->win) nue_sdl3_win32::detach_window(kv.second->win);
+#endif
+        if (!kv.second->attached && kv.second->win) SDL_DestroyWindow(kv.second->win);
+        delete kv.second;
+    }
+#if defined(SDL_PLATFORM_WINDOWS)
+    nue_sdl3_win32::set_hidden(false);
+#endif
     g.by_nue.clear();
     g.by_sdl.clear();
     SDL_Quit();
@@ -583,6 +596,9 @@ nue_result v_window_create(const nue_window_desc* desc, nue_window_id id, void**
     if (!win) return sdl_fail("SDL_CreateWindow");
     Win* w = new Win();
     w->win = win;
+#if defined(SDL_PLATFORM_WINDOWS)
+    nue_sdl3_win32::attach_window(win);
+#endif
     w->id = id;
     w->attached = attach;
     w->mode = exclusive ? NUE_WINDOW_MODE_EXCLUSIVE : borderless_mode ? NUE_WINDOW_MODE_BORDERLESS : NUE_WINDOW_MODE_WINDOWED;
@@ -617,6 +633,9 @@ void v_window_destroy(void* impl) {
     if (w->relative) SDL_SetWindowRelativeMouseMode(w->win, false);
     SDL_SetWindowMouseRect(w->win, nullptr);
     SDL_SetWindowMouseGrab(w->win, false);   // the pointer is never left captured
+#if defined(SDL_PLATFORM_WINDOWS)
+    nue_sdl3_win32::detach_window(w->win);
+#endif
     if (!w->attached) SDL_DestroyWindow(w->win);
     delete w;
 }
@@ -702,7 +721,15 @@ nue_result v_text_input(void* impl, nue_bool start, const nue_rect_i* area, int3
     return NUE_OK;
 }
 
-nue_result v_cursor_visible(nue_bool visible) { return (visible ? SDL_ShowCursor() : SDL_HideCursor()) ? NUE_OK : sdl_fail("SDL_ShowCursor"); }
+nue_result v_cursor_visible(nue_bool visible) {
+    const bool ok = visible ? SDL_ShowCursor() : SDL_HideCursor();
+    if (!ok) return sdl_fail(visible ? "SDL_ShowCursor" : "SDL_HideCursor");
+#if defined(SDL_PLATFORM_WINDOWS)
+    // SDL alone lets the arrow come back when a touch screen / pen / synthesized event moves the pointer: see cursor_win32.cpp
+    nue_sdl3_win32::set_hidden(!visible);
+#endif
+    return NUE_OK;
+}
 
 nue_result v_cursor_kind(nue_cursor_kind kind) {
     SDL_SystemCursor sc = SDL_SYSTEM_CURSOR_DEFAULT;

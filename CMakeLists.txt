@@ -13,7 +13,7 @@
 # src/platform/<os>/ belongs to the platform sessions; see docs/PORTING.md for the contract of its CMakeLists.txt.
 cmake_minimum_required(VERSION 3.21)
 
-project(nue VERSION 0.1.11 LANGUAGES C CXX)
+project(nue VERSION 0.1.13 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -280,7 +280,7 @@ foreach(_obj nue_platform_obj nue_texture_obj nue_upscale_obj)
     endif()
 endforeach()
 if(WIN32)
-    target_link_libraries(nue PRIVATE winmm ole32 advapi32 shell32 user32 dbghelp)
+    target_link_libraries(nue PRIVATE winmm ole32 advapi32 shell32 user32 dbghelp comctl32)
 elseif(UNIX AND NOT APPLE AND NOT ANDROID)
     target_link_libraries(nue PRIVATE pthread dl m)
 elseif(ANDROID)

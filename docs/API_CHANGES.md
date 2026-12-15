@@ -15,7 +15,21 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
   `nue_file_close`; `nue_file_unmap` rejects pointers that are not live mappings. `NUE_CAP_MMAP_FILES` is reported. Documented in `include/nue/storage.h`.
 * ABI guard (`tests/test_abi.cpp`, `tests/abi/reference`, `tools/abi`): from now on any change of the public layout needs a version bump, see `docs/ABI.md` 3.2.
 * The SDK installs completely (`nue::entry`, `nue::assets` exported under those names, tools, docs, SDL3 for static SDKs) and `samples/consume_sdk` proves it, see `docs/ABI.md` 3.1.
+* `nue_cursor_set_visible(false)` now holds on Windows whatever device moves the pointer (touch screen reporting as an HID mouse, pen, synthesized mouse events). SDL3 only hides the arrow
+  while it has a mouse-focus window and otherwise falls back to the default arrow, so the SDL3 backend subclasses its windows and answers `WM_SETCURSOR` (client area) with
+  `SetCursor(NULL)` while the application keeps the pointer hidden (`src/platform/sdl3/cursor_win32.cpp`). Applied at once on hide/show. Links `comctl32`. Other platforms unchanged.
+* `nue_sleep_until_ns` / `nue_sleep_ns` on Windows no longer depend on a platform layer or on `nue_init`: the core waits on a per-thread (high resolution when the OS has it, Windows 10 1803+)
+  waitable timer until 0.5 ms before the deadline, then yields until it (`NUE_SLEEP_PRECISE`); `NUE_SLEEP_COARSE` does one timer wait and returns. The old generic path (`sleep_for` + 1.5 ms)
+  overshot ~1.8 ms per call. A platform layer's `sleep_until` still has priority. New test `precise_sleep_wakes_on_time_for_1_to_16_ms` prints mean/median/p99/max over 1000 sleeps.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
+
+## 0.1.13 (additive; core, requested by the upscale module)
+
+* `upscale.h`: three more provider ids appended after `NUE_UPSCALER_METALFX_TEMPORAL`: `NUE_UPSCALER_SGSR1` = 16 (Qualcomm Snapdragon Game Super Resolution 1, spatial), `NUE_UPSCALER_SGSR2` = 17 (SGSR 2, temporal), `NUE_UPSCALER_ANF` = 18 (Qualcomm Adreno Neural Fusion, ML, Android + Adreno only). Names "Snapdragon GSR 1", "Snapdragon GSR 2", "Adreno Neural Fusion"; keys `sgsr1`, `sgsr2`, `anf`. `NUE_UPSCALER_AUTO` order is now DLSS, FSR 4, ANF, XeSS, MetalFX Temporal, FSR 3, SGSR 2, Arm ASR, FSR 2, MetalFX Spatial, SGSR 1, FSR 1, NIS, ... (unregistered or unavailable providers are skipped). The core ships no provider for them.
+
+## 0.1.12 (additive; core, requested by the upscale module)
+
+* `upscale.h`: three provider ids appended after `NUE_UPSCALER_DLSS` (existing values unchanged): `NUE_UPSCALER_ARM_ASR` = 13 (Arm Accuracy Super Resolution, temporal), `NUE_UPSCALER_METALFX_SPATIAL` = 14 and `NUE_UPSCALER_METALFX_TEMPORAL` = 15 (Apple MetalFX, Metal renderer only). Names "Arm ASR", "MetalFX Spatial", "MetalFX Temporal"; keys `arm_asr`, `metalfx_spatial`, `metalfx_temporal`. `NUE_UPSCALER_AUTO` order: DLSS, FSR 4, XeSS, MetalFX Temporal, FSR 3, Arm ASR, FSR 2, MetalFX Spatial, FSR 1, NIS, ... (a provider that is not registered or not available is skipped, as before). The core ships no provider for them; they come from the upscale module.
 
 ## 0.1.11 (additive; core, requested by the upscale module)
 

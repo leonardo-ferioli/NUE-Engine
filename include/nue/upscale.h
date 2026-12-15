@@ -42,6 +42,12 @@ typedef enum nue_upscaler {
     NUE_UPSCALER_FSR4,              /* temporal, machine learning (Radeon RDNA4) */
     NUE_UPSCALER_XESS,              /* Intel XeSS 1.x / 2.x, temporal (+ XeSS frame generation) */
     NUE_UPSCALER_DLSS,              /* NVIDIA DLSS super resolution (+ frame generation), RTX GPUs */
+    NUE_UPSCALER_ARM_ASR,           /* (0.1.12) Arm Accuracy Super Resolution: temporal, derived from FSR 2, fp16 path for mobile GPUs */
+    NUE_UPSCALER_METALFX_SPATIAL,   /* (0.1.12) Apple MetalFX MTLFXSpatialScaler (macOS / iOS, Metal renderer only) */
+    NUE_UPSCALER_METALFX_TEMPORAL,  /* (0.1.12) Apple MetalFX MTLFXTemporalScaler (macOS / iOS, Metal renderer only) */
+    NUE_UPSCALER_SGSR1,             /* (0.1.13) Qualcomm Snapdragon Game Super Resolution 1: spatial, one pass */
+    NUE_UPSCALER_SGSR2,             /* (0.1.13) Qualcomm Snapdragon Game Super Resolution 2: temporal */
+    NUE_UPSCALER_ANF,               /* (0.1.13) Qualcomm Adreno Neural Fusion: machine learning super resolution (Android + Adreno only) */
     NUE_UPSCALER_PLUGIN_BASE = 0x1000   /* providers of third parties register ids from here (nue_internal_register_upscaler) */
 } nue_upscaler;
 
