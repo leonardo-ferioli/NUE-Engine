@@ -290,13 +290,16 @@ XeSS (`xess/xess.cpp`):
   resources to the states XeSS requires and back, executes, and copies its RGBA16F output into the caller's target. Exposure / reactive textures and
   output-size motion vectors are not wired (refused). Direct3D 11 (Intel-only DLL) and Vulkan (XeSS needs device features when bgfx creates its device) are
   not wired: the probe says so.
-* **Measured on this machine (AMD Radeon integrated, Direct3D 12)**: XeSS runs, reports no error (logging callback silent), the run is deterministic and the
-  same single- or multi-threaded and with RGBA8 or RGBA16F colour, but its output is corrupted: pixels at (mostly) 0 in a regular pattern, even on a flat
-  grey image, growing with the scale factor and with history (flat grey at 960x540 -> 1920x1080: 1x 0% after 1 frame / 1.9% after 32; 1.3x 4.9% / 13%;
-  1.5x 7.6% / 18%; 2x 20% / 27%), and depending on the jitter sign (2x, first frame: 20% with NUE's sign, 3.8% with the opposite, 21% with no jitter). On
-  the 128x96 -> 256x192 battery: 0.186 after 1 frame and 0.215 after 48 against 0.106 for bilinear. The cause is not isolated (NUE's integration or XeSS's
-  DP4a path on this GPU); Intel's own sample was not run for comparison. **So the probe offers XeSS on Intel GPUs only** (where it has not run); on other
-  GPUs it reports "XeSS gave corrupted output on non-Intel GPUs in NUE's tests", and AUTO never picks it there.
+* **Measured on this machine, and why it is Intel-only for now**: on an AMD Radeon Vega 8 (Ryzen 4000 "Renoir", PCI 1002:1636, GCN, wave64, driver
+  27.20.14078.2007), Direct3D 12, XeSS runs and reports no error but computes wrong pixels: mostly 0, in a regular pattern, even on a flat grey image,
+  growing with the scale factor and with history (flat grey at 960x540 -> 1920x1080: 2x 20% after 1 frame / 27% after 32; 1x 0% / 1.9%), and depending on
+  the jitter sign. **Cause: that GPU / driver, not NUE and not XeSS.** `tools/upscale/xess_d3d12_check.cpp`, a minimal Direct3D 12 program without bgfx or
+  NUE (own device, textures in the states Intel's guide requires, output in the colour's format), gives the same 20% on that GPU, and 0% on WARP
+  (Microsoft's software Direct3D 12 renderer, which does not use the AMD driver), at 2x and 1.5x, with RGBA8 and RGBA16F colour, over 8 frames. The D3D12
+  debug layer could not be used (the Windows "Graphics Tools" feature is not installed). XeSS's guide asks non-Intel GPUs for SM 6.4 with hardware DP4a;
+  this GCN iGPU reports SM 6.5. Other non-Intel GPUs (AMD RDNA, NVIDIA) are untested, so the probe offers XeSS on Intel GPUs only and says why elsewhere
+  ("Intel GPUs only: XeSS computed wrong pixels on the AMD driver tested (Vega)"); AUTO never picks it there. Run the check tool on another GPU before
+  opening it up. NUE's output texture now takes the colour's format, as Intel's guide requires (it made no difference on this GPU).
 
 DLSS (`vendor_runtime.cpp`): still a probe (NVIDIA adapter, Streamline or `nvngx_dlss.dll` next to the executable). The Streamline route is the only one that fits
 this repository; what it needs that NUE does not have yet: `slInit` before the device (possible now: a gfx pre-device hook registered from the registry

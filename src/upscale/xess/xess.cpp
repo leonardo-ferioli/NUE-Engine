@@ -11,8 +11,8 @@
 // flags change; old contexts are destroyed by a later pass four frames after their last use.
 // Not wired: Direct3D 11 (libxess_dx11.dll, Intel GPUs only) and Vulkan (XeSS needs instance / device extensions and device features enabled when bgfx
 // creates its device): the probe says so.
-// Run on 2026-12-15 on an AMD Radeon iGPU (D3D12, libxess.dll from XeSS SDK 3.0.2, now kept in src/upscale/runtimes/xess): it executes without errors but
-// the output is corrupted (see xess_probe), so the probe offers XeSS on Intel GPUs only, where it has not run. Unverified: the jitter sign (NUE's convention
+// Run on 2026-12-15 on an AMD Radeon Vega iGPU (D3D12, libxess.dll from XeSS SDK 3.0.2, kept in src/upscale/runtimes/xess): that GPU / driver computes
+// XeSS wrong, outside NUE too (see xess_probe); XeSS is offered on Intel GPUs only, where it has not run. Unverified: the jitter sign (NUE's convention
 // is passed as is), the motion-vector sign (-1 scale).
 #include "internal/core_internal.h"
 #include "internal/upscale_provider.h"
@@ -253,9 +253,33 @@ struct Gpu {
     bgfx::UniformHandle s_color = BGFX_INVALID_HANDLE, u_params = BGFX_INVALID_HANDLE;
     bgfx::TextureHandle out = BGFX_INVALID_HANDLE;   // output size, RGBA16F, UAV: XeSS writes it
     int32_t ow = 0, oh = 0;
+    bgfx::TextureFormat::Enum out_format = bgfx::TextureFormat::Unknown;
     uint32_t generation = 0;
     bool ready = false;
 };
+
+// XeSS: "The output must be in the same format and color space as the input" (xess_sr_developer_guide, Output). The output texture takes the colour's
+// format when bgfx has it as a UAV format, RGBA16F otherwise.
+bgfx::TextureFormat::Enum output_format_for(nue_gfx gfx, uint32_t color) {
+    nue_gfx_native_texture t;
+    std::memset(&t, 0, sizeof(t));
+    t.struct_size = sizeof(t);
+    if (NUE_SUCCEEDED(nue_gfx_get_native_texture(gfx, color, &t))) {
+        switch (DXGI_FORMAT(t.native_format)) {
+            case DXGI_FORMAT_R8G8B8A8_UNORM:
+            case DXGI_FORMAT_R8G8B8A8_TYPELESS: return bgfx::TextureFormat::RGBA8;
+            case DXGI_FORMAT_B8G8R8A8_UNORM:
+            case DXGI_FORMAT_B8G8R8A8_TYPELESS: return bgfx::TextureFormat::BGRA8;
+            case DXGI_FORMAT_R10G10B10A2_UNORM:
+            case DXGI_FORMAT_R10G10B10A2_TYPELESS: return bgfx::TextureFormat::RGB10A2;
+            case DXGI_FORMAT_R11G11B10_FLOAT: return bgfx::TextureFormat::RG11B10F;
+            case DXGI_FORMAT_R32G32B32A32_FLOAT:
+            case DXGI_FORMAT_R32G32B32A32_TYPELESS: return bgfx::TextureFormat::RGBA32F;
+            default: break;
+        }
+    }
+    return bgfx::TextureFormat::RGBA16F;
+}
 
 struct Vertex {
     float x, y, z, u, v;
@@ -310,11 +334,13 @@ void xess_probe(nue_gfx gfx, nue_upscaler_info* info) {
         std::snprintf(info->reason, sizeof(info->reason), "XeSS on Vulkan is not wired (needs device features before bgfx): use D3D12");
         return;
     }
-    // Measured on 2026-12-15 (AMD Radeon integrated, Direct3D 12, libxess.dll 2.0.2.68 of XeSS SDK 3.0.2): XeSS runs and reports no error, but its output
-    // has wrong (mostly 0) pixels in a regular pattern, growing with the scale and with history, even on a flat grey image (2x: 20% after 1 frame, 27% after
-    // 32). Not isolated (NUE's integration or XeSS's DP4a path on that GPU). Until it is, XeSS is offered on Intel GPUs only, where it is untested here.
+    // Measured on 2026-12-15 with libxess.dll 2.0.2.68 (XeSS SDK 3.0.2): on an AMD Radeon Vega 8 (Ryzen 4000 "Renoir", PCI 1002:1636, GCN wave64, driver
+    // 27.20.14078.2007) XeSS computes wrong pixels (mostly 0, a regular pattern, growing with scale and history; flat grey 2x: 20% after 1 frame) through NUE
+    // AND through a minimal D3D12 program without bgfx or NUE (tools/upscale/xess_d3d12_check.cpp: same 20%), while the same program on WARP (Microsoft's
+    // software D3D12 renderer, no AMD driver) gives 0 wrong pixels. So XeSS and NUE's call are right and that GPU / driver computes XeSS's kernels wrong.
+    // Other non-Intel GPUs are untested: XeSS is offered on Intel GPUs only; tools/upscale/xess_d3d12_check.cpp checks any GPU.
     if (f.vendor != kPciIntel) {
-        std::snprintf(info->reason, sizeof(info->reason), "XeSS gave corrupted output on non-Intel GPUs in NUE's tests: Intel GPUs only for now");
+        std::snprintf(info->reason, sizeof(info->reason), "Intel GPUs only: XeSS computed wrong pixels on the AMD driver tested (Vega)");
         return;
     }
     Runtime& r = rt();
@@ -421,12 +447,14 @@ nue_result xess_dispatch(void* impl, const nue_upscale_inputs* in) {
         g.generation = n.generation;
         g.ready = true;
     }
-    if (g.ow != ow || g.oh != oh) {
+    bgfx::TextureFormat::Enum fmt = output_format_for(im->gfx, in->color);
+    if ((bgfx::getCaps()->formats[fmt] & BGFX_CAPS_FORMAT_TEXTURE_IMAGE_WRITE) == 0) fmt = bgfx::TextureFormat::RGBA16F;
+    if (g.ow != ow || g.oh != oh || g.out_format != fmt) {
         if (bgfx::isValid(g.out)) bgfx::destroy(g.out);
-        g.out = bgfx::createTexture2D(uint16_t(ow), uint16_t(oh), false, 1, bgfx::TextureFormat::RGBA16F,
-                                      BGFX_TEXTURE_COMPUTE_WRITE | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+        g.out = bgfx::createTexture2D(uint16_t(ow), uint16_t(oh), false, 1, fmt, BGFX_TEXTURE_COMPUTE_WRITE | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
         g.ow = ow;
         g.oh = oh;
+        g.out_format = fmt;
         im->reset_next = true;
         if (!bgfx::isValid(g.out)) return nuei::fail(NUE_ERR_OUT_OF_MEMORY, "XeSS: cannot create its %dx%d output", ow, oh);
     }
