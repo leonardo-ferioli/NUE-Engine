@@ -13,6 +13,7 @@ The API, the registry, quality factors, render size, jitter and input validation
 | `anf/anf.cpp`, `anf/public/` | `ANF` (Qualcomm Adreno Neural Fusion, machine-learning super resolution) | Android + Vulkan + Adreno only, Qualcomm's `libanf.so` loaded at run time (not shipped); compiled only by the Android CI, never run (see below); elsewhere registered with its reason |
 | `fsr_temporal.cpp` | `FSR3` | registered, never available yet: the probe reports the renderer in use, and why it cannot run (see below) |
 | `xess/xess.cpp`, `xess/inc/` | `XESS` (Intel XeSS) | Direct3D 12 through the game's `libxess.dll` (loaded at run time, not shipped); never run here (no DLL); D3D11 / Vulkan not wired (see below) |
+| `metalfx/metalfx.mm`, `metalfx/metalfx_other.cpp` | `METALFX_SPATIAL`, `METALFX_TEMPORAL` (Apple MetalFX) | Apple + Metal renderer, macOS 13 / iOS 16, MetalFX.framework weak-linked; never compiled with gfx or run (see below); elsewhere registered with its reason |
 | `vendor_runtime.cpp` | `DLSS` | registered, never available yet: the probe reports the renderer, the GPU vendor and whether the runtime is next to the game (see below) |
 | `probe_util.h` | per-device facts for probes | renderer in use, PCI vendor, compute, "runtime next to the executable" (never loads it) |
 | `reference.h` | CPU reference of the seven spatial filters | the exact math of the shaders; used by `tests/upscale/test_providers.cpp` (CPU) and `tests/upscale/gpu/test_providers.cpp` (GPU vs CPU) |
@@ -129,6 +130,21 @@ Host values follow Qualcomm's Vulkan sample (adreno-gpu-vulkan-code-sample-frame
   SGSR 2 about 1.2-1.4 ms, FSR 2 about 5.1-5.4 ms on Direct3D 12 and Vulkan (one Vulkan run 2.2 / 11.7); not measurable this way on Direct3D 11. So on this
   machine SGSR 2 costs about a quarter of FSR 2 and resolves about half the detail FSR 2 does on a near-Nyquist scene. Not run: Adreno or any mobile GPU,
   Metal, OpenGL / GLES (offscreen needs a window), a real game.
+
+## MetalFX (Apple, never compiled with the graphics module, never run)
+
+MetalFX is Apple's system framework (MTLFXSpatialScaler, MTLFXTemporalScaler; macOS 13 / iOS 16 and later; `supportsDevice:` per GPU): nothing of Apple's is in
+the repository. `metalfx/metalfx.mm` (Objective-C++, ARC) links `MetalFX.framework` weakly, so libnue still loads on older systems and the probe says why.
+* **What it does**: inside a gfx native pass after view 240 it takes the `id<MTLTexture>` of each bgfx texture and bgfx's `id<MTLCommandBuffer>`, creates the
+  scaler with the real pixel formats on first use (again when sizes or formats change), sets the textures and the frame's values and calls
+  `encodeToCommandBuffer:`. The output is this provider's RGBA16F texture (render target + shader write); view 241 copies it into the caller's target.
+  Spatial: colour only, "perceptual" for SDR, "HDR" with `NUE_UPSCALE_HDR`. Temporal: colour, depth, motion (`motionVectorScale` -1 so the vectors point to
+  the previous frame), jitter, `depthReversed` from `NUE_UPSCALE_INVERTED_DEPTH`, auto exposure from `NUE_UPSCALE_AUTO_EXPOSURE`, reset.
+* **Needs**: the Metal side of the gfx native API (texture -> `id<MTLTexture>`, a native pass with bgfx's command buffer after its encoders end): today the
+  bgfx patch has no Metal code (asked of nue-gfx); and a CI build of iOS / macOS WITH the graphics module (today `ios-arm64` builds libnue without it, so
+  only the no-gfx half of `metalfx.mm` is compiled by CI; asked of nue-gfx / nue-core).
+* **Not verified**: compiled nowhere with gfx, run nowhere (no Mac here); the jitter and motion-vector signs; that bgfx's Metal textures carry the usage and
+  storage MetalFX checks. Nothing of MetalFX is tested on real hardware until the user runs it on a Mac or an iPhone.
 
 ## Adreno Neural Fusion (ANF, Android + Adreno, not run anywhere yet)
 

@@ -12,6 +12,16 @@ target_sources(nue_upscale_obj PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/xess/xess.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/vendor_runtime.cpp")
 
+# MetalFX: the Apple implementation (Objective-C++, ARC, MetalFX.framework weak-linked so libnue still loads before macOS 13 / iOS 16); elsewhere the
+# registered stub. OBJCXX is enabled by the root CMakeLists on Apple; source properties are directory scoped and nue_upscale_obj lives in the root directory.
+if(APPLE)
+    target_sources(nue_upscale_obj PRIVATE "${CMAKE_CURRENT_LIST_DIR}/metalfx/metalfx.mm")
+    set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/metalfx/metalfx.mm" TARGET_DIRECTORY nue_upscale_obj APPEND PROPERTY COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(nue_upscale_obj PUBLIC "-framework Foundation" "-framework Metal" "-weak_framework MetalFX")
+else()
+    target_sources(nue_upscale_obj PRIVATE "${CMAKE_CURRENT_LIST_DIR}/metalfx/metalfx_other.cpp")
+endif()
+
 # With the graphics module the spatial providers draw with bgfx: its public headers, not its libraries (those are linked into nue itself, cmake/NueGfx.cmake).
 # The bgfx targets are created later in the root CMakeLists.txt; generator expressions are evaluated at generate time, when they exist.
 if(NUE_WITH_GFX)

@@ -11,12 +11,13 @@ void anf_register_pre_device_hook();                                            
 extern const nue_upscaler_ops kFsr3;                                               // fsr_temporal.cpp
 extern const nue_upscaler_ops kXess;                                               // xess/xess.cpp
 extern const nue_upscaler_ops kDlss;                                               // vendor_runtime.cpp
+extern const nue_upscaler_ops kMetalFxSpatial, kMetalFxTemporal;                   // metalfx/metalfx.mm (Apple), metalfx/metalfx_other.cpp
 }  // namespace nueup
 
 namespace {
 const nue_upscaler_ops* const kBuiltin[] = {
     &nueup::kBilinear, &nueup::kBicubic, &nueup::kLanczos, &nueup::kCas, &nueup::kFsr1, &nueup::kNis, &nueup::kFsr2, &nueup::kFsr3, &nueup::kXess, &nueup::kDlss,
-    &nueup::kSgsr1, &nueup::kSgsr2, &nueup::kAnf,
+    &nueup::kSgsr1, &nueup::kSgsr2, &nueup::kAnf, &nueup::kMetalFxSpatial, &nueup::kMetalFxTemporal,
 };
 }  // namespace
 
