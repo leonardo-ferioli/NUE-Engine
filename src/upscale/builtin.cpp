@@ -3,8 +3,9 @@
 #include "internal/upscale_provider.h"
 
 namespace nueup {
-extern const nue_upscaler_ops kBilinear, kBicubic, kLanczos, kCas, kFsr1, kNis;   // spatial.cpp
+extern const nue_upscaler_ops kBilinear, kBicubic, kLanczos, kCas, kFsr1, kNis, kSgsr1;   // spatial.cpp
 extern const nue_upscaler_ops kFsr2;                                               // fsr2/fsr2.cpp
+extern const nue_upscaler_ops kSgsr2;                                              // sgsr2.cpp
 extern const nue_upscaler_ops kFsr3;                                               // fsr_temporal.cpp
 extern const nue_upscaler_ops kXess, kDlss;                                        // vendor_runtime.cpp
 }  // namespace nueup
@@ -12,6 +13,7 @@ extern const nue_upscaler_ops kXess, kDlss;                                     
 namespace {
 const nue_upscaler_ops* const kBuiltin[] = {
     &nueup::kBilinear, &nueup::kBicubic, &nueup::kLanczos, &nueup::kCas, &nueup::kFsr1, &nueup::kNis, &nueup::kFsr2, &nueup::kFsr3, &nueup::kXess, &nueup::kDlss,
+    &nueup::kSgsr1, &nueup::kSgsr2,
 };
 }  // namespace
 

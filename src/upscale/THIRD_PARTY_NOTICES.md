@@ -1,6 +1,6 @@
 # Third-party notices of src/upscale
 
-The built-in spatial upscalers port published MIT-licensed algorithms. The ported files repeat the notice of their source; this page collects them.
+The built-in upscalers port published MIT- and BSD-3-Clause-licensed code. The ported files repeat the notice of their source; this page collects them.
 No vendor SDK, header or binary of NVIDIA or Intel is part of this directory (AMD's FSR 2 shader headers are, under their MIT licence): the DLSS and XeSS adapters (`vendor_runtime.cpp`) only look for the vendor's runtime on the
 user's machine and do not include or redistribute any of it (see README.md).
 
@@ -88,6 +88,48 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+## Qualcomm Snapdragon Game Super Resolution 1 and 2 (SGSR 1, SGSR 2)
+
+Used by: `shaders/fs_sgsr1.sc`, `reference.h` (`sgsr1*`) from `sgsr/v1/include/glsl/sgsr1_shader_mobile.frag` (Copyright (c) 2025, Qualcomm Innovation
+Center, Inc.); `shaders/fs_sgsr2_convert.sc`, `shaders/fs_sgsr2_upscale.sc` from `sgsr/v2/include/glsl_2_pass_fs/sgsr2_convert.fs` and `sgsr2_upscale.fs`
+(Copyright (c) 2024, Qualcomm Innovation Center, Inc.), and the host values of `sgsr2.cpp` from Qualcomm's sample `samples/sgsr2/code/main/sgsr2_context_frag.cpp`
+of https://github.com/SnapdragonStudios/adreno-gpu-vulkan-code-sample-framework (BSD-3-Clause, the same terms). Source: https://github.com/SnapdragonGameStudios/snapdragon-gsr
+at commit d926f074bcb9d714e179f1ce0fcb9ee2eeb5074e (ported to bgfx shader language and C++; not the original files). The repository's LICENSE:
+
+```
+Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+SPDX-License-Identifier: BSD-3-Clause
+```
+
+Clause 2 applies to binaries: a game or SDK that ships libnue with these providers reproduces this notice in its documentation.
 
 ## NVIDIA Image Scaling SDK v1.0.3 (NIS)
 

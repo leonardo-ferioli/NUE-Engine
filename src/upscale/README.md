@@ -7,15 +7,16 @@ The API, the registry, quality factors, render size, jitter and input validation
 
 | file | providers | status |
 |---|---|---|
-| `spatial.cpp` | `BILINEAR`, `BICUBIC` (Catmull-Rom), `LANCZOS` (a = 3), `CAS` (FidelityFX CAS), `FSR1` (FidelityFX EASU + RCAS), `NIS` (NVIDIA Image Scaling 1.0.3) | real: bgfx views + precompiled shaders; available on any live renderer (D3D11/12, Vulkan, Metal, OpenGL, GLES); not available on NOOP or in a build without `NUE_WITH_GFX` |
+| `spatial.cpp` | `BILINEAR`, `BICUBIC` (Catmull-Rom), `LANCZOS` (a = 3), `CAS` (FidelityFX CAS), `FSR1` (FidelityFX EASU + RCAS), `NIS` (NVIDIA Image Scaling 1.0.3), `SGSR1` (Qualcomm Snapdragon GSR 1) | real: bgfx views + precompiled shaders; available on any live renderer (D3D11/12, Vulkan, Metal, OpenGL, GLES); not available on NOOP or in a build without `NUE_WITH_GFX` |
 | `fsr2/fsr2.cpp`, `fsr2/ffx/`, `fsr2/shaders/` | `FSR2` (AMD FidelityFX FSR 2.2.1) | real: AMD's shaders unchanged on bgfx compute, available on live D3D11/12, Vulkan, Metal renderers with compute; verified offscreen on D3D11/12/Vulkan |
+| `sgsr2.cpp`, `shaders/fs_sgsr2_*.sc` | `SGSR2` (Qualcomm Snapdragon GSR 2, 2-pass fragment variant) | real: two fragment passes + copy, available on every live renderer (D3D11/12, Vulkan, Metal, OpenGL, GLES); verified offscreen on D3D11/12/Vulkan |
 | `fsr_temporal.cpp` | `FSR3` | registered, never available yet: the probe reports the renderer in use, and why it cannot run (see below) |
 | `vendor_runtime.cpp` | `XESS`, `DLSS` | registered, never available yet: the probe reports the renderer, the GPU vendor and whether the vendor runtime is next to the game (see below) |
 | `probe_util.h` | per-device facts for probes | renderer in use, PCI vendor, compute, "runtime next to the executable" (never loads it) |
-| `reference.h` | CPU reference of the six spatial filters | the exact math of the shaders; used by `tests/upscale/test_providers.cpp` (CPU) and `tests/upscale/gpu/test_providers.cpp` (GPU vs CPU) |
+| `reference.h` | CPU reference of the seven spatial filters | the exact math of the shaders; used by `tests/upscale/test_providers.cpp` (CPU) and `tests/upscale/gpu/test_providers.cpp` (GPU vs CPU) |
 | `nis_coefficients.h` | NIS filter tables (`coef_scale`, `coef_usm`) | NVIDIA's data, MIT |
 | `shaders/*.sc`, `shaders/generated/*.bin.h` | the fragment shaders and their compiled form (DXBC, DXIL, SPIR-V, GLSL 330, ESSL 300, Metal) | regenerate with `tools/upscale/compile_shaders.ps1` after editing a `.sc` (instructions inside); the headers are committed, building never needs shaderc |
-| `THIRD_PARTY_NOTICES.md` | AMD (FSR 1, CAS) and NVIDIA (NIS) MIT notices | the ported files repeat their notice |
+| `THIRD_PARTY_NOTICES.md` | AMD (FSR 1, CAS, FSR 2) and NVIDIA (NIS) MIT notices, Qualcomm (SGSR 1, SGSR 2) BSD-3-Clause notice | the ported files repeat their notice |
 
 Provider details:
 
@@ -26,9 +27,10 @@ Provider details:
   size (CAS, which never scales, refuses a colour that is not the output size).
 * **Sampling convention**: output pixel (x, y) reads the source at `(x + 0.5) * src / dst - 0.5`, clamp to edge; row 0 of a render target is row 0 of the output on
   every renderer (the triangle's texture coordinates follow `bgfx::Caps::originBottomLeft`).
-* **HDR** (`NUE_UPSCALE_HDR`): BILINEAR, BICUBIC and LANCZOS (clamped to 65504). CAS, FSR1 and NIS are SDR-only formulas (they clamp to 0..1) and refuse HDR in
+* **HDR** (`NUE_UPSCALE_HDR`): BILINEAR, BICUBIC and LANCZOS (clamped to 65504). CAS, FSR1, NIS and SGSR1 are SDR-only formulas (they clamp to 0..1) and refuse HDR in
   `create`. FSR 1 expects perceptual (gamma-encoded) colour, as AMD documents.
-* **Sharpness** (`nue_upscale_desc.sharpness`, 0..1): CAS (FidelityFX `sharpness`), FSR1 (RCAS: `2 * (1 - sharpness)` stops, 1 = sharpest), NIS (NIS `sharpness`).
+* **Sharpness** (`nue_upscale_desc.sharpness`, 0..1): CAS (FidelityFX `sharpness`), FSR1 (RCAS: `2 * (1 - sharpness)` stops, 1 = sharpest), NIS (NIS `sharpness`),
+  SGSR1 (Qualcomm's `EdgeSharpness` = 1 + sharpness: 1..2, Qualcomm's default 2 is sharpness 1).
 * **Scale**: CAS never scales (render size = output size, the core does that). NIS is defined from 1x to 2x (NVIDIA's limit): its `quality_scale` caps every mode at
   2.0x, so ULTRA_PERFORMANCE renders at half size instead of a third.
 * **Ports**: CAS/EASU/RCAS follow `ffx_cas.h` / `ffx_fsr1.h` in full precision (exact reciprocals and square roots instead of the FidelityFX approximations), so they
@@ -45,7 +47,9 @@ Provider details:
 `tests/upscale/gpu/test_providers.cpp` (ctest `nue_upscale_gpu_providers`, needs `NUE_WITH_GFX=ON`; the tests of `tests/upscale` are added by this module's CMakeLists.txt) runs every spatial provider on a real renderer WITHOUT a
 window (`NUE_GFX_OFFSCREEN`), reads the result back and compares it with `reference.h`, plus the destination rectangle. Run on 2026-12-13, Windows x64, AMD Radeon
 (integrated): Direct3D 11, Direct3D 12 and Vulkan, worst error 0.76/255 (FSR 1), every pixel within 2/255, bars untouched. Not run: OpenGL (offscreen needs a window),
-Metal, GLES, other GPU vendors, 32-bit.
+Metal, GLES, other GPU vendors, 32-bit. SGSR 1 (2026-12-15): worst error 0.67/255 against `reference.h` on the three APIs.
+
+`tests/upscale/gpu/test_temporal.cpp` (ctest `nue_upscale_gpu_temporal`) runs the same battery on every temporal provider: see the FSR 2 and SGSR 2 sections.
 
 ## Example: the legacy D3D9 game (code of the port, not of NUE)
 
@@ -99,6 +103,31 @@ the temporal ones need depth, motion vectors and jitter that this hook does not 
 (at most 95 characters, never cut; the tests check it), `caps`, `max_framegen` and `version`. A menu shows the available ones as choices and the others greyed
 with their reason, plus the quality modes and, when `max_framegen` allows it, frame generation. Nothing in the game hard-codes the list.
 
+## SGSR 1 and SGSR 2 (Qualcomm Snapdragon Game Super Resolution, real)
+
+Source: https://github.com/SnapdragonGameStudios/snapdragon-gsr at commit d926f074bcb9d714e179f1ce0fcb9ee2eeb5074e, BSD-3-Clause (THIRD_PARTY_NOTICES.md).
+Host values follow Qualcomm's Vulkan sample (adreno-gpu-vulkan-code-sample-framework, `samples/sgsr`, `samples/sgsr2`, BSD-3-Clause).
+
+* **SGSR 1** (`shaders/fs_sgsr1.sc`, spatial, one pass): Qualcomm's original `sgsr1_shader_mobile.frag`, operation mode RGBA, edge threshold 8/255, the
+  correction limited to 23/255 as in Qualcomm's file. The HLSL header `sgsr1_mobile.h` of the same repository carries a different (edge-direction era)
+  formula; ported first, it was worse than bilinear on a smooth scene, the GLSL original is better than bilinear (CPU reference, 64x48 -> 128x96, sine
+  periods 5 and 9 output pixels: 0.074 vs 0.106 and 0.040 vs 0.047). Qualcomm's `textureGather` becomes four texel reads with the same footprint.
+* **SGSR 2** (`sgsr2.cpp`, `shaders/fs_sgsr2_convert.sc`, `shaders/fs_sgsr2_upscale.sc`): the 2-pass fragment variant (Qualcomm recommends it for mobile;
+  the compute variants are not ported). Fragment shaders only, so it runs on every bgfx renderer including OpenGL / GLES. Inputs: colour (LDR; HDR is
+  refused), depth (0 = near, or 1 = near with `NUE_UPSCALE_INVERTED_DEPTH`, read as 1 - d), motion vectors in render pixels (required; Qualcomm's fallback
+  that reprojects depth with camera matrices is not used, NUE has none), the jitter of `nue_upscale_get_jitter` (Qualcomm's sample uses the same Halton
+  2,3 - 0.5 sequence and the same sign), fov. No exposure, reactive mask or sharpening. Changes to Qualcomm's code: the history is ignored on a reset (it
+  starts uninitialised on Vulkan, and a NaN there survived Qualcomm's blend: Vulkan runs differed until this), clamped texel reads, Qualcomm's
+  `minLerpContribution` is 0.3 from the 6th frame after a reset (the sample uses "camera still for more than 5 frames"; the shader already drops it where a
+  pixel moves).
+* Verified (`tests/upscale/gpu/test_temporal.cpp`, offscreen, AMD Radeon integrated, Direct3D 11 / 12 / Vulkan identical, same scene as FSR 2, 128x96 ->
+  256x192): bilinear of one frame 0.106; SGSR 2 after 1 frame 0.221 (its single-frame kernel is narrow), after 48 frames 0.082, panning 0.5 px/frame 0.120,
+  jitter of the wrong sign 0.18; moving box 0.073 after 48 frames (0.144 after 1), inverted depth identical, contradicting depth different. FSR 2 on the
+  same battery: 0.043 still, 0.064 pan, 0.036 box. GPU time per frame at 960x540 -> 1920x1080 (frame with minus without, median of 32; one run, varies):
+  SGSR 2 about 1.2-1.4 ms, FSR 2 about 5.1-5.4 ms on Direct3D 12 and Vulkan (one Vulkan run 2.2 / 11.7); not measurable this way on Direct3D 11. So on this
+  machine SGSR 2 costs about a quarter of FSR 2 and resolves about half the detail FSR 2 does on a near-Nyquist scene. Not run: Adreno or any mobile GPU,
+  Metal, OpenGL / GLES (offscreen needs a window), a real game.
+
 ## FSR 2 (real) and FSR 3 (blocked)
 
 * **FSR 2** (2.2.1, AMD, MIT-form licence, `fsr2/ffx/LICENSE.txt`). AMD's shader headers are copied unchanged into `fsr2/ffx/`; `fsr2/ffx_fsr2_callbacks_bgfx.h`
@@ -114,7 +143,7 @@ with their reason, plus the quality modes and, when `max_framegen` allows it, fr
   * Permutations: AMD's `FFX_FSR2_OPTION_HDR_COLOR_INPUT` and `FFX_FSR2_OPTION_INVERTED_DEPTH`, compiled only for the passes whose code reads them
     (`fsr2/shaders/*_hdr.sc`, `*_inv.sc`, `*_hdr_inv.sc`: reconstruct, depth clip, lock, accumulate); `fsr2.cpp` picks them from the desc flags and rebuilds
     its programs when `nue_upscale_configure` changes them. For HDR output, give an RGBA16F (or other float) target: an 8-bit target clamps to 0..1.
-  * Verified (`tests/upscale/gpu/test_fsr2.cpp`, offscreen, AMD Radeon, Direct3D 11 / 12 / Vulkan identical): a scene with detail finer than the render
+  * Verified (`tests/upscale/gpu/test_temporal.cpp`, offscreen, AMD Radeon, Direct3D 11 / 12 / Vulkan identical): a scene with detail finer than the render
     resolution, 128x96 -> 256x192, mean error against the scene at output resolution: bilinear of one frame 0.106, FSR 2 after 1 frame 0.049, after 48 frames
     0.043 (0.030 with RCAS), panning 0.5 px/frame with exact motion vectors 0.064; the same run with the jitter's sign flipped gives 0.17 (the convention is the
     right one). A near box moving 1.5 px/frame over a far static background (disocclusion): 0.047 after 1 frame, 0.036 after 48; with inverted depth the

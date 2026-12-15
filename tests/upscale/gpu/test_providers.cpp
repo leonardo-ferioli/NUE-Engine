@@ -133,14 +133,14 @@ void run_on(nue_renderer rend) {
     std::printf("  %s offscreen\n", nue_renderer_name(rend));
 
     // every spatial provider is available on a live renderer
-    nue_upscaler_info infos[16];
+    nue_upscaler_info infos[32];
     for (auto& i : infos) NUE_STRUCT_INIT(&i);
     uint32_t n = 0;
-    CHECK_EQ(nue_upscale_list(g, infos, 16, &n), NUE_OK);
+    CHECK_EQ(nue_upscale_list(g, infos, 32, &n), NUE_OK);
     int spatial_available = 0;
-    for (uint32_t i = 0; i < n && i < 16; ++i)
+    for (uint32_t i = 0; i < n && i < 32; ++i)
         if ((infos[i].caps & NUE_UPSCALE_CAP_SPATIAL) && infos[i].available) ++spatial_available;
-    CHECK_EQ(spatial_available, 6);
+    CHECK_EQ(spatial_available, 7);
 
     const std::vector<uint8_t> src_px = make_source();
     const Image src_img = to_image(src_px, kSrcW, kSrcH);
@@ -165,7 +165,8 @@ void run_on(nue_renderer rend) {
     const Case cases[] = {
         {NUE_UPSCALER_BILINEAR, 32, 24, 2.0f / 255.0f}, {NUE_UPSCALER_BICUBIC, 32, 24, 2.0f / 255.0f}, {NUE_UPSCALER_LANCZOS, 32, 24, 2.0f / 255.0f},
         {NUE_UPSCALER_CAS, 32, 24, 2.0f / 255.0f},      {NUE_UPSCALER_FSR1, 32, 24, 2.0f / 255.0f},    {NUE_UPSCALER_NIS, 32, 24, 2.0f / 255.0f},
-        {NUE_UPSCALER_FSR1, 24, 18, 2.0f / 255.0f},     {NUE_UPSCALER_NIS, 24, 18, 2.0f / 255.0f},
+        {NUE_UPSCALER_FSR1, 24, 18, 2.0f / 255.0f},     {NUE_UPSCALER_NIS, 24, 18, 2.0f / 255.0f},     {NUE_UPSCALER_SGSR1, 32, 24, 2.0f / 255.0f},
+        {NUE_UPSCALER_SGSR1, 24, 18, 2.0f / 255.0f},
     };
     for (const Case& c : cases) {
         Image want;
@@ -176,6 +177,7 @@ void run_on(nue_renderer rend) {
             case NUE_UPSCALER_CAS: want = cas(cas_in, 0.8f); break;
             case NUE_UPSCALER_FSR1: want = fsr1(src_img, c.dst_w, c.dst_h, 0.8f); break;
             case NUE_UPSCALER_NIS: want = nis(src_img, c.dst_w, c.dst_h, 0.8f); break;
+            case NUE_UPSCALER_SGSR1: want = sgsr1(src_img, c.dst_w, c.dst_h, 0.8f); break;
             default: break;
         }
         std::vector<uint8_t> out;

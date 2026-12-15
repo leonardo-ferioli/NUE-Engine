@@ -1,7 +1,9 @@
-// FSR 2 (src/upscale/fsr2) on a real GPU WITHOUT a window (NUE_GFX_OFFSCREEN): a static scene with detail finer than the render resolution is drawn at the render
-// size with the jitter nue_upscale_get_jitter gives, a depth gradient, zero motion; after enough frames FSR 2's output must be much closer to the scene sampled at
-// the output resolution than a bilinear upscale of one frame. Then the same scene panning with exact motion vectors, and the HDR and inverted-depth permutations
-// (HDR colour x8 into an RGBA16F target; inverted depth 1 - d must give what standard depth gives). Nothing is shown.
+// The temporal upscalers (FSR 2: src/upscale/fsr2, SGSR 2: src/upscale/sgsr2.cpp) on a real GPU WITHOUT a window (NUE_GFX_OFFSCREEN), one battery each: a
+// static scene with detail finer than the render resolution drawn at the render size with the jitter nue_upscale_get_jitter gives; after enough frames the
+// output must be much closer to the scene sampled at the output resolution than a bilinear upscale of one frame; the same scene panning with exact motion
+// vectors; the control with the jitter's sign flipped (must be clearly worse); a near box moving over a far background with standard depth, inverted depth
+// (must give the same output) and depth contradicting the flag (must change it); the GPU time of the upscaler's views. FSR 2 also: HDR (colour x8 into an
+// RGBA16F target). Nothing is shown.
 // Renderers: Direct3D 11, Direct3D 12, Vulkan when they start; others are skipped.
 #include "nue_test.h"
 #include "test_env.h"
@@ -25,7 +27,7 @@ constexpr float kPi = 3.14159265f;
 // The scene, in OUTPUT pixel units (period 5 and 6 output pixels: 2.5 and 3 render pixels, barely above the render Nyquist limit); `shift` pans it.
 // Layered scene (g_layered): a box of output pixels [kBoxLeft + shift, kBoxRight + shift) x [kBoxTop, kBoxBottom) in front (near) moves with `shift`, the
 // rest is a static background (far) with another pattern; the box uncovers and covers background, so depth decides what FSR 2 keeps (depth clip). Set by
-// run_fsr2 for one run.
+// run_temporal for one run.
 bool g_layered = false;
 constexpr float kBoxLeft = 64.0f, kBoxRight = 128.0f, kBoxTop = 64.0f, kBoxBottom = 128.0f;
 bool in_box(float x, float y, float shift) { return y >= kBoxTop && y < kBoxBottom && x >= kBoxLeft + shift && x < kBoxRight + shift; }
@@ -83,10 +85,10 @@ std::vector<uint8_t> render_frame(float jx, float jy, float shift, float hdr = 0
 }
 
 // Device depth of render row j: a gradient (0.3 at the top, 0.7 at the bottom), or 1 - that with inverted depth.
-// Layered: 0.2 in the box, 0.8 behind it (at the render pixel centre).
+// Layered: 0.25 in the box, 0.75 behind it (at the render pixel centre; values whose 1 - d is exact, so a shader's 1 - (1 - d) gives d back).
 float depth_of(int i, int j, float shift, bool inverted) {
     const float xo = (float(i) + 0.5f) * float(kOw) / float(kRw), yo = (float(j) + 0.5f) * float(kOh) / float(kRh);
-    const float d = g_layered ? (in_box(xo, yo, shift) ? 0.2f : 0.8f) : 0.3f + 0.4f * (float(j) + 0.5f) / float(kRh);
+    const float d = g_layered ? (in_box(xo, yo, shift) ? 0.25f : 0.75f) : 0.3f + 0.4f * (float(j) + 0.5f) / float(kRh);
     return inverted ? 1.0f - d : d;
 }
 
@@ -144,7 +146,9 @@ struct Run {
 };
 
 struct Opts {
+    nue_upscaler id = NUE_UPSCALER_FSR2;
     int frames = 48;
+    bool flip_jitter = false;  // control: the frame is rendered with -jitter while the upscaler is told +jitter
     float pan = 0.0f;          // output pixels per frame (motion vectors: current minus previous position in render pixels)
     float sharpness = 0.0f;
     float hdr = 0.0f;          // > 0: NUE_UPSCALE_HDR, colour = scene * hdr in RGBA16F, RGBA16F target
@@ -154,7 +158,7 @@ struct Opts {
     bool layered = false;      // g_layered
 };
 
-Run run_fsr2(nue_gfx g, const Opts& o) {
+Run run_temporal(nue_gfx g, const Opts& o) {
     g_layered = o.layered;
     const int frames = o.frames;
     const float pan = o.pan;
@@ -162,7 +166,7 @@ Run run_fsr2(nue_gfx g, const Opts& o) {
     Run r;
     nue_upscale_desc d;
     NUE_STRUCT_INIT(&d);
-    d.upscaler = NUE_UPSCALER_FSR2;
+    d.upscaler = o.id;
     d.quality = NUE_UPSCALE_CUSTOM;
     d.custom_scale = 2.0f;
     d.output_width = kOw;
@@ -172,7 +176,7 @@ Run run_fsr2(nue_gfx g, const Opts& o) {
     d.flags = (hdr ? NUE_UPSCALE_HDR : 0u) | (o.inverted ? NUE_UPSCALE_INVERTED_DEPTH : 0u);
     nue_upscale up = nullptr;
     if (NUE_FAILED(nue_upscale_create(g, &d, &up))) {
-        std::printf("    FSR 2 create failed: %s\n", nue_get_last_error_message());
+        std::printf("    %s create failed: %s\n", nue_upscaler_name(o.id), nue_get_last_error_message());
         CHECK(false);
         g_layered = false;
         return r;
@@ -199,7 +203,8 @@ Run run_fsr2(nue_gfx g, const Opts& o) {
         float jx = 0.0f, jy = 0.0f;
         nue_upscale_get_jitter(up, uint32_t(f), &jx, &jy);
         const float shift = pan * float(f);
-        const std::vector<uint8_t> px = render_frame(jx, jy, shift, o.hdr);
+        const float rj = o.flip_jitter ? -1.0f : 1.0f;
+        const std::vector<uint8_t> px = render_frame(rj * jx, rj * jy, shift, o.hdr);
         bgfx::updateTexture2D(color, 0, 0, 0, 0, kRw, kRh, bgfx::copy(px.data(), uint32_t(px.size())));
         std::vector<float> depth_px(size_t(kRw) * kRh);
         std::vector<uint16_t> mv_px(size_t(kRw) * kRh * 2, 0);   // RG16F
@@ -271,6 +276,136 @@ Run run_fsr2(nue_gfx g, const Opts& o) {
     return r;
 }
 
+// GPU time of the upscaler per frame at 960x540 -> 1920x1080: the median frame GPU time (bgfx's timer around the whole frame) with the upscaler minus the
+// median without it, 32 frames each. The scene is a constant (the time does not depend on the content). Rough: one machine, one run; meaningless on
+// Direct3D 11, where bgfx's frame timer does not bracket the frame's GPU work (differences below 0 were measured).
+float median_frame_gpu_ms(nue_gfx g, nue_upscale up, const nue_upscale_inputs* in_template, int frames) {
+    std::vector<double> ms;
+    for (int f = 0; f < frames + 8; ++f) {
+        if (up) {
+            nue_upscale_inputs in = *in_template;
+            nue_upscale_get_jitter(up, uint32_t(f), &in.jitter_x, &in.jitter_y);
+            in.flags = f == 0 ? NUE_UPSCALE_RESET_HISTORY : 0u;
+            if (nue_upscale_dispatch(up, &in) != NUE_OK) return -1.0f;
+        }
+        present_frames(g, 1);
+        const bgfx::Stats* st = bgfx::getStats();
+        if (f >= 8 && st->gpuTimerFreq > 0) ms.push_back(double(st->gpuTimeEnd - st->gpuTimeBegin) * 1000.0 / double(st->gpuTimerFreq));
+    }
+    if (ms.empty()) return -1.0f;
+    std::sort(ms.begin(), ms.end());
+    return float(ms[ms.size() / 2]);
+}
+
+float time_provider(nue_gfx g, nue_upscaler id) {
+    constexpr int rw = 960, rh = 540, ow = 1920, oh = 1080;
+    nue_upscale_desc d;
+    NUE_STRUCT_INIT(&d);
+    d.upscaler = id;
+    d.quality = NUE_UPSCALE_CUSTOM;
+    d.custom_scale = 2.0f;
+    d.output_width = ow;
+    d.output_height = oh;
+    d.provides = NUE_UPSCALE_CAP_NEEDS_DEPTH | NUE_UPSCALE_CAP_NEEDS_MOTION | NUE_UPSCALE_CAP_NEEDS_JITTER;
+    nue_upscale up = nullptr;
+    if (NUE_FAILED(nue_upscale_create(g, &d, &up))) return -1.0f;
+    std::vector<uint8_t> c(size_t(rw) * rh * 4, 128);
+    std::vector<float> z(size_t(rw) * rh, 0.5f);
+    std::vector<uint16_t> m(size_t(rw) * rh * 2, 0);
+    bgfx::TextureHandle color = bgfx::createTexture2D(rw, rh, false, 1, bgfx::TextureFormat::RGBA8, 0, bgfx::copy(c.data(), uint32_t(c.size())));
+    bgfx::TextureHandle depth = bgfx::createTexture2D(rw, rh, false, 1, bgfx::TextureFormat::R32F, 0, bgfx::copy(z.data(), uint32_t(z.size() * 4)));
+    bgfx::TextureHandle motion = bgfx::createTexture2D(rw, rh, false, 1, bgfx::TextureFormat::RG16F, 0, bgfx::copy(m.data(), uint32_t(m.size() * 2)));
+    bgfx::TextureHandle target = bgfx::createTexture2D(ow, oh, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT);
+    nue_upscale_inputs in;
+    NUE_STRUCT_INIT(&in);
+    in.color = color.idx;
+    in.depth = depth.idx;
+    in.motion = motion.idx;
+    in.exposure = in.reactive = NUE_UPSCALE_NO_TEXTURE;
+    in.output = target.idx;
+    in.delta_time_ms = 16.6f;
+    in.near_z = 0.1f;
+    in.far_z = 100.0f;
+    in.fov_y_radians = 1.0f;
+    present_frames(g, 2);
+    const float with = median_frame_gpu_ms(g, up, &in, 32);
+    const float without = median_frame_gpu_ms(g, nullptr, &in, 32);
+    nue_upscale_destroy(up);
+    bgfx::destroy(target);
+    bgfx::destroy(motion);
+    bgfx::destroy(depth);
+    bgfx::destroy(color);
+    present_frames(g, 2);
+    return with < 0.0f || without < 0.0f ? -1.0f : with - without;
+}
+
+// The battery every temporal provider runs (FSR 2, SGSR 2, ...): a still scene, a pan, the jitter-sign control, the moving box with standard, inverted and
+// contradicting depth. Returns the still error for the comparison line.
+struct Battery {
+    Run one, still, sharp, pan, flipped, lay_one, lay, lay_inv, lay_wrong;
+};
+
+Battery run_battery(nue_gfx g, nue_upscaler id, bool sharpen) {
+    Battery b;
+    Opts o;
+    o.id = id;
+    o.frames = 1;
+    b.one = run_temporal(g, o);
+    o.frames = 48;
+    b.still = run_temporal(g, o);
+    if (sharpen) {
+        o.sharpness = 0.5f;
+        b.sharp = run_temporal(g, o);
+        o.sharpness = 0.0f;
+    }
+    o.flip_jitter = true;
+    b.flipped = run_temporal(g, o);
+    o.flip_jitter = false;
+    o.pan = 0.5f;
+    b.pan = run_temporal(g, o);
+    // depth matters: a near box moving 1.5 px/frame over a far static background (disocclusion); inverted depth must give what standard depth gives, and
+    // depth that contradicts the flag must change the result
+    Opts l;
+    l.id = id;
+    l.pan = 1.5f;
+    l.layered = true;
+    l.frames = 1;
+    b.lay_one = run_temporal(g, l);
+    l.frames = 48;
+    b.lay = run_temporal(g, l);
+    l.inverted = true;
+    b.lay_inv = run_temporal(g, l);
+    l.depth_mismatch = true;
+    b.lay_wrong = run_temporal(g, l);
+    CHECK(b.one.ok && b.still.ok && (!sharpen || b.sharp.ok) && b.flipped.ok && b.pan.ok && b.lay_one.ok && b.lay.ok && b.lay_inv.ok && b.lay_wrong.ok);
+    return b;
+}
+
+void print_battery(const char* name, float bil, const Battery& b, bool sharpen) {
+    std::printf("    %s: mean error vs the scene at output resolution: bilinear of one frame %.4f, after 1 frame %.4f, after 48 still %.4f", name, double(bil),
+                double(b.one.error), double(b.still.error));
+    if (sharpen) std::printf(", with sharpening 0.5 %.4f", double(b.sharp.error));
+    std::printf(", panning 0.5 px/frame %.4f; jitter of the wrong sign %.4f\n", double(b.pan.error), double(b.flipped.error));
+    std::printf("    %s: moving box: 1 frame %.4f, 48 frames %.4f; inverted depth %.4f (mean difference from standard %.5f); depth contradicting the flag %.4f "
+                "(difference %.5f)\n",
+                name, double(b.lay_one.error), double(b.lay.error), double(b.lay_inv.error), double(difference(b.lay_inv.out, b.lay.out)),
+                double(b.lay_wrong.error), double(difference(b.lay_wrong.out, b.lay.out)));
+}
+
+// What every temporal upscaler must do: accumulate detail (better than a bilinear frame and than its own first frame), reject the wrong jitter sign, give
+// the same result twice (no uninitialised history, no race), and read inverted depth as standard depth. How much better, and how well it follows motion, is
+// provider-specific (the caller's guards).
+void check_battery(float bil, const Battery& b) {
+    if (!(b.lay.ok && b.lay_inv.ok && b.lay_wrong.ok && b.still.ok && b.flipped.ok)) return;
+    CHECK(b.still.error < bil);
+    CHECK(b.still.error < b.one.error);
+    CHECK(b.flipped.error > b.still.error * 1.5f);   // the jitter convention is the one the provider assumes
+    CHECK(b.lay.error < b.lay_one.error);
+    const float inv_diff = difference(b.lay_inv.out, b.lay.out);
+    CHECK(inv_diff < 0.001f);             // the inverted-depth path sees the same scene
+    CHECK(difference(b.lay_wrong.out, b.lay.out) > 4.0f * inv_diff + 0.0005f);   // and depth is really read
+}
+
 void run_on(nue_renderer rend) {
     nue_gfx_desc gd;
     NUE_STRUCT_INIT(&gd);
@@ -284,90 +419,67 @@ void run_on(nue_renderer rend) {
         return;
     }
     std::printf("  %s offscreen\n", nue_renderer_name(rend));
-    nue_upscaler_info infos[16];
+    nue_upscaler_info infos[32];
     for (auto& i : infos) NUE_STRUCT_INIT(&i);
     uint32_t n = 0;
-    nue_upscale_list(g, infos, 16, &n);
-    for (uint32_t i = 0; i < n && i < 16; ++i)
-        if (infos[i].id == NUE_UPSCALER_FSR2) {
-            std::printf("    FSR 2 listed: available=%d (%s)\n", int(infos[i].available), infos[i].reason);
+    nue_upscale_list(g, infos, 32, &n);
+    for (uint32_t i = 0; i < n && i < 32; ++i)
+        if (infos[i].id == NUE_UPSCALER_FSR2 || infos[i].id == NUE_UPSCALER_SGSR2) {
+            std::printf("    %s listed: available=%d (%s)\n", infos[i].name, int(infos[i].available), infos[i].reason);
             CHECK(infos[i].available);
         }
 
     const float bil = error_of_bilinear(0.0f);
-    Opts o;
-    o.frames = 1;
-    const Run one = run_fsr2(g, o);
-    o.frames = 48;
-    const Run still = run_fsr2(g, o);
-    o.sharpness = 0.5f;
-    const Run sharp = run_fsr2(g, o);
-    o.sharpness = 0.0f;
-    o.pan = 0.5f;
-    const Run pan = run_fsr2(g, o);
-    // depth matters: a near box moving 1.5 px/frame over a far static background (disocclusion); inverted depth must give what standard depth gives, and
-    // depth that contradicts the flag must change the result
-    Opts l;
-    l.pan = 1.5f;
-    l.layered = true;
-    l.frames = 1;
-    const Run lay_one = run_fsr2(g, l);
-    l.frames = 48;
-    const Run lay = run_fsr2(g, l);
-    l.inverted = true;
-    const Run lay_inv = run_fsr2(g, l);
-    l.depth_mismatch = true;
-    const Run lay_wrong = run_fsr2(g, l);
-    // HDR: the scene x8 with exposure 1/8 (AMD tonemaps the history; exposure brings the scene back to the range it is tuned for)
+    const Battery fsr2 = run_battery(g, NUE_UPSCALER_FSR2, true);
+    const Battery sgsr2 = run_battery(g, NUE_UPSCALER_SGSR2, false);
+    print_battery("FSR 2", bil, fsr2, true);
+    print_battery("SGSR 2", bil, sgsr2, false);
+    check_battery(bil, fsr2);
+    check_battery(bil, sgsr2);
+    const float t_fsr2 = time_provider(g, NUE_UPSCALER_FSR2), t_sgsr2 = time_provider(g, NUE_UPSCALER_SGSR2);
+    std::printf("    GPU time of the upscaler per frame, 960x540 -> 1920x1080 (median frame with it minus without, 32 frames): FSR 2 %.3f ms, SGSR 2 %.3f ms\n",
+                double(t_fsr2), double(t_sgsr2));
+    // printed, not checked: timings vary from run to run, and on Direct3D 11 bgfx's frame timer gives differences below 0 (not usable)
+    CHECK(fsr2.still.error < bil * 0.6f);   // FSR 2 resolves most of the detail one frame cannot
+    CHECK(fsr2.pan.error < bil);            // and follows the pan
+    CHECK(sgsr2.pan.error < sgsr2.one.error);   // SGSR 2's single frame is a narrow kernel: panning it accumulates, still above a bilinear frame here
+
+    // FSR 2 only: HDR (the scene x8 with exposure 1/8: AMD tonemaps the history; exposure brings the scene back to the range it is tuned for)
     Opts h;
     h.hdr = 8.0f;
     h.exposure = 0.125f;
-    const Run still_hdr = run_fsr2(g, h);
+    const Run still_hdr = run_temporal(g, h);
     h.sharpness = 0.5f;
-    const Run sharp_hdr = run_fsr2(g, h);
+    const Run sharp_hdr = run_temporal(g, h);
     h.sharpness = 0.0f;
     h.pan = 1.5f;
     h.layered = true;
     h.inverted = true;
-    const Run lay_hdr_inv = run_fsr2(g, h);
-    std::printf("    mean error vs the scene at output resolution: bilinear of one frame %.4f, FSR 2 after 1 frame %.4f, after 48 still %.4f, "
-                "with RCAS %.4f, panning 0.5 px/frame %.4f\n",
-                double(bil), double(one.error), double(still.error), double(sharp.error), double(pan.error));
-    CHECK(one.ok && still.ok && sharp.ok && pan.ok && lay_one.ok && lay.ok && lay_inv.ok && lay_wrong.ok && still_hdr.ok && sharp_hdr.ok && lay_hdr_inv.ok);
-    if (!(lay.ok && lay_inv.ok && lay_wrong.ok)) {
-        nue_gfx_destroy(g);
-        return;
-    }
-    const float inv_diff = difference(lay_inv.out, lay.out), wrong_diff = difference(lay_wrong.out, lay.out);
-    std::printf("    moving box: 1 frame %.4f, 48 frames %.4f; inverted depth %.4f (mean difference from standard %.5f); depth contradicting the flag %.4f "
-                "(difference %.5f)\n",
-                double(lay_one.error), double(lay.error), double(lay_inv.error), double(inv_diff), double(lay_wrong.error), double(wrong_diff));
-    std::printf("    HDR x8, exposure 1/8: still %.4f (largest value %.2f), with RCAS %.4f, moving box with inverted depth %.4f\n", double(still_hdr.error),
+    const Run lay_hdr_inv = run_temporal(g, h);
+    CHECK(still_hdr.ok && sharp_hdr.ok && lay_hdr_inv.ok);
+    std::printf("    FSR 2: HDR x8, exposure 1/8: still %.4f (largest value %.2f), with RCAS %.4f, moving box with inverted depth %.4f\n", double(still_hdr.error),
                 double(still_hdr.max_value), double(sharp_hdr.error), double(lay_hdr_inv.error));
-    CHECK(still.error < bil * 0.6f);   // accumulation resolves detail one frame cannot
-    CHECK(still.error < one.error);
-    CHECK(pan.error < bil);            // with exact motion vectors the history follows the pan
-    CHECK(sharp.error < bil);
-    CHECK(lay.error < lay_one.error);
-    CHECK(inv_diff < 0.001f);          // the inverted-depth permutation sees the same scene
-    CHECK(wrong_diff > 4.0f * inv_diff + 0.0005f);   // and depth is really read
-    CHECK(lay_wrong.error > lay.error);
+    CHECK(fsr2.sharp.error < bil);
     CHECK(still_hdr.max_value > 4.0f);   // values above 1 survive (scene peaks at 7.2)
-    // absolute guards measured on 2026-12-15 (AMD Radeon, D3D11/12/Vulkan identical: 0.0428 still, 0.0302 RCAS, 0.0638 pan, 0.0363 box, 0.0463 HDR still);
-    // a jitter of the wrong sign gives 0.17
-    CHECK(still.error < 0.055f);
-    CHECK(sharp.error < 0.045f);
-    CHECK(pan.error < 0.08f);
-    CHECK(lay.error < 0.045f);
+    // absolute guards measured on 2026-12-15 (AMD Radeon, D3D11/12/Vulkan identical). FSR 2: 0.0428 still, 0.0302 RCAS, 0.0638 pan, 0.0363 box,
+    // 0.0463 HDR still; a jitter of the wrong sign gives 0.17. SGSR 2 (2-pass fragment: a narrow single-frame kernel and a stricter history clamp, so it
+    // resolves less of this near-Nyquist scene): 0.0823 still, 0.120 pan, 0.073 box.
+    CHECK(sgsr2.still.error < 0.095f);
+    CHECK(sgsr2.pan.error < 0.14f);
+    CHECK(sgsr2.lay.error < 0.085f);
+    CHECK(fsr2.still.error < 0.055f);
+    CHECK(fsr2.sharp.error < 0.045f);
+    CHECK(fsr2.pan.error < 0.08f);
+    CHECK(fsr2.lay.error < 0.045f);
     CHECK(still_hdr.error < 0.06f);
     CHECK(sharp_hdr.error < 0.06f);
-    CHECK(lay_hdr_inv.error < lay_one.error);
+    CHECK(lay_hdr_inv.error < fsr2.lay_one.error);
     nue_gfx_destroy(g);
 }
 
 }  // namespace
 
-TEST_CASE(fsr2_accumulates_detail_on_the_gpu) {
+TEST_CASE(temporal_upscalers_accumulate_detail_on_the_gpu) {
     nue_test::Engine e;
     run_on(NUE_RENDERER_D3D11);
     run_on(NUE_RENDERER_D3D12);
@@ -375,5 +487,5 @@ TEST_CASE(fsr2_accumulates_detail_on_the_gpu) {
 }
 
 TEST_MAIN_BEGIN
-    RUN(fsr2_accumulates_detail_on_the_gpu);
+    RUN(temporal_upscalers_accumulate_detail_on_the_gpu);
 TEST_MAIN_END

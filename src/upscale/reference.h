@@ -301,6 +301,81 @@ inline Image rcas(const Image& s, float strength) {
 
 inline Image fsr1(const Image& s, int dw, int dh, float sharpness) { return rcas(easu(s, dw, dh), rcas_strength_from_sharpness(sharpness)); }
 
+// ---- SGSR 1 (Qualcomm Snapdragon Game Super Resolution 1, the original sgsr1_shader_mobile.frag, mode 1 RGBA; BSD-3-Clause, src/upscale/THIRD_PARTY_NOTICES.md).
+// edge_sharpness = 1 + sharpness (1..2). Mirrors shaders/fs_sgsr1.sc.
+constexpr float kSgsrEdgeThreshold = 8.0f / 255.0f;
+inline float sgsr_fast_lanczos2(float x) {
+    float wA = x - 4.0f;
+    const float wB = x * wA - wA;
+    wA *= wA;
+    return wB * wA;
+}
+inline Rgb sgsr1_pixel(const Image& s, float sx, float sy, float edge_sharpness) {
+    Rgb pix = bilinear_at(s, sx, sy);
+    // textureGather(green) at texel corner (cx, cy): x = (cx-1, cy), y = (cx, cy), z = (cx, cy-1), w = (cx-1, cy-1)
+    auto gather = [&](int cx, int cy, float g[4]) {
+        g[0] = s.get(cx - 1, cy).g;
+        g[1] = s.get(cx, cy).g;
+        g[2] = s.get(cx, cy - 1).g;
+        g[3] = s.get(cx - 1, cy - 1).g;
+    };
+    const float icx = sx, icy = sy + 1.0f;
+    const float px = std::floor(icx), py = std::floor(icy);
+    const float plx = icx - px, ply = icy - py;
+    const int cx = int(px), cy = int(py);
+    float left[4], right[4], up[4], down[4], ud[4];
+    gather(cx, cy, left);
+    const float edgeVote = std::fabs(left[2] - left[1]) + std::fabs(pix.g - left[1]) + std::fabs(pix.g - left[2]);
+    if (edgeVote <= kSgsrEdgeThreshold) return pix;
+    gather(cx + 2, cy, right);
+    gather(cx + 1, cy - 1, up);
+    gather(cx + 1, cy + 1, down);
+    ud[0] = up[3];
+    ud[1] = up[2];
+    ud[2] = down[1];
+    ud[3] = down[0];
+    const float mean = (left[1] + left[2] + right[0] + right[3]) * 0.25f;
+    float sum = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        left[i] -= mean;
+        right[i] -= mean;
+        ud[i] -= mean;
+        sum += std::fabs(left[i]) + std::fabs(right[i]) + std::fabs(ud[i]);
+    }
+    const float pw = pix.g - mean;
+    const float stdv = 2.181818f / sum;
+    float aw = 0.0f, ay = 0.0f;
+    auto add = [&](float dx, float dy, float c) {
+        const float x = (dx * dx + dy * dy) * 0.55f + saturate(std::fabs(c) * stdv);
+        const float w = sgsr_fast_lanczos2(x);
+        aw += w;
+        ay += w * c;
+    };
+    add(plx, ply + 1.0f, ud[0]);
+    add(plx - 1.0f, ply + 1.0f, ud[1]);
+    add(plx - 1.0f, ply - 2.0f, ud[2]);
+    add(plx, ply - 2.0f, ud[3]);
+    add(plx + 1.0f, ply - 1.0f, left[0]);
+    add(plx, ply - 1.0f, left[1]);
+    add(plx, ply, left[2]);
+    add(plx + 1.0f, ply, left[3]);
+    add(plx - 1.0f, ply - 1.0f, right[0]);
+    add(plx - 2.0f, ply - 1.0f, right[1]);
+    add(plx - 2.0f, ply, right[2]);
+    add(plx - 1.0f, ply, right[3]);
+    const float max4 = std::max(std::max(left[1], left[2]), std::max(right[0], right[3]));
+    const float min4 = std::min(std::min(left[1], left[2]), std::min(right[0], right[3]));
+    const float finalY = std::min(std::max(edge_sharpness * (ay / aw), min4), max4);
+    const float deltaY = std::min(std::max(finalY - pw, -23.0f / 255.0f), 23.0f / 255.0f);   // smooth high contrast input
+    return {saturate(pix.r + deltaY), saturate(pix.g + deltaY), saturate(pix.b + deltaY)};
+}
+inline Image sgsr1(const Image& s, int dw, int dh, float sharpness) {
+    Image d(dw, dh);
+    for (int y = 0; y < dh; ++y)
+        for (int x = 0; x < dw; ++x) d.set(x, y, sgsr1_pixel(s, src_pos(x, dw, s.w), src_pos(y, dh, s.h), 1.0f + saturate(sharpness)));
+    return d;
+}
+
 // ---- NIS (NVIDIA Image Scaling v1.0.3, NVScaler, SDR). Scale must be 1x..2x per axis (NIS's own limit).
 struct NisConfig {
     float detectRatio, detectThres, minContrastRatio, ratioNorm, contrastBoost, eps;
