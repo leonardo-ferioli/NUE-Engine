@@ -343,6 +343,24 @@ TEST_CASE(provider_entry_points_without_a_device) {
     CHECK_EQ(st.frames_rendered, 0u);
     bic->destroy(impl);
 
+    // FSR 2 has HDR and inverted-depth permutations; motion vectors at the output size are refused (create and configure)
+    const nue_upscaler_ops* fsr2 = builtin(NUE_UPSCALER_FSR2);
+    d = desc_for(NUE_UPSCALER_FSR2, NUE_UPSCALE_QUALITY);
+    d.flags = NUE_UPSCALE_HDR | NUE_UPSCALE_INVERTED_DEPTH | NUE_UPSCALE_INFINITE_FAR;
+    impl = nullptr;
+    CHECK_EQ(fsr2->create(nullptr, &d, 1280, 720, &impl), NUE_OK);
+    CHECK(impl != nullptr);
+    d.flags |= NUE_UPSCALE_LOW_RES_MOTION;
+    CHECK_EQ(fsr2->configure(impl, &d, 1280, 720), NUE_ERR_UNSUPPORTED);
+    fsr2->destroy(impl);
+    impl = nullptr;
+    CHECK_EQ(fsr2->create(nullptr, &d, 1280, 720, &impl), NUE_ERR_UNSUPPORTED);
+    CHECK(impl == nullptr);
+    nue_upscaler_info fi;
+    NUE_STRUCT_INIT(&fi);
+    fsr2->probe(nullptr, &fi);
+    CHECK((fi.caps & NUE_UPSCALE_CAP_HDR) != 0);
+
     // the vendor providers refuse to create until they are integrated
     const nue_upscaler_ops* dlss = builtin(NUE_UPSCALER_DLSS);
     d = desc_for(NUE_UPSCALER_DLSS, NUE_UPSCALE_QUALITY);

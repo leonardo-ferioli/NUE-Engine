@@ -1,6 +1,7 @@
 // Shared prelude of the FSR 2 compute passes (src/upscale/fsr2): bgfx's compute header, then AMD's FidelityFX configuration for an HLSL GPU build without
-// 16-bit types. The FFX_FSR2_OPTION_* permutation is fixed here (fsr2.cpp passes the matching flags): LDR colour, render-size motion vectors that are not
-// jittered, standard (not inverted) depth, Lanczos reprojection by approximation.
+// 16-bit types. The FFX_FSR2_OPTION_* defaults are set here: LDR colour, render-size motion vectors that are not jittered, standard (not inverted) depth, Lanczos
+// reprojection by approximation. The *_hdr / *_inv / *_hdr_inv .sc files define HDR_COLOR_INPUT and / or INVERTED_DEPTH first, only for the passes whose AMD
+// code reads those options (HDR: reconstruct, accumulate; inverted depth: reconstruct, depth clip, lock); fsr2.cpp picks them from the desc flags.
 #include <bgfx_compute.sh>
 
 // bgfx's HLSL header and AMD's ffx_core_hlsl.h both define these helpers: AMD's definitions (and every call in AMD's code) get a distinct name.
