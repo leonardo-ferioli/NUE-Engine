@@ -10,6 +10,7 @@ target_sources(nue_upscale_obj PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/sgsr2.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/anf/anf.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/xess/xess.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/arm_asr/arm_asr.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/vendor_runtime.cpp")
 
 # MetalFX: the Apple implementation (Objective-C++, ARC, MetalFX.framework weak-linked so libnue still loads before macOS 13 / iOS 16); elsewhere the

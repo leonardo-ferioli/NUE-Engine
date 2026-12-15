@@ -8,6 +8,7 @@ extern const nue_upscaler_ops kFsr2;                                            
 extern const nue_upscaler_ops kSgsr2;                                              // sgsr2.cpp
 extern const nue_upscaler_ops kAnf;                                                // anf/anf.cpp
 void anf_register_pre_device_hook();                                               // anf/anf.cpp
+extern const nue_upscaler_ops kArmAsr;                                             // arm_asr/arm_asr.cpp
 extern const nue_upscaler_ops kFsr3;                                               // fsr_temporal.cpp
 extern const nue_upscaler_ops kXess;                                               // xess/xess.cpp
 extern const nue_upscaler_ops kDlss;                                               // vendor_runtime.cpp
@@ -17,7 +18,7 @@ extern const nue_upscaler_ops kMetalFxSpatial, kMetalFxTemporal;                
 namespace {
 const nue_upscaler_ops* const kBuiltin[] = {
     &nueup::kBilinear, &nueup::kBicubic, &nueup::kLanczos, &nueup::kCas, &nueup::kFsr1, &nueup::kNis, &nueup::kFsr2, &nueup::kFsr3, &nueup::kXess, &nueup::kDlss,
-    &nueup::kSgsr1, &nueup::kSgsr2, &nueup::kAnf, &nueup::kMetalFxSpatial, &nueup::kMetalFxTemporal,
+    &nueup::kSgsr1, &nueup::kSgsr2, &nueup::kArmAsr, &nueup::kAnf, &nueup::kMetalFxSpatial, &nueup::kMetalFxTemporal,
 };
 }  // namespace
 

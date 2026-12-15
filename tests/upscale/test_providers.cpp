@@ -262,10 +262,10 @@ TEST_CASE(builtin_table_has_every_spatial_provider_and_the_vendor_probes) {
     uint32_t n = 0;
     const nue_upscaler_ops* const* t = nue_upscale_builtin_providers(&n);
     CHECK(t != nullptr);
-    CHECK_EQ(n, 15u);
+    CHECK_EQ(n, 16u);
     const nue_upscaler want[] = {NUE_UPSCALER_BILINEAR, NUE_UPSCALER_BICUBIC, NUE_UPSCALER_LANCZOS, NUE_UPSCALER_CAS,  NUE_UPSCALER_FSR1,
                                  NUE_UPSCALER_NIS,      NUE_UPSCALER_FSR2,    NUE_UPSCALER_FSR3,    NUE_UPSCALER_XESS, NUE_UPSCALER_DLSS,
-                                 NUE_UPSCALER_SGSR1,    NUE_UPSCALER_SGSR2,   NUE_UPSCALER_ANF,  NUE_UPSCALER_METALFX_SPATIAL,
+                                 NUE_UPSCALER_SGSR1,    NUE_UPSCALER_SGSR2,   NUE_UPSCALER_ARM_ASR, NUE_UPSCALER_ANF,  NUE_UPSCALER_METALFX_SPATIAL,
                                  NUE_UPSCALER_METALFX_TEMPORAL};
     for (nue_upscaler id : want) {
         const nue_upscaler_ops* o = builtin(id);
@@ -287,7 +287,7 @@ TEST_CASE(list_on_a_noop_gfx_shows_all_unavailable_with_reasons) {
     for (auto& i : infos) NUE_STRUCT_INIT(&i);
     uint32_t n = 0;
     CHECK_EQ(nue_upscale_list(gfx, infos, 32, &n), NUE_OK);
-    CHECK_EQ(n, 16u);   // NONE + 15
+    CHECK_EQ(n, 17u);   // NONE + 16
     CHECK_EQ(infos[0].id, NUE_UPSCALER_NONE);
     CHECK(infos[0].available);
     int spatial = 0, temporal = 0;
@@ -318,7 +318,7 @@ TEST_CASE(list_on_a_noop_gfx_shows_all_unavailable_with_reasons) {
         std::printf("  %-22s available=%d reason=%s\n", in.name, int(in.available), in.reason);
     }
     CHECK_EQ(spatial, 8);
-    CHECK_EQ(temporal, 7);
+    CHECK_EQ(temporal, 8);
     nue_gfx_destroy(gfx);
 }
 
@@ -339,7 +339,7 @@ TEST_CASE(auto_falls_back_to_none_and_explicit_requests_say_why) {
     CHECK_EQ(chosen.id, NUE_UPSCALER_NONE);
     nue_upscale_destroy(up);
     for (nue_upscaler id : {NUE_UPSCALER_BILINEAR, NUE_UPSCALER_FSR1, NUE_UPSCALER_NIS, NUE_UPSCALER_FSR2, NUE_UPSCALER_FSR3, NUE_UPSCALER_XESS, NUE_UPSCALER_DLSS,
-                            NUE_UPSCALER_SGSR1, NUE_UPSCALER_SGSR2, NUE_UPSCALER_ANF, NUE_UPSCALER_METALFX_SPATIAL, NUE_UPSCALER_METALFX_TEMPORAL}) {
+                            NUE_UPSCALER_SGSR1, NUE_UPSCALER_SGSR2, NUE_UPSCALER_ARM_ASR, NUE_UPSCALER_ANF, NUE_UPSCALER_METALFX_SPATIAL, NUE_UPSCALER_METALFX_TEMPORAL}) {
         nue_upscale_desc x = desc_for(id, NUE_UPSCALE_QUALITY);
         x.provides = d.provides;
         up = nullptr;
@@ -409,6 +409,33 @@ TEST_CASE(provider_entry_points_without_a_device) {
     NUE_STRUCT_INIT(&fi);
     fsr2->probe(nullptr, &fi);
     CHECK((fi.caps & NUE_UPSCALE_CAP_HDR) != 0);
+
+    // Arm ASR: the same permutations and refusals as FSR 2 (it is derived from it), plus the minimum render size
+    const nue_upscaler_ops* asr = builtin(NUE_UPSCALER_ARM_ASR);
+    CHECK(asr != nullptr);
+    if (asr) {
+        d = desc_for(NUE_UPSCALER_ARM_ASR, NUE_UPSCALE_BALANCED);
+        d.flags = NUE_UPSCALE_HDR | NUE_UPSCALE_INVERTED_DEPTH | NUE_UPSCALE_INFINITE_FAR;
+        impl = nullptr;
+        CHECK_EQ(asr->create(nullptr, &d, 1129, 635, &impl), NUE_OK);
+        CHECK(impl != nullptr);
+        CHECK_EQ(asr->configure(impl, &d, 40, 30), NUE_ERR_INVALID_ARGUMENT);   // below 64 pixels on the longest side
+        d.flags |= NUE_UPSCALE_LOW_RES_MOTION;
+        CHECK_EQ(asr->configure(impl, &d, 1129, 635), NUE_ERR_UNSUPPORTED);
+#if defined(NUE_HAS_GFX)
+        CHECK_EQ(asr->dispatch(impl, &in), NUE_OK_NOOP);   // no live renderer
+#endif
+        asr->destroy(impl);
+        impl = nullptr;
+        CHECK_EQ(asr->create(nullptr, &d, 1129, 635, &impl), NUE_ERR_UNSUPPORTED);
+        CHECK(impl == nullptr);
+        NUE_STRUCT_INIT(&fi);
+        asr->probe(nullptr, &fi);
+        CHECK((fi.caps & NUE_UPSCALE_CAP_HDR) != 0);
+        CHECK((fi.caps & NUE_UPSCALE_CAP_SHARPEN) != 0);
+        CHECK(!fi.available);
+        CHECK(asr->quality_scale == nullptr);   // NUE's render scale (the shader preset follows the quality mode)
+    }
 
     // the vendor providers refuse to create until they are integrated
     const nue_upscaler_ops* dlss = builtin(NUE_UPSCALER_DLSS);
