@@ -73,6 +73,7 @@ void audio_shutdown();                // streams
 void mixer_shutdown_all();
 void windows_shutdown();              // destroys windows still open
 void gfx_shutdown_all();
+void upscale_registry_init();   // nue_init: creates the provider registry once (idempotent, survives nue_shutdown) so builtin providers can register their pre-device hooks before any gfx exists
 void power_init();
 void memory_init();                   // after events_init: installs the pressure watcher
 void memory_shutdown();

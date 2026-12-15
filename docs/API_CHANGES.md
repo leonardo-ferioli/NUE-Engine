@@ -21,6 +21,7 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
 * `nue_sleep_until_ns` / `nue_sleep_ns` on Windows no longer depend on a platform layer or on `nue_init`: the core waits on a per-thread (high resolution when the OS has it, Windows 10 1803+)
   waitable timer until 0.5 ms before the deadline, then yields until it (`NUE_SLEEP_PRECISE`); `NUE_SLEEP_COARSE` does one timer wait and returns. The old generic path (`sleep_for` + 1.5 ms)
   overshot ~1.8 ms per call. A platform layer's `sleep_until` still has priority. New test `precise_sleep_wakes_on_time_for_1_to_16_ms` prints mean/median/p99/max over 1000 sleeps.
+* `nue_init` creates the upscale provider registry once (`nuei::upscale_registry_init`, after the diag subsystem, before any gfx can exist): `nue_upscale_builtin_providers()` of the upscale module runs then, so a builtin provider can register `nue_gfx_add_pre_device_hook` / `nue_gfx_add_vulkan_extension` (Streamline's slInit for DLSS, the instance/device extensions ANF asks for) before `nue_gfx_create` makes the device. Idempotent; the registry survives `nue_shutdown`. `nue_upscale_builtin_providers()` runs under the core's init lock and must not call `nue_init` / `nue_shutdown`. No public API change.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
 
 ## 0.1.13 (additive; core, requested by the upscale module)

@@ -280,6 +280,7 @@ NUE_API nue_result NUE_CALL nue_init(const nue_init_desc* user_desc) {
     nuei::memory_init();
     nuei::power_init();
     nuei::diag_init(info);
+    nuei::upscale_registry_init();   // before any nue_gfx_create: providers register nue_gfx_add_pre_device_hook / nue_gfx_add_vulkan_extension here (they must not call nue_init / nue_shutdown)
     NUE_LOGI("core", "NUE %s started: app '%s' (%s), backend %s, platform layer %s, %s, %d-bit", nue_get_version_string(), info.app_name.c_str(),
              info.app_id.c_str(), c.backend->name, c.platform->name, headless ? "headless" : "windowed", NUE_POINTER_SIZE * 8);
     return NUE_OK;
