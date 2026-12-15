@@ -1,8 +1,13 @@
 # NUE public C ABI reference for layout 'ptr32'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
+<<<<<<< HEAD
 version assets 1
 version audio 2
 version core 4098
+=======
+version assets 2
+version core 4100
+>>>>>>> origin/main
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
@@ -11,6 +16,14 @@ assets define NUE_PACK_VERSION_MAJOR 1
 assets define NUE_PACK_VERSION_MINOR 0
 assets enum NUE_ASSETS_CTX_NO_BUDGET 2
 assets enum NUE_ASSETS_CTX_NO_BUILTINS 1
+assets enum NUE_ASSET_MESH_COLORS 4
+assets enum NUE_ASSET_MESH_NORMALS 1
+assets enum NUE_ASSET_MESH_UVS 2
+assets enum NUE_ASSET_MODEL_BEST_LOD 4
+assets enum NUE_ASSET_MODEL_GLB 1
+assets enum NUE_ASSET_MODEL_KEEP_Z_UP 2
+assets enum NUE_ASSET_MODEL_NO_TEXTURES 1
+assets enum NUE_ASSET_MODEL_OBJ 2
 assets enum NUE_ASSET_NODE_BLOB 0
 assets enum NUE_ASSET_NODE_DERIVED 4
 assets enum NUE_ASSET_NODE_EDITED 2
@@ -25,7 +38,9 @@ assets enum NUE_ASSET_OPEN_LOAD_ALL 4
 assets enum NUE_ASSET_OPEN_NO_UNWRAP 2
 assets enum NUE_ASSET_RESFLAG_EDITED 2
 assets enum NUE_ASSET_RESFLAG_PALETTED 1
+assets enum NUE_ASSET_RESFLAG_READONLY 4
 assets enum NUE_ASSET_RES_BLOB 0
+assets enum NUE_ASSET_RES_MESH 4
 assets enum NUE_ASSET_RES_OTHER 3
 assets enum NUE_ASSET_RES_TEXTURE 1
 assets enum NUE_ASSET_RES_TEXTURE_PACK 2
@@ -72,6 +87,7 @@ assets field nue_asset_format.default_codec off=48 size=4
 assets field nue_asset_format.description off=8 size=4
 assets field nue_asset_format.extensions off=12 size=4
 assets field nue_asset_format.get_image off=36 size=4
+assets field nue_asset_format.get_mesh off=52 size=4
 assets field nue_asset_format.get_native off=40 size=4
 assets field nue_asset_format.index off=32 size=4
 assets field nue_asset_format.name off=4 size=4
@@ -80,6 +96,41 @@ assets field nue_asset_format.probe off=20 size=4
 assets field nue_asset_format.struct_size off=0 size=4
 assets field nue_asset_format.userdata off=16 size=4
 assets field nue_asset_format.write off=44 size=4
+assets field nue_asset_mesh.bbox_max off=124 size=12
+assets field nue_asset_mesh.bbox_min off=112 size=12
+assets field nue_asset_mesh.colors off=32 size=4
+assets field nue_asset_mesh.flags off=8 size=4
+assets field nue_asset_mesh.index_count off=16 size=4
+assets field nue_asset_mesh.indices off=36 size=4
+assets field nue_asset_mesh.name off=4 size=4
+assets field nue_asset_mesh.normals off=24 size=4
+assets field nue_asset_mesh.positions off=20 size=4
+assets field nue_asset_mesh.run_count off=40 size=4
+assets field nue_asset_mesh.runs off=44 size=4
+assets field nue_asset_mesh.struct_size off=0 size=4
+assets field nue_asset_mesh.transform off=48 size=64
+assets field nue_asset_mesh.uvs off=28 size=4
+assets field nue_asset_mesh.vertex_count off=12 size=4
+assets field nue_asset_mesh_run.index_count off=4 size=4
+assets field nue_asset_mesh_run.index_offset off=0 size=4
+assets field nue_asset_mesh_run.material_hash off=8 size=8
+assets field nue_asset_mesh_run.shader_hash off=16 size=8
+assets field nue_asset_model_desc.container_count off=8 size=4
+assets field nue_asset_model_desc.containers off=4 size=4
+assets field nue_asset_model_desc.flags off=16 size=4
+assets field nue_asset_model_desc.format off=12 size=4
+assets field nue_asset_model_desc.max_meshes off=24 size=4
+assets field nue_asset_model_desc.name_filter off=20 size=4
+assets field nue_asset_model_desc.path off=28 size=4
+assets field nue_asset_model_desc.reserved off=32 size=16
+assets field nue_asset_model_desc.struct_size off=0 size=4
+assets field nue_asset_model_stats.bytes_written off=32 size=8
+assets field nue_asset_model_stats.meshes off=4 size=4
+assets field nue_asset_model_stats.meshes_skipped off=12 size=4
+assets field nue_asset_model_stats.struct_size off=0 size=4
+assets field nue_asset_model_stats.textures off=8 size=4
+assets field nue_asset_model_stats.triangles off=24 size=8
+assets field nue_asset_model_stats.vertices off=16 size=8
 assets field nue_asset_native_texture.data off=36 size=4
 assets field nue_asset_native_texture.depth off=20 size=4
 assets field nue_asset_native_texture.flags off=28 size=4
@@ -206,6 +257,7 @@ assets function nue_asset_container_content_hash
 assets function nue_asset_container_get_info
 assets function nue_asset_container_open
 assets function nue_asset_container_write
+assets function nue_asset_export_model
 assets function nue_asset_node_count
 assets function nue_asset_node_find
 assets function nue_asset_node_get
@@ -217,6 +269,7 @@ assets function nue_asset_resource_edit
 assets function nue_asset_resource_find
 assets function nue_asset_resource_get
 assets function nue_asset_resource_get_image
+assets function nue_asset_resource_get_mesh
 assets function nue_asset_resource_get_native
 assets function nue_asset_resource_native_edit
 assets function nue_asset_resource_save_texture
@@ -240,6 +293,8 @@ assets function nue_assets_register_codec
 assets function nue_assets_register_format
 assets function nue_assets_register_nfs
 assets function nue_assets_version_string
+assets function nue_huff_decompress
+assets function nue_huff_identify
 assets function nue_jdlz_compress
 assets function nue_jdlz_compress_bound
 assets function nue_jdlz_decompress
@@ -265,11 +320,13 @@ assets function nue_pack_file_size
 assets function nue_pack_get_info
 assets function nue_pack_mount_create
 assets function nue_pack_mount_create_container
+assets function nue_pack_mount_create_for_caps
 assets function nue_pack_mount_destroy
 assets function nue_pack_mount_exists
 assets function nue_pack_mount_size
 assets function nue_pack_open_file
 assets function nue_pack_open_memory
+assets function nue_pack_variant_for_caps
 assets function nue_pack_variant_for_device_class
 assets function nue_pack_variant_from_name
 assets function nue_pack_variant_name
@@ -277,7 +334,11 @@ assets function nue_pack_verify
 assets struct nue_asset_codec size=28 align=4
 assets struct nue_asset_compress_params size=32 align=4
 assets struct nue_asset_container_info size=48 align=8
-assets struct nue_asset_format size=52 align=4
+assets struct nue_asset_format size=56 align=4
+assets struct nue_asset_mesh size=136 align=4
+assets struct nue_asset_mesh_run size=24 align=8
+assets struct nue_asset_model_desc size=48 align=4
+assets struct nue_asset_model_stats size=40 align=8
 assets struct nue_asset_native_texture size=48 align=8
 assets struct nue_asset_node_info size=80 align=8
 assets struct nue_asset_open_ctx size=24 align=4
@@ -997,6 +1058,7 @@ core enum NUE_GFX_HDR10 4
 core enum NUE_GFX_MAXANISOTROPY 64
 core enum NUE_GFX_NOTIFY_DESTROYING 6
 core enum NUE_GFX_NOTIFY_DEVICE_LOST 5
+core enum NUE_GFX_NOTIFY_DEVICE_RESET 7
 core enum NUE_GFX_NOTIFY_RESIZED 1
 core enum NUE_GFX_NOTIFY_RESUMED 4
 core enum NUE_GFX_NOTIFY_SUSPENDED 3
@@ -1004,6 +1066,11 @@ core enum NUE_GFX_NOTIFY_VSYNC_CHANGED 2
 core enum NUE_GFX_PREPARE_ONLY 16
 core enum NUE_GFX_SINGLE_THREADED 32
 core enum NUE_GFX_SRGB_BACKBUFFER 8
+core enum NUE_GFX_STATE_DEVICE_LOST 2
+core enum NUE_GFX_STATE_NEEDS_RESET 3
+core enum NUE_GFX_STATE_OK 0
+core enum NUE_GFX_STATE_ORPHANED 4
+core enum NUE_GFX_STATE_SUSPENDED 1
 core enum NUE_GFX_VSYNC 1
 core enum NUE_GLYPHS_GENERIC_GAMEPAD 4
 core enum NUE_GLYPHS_KEYBOARD_MOUSE 0
@@ -1361,6 +1428,12 @@ core enum NUE_THREAD_PRIORITY_HIGH 4
 core enum NUE_THREAD_PRIORITY_LOW 1
 core enum NUE_THREAD_PRIORITY_NORMAL 2
 core enum NUE_THREAD_PRIORITY_REALTIME 5
+core enum NUE_VM_CAN_ALIGN 1
+core enum NUE_VM_CAN_EXEC 2
+core enum NUE_VM_EXEC 4
+core enum NUE_VM_READ 1
+core enum NUE_VM_RESERVE_EXACT 1
+core enum NUE_VM_WRITE 2
 core enum NUE_VOICE_3D 4
 core enum NUE_VOICE_AUTO_RELEASE 2
 core enum NUE_VOICE_CALLBACK 3
@@ -1662,24 +1735,32 @@ core field nue_gamepad_state.struct_size off=0 size=4
 core field nue_gamepad_state.timestamp_ns off=24 size=8
 core field nue_gfx_caps.adapter_name off=36 size=128
 core field nue_gfx_caps.compute off=176 size=1
+core field nue_gfx_caps.device_id off=220 size=4
 core field nue_gfx_caps.hdr10 off=179 size=1
 core field nue_gfx_caps.instancing off=177 size=1
 core field nue_gfx_caps.max_anisotropy off=172 size=4
+core field nue_gfx_caps.max_buffer_handles off=232 size=4
+core field nue_gfx_caps.max_draw_calls off=224 size=4
 core field nue_gfx_caps.max_framebuffer_attachments off=168 size=4
+core field nue_gfx_caps.max_texture_handles off=228 size=4
 core field nue_gfx_caps.max_texture_size off=164 size=4
 core field nue_gfx_caps.occlusion_query off=180 size=1
 core field nue_gfx_caps.renderer_name off=4 size=32
 core field nue_gfx_caps.reserved off=184 size=32
 core field nue_gfx_caps.struct_size off=0 size=4
 core field nue_gfx_caps.texture_compare off=178 size=1
+core field nue_gfx_caps.vendor_id off=216 size=4
 core field nue_gfx_desc.flags off=12 size=4
 core field nue_gfx_desc.height off=20 size=4
 core field nue_gfx_desc.max_buffer_handles off=32 size=4
+core field nue_gfx_desc.max_draw_calls off=88 size=4
 core field nue_gfx_desc.max_framebuffer_handles off=36 size=4
 core field nue_gfx_desc.max_texture_handles off=28 size=4
 core field nue_gfx_desc.msaa_samples off=24 size=4
+core field nue_gfx_desc.native_window off=84 size=4
 core field nue_gfx_desc.renderer off=8 size=4
 core field nue_gfx_desc.reserved off=52 size=32
+core field nue_gfx_desc.reserved2 off=92 size=28
 core field nue_gfx_desc.shader_cache_dir off=48 size=4
 core field nue_gfx_desc.struct_size off=0 size=4
 core field nue_gfx_desc.transient_index_mb off=44 size=4
@@ -1690,9 +1771,13 @@ core field nue_gfx_native.backbuffer off=48 size=8
 core field nue_gfx_native.backbuffer_ds off=56 size=8
 core field nue_gfx_native.bgfx_initialized off=72 size=1
 core field nue_gfx_native.context off=40 size=8
+core field nue_gfx_native.generation off=96 size=4
 core field nue_gfx_native.pixel_height off=68 size=4
 core field nue_gfx_native.pixel_width off=64 size=4
+core field nue_gfx_native.platform_ndt off=80 size=8
+core field nue_gfx_native.platform_nwh off=88 size=8
 core field nue_gfx_native.renderer off=4 size=4
+core field nue_gfx_native.reserved off=100 size=20
 core field nue_gfx_native.single_threaded off=73 size=1
 core field nue_gfx_native.struct_size off=0 size=4
 core field nue_gfx_native.window off=8 size=32
@@ -1932,6 +2017,28 @@ core field nue_verify_result.files_missing off=8 size=4
 core field nue_verify_result.files_size_mismatch off=12 size=4
 core field nue_verify_result.first_bad_path off=20 size=260
 core field nue_verify_result.struct_size off=0 size=4
+core field nue_vm_info.address_bits off=12 size=4
+core field nue_vm_info.address_limit_bytes off=24 size=8
+core field nue_vm_info.committed_bytes off=40 size=8
+core field nue_vm_info.flags off=16 size=4
+core field nue_vm_info.granularity off=8 size=4
+core field nue_vm_info.page_size off=4 size=4
+core field nue_vm_info.region_count off=20 size=4
+core field nue_vm_info.reserved off=48 size=16
+core field nue_vm_info.reserved_bytes off=32 size=8
+core field nue_vm_info.struct_size off=0 size=4
+core field nue_vm_region_info.base off=8 size=4
+core field nue_vm_region_info.committed_bytes off=24 size=8
+core field nue_vm_region_info.reserved off=32 size=16
+core field nue_vm_region_info.reserved0 off=4 size=4
+core field nue_vm_region_info.size off=16 size=8
+core field nue_vm_region_info.struct_size off=0 size=4
+core field nue_vm_reserve_desc.alignment off=16 size=8
+core field nue_vm_reserve_desc.flags off=4 size=4
+core field nue_vm_reserve_desc.preferred off=24 size=4
+core field nue_vm_reserve_desc.reserved off=28 size=16
+core field nue_vm_reserve_desc.size off=8 size=8
+core field nue_vm_reserve_desc.struct_size off=0 size=4
 core field nue_voice_3d.cone_direction off=44 size=12
 core field nue_voice_3d.cone_inner_angle_deg off=56 size=4
 core field nue_voice_3d.cone_outer_angle_deg off=60 size=4
@@ -2133,18 +2240,29 @@ core function nue_get_extension
 core function nue_get_last_error_message
 core function nue_get_version
 core function nue_get_version_string
+core function nue_gfx_add_evictor
 core function nue_gfx_add_listener
+core function nue_gfx_apply_pending
 core function nue_gfx_create
 core function nue_gfx_destroy
 core function nue_gfx_get_caps
 core function nue_gfx_get_gpu_caps
 core function nue_gfx_get_native
 core function nue_gfx_get_renderer
+core function nue_gfx_get_shader_cache_dir
+core function nue_gfx_get_state
+core function nue_gfx_get_tex_caps
 core function nue_gfx_handle_event
 core function nue_gfx_list_renderers
+core function nue_gfx_memory_report
+core function nue_gfx_memory_request
 core function nue_gfx_notify_initialized
 core function nue_gfx_present
+core function nue_gfx_remove_evictor
 core function nue_gfx_remove_listener
+core function nue_gfx_report_device_lost
+core function nue_gfx_request_capture
+core function nue_gfx_reset_device
 core function nue_gfx_resize
 core function nue_gfx_resume
 core function nue_gfx_set_auto_events
@@ -2334,6 +2452,13 @@ core function nue_vfs_resolve
 core function nue_vfs_stat
 core function nue_vfs_unmount
 core function nue_vfs_verify_manifest
+core function nue_vm_commit
+core function nue_vm_decommit
+core function nue_vm_get_info
+core function nue_vm_protect
+core function nue_vm_region_get_info
+core function nue_vm_release
+core function nue_vm_reserve
 core function nue_voice_create
 core function nue_voice_destroy
 core function nue_voice_get_state
@@ -2438,9 +2563,9 @@ core struct nue_finger size=32 align=8
 core struct nue_frame_stats size=80 align=8
 core struct nue_gamepad_info size=216 align=4
 core struct nue_gamepad_state size=32 align=8
-core struct nue_gfx_caps size=216 align=4
-core struct nue_gfx_desc size=84 align=4
-core struct nue_gfx_native size=80 align=8
+core struct nue_gfx_caps size=236 align=4
+core struct nue_gfx_desc size=120 align=4
+core struct nue_gfx_native size=120 align=8
 core struct nue_gpu_caps size=216 align=8
 core struct nue_gpu_info size=160 align=8
 core struct nue_guid size=16 align=1
@@ -2472,6 +2597,9 @@ core struct nue_timer_desc size=48 align=8
 core struct nue_vec3 size=12 align=4
 core struct nue_verify_progress size=40 align=8
 core struct nue_verify_result size=280 align=4
+core struct nue_vm_info size=64 align=8
+core struct nue_vm_region_info size=48 align=8
+core struct nue_vm_reserve_desc size=48 align=8
 core struct nue_voice_3d size=68 align=4
 core struct nue_voice_desc size=68 align=4
 core struct nue_voice_state size=40 align=8
