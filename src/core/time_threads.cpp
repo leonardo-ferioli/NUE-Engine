@@ -22,6 +22,36 @@
 
 namespace nuei {
 
+#if defined(_WIN32)
+namespace {
+// One waitable timer per thread. High resolution (Windows 10 1803+, wakes within ~0.5 ms even when the system timer period is 15.6 ms);
+// without that flag the plain timer is still better than std::this_thread::sleep_for, which rounds up to the timer period.
+struct ThreadTimer {
+    HANDLE handle = nullptr;
+    ThreadTimer() {
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+        handle = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+        if (!handle) handle = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+    }
+    ~ThreadTimer() { if (handle) CloseHandle(handle); }
+};
+
+// Sleeps (in the kernel) until `wait_ns` from now have elapsed. False when no timer could be used (the caller falls back to sleep_for).
+bool timer_wait_ns(int64_t wait_ns) {
+    thread_local ThreadTimer t;
+    if (!t.handle) return false;
+    LARGE_INTEGER due;
+    due.QuadPart = -(wait_ns / 100);   // relative, 100 ns units
+    if (due.QuadPart >= 0) return true;
+    if (!SetWaitableTimer(t.handle, &due, 0, nullptr, nullptr, FALSE)) return false;
+    WaitForSingleObject(t.handle, INFINITE);
+    return true;
+}
+}  // namespace
+#endif
+
 int64_t now_ns() {
     const nue_backend* b = backend();
     if (b && b->time_ns) return b->time_ns();
@@ -191,6 +221,20 @@ NUE_API void NUE_CALL nue_sleep_until_ns(int64_t deadline_ns, nue_sleep_mode mod
     }
     const nue_platform_ops* p = nuei::platform();
     if (p && p->sleep_until && NUE_SUCCEEDED(p->sleep_until(deadline_ns))) return;
+#if defined(_WIN32)
+    {
+        // Own the wait on Windows even without a platform layer (or before nue_init): a waitable timer until 0.5 ms before the deadline,
+        // then yield until it. std::this_thread::sleep_for would round to the timer period and the old 1.5 ms spin window overshot ~1.8 ms.
+        const int64_t spin = (mode == NUE_SLEEP_PRECISE) ? 500000 : 0;
+        int64_t remaining = deadline_ns - nuei::now_ns();
+        if (remaining <= 0) return;
+        if (remaining > spin && nuei::timer_wait_ns(remaining - spin)) {
+            if (mode == NUE_SLEEP_COARSE) return;   // one OS wait is the contract
+            while (nuei::now_ns() < deadline_ns) std::this_thread::yield();
+            return;
+        }
+    }
+#endif
     const int64_t spin_window = (mode == NUE_SLEEP_PRECISE) ? 1500000 : 0;   // 1.5 ms
     for (;;) {
         int64_t remaining = deadline_ns - nuei::now_ns();
