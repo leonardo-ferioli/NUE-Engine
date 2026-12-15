@@ -140,9 +140,10 @@ the repository. `metalfx/metalfx.mm` (Objective-C++, ARC) links `MetalFX.framewo
   `encodeToCommandBuffer:`. The output is this provider's RGBA16F texture (render target + shader write); view 241 copies it into the caller's target.
   Spatial: colour only, "perceptual" for SDR, "HDR" with `NUE_UPSCALE_HDR`. Temporal: colour, depth, motion (`motionVectorScale` -1 so the vectors point to
   the previous frame), jitter, `depthReversed` from `NUE_UPSCALE_INVERTED_DEPTH`, auto exposure from `NUE_UPSCALE_AUTO_EXPOSURE`, reset.
-* **Needs**: the Metal side of the gfx native API (texture -> `id<MTLTexture>`, a native pass with bgfx's command buffer after its encoders end): today the
-  bgfx patch has no Metal code (asked of nue-gfx); and a CI build of iOS / macOS WITH the graphics module (today `ios-arm64` builds libnue without it, so
-  only the no-gfx half of `metalfx.mm` is compiled by CI; asked of nue-gfx / nue-core).
+* **Needs**: the Metal side of the gfx native API (texture -> `id<MTLTexture>` with its `MTLTextureUsage` in `state`, a native pass with bgfx's command buffer
+  after its encoders end) is on origin/gfx 9ca0200 with an `ios-arm64-gfx` CI job (compiled, never run); this branch gets it when gfx reaches core. Until
+  then CI compiles only the no-gfx half of `metalfx.mm`. Each texture's usage is checked against `colorTextureUsage` / `depthTextureUsage` /
+  `motionTextureUsage` / `outputTextureUsage` before encoding (the reason names the texture); the storage mode is not reported by gfx and not checked.
 * **Not verified**: compiled nowhere with gfx, run nowhere (no Mac here); the jitter and motion-vector signs; that bgfx's Metal textures carry the usage and
   storage MetalFX checks. Nothing of MetalFX is tested on real hardware until the user runs it on a Mac or an iPhone.
 

@@ -3,7 +3,8 @@
 // older systems, where the probe says why it is unavailable.
 //
 // Both encode into bgfx's MTLCommandBuffer inside a gfx native pass (after view 240, when bgfx's encoders of the earlier views have ended): the gfx module
-// gives the id<MTLTexture> of each bgfx texture and the command buffer (include/nue/gfx.h, API 0.1.9; its Metal side is the gfx module's work). The scaler
+// gives the id<MTLTexture> of each bgfx texture with its MTLTextureUsage, and the command buffer (include/nue/gfx.h, API 0.1.9; Metal side: origin/gfx
+// 9ca0200, compiled by gfx's ios-arm64-gfx CI job, never run). Every texture's usage is checked against what the scaler asks for. The scaler
 // is created inside the first pass, with the pixel formats of the real textures, and recreated when sizes or formats change. Its output is this provider's
 // texture (render target + shader write, private storage: what MetalFX asks for); view 241 copies it into the caller's target at output_x / output_y.
 //   * Spatial: colour only; colour processing "perceptual" for SDR, "HDR" with NUE_UPSCALE_HDR.
@@ -152,8 +153,16 @@ void NUE_CALL native_pass(void* userdata, nue_gfx gfx, const nue_gfx_native_pass
             s.depth_format = depth.native_format;
             s.motion_format = motion.native_format;
         }
+        // the gfx module reports a Metal texture's MTLTextureUsage in `state`: each texture must carry what the scaler asks for
+        auto usage_ok = [&](const nue_gfx_native_texture& t, MTLTextureUsage need, const char* what) {
+            if ((MTLTextureUsage(t.state) & need) == need) return true;
+            s.failed = true;
+            std::snprintf(s.why, sizeof(s.why), "MetalFX needs usage 0x%lx on the %s texture (bgfx gave 0x%x)", (unsigned long)need, what, t.state);
+            return false;
+        };
         if (!pd->is_temporal) {
             id<MTLFXSpatialScaler> sc = s.spatial;
+            if (!usage_ok(color, sc.colorTextureUsage, "colour") || !usage_ok(output, sc.outputTextureUsage, "output")) return;
             sc.colorTexture = mtl_texture(color);
             sc.outputTexture = mtl_texture(output);
             sc.inputContentWidth = NSUInteger(pd->rw);
@@ -161,6 +170,9 @@ void NUE_CALL native_pass(void* userdata, nue_gfx gfx, const nue_gfx_native_pass
             [sc encodeToCommandBuffer:cb];
         } else {
             id<MTLFXTemporalScaler> sc = s.temporal;
+            if (!usage_ok(color, sc.colorTextureUsage, "colour") || !usage_ok(depth, sc.depthTextureUsage, "depth") ||
+                !usage_ok(motion, sc.motionTextureUsage, "motion") || !usage_ok(output, sc.outputTextureUsage, "output"))
+                return;
             sc.colorTexture = mtl_texture(color);
             sc.depthTexture = mtl_texture(depth);
             sc.motionTexture = mtl_texture(motion);
