@@ -90,6 +90,12 @@
       }
     },
     {
+      "name": "ios-arm64-gfx",
+      "displayName": "iOS arm64 + nue_gfx (bgfx, Metal); needs: git submodule update --init --recursive third_party/bgfx.cmake",
+      "inherits": "ios-arm64",
+      "cacheVariables": { "NUE_WITH_GFX": "ON" }
+    },
+    {
       "name": "host-debug",
       "displayName": "Host debug build with asserts (null backend + SDL dummy drivers in tests)",
       "inherits": "base",
@@ -103,6 +109,7 @@
     { "name": "linux-x64", "configurePreset": "linux-x64" },
     { "name": "android-arm64", "configurePreset": "android-arm64" },
     { "name": "android-arm64-gfx", "configurePreset": "android-arm64-gfx" },
+    { "name": "ios-arm64-gfx", "configurePreset": "ios-arm64-gfx" },
     { "name": "ios-arm64", "configurePreset": "ios-arm64" },
     { "name": "host-debug", "configurePreset": "host-debug" }
   ],

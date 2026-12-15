@@ -255,6 +255,81 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 			}
 
 ]=])
+    # ---- Metal (macOS, iOS): metal-cpp objects; NOT compiled or run on the machine that wrote this, see docs/GFX.md
+    set(_f "${_src}/renderer_mtl.cpp")
+    _nue_bgfx_edit("${_f}" mtl-include AFTER "#include \"video_mtl.h\"" [=[
+
+#include "nue_native_p.h" // NUE-PATCH:mtl-include]=])
+    _nue_bgfx_edit("${_f}" mtl-texture BEFORE "	uint32_t ChunkedScratchBufferMtl::currentFrameInFlight() const" [=[
+	// NUE-PATCH:mtl-texture: resource = MTL::Texture* (an id<MTLTexture>), format = MTLPixelFormat, state = MTLTextureUsage bits (ShaderRead, ShaderWrite, RenderTarget...)
+	bool nueTextureInfo(TextureHandle _handle, nue::NativeTextureInfo* _info)
+	{
+		if (NULL == s_renderMtl)
+		{
+			return false;
+		}
+
+		const TextureMtl& texture = s_renderMtl->m_textures[_handle.idx];
+
+		if (NULL == texture.m_ptr)
+		{
+			return false;
+		}
+
+		_info->resource = uint64_t(uintptr_t(texture.m_ptr) );
+		_info->format   = uint32_t(texture.m_ptr->pixelFormat() );
+		_info->state    = uint32_t(texture.m_ptr->usage() );
+		_info->width    = texture.m_width;
+		_info->height   = texture.m_height;
+		return true;
+	}
+
+]=])
+    _nue_bgfx_edit("${_f}" mtl-view AFTER "					submitBlit(bs, view);" [=[
+
+
+					{ // NUE-PATCH:mtl-view
+						const uint32_t nueNextOrder = _render->m_viewOrder[key.m_view];
+
+						if (viewChanged
+						&&  nue::hasDuePass(_render, nueNextOrder) )
+						{
+							endEncoding(); // MetalFX and friends encode into the command buffer themselves: no encoder may be open
+
+							if (NULL == m_commandBuffer)
+							{
+								m_commandBuffer = m_cmd.alloc();
+							}
+
+							nue::NativePassInfo nueInfo = {};
+							nueInfo.type        = RendererType::Metal;
+							nueInfo.device      = m_device;
+							nueInfo.commandList = m_commandBuffer;
+							nueInfo.queue       = m_cmd.m_commandQueue;
+							nue::runDuePasses(_render, nueNextOrder, nueInfo, uint32_t(_render->m_frameNum) );
+						}
+					}]=])
+    _nue_bgfx_edit("${_f}" mtl-end BEFORE "			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);" [=[
+			if (nue::hasDuePass(_render, UINT32_MAX) )
+			{ // NUE-PATCH:mtl-end
+				endEncoding();
+
+				if (NULL == m_commandBuffer)
+				{
+					m_commandBuffer = m_cmd.alloc();
+				}
+
+				nue::NativePassInfo nueInfo = {};
+				nueInfo.type        = RendererType::Metal;
+				nueInfo.device      = m_device;
+				nueInfo.commandList = m_commandBuffer;
+				nueInfo.queue       = m_cmd.m_commandQueue;
+				nue::runDuePasses(_render, UINT32_MAX, nueInfo, uint32_t(_render->m_frameNum) );
+			}
+
+]=])
+
+    set(_f "${_src}/renderer_vk.cpp")
     # extra extensions: room in the arrays, a support check, the append before the trace of the enabled lists
     _nue_bgfx_edit("${_f}" vk-ext-size-instance REPLACE "const char* enabledExtension[Extension::Count + 1];" [=[const char* enabledExtension[Extension::Count + 1 + 16]; // NUE-PATCH:vk-ext-size-instance]=])
     _nue_bgfx_edit("${_f}" vk-ext-size-device REPLACE "const char* enabledExtension[Extension::Count + 3];" [=[const char* enabledExtension[Extension::Count + 3 + 16]; // NUE-PATCH:vk-ext-size-device]=])
