@@ -162,8 +162,8 @@ form only, only on platforms with a Qualcomm chip, its licence file must ship wi
   after view 240, a bgfx pass copies ANF's RGBA16F output into the caller's target (view 241). Only 2x exists (ANF's single quality mode): `quality_scale`
   is 2 for every mode and the output must be exactly twice the render size. HDR, inverted depth and output-size motion vectors are refused (ANF has no
   such options). Frame generation (`anf_fg.h`) is not wired.
-* **Needs**: the core must build the upscale registry during `nue_init`, before any gfx exists (asked of nue-core), or the hook comes too late and the
-  probe says so.
+* **Hook timing**: `nue_init` builds the upscale registry (core 9ea2fa5), so the pre-device hook is registered before any `nue_gfx_create`; a gfx created
+  before `nue_init` would miss it, and the probe would say so.
 * **Not verified at all**: it is only compiled for Android (CI); NUE has never run on an Android device, and this needs an Adreno GPU with `libanf.so`.
   Assumptions that only a device can confirm: the jitter sign (passed as NUE's), that the images bgfx creates carry the usage ANF asks for, that ANF does
   not ask for external-memory images (if it does, the probe reason says so and nothing is drawn), and the four-frame delay before a technique is destroyed.
@@ -222,8 +222,8 @@ XeSS (`xess/xess.cpp`):
   The jitter sign and the motion-vector sign are therefore unverified.
 
 DLSS (`vendor_runtime.cpp`): still a probe (NVIDIA adapter, Streamline or `nvngx_dlss.dll` next to the executable). The Streamline route is the only one that fits
-this repository; what it needs that NUE does not have yet: `slInit` before the device (a gfx pre-device hook, which needs the upscale registry built during
-`nue_init`, asked of nue-core), the swap chain upgraded through `slUpgradeInterface` (Streamline's present hook: a gfx-side change), a Vulkan device created
+this repository; what it needs that NUE does not have yet: `slInit` before the device (possible now: a gfx pre-device hook registered from the registry
+`nue_init` builds), the swap chain upgraded through `slUpgradeInterface` (Streamline's present hook: a gfx-side change), a Vulkan device created
 after `slInit` with Streamline's extensions and queues, an NVIDIA application id, and an NVIDIA RTX GPU to test on (this machine has none).
 
 ## Add a provider
