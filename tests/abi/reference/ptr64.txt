@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr64'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 2
-version core 4108
+version core 4109
 version texture 1
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
@@ -1029,6 +1029,7 @@ core enum NUE_THREAD_PRIORITY_HIGH 4
 core enum NUE_THREAD_PRIORITY_LOW 1
 core enum NUE_THREAD_PRIORITY_NORMAL 2
 core enum NUE_THREAD_PRIORITY_REALTIME 5
+core enum NUE_UPSCALER_ANF 18
 core enum NUE_UPSCALER_ARM_ASR 13
 core enum NUE_UPSCALER_AUTO 0
 core enum NUE_UPSCALER_BICUBIC 3
@@ -1045,6 +1046,8 @@ core enum NUE_UPSCALER_METALFX_TEMPORAL 15
 core enum NUE_UPSCALER_NIS 7
 core enum NUE_UPSCALER_NONE 1
 core enum NUE_UPSCALER_PLUGIN_BASE 4096
+core enum NUE_UPSCALER_SGSR1 16
+core enum NUE_UPSCALER_SGSR2 17
 core enum NUE_UPSCALER_XESS 11
 core enum NUE_UPSCALE_AUTO_EXPOSURE 16
 core enum NUE_UPSCALE_BALANCED 3

@@ -372,7 +372,8 @@ TEST_CASE(handles_die_with_their_gfx_context) {
 TEST_CASE(menu_keys_round_trip) {
     const nue_upscaler all[] = {NUE_UPSCALER_AUTO, NUE_UPSCALER_NONE, NUE_UPSCALER_BILINEAR, NUE_UPSCALER_BICUBIC, NUE_UPSCALER_LANCZOS, NUE_UPSCALER_CAS, NUE_UPSCALER_FSR1,
                                 NUE_UPSCALER_NIS, NUE_UPSCALER_FSR2, NUE_UPSCALER_FSR3, NUE_UPSCALER_FSR4, NUE_UPSCALER_XESS, NUE_UPSCALER_DLSS,
-                                NUE_UPSCALER_ARM_ASR, NUE_UPSCALER_METALFX_SPATIAL, NUE_UPSCALER_METALFX_TEMPORAL};
+                                NUE_UPSCALER_ARM_ASR, NUE_UPSCALER_METALFX_SPATIAL, NUE_UPSCALER_METALFX_TEMPORAL,
+                                NUE_UPSCALER_SGSR1, NUE_UPSCALER_SGSR2, NUE_UPSCALER_ANF};
     for (nue_upscaler u : all) CHECK_EQ(nue_upscaler_from_key(nue_upscaler_key(u)), u);
     CHECK_STR(nue_upscaler_key(NUE_UPSCALER_FSR1), "fsr1");
     CHECK_STR(nue_upscaler_key(NUE_UPSCALER_DLSS), "dlss");
@@ -382,6 +383,10 @@ TEST_CASE(menu_keys_round_trip) {
     CHECK_STR(nue_upscaler_name(NUE_UPSCALER_ARM_ASR), "Arm ASR");
     CHECK_STR(nue_upscaler_name(NUE_UPSCALER_METALFX_SPATIAL), "MetalFX Spatial");
     CHECK_STR(nue_upscaler_name(NUE_UPSCALER_METALFX_TEMPORAL), "MetalFX Temporal");
+    CHECK_STR(nue_upscaler_key(NUE_UPSCALER_SGSR1), "sgsr1");
+    CHECK_STR(nue_upscaler_key(NUE_UPSCALER_SGSR2), "sgsr2");
+    CHECK_STR(nue_upscaler_key(NUE_UPSCALER_ANF), "anf");
+    CHECK_STR(nue_upscaler_name(NUE_UPSCALER_ANF), "Adreno Neural Fusion");
     CHECK_EQ(nue_upscaler_from_key("nonsense"), NUE_UPSCALER_AUTO);
     CHECK_EQ(nue_upscaler_from_key(nullptr), NUE_UPSCALER_AUTO);
     for (uint32_t q = 0; q <= NUE_UPSCALE_CUSTOM; ++q) CHECK_EQ(nue_upscale_quality_from_name(nue_upscale_quality_name(nue_upscale_quality(q))), nue_upscale_quality(q));
