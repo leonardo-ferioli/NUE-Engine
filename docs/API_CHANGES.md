@@ -23,6 +23,10 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
   overshot ~1.8 ms per call. A platform layer's `sleep_until` still has priority. New test `precise_sleep_wakes_on_time_for_1_to_16_ms` prints mean/median/p99/max over 1000 sleeps.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
 
+## 0.1.12 (additive; core, requested by the upscale module)
+
+* `upscale.h`: three provider ids appended after `NUE_UPSCALER_DLSS` (existing values unchanged): `NUE_UPSCALER_ARM_ASR` = 13 (Arm Accuracy Super Resolution, temporal), `NUE_UPSCALER_METALFX_SPATIAL` = 14 and `NUE_UPSCALER_METALFX_TEMPORAL` = 15 (Apple MetalFX, Metal renderer only). Names "Arm ASR", "MetalFX Spatial", "MetalFX Temporal"; keys `arm_asr`, `metalfx_spatial`, `metalfx_temporal`. `NUE_UPSCALER_AUTO` order: DLSS, FSR 4, XeSS, MetalFX Temporal, FSR 3, Arm ASR, FSR 2, MetalFX Spatial, FSR 1, NIS, ... (a provider that is not registered or not available is skipped, as before). The core ships no provider for them; they come from the upscale module.
+
 ## 0.1.11 (additive; core, requested by the upscale module)
 
 * `upscale.h`: `nue_upscale_inputs.color_width` / `color_height` appended (the real size of the colour texture when it differs from `nue_upscale_get_render_size`: a game that picks its own resolution, a CUSTOM scale rounded by a pixel; 0, 0 = the handle's render size, must be >= 0). Spatial providers accept any size; for temporal providers `nue_upscale_dispatch` refuses a size that is not the render size (`NUE_ERR_INVALID_ARGUMENT`).

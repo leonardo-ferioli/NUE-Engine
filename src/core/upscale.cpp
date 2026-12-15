@@ -56,8 +56,8 @@ Registry& R() {
 }
 
 // AUTO prefers the strongest provider first.
-const nue_upscaler kAutoOrder[] = {NUE_UPSCALER_DLSS, NUE_UPSCALER_FSR4, NUE_UPSCALER_XESS, NUE_UPSCALER_FSR3, NUE_UPSCALER_FSR2, NUE_UPSCALER_FSR1,
-                                   NUE_UPSCALER_NIS, NUE_UPSCALER_LANCZOS, NUE_UPSCALER_BICUBIC, NUE_UPSCALER_BILINEAR, NUE_UPSCALER_NONE};
+const nue_upscaler kAutoOrder[] = {NUE_UPSCALER_DLSS, NUE_UPSCALER_FSR4, NUE_UPSCALER_XESS, NUE_UPSCALER_METALFX_TEMPORAL, NUE_UPSCALER_FSR3, NUE_UPSCALER_ARM_ASR,
+                                   NUE_UPSCALER_FSR2, NUE_UPSCALER_METALFX_SPATIAL, NUE_UPSCALER_FSR1, NUE_UPSCALER_NIS, NUE_UPSCALER_LANCZOS, NUE_UPSCALER_BICUBIC, NUE_UPSCALER_BILINEAR, NUE_UPSCALER_NONE};
 
 const uint32_t kProvidable = NUE_UPSCALE_CAP_NEEDS_DEPTH | NUE_UPSCALE_CAP_NEEDS_MOTION | NUE_UPSCALE_CAP_NEEDS_JITTER | NUE_UPSCALE_CAP_NEEDS_EXPOSURE;
 const uint32_t kNeedsMask = kProvidable;
@@ -154,6 +154,9 @@ NUE_API const char* NUE_CALL nue_upscaler_name(nue_upscaler u) {
         case NUE_UPSCALER_FSR4: return "FSR 4";
         case NUE_UPSCALER_XESS: return "XeSS";
         case NUE_UPSCALER_DLSS: return "DLSS";
+        case NUE_UPSCALER_ARM_ASR: return "Arm ASR";
+        case NUE_UPSCALER_METALFX_SPATIAL: return "MetalFX Spatial";
+        case NUE_UPSCALER_METALFX_TEMPORAL: return "MetalFX Temporal";
         default: return u >= NUE_UPSCALER_PLUGIN_BASE ? "plugin" : "?";
     }
 }
@@ -384,7 +387,8 @@ struct KeyName { nue_upscaler id; const char* key; };
 const KeyName kUpscalerKeys[] = {
     {NUE_UPSCALER_AUTO, "auto"}, {NUE_UPSCALER_NONE, "none"}, {NUE_UPSCALER_BILINEAR, "bilinear"}, {NUE_UPSCALER_BICUBIC, "bicubic"}, {NUE_UPSCALER_LANCZOS, "lanczos"},
     {NUE_UPSCALER_CAS, "cas"}, {NUE_UPSCALER_FSR1, "fsr1"}, {NUE_UPSCALER_NIS, "nis"}, {NUE_UPSCALER_FSR2, "fsr2"}, {NUE_UPSCALER_FSR3, "fsr3"}, {NUE_UPSCALER_FSR4, "fsr4"},
-    {NUE_UPSCALER_XESS, "xess"}, {NUE_UPSCALER_DLSS, "dlss"}};
+    {NUE_UPSCALER_XESS, "xess"}, {NUE_UPSCALER_DLSS, "dlss"},
+    {NUE_UPSCALER_ARM_ASR, "arm_asr"}, {NUE_UPSCALER_METALFX_SPATIAL, "metalfx_spatial"}, {NUE_UPSCALER_METALFX_TEMPORAL, "metalfx_temporal"}};
 const char* const kQualityNames[] = {"native_aa", "ultra_quality", "quality", "balanced", "performance", "ultra_performance", "custom"};
 const char* const kFramegenNames[] = {"off", "x2", "x3", "x4"};
 
