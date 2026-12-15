@@ -140,6 +140,20 @@ static void test_state_blocks() {
     s.layer->apply(id);
     draw_triangle(s, true);
     CHECK(g.last.blend.enable);
+    // applying a block invalidates the program only when what selects it changes (the same rules as the setters)
+    CHECK(s.layer->stats().state_block_applies == 1 && s.layer->stats().state_block_program_changes == 0);
+    auto fvf_block = s.layer->begin_state_block();
+    s.layer->set_fvf(0x142);                             // XYZ + DIFFUSE + one texture coordinate set
+    s.layer->end_state_block(fvf_block);
+    s.layer->apply(fvf_block);
+    CHECK(s.layer->stats().state_block_program_changes == 1);
+    s.layer->apply(fvf_block);                           // the same values again: nothing changes
+    CHECK(s.layer->stats().state_block_program_changes == 1);
+    s.layer->set_fvf(0x42);
+    s.layer->apply(fvf_block);
+    CHECK(s.layer->stats().state_block_program_changes == 2);
+    draw_triangle(s, true);                              // draw_triangle sets FVF 0x42 again: the draw has its own program
+    CHECK(g.last.vertex_stride[0] == 16 && g.layout.size() == 2);
 }
 
 static void test_dynamic_buffer_policy() {
@@ -191,6 +205,13 @@ static void test_texture_contents() {
     const uint64_t before = L.stats().texture_uploads;
     CHECK(L.update_texture(sys, dst) == Status::ok);
     CHECK(L.stats().texture_uploads == before + 1);
+    // a level without data locked without DISCARD starts from zeros
+    const auto fresh = L.create_texture(4, 4, 1, 0, 21, 1).value;
+    lock = L.lock_texture(fresh, 0, 0, nullptr, 0);
+    bool zeros = true;
+    for (int i = 0; i < 4 * 4 * 4; ++i) zeros = zeros && lock.value.data[i] == std::byte{0};
+    CHECK(zeros);
+    L.unlock_texture(fresh, 0, 0);
     // the report lists what a frame used
     L.request_texture_report();
     L.present();
@@ -273,6 +294,42 @@ static void test_gfx_provider() {
     CHECK(d3d9::choose_shader_cache_dir("", nullptr, "next_to_dll") == "next_to_dll");
 }
 
+// Programs with a fixed-function half go to the program list too, and a later layer makes them as soon as it reads the list.
+static void test_program_list_fixed_function() {
+    const std::string list = "nue_test_programs.txt";
+    std::remove(list.c_str());
+    d3d9::LayerOptions lo;
+    lo.program_list = list;
+    {
+        RecordingGpu g;
+        Scene s;
+        s.layer = d3d9::create_layer(g, lo);
+        d3d9::DeviceParams p;
+        p.back_width = 640; p.back_height = 480; p.back_format = 22; p.depth_format = 75;
+        s.layer->reset(p);
+        s.vb = s.layer->create_vertex_buffer(48, 8, 0x42, 1).value;
+        auto vl = s.layer->lock_buffer(s.vb, 0, 0, 0);
+        std::memset(vl.value.data, 0, 48);
+        s.layer->unlock_buffer(s.vb);
+        s.ib = s.layer->create_index_buffer(6, 8, 101, 1).value;
+        auto il = s.layer->lock_buffer(s.ib, 0, 0, 0);
+        const uint16_t idx[3] = {0, 1, 2};
+        std::memcpy(il.value.data, idx, 6);
+        s.layer->unlock_buffer(s.ib);
+        draw_triangle(s, true);
+        CHECK(s.layer->stats().programs == 1 && s.layer->stats().programs_ahead == 0);
+    }
+    std::string text;
+    if (FILE* f = std::fopen(list.c_str(), "rb")) { char buf[2048]; size_t n = std::fread(buf, 1, sizeof buf, f); text.assign(buf, n); std::fclose(f); }
+    CHECK(text.find(" v:") != std::string::npos && text.find(" p:") != std::string::npos);
+    {
+        RecordingGpu g;
+        auto layer = d3d9::create_layer(g, lo);
+        CHECK(layer->stats().programs_ahead == 1);   // both halves fixed-function: made when the list is read
+    }
+    std::remove(list.c_str());
+}
+
 int main() {
     test_formats();
     test_fixed_function_programs();
@@ -281,6 +338,7 @@ int main() {
     test_dynamic_buffer_policy();
     test_window_fit();
     test_texture_contents();
+    test_program_list_fixed_function();
     test_gfx_provider();
     if (failures) { std::printf("%d check(s) failed\n", failures); return 1; }
     std::printf("PASS nue_d3d9 tests\n");

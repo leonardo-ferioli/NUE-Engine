@@ -121,7 +121,17 @@ public:
     }
 
     Device& device() override { return front_; }
-    GfxDeviceStats stats() const override { GfxDeviceStats s = stats_; s.generation = generation_; return s; }
+    GfxDeviceStats stats() const override {
+        GfxDeviceStats s = stats_;
+        s.generation = generation_;
+        const gpu::BgfxStats& b = gpu_->stats();
+        s.transient_vb_frame = b.transient_vb_frame; s.transient_ib_frame = b.transient_ib_frame;
+        s.transient_vb_peak = b.transient_vb_peak; s.transient_ib_peak = b.transient_ib_peak;
+        s.transient_vb_failures = b.transient_vb_failures; s.transient_ib_failures = b.transient_ib_failures;
+        s.bgfx_transient_vb_peak = b.bgfx_transient_vb_peak; s.bgfx_transient_ib_peak = b.bgfx_transient_ib_peak;
+        return s;
+    }
+    void reset_transient_peaks() override { gpu_->reset_transient_peaks(); }
 
     // ---- the lifecycle, on the render thread
     // nue_gfx's state, after letting it apply what other threads recorded (resume, resize) and after following a device it re-created.
@@ -159,9 +169,27 @@ public:
     }
     void dropped() { ++stats_.lost_draws; }
     Layer& layer() override { return *layer_; }
+    void set_present_hook(PresentHook hook, void* user) override {
+        hook_ = hook; hook_user_ = user;
+        gpu_->set_present_hook(hook ? &GfxDeviceImpl::present_hook : nullptr, this);
+    }
     Layer& layer_ref() const { return *layer_; }
 
 private:
+    // the adapter's hook -> the host's: the same fields, in the public header's type
+    static bool present_hook(const gpu::PresentSource& s, void* user) {
+        auto* self = static_cast<GfxDeviceImpl*>(user);
+        if (!self->hook_) return false;
+        PresentSource p;
+        p.texture_idx = s.texture_idx; p.width = s.width; p.height = s.height; p.samples = s.samples;
+        p.x = s.x; p.y = s.y; p.w = s.w; p.h = s.h; p.window_width = s.window_width; p.window_height = s.window_height;
+        if (!self->hook_(p, self->hook_user_)) return false;
+        ++self->stats_.presents_by_hook;
+        return true;
+    }
+    PresentHook hook_ = nullptr;
+    void* hook_user_ = nullptr;
+
     // A new nue_gfx device (generation changed): every GPU object is gone. The adapter and the layer make theirs again now, so that the next frame
     // can draw; the game still sees D3DERR_DEVICENOTRESET until it calls Reset (its default-pool resources are expected to be re-created then).
     void follow_generation() {

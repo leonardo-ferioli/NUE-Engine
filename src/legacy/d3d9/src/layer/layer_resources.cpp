@@ -528,9 +528,12 @@ Result<LockedRegion> LayerImpl::lock_texture(TextureId id, uint32_t level, uint3
     lock.rect[0] = x; lock.rect[1] = y; lock.rect[2] = w; lock.rect[3] = h;
     lock.pitch = level_pitch(info, w);
     const size_t size = level_bytes(info, w, h);
-    lock.staging.assign(size, std::byte{0});
     const size_t index = size_t(face) * t->levels + level;
-    const std::vector<std::byte>& copy = t->contents[index];
+    const ByteBuffer& copy = t->contents[index];
+    // The staging is not zero-filled when the kept copy covers it (a lock without DISCARD) or the game discards the contents (they are undefined
+    // in Direct3D 9); only a lock of a level without a copy that keeps its contents starts from zeros, as before.
+    lock.staging.resize(size);
+    if (copy.empty() && !(flags & k::lock_discard)) std::memset(lock.staging.data(), 0, size);
     const bool has_data = !copy.empty() || (!t->cube && (t->uploaded_levels & (1u << std::min(level, 31u))));   // a cube's faces are told apart by their kept copy
     if (has_data) {
         ++stats_.relocks_with_data; ++t->relocks;
@@ -574,13 +577,13 @@ void LayerImpl::upload_level_region(TextureObject& t, uint32_t level, uint32_t f
     ++t.uploads;
     t.last_upload_frame = frame_;
     if (t.used) { ++t.updates_after_use; ++stats_.texture_updates_after_use; }
-    if (level == 0 && face == 0) {
-        if (whole) t.hash0 = hash_bytes(data, bytes, t.zero0); else ++t.partial_writes0;
+    if (level == 0 && face == 0) {   // a diagnostic of the texture report and the audit: only the first whole writes are hashed (a texture rewritten every frame paid a pass)
+        if (whole) { if (t.uploads <= 4) t.hash0 = hash_bytes(data, bytes, t.zero0); } else ++t.partial_writes0;
     }
 }
 
 // Keeps what a level holds, in the game's own format, so that a later Lock can show it (the managed pool of the real runtime keeps a system copy of every texture).
-void LayerImpl::retain_copy(TextureObject& t, uint32_t index, uint32_t level, const uint32_t rect[4], bool whole, std::vector<std::byte>& staging, uint32_t pitch) {
+void LayerImpl::retain_copy(TextureObject& t, uint32_t index, uint32_t level, const uint32_t rect[4], bool whole, ByteBuffer& staging, uint32_t pitch) {
     const FormatInfo& info = *t.info;
     auto& copy = t.contents[index];
     const uint32_t lw = mip_dimension(t.width, level), lh = mip_dimension(t.height, level);
@@ -639,7 +642,7 @@ Status LayerImpl::update_texture(TextureId source, TextureId destination) {
             const uint32_t lw = mip_dimension(d->width, level), lh = mip_dimension(d->height, level);
             const uint32_t rect[4] = {0, 0, lw, lh};
             upload_level_region(*d, level, face, rect, true, copy.data(), copy.size(), level_pitch(*d->info, lw), lw, lh);
-            std::vector<std::byte> again;
+            ByteBuffer again;
             if (d->contents[size_t(face) * d->levels + level].empty()) { again = copy; retain_copy(*d, uint32_t(size_t(face) * d->levels + level), level, rect, true, again, level_pitch(*d->info, lw)); }
         }
     }

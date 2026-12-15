@@ -160,6 +160,7 @@ if(NUE_WITH_BGFX)
     # the bgfx adapter on bgfx's Noop renderer (no window, no GPU): external_init (bgfx owned by the engine) and the adapter's own init
     add_executable(nue_bgfx_tests tests/bgfx_tests.cpp)
     target_link_libraries(nue_bgfx_tests PRIVATE nue_d3d9_bgfx)
+    target_include_directories(nue_bgfx_tests PRIVATE src bgfx)   # the shader cache test uses the generated fixed-function shaders and the container builder
     if(CMAKE_SIZEOF_VOID_P EQUAL 4)
         target_compile_options(nue_bgfx_tests PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/dll/x86_stdcall_fix.h)
     endif()

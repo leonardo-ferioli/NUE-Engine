@@ -5,7 +5,10 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
+#include <unordered_map>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -105,37 +108,98 @@ template <class F> void run_on_large_stack(F&& work) {
 template <class F> void run_on_large_stack(F&& work) { work(); }
 #endif
 
+namespace {
+// The compiled shaders of a cache folder live in one file, `shaders.nsp`, read whole the first time the folder is used: a program made from the
+// cache then costs no file open (one open per shader was most of a cached program's time). New shaders are appended. Records:
+// "NSP1" once, then per shader: key (8 bytes), size (4), FNV-1a of the bytes (4), the bytes (little endian). A damaged or cut tail is ignored.
+// Shader files of the older layout (<key>.nsc, one per shader) are still read, and go into the pack.
+class CachePack {
+public:
+    static CachePack& of(const std::string& dir) {
+        static std::mutex lock;
+        static std::map<std::string, std::unique_ptr<CachePack>> packs;
+        std::lock_guard<std::mutex> guard(lock);
+        auto& p = packs[dir];
+        if (!p) p.reset(new CachePack(dir));
+        return *p;
+    }
+    bool find(uint64_t key, std::vector<uint8_t>& out) {
+        std::lock_guard<std::mutex> guard(mutex_);
+        const auto it = entries_.find(key);
+        if (it == entries_.end()) return false;
+        out = it->second;
+        return true;
+    }
+    void add(uint64_t key, const std::vector<uint8_t>& bytes) {
+        std::lock_guard<std::mutex> guard(mutex_);
+        if (!entries_.emplace(key, bytes).second) return;
+        std::error_code ec;
+        std::filesystem::create_directories(dir_, ec);
+        const std::filesystem::path file = std::filesystem::path(dir_) / "shaders.nsp";
+        FILE* f = std::fopen(file.string().c_str(), "ab");
+        if (!f) return;
+        std::vector<uint8_t> record;
+        std::fseek(f, 0, SEEK_END);   // append mode: ftell is not at the end before the first write on every C runtime
+        if (std::ftell(f) == 0) record.insert(record.end(), {'N', 'S', 'P', '1'});
+        for (int i = 0; i < 8; ++i) record.push_back(uint8_t(key >> (8 * i)));
+        put32(record, uint32_t(bytes.size()));
+        put32(record, fnv(bytes.data(), bytes.size()));
+        record.insert(record.end(), bytes.begin(), bytes.end());
+        std::fwrite(record.data(), 1, record.size(), f);
+        std::fclose(f);
+    }
+private:
+    explicit CachePack(std::string dir) : dir_(std::move(dir)) {
+        const std::filesystem::path file = std::filesystem::path(dir_) / "shaders.nsp";
+        FILE* f = std::fopen(file.string().c_str(), "rb");
+        if (!f) return;
+        std::vector<uint8_t> all;
+        uint8_t chunk[1 << 16];
+        for (size_t n; (n = std::fread(chunk, 1, sizeof chunk, f)) > 0;) all.insert(all.end(), chunk, chunk + n);
+        std::fclose(f);
+        if (all.size() < 4 || std::memcmp(all.data(), "NSP1", 4) != 0) return;
+        auto get32 = [&](size_t at) { uint32_t v = 0; for (int i = 0; i < 4; ++i) v |= uint32_t(all[at + i]) << (8 * i); return v; };
+        for (size_t at = 4; at + 16 <= all.size();) {
+            uint64_t key = 0;
+            for (int i = 0; i < 8; ++i) key |= uint64_t(all[at + i]) << (8 * i);
+            const uint32_t size = get32(at + 8), sum = get32(at + 12);
+            if (at + 16 + size > all.size() || fnv(all.data() + at + 16, size) != sum) break;
+            entries_.emplace(key, std::vector<uint8_t>(all.begin() + std::ptrdiff_t(at + 16), all.begin() + std::ptrdiff_t(at + 16 + size)));
+            at += 16 + size;
+        }
+    }
+    static uint32_t fnv(const uint8_t* p, size_t n) { uint32_t h = 2166136261u; for (size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 16777619u; } return h; }
+    std::string dir_;
+    std::mutex mutex_;
+    std::unordered_map<uint64_t, std::vector<uint8_t>> entries_;
+};
+}  // namespace
+
 bool build_container(const shader::TranslateResult& t, ShaderTarget target, ContainerResult& out, const std::string& cache_dir) {
-    std::filesystem::path cache_file;
-    if (target == ShaderTarget::dxbc && !cache_dir.empty()) {
+    CachePack* pack = cache_dir.empty() ? nullptr : &CachePack::of(cache_dir);
+    const uint64_t key = cache_key(t, target);
+    if (pack && pack->find(key, out.bytes)) { out.from_cache = true; return true; }
+    if (pack) {   // the older layout: one file per shader
         char name[40];
-        std::snprintf(name, sizeof name, "%016llx.nsc", (unsigned long long)cache_key(t, target));
-        cache_file = std::filesystem::path(cache_dir) / name;
-        if (FILE* f = std::fopen(cache_file.string().c_str(), "rb")) {
+        std::snprintf(name, sizeof name, "%016llx.nsc", (unsigned long long)key);
+        const std::filesystem::path old_file = std::filesystem::path(cache_dir) / name;
+        if (FILE* f = std::fopen(old_file.string().c_str(), "rb")) {
             std::fseek(f, 0, SEEK_END);
             const long size = std::ftell(f);
             std::fseek(f, 0, SEEK_SET);
             if (size > 0) {
                 out.bytes.resize(size_t(size));
-                if (std::fread(out.bytes.data(), 1, size_t(size), f) == size_t(size)) { std::fclose(f); out.from_cache = true; return true; }
+                const bool read = std::fread(out.bytes.data(), 1, size_t(size), f) == size_t(size);
+                std::fclose(f);
+                if (read) { pack->add(key, out.bytes); out.from_cache = true; return true; }
                 out.bytes.clear();
-            }
-            std::fclose(f);
+            } else std::fclose(f);
         }
     }
     bool built = false;
     run_on_large_stack([&] { built = build_container_uncached(t, target, out); });
     if (!built) return false;
-    if (!cache_file.empty()) {
-        std::error_code ec;
-        std::filesystem::create_directories(cache_dir, ec);
-        const std::filesystem::path tmp = cache_file.string() + ".tmp";
-        if (FILE* f = std::fopen(tmp.string().c_str(), "wb")) {
-            const bool ok = std::fwrite(out.bytes.data(), 1, out.bytes.size(), f) == out.bytes.size();
-            std::fclose(f);
-            if (ok) std::filesystem::rename(tmp, cache_file, ec); else std::filesystem::remove(tmp, ec);
-        }
-    }
+    if (pack) pack->add(key, out.bytes);
     return true;
 }
 

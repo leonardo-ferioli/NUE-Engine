@@ -28,6 +28,8 @@ void draw_frame(Device& d, TextureId texture) {
     d.draw_up(kTriangleList, 1, {reinterpret_cast<const std::byte*>(v), sizeof v}, sizeof(V));
     d.end_scene();
 }
+struct HookSeen { int calls = 0; bool draw = true; PresentSource last; };
+bool test_hook(const PresentSource& s, void* user) { auto* h = static_cast<HookSeen*>(user); ++h->calls; h->last = s; return h->draw; }
 }  // namespace
 
 int main() {
@@ -90,6 +92,30 @@ int main() {
             check(nue_gfx_resize(gfx, 800, 600) == NUE_OK, "nue_gfx_resize");
             draw_frame(d, tex.value);
             check(d.present() == Status::ok, "present after a resize");
+
+            // a present hook (an upscaler) gets the back buffer and the letterbox rectangle; false = the layer blits it itself
+            HookSeen seen;
+            dev->set_present_hook(&test_hook, &seen);
+            draw_frame(d, tex.value);
+            check(d.present() == Status::ok && seen.calls == 1 && dev->stats().presents_by_hook == 1, "the present hook draws the frame");
+            check(seen.last.texture_idx != 0xFFFF && seen.last.width == 640 && seen.last.height == 480 && seen.last.samples == 1, "the hook gets the back buffer");
+            check(seen.last.x == 0 && seen.last.y == 0 && seen.last.w == 800 && seen.last.h == 600 && seen.last.window_width == 800 && seen.last.window_height == 600,
+                  "the hook gets the letterbox rectangle in the window");
+            seen.draw = false;
+            draw_frame(d, tex.value);
+            check(d.present() == Status::ok && seen.calls == 2 && dev->stats().presents_by_hook == 1, "a hook that declines: the layer's own blit");
+            dev->set_present_hook(nullptr, nullptr);
+            draw_frame(d, tex.value);
+            check(d.present() == Status::ok && seen.calls == 2, "no hook: not called");
+
+            // transient buffers: draw_up takes from the transient vertex buffer; the peak follows the frames and starts again after a reset
+            const GfxDeviceStats ts = dev->stats();
+            check(ts.transient_vb_frame > 0 && ts.transient_vb_peak >= ts.transient_vb_frame && ts.transient_vb_failures == 0 && ts.transient_ib_failures == 0,
+                  "the transient vertex bytes of a frame are counted");
+            dev->reset_transient_peaks();
+            check(dev->stats().transient_vb_peak == 0, "reset_transient_peaks");
+            draw_frame(d, tex.value);
+            check(d.present() == Status::ok && dev->stats().transient_vb_peak == dev->stats().transient_vb_frame, "the peak starts again from the next frame");
 
             // suspended (Android: the surface is gone): a lost device, nothing is drawn
             check(nue_gfx_suspend(gfx) == NUE_OK, "nue_gfx_suspend");

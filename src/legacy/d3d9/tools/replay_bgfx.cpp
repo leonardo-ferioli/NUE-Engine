@@ -406,6 +406,8 @@ static int run_bench(int argc, char** argv) {
     const auto& s = layer->stats();
     std::printf("layer per frame (all loops): draws %.0f, transient copies %.0f, static uploads %.2f, constants %.1f KB\n", double(s.draws) / double(stats.frames), double(s.transient_copies) / double(stats.frames),
                 double(s.static_buffer_uploads) / double(stats.frames), double(s.constants_bytes) / double(stats.frames) / 1024.0);
+    std::printf("state blocks applied per frame %.1f (%.1f changed what selects the program); texture uploads %.1f (%.0f KB)\n", double(s.state_block_applies) / double(stats.frames),
+                double(s.state_block_program_changes) / double(stats.frames), double(s.texture_uploads) / double(stats.frames), double(s.texture_upload_bytes) / double(stats.frames) / 1024.0);
     std::printf("%s", layer->profile_report().c_str());
 #ifdef _WIN32
     { PROCESS_MEMORY_COUNTERS pmc{}; if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc)) std::printf("process memory: peak working set %.0f MB, now %.0f MB (includes the cached window of the trace)\n", double(pmc.PeakWorkingSetSize) / 1048576.0, double(pmc.WorkingSetSize) / 1048576.0); }
