@@ -120,3 +120,17 @@ TEST(storage, path_helpers) {
     CHECK_EQ(parent_path("c"), std::string(""));
     CHECK_EQ(to_lower_ascii("ÄbC"), std::string("Äbc")); // non-ASCII bytes untouched
 }
+
+TEST(storage, nue_roots) {
+    // user: the external files folder (adb reaches it), the private one only without external storage
+    CHECK_EQ(user_root("/data/user/0/org.nue.nfsu2/files", "/storage/emulated/0/Android/data/org.nue.nfsu2/files"),
+             std::string("/storage/emulated/0/Android/data/org.nue.nfsu2/files"));
+    CHECK_EQ(user_root("/data/user/0/org.nue.nfsu2/files", ""), std::string("/data/user/0/org.nue.nfsu2/files"));
+    // documents: the same user's shared Documents folder
+    CHECK_EQ(shared_documents_dir("/storage/emulated/0/Android/data/org.nue.nfsu2/files"), std::string("/storage/emulated/0/Documents"));
+    CHECK_EQ(shared_documents_dir("/storage/emulated/10/Android/data/org.nue.nfsu2/files/"), std::string("/storage/emulated/10/Documents"));
+    CHECK_EQ(shared_documents_dir(""), std::string(""));
+    CHECK_EQ(shared_documents_dir("/data/user/0/org.nue.nfsu2/files"), std::string(""));
+    CHECK_EQ(shared_documents_dir("/storage/emulated/0/Android/data/org.nue.nfsu2"), std::string(""));
+    CHECK_EQ(shared_documents_dir("/storage/emulated/0/Android/data//files"), std::string(""));
+}

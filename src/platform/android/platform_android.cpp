@@ -544,10 +544,11 @@ nue_result p_storage_root(nue_root_kind kind, const nue_init_desc*, char* buffer
         std::lock_guard<std::mutex> lock(st.mu);
         switch (kind) {
         case NUE_ROOT_DATA: path = st.storage.game_dir; break;
-        case NUE_ROOT_USER: path = st.storage.files_dir; break;
+        case NUE_ROOT_USER: path = user_root(st.storage.files_dir, st.storage.external_files_dir); break;   // Android/data/<package>/files (docs/APP_FOLDERS.md)
         case NUE_ROOT_CACHE: path = st.storage.cache_dir; break;
         case NUE_ROOT_SETTINGS: path = st.storage.config_dir; break;
         case NUE_ROOT_TEMP: path = std::string(st.storage.cache_dir) + "/tmp"; break;
+        case NUE_ROOT_DOCUMENTS: path = shared_documents_dir(st.storage.external_files_dir); break;   // read-only; reading it needs all files access
         default: return NUE_ERR_UNSUPPORTED;
         }
     }
