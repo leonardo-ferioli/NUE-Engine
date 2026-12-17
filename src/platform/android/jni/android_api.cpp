@@ -231,6 +231,20 @@ int nue_android_has_vibrator(void) {
     return r ? 1 : 0;
 }
 
+uint32_t nue_android_keyboard_count(void) {
+    State& st = state();
+    std::lock_guard<std::mutex> lock(st.mu);
+    return st.keyboards.count();
+}
+
+uint32_t nue_android_keyboard_list(int32_t* ids, uint32_t capacity) {
+    State& st = state();
+    std::lock_guard<std::mutex> lock(st.mu);
+    const std::vector<int32_t>& v = st.keyboards.ids();
+    for (uint32_t i = 0; ids && i < capacity && i < v.size(); ++i) ids[i] = v[i];
+    return st.keyboards.count();
+}
+
 int nue_android_last_input_kind(void) {
     State& st = state();
     std::lock_guard<std::mutex> lock(st.mu);

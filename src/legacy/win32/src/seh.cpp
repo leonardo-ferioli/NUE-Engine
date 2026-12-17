@@ -13,7 +13,7 @@ constexpr uint32_t kUnwinding = 2, kExitUnwind = 4, kNonContinuable = 1;
 std::string hex(uint32_t v) { char b[16]; std::snprintf(b, sizeof b, "0x%x", v); return b; }
 }  // namespace
 
-Seh::Seh(guest::Memory& memory, SehTokens tokens, std::function<void(std::string_view)> log) : memory_(memory), tokens_(tokens), log_(std::move(log)) {}
+Seh::Seh(GuestMemory& memory, SehTokens tokens, std::function<void(std::string_view)> log) : memory_(memory), tokens_(tokens), log_(std::move(log)) {}
 
 uint8_t* Seh::bytes(uint32_t address, uint32_t size) const {
     uint8_t* p = memory_.host(address, size);

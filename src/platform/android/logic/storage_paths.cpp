@@ -271,4 +271,20 @@ std::vector<JournalEntry> parse_journal(std::string_view text) {
     return out;
 }
 
+std::string user_root(std::string_view files_dir, std::string_view external_files_dir) {
+    return std::string(external_files_dir.empty() ? files_dir : external_files_dir);
+}
+
+std::string shared_documents_dir(std::string_view external_files_dir) {
+    std::string p(external_files_dir);
+    while (p.size() > 1 && p.back() == '/') p.pop_back();
+    const std::string marker = "/Android/data/";
+    const size_t at = p.rfind(marker);
+    if (at == std::string::npos || at == 0) return {};
+    const std::string_view rest = std::string_view(p).substr(at + marker.size());   // <package>/files
+    const size_t slash = rest.find('/');
+    if (slash == 0 || slash == std::string_view::npos || rest.substr(slash + 1) != "files") return {};
+    return p.substr(0, at) + "/Documents";
+}
+
 } // namespace nue::android

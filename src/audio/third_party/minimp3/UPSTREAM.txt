@@ -1,0 +1,5 @@
+minimp3: public domain MP3 decoder (single header, ISO MPEG-1/2/2.5 layer 1-3)
+Source:   https://github.com/lieff/minimp3  commit eeac2cfdd459f29581132419f870c55cb76c1ddc  (minimp3.h, minimp3_ex.h, LICENSE)
+Licence:  CC0 1.0 (public domain dedication, LICENSE). minimp3 is derived from the ISO dist10 reference decoder; MPEG audio patents expired (MP3 patents ended in 2017).
+Changes:  none to the headers; minimp3_impl.c (ours, 4 lines) defines the implementation with float output.
+Used by:  src/audio/codecs/dec_mp3.cpp

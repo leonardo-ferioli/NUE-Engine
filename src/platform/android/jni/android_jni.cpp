@@ -315,10 +315,16 @@ void n_onInputDevice(JNIEnv*, jclass, jint id, jint added, jint sources, jboolea
     State& st = state();
     InputKind k = classify_sources(static_cast<uint32_t>(sources), is_virtual, kb_type);
     st.events.push(make_event(NUE_ANDROID_EVENT_INPUT_DEVICE, id, added, static_cast<int32_t>(k)));
-    if (!added) {
+    KeyboardChange change;
+    {
         std::lock_guard<std::mutex> lock(st.mu);
-        st.last_input.device_removed(k);
+        if (!added) st.last_input.device_removed(k);
+        // Physical alphabetic keyboards only (Bluetooth / USB): SDL3 registers none on Android. A "changed" notification
+        // may add or remove a device when its classification changes; one that stays a keyboard produces nothing.
+        change = st.keyboards.update(id, added != 0, static_cast<uint32_t>(sources), is_virtual, kb_type);
     }
+    if (change.kind != KeyboardChange::Kind::None)
+        st.events.push(make_event(NUE_ANDROID_EVENT_KEYBOARD, id, change.kind == KeyboardChange::Kind::Added ? 1 : 0));
 }
 
 void n_onInputSample(JNIEnv*, jclass, jint sources, jboolean is_virtual, jint kb_type, jfloat magnitude) {

@@ -49,6 +49,8 @@ struct TexPlan {
     std::vector<uint8_t> image;                              // edited: the new pixel bytes (all mip levels)
     std::vector<uint8_t> pal_data;                           // edited with native data: the new palette
     bool pal_edited = false;
+    const uint8_t* image_ptr = nullptr;                      // edited with native data: the container's bytes (image, then palette)
+    const uint8_t* pal_ptr = nullptr;
     uint64_t src_off = 0;                                    // unedited: payload relative offset of the image in the source
     uint64_t image_size = 0;
     uint32_t pal_size = 0;

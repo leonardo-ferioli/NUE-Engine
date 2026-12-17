@@ -11,7 +11,7 @@ get_filename_component(NUE_WIN32_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOL
 
 add_library(nue_legacy_platform STATIC
     platform/storage_path.cpp platform/std_clock.cpp platform/std_threads.cpp platform/std_storage.cpp platform/std_config_system.cpp
-    platform/null_services.cpp platform/null_window.cpp)
+    platform/null_services.cpp platform/null_window.cpp platform/virtual_gamepad.cpp)
 add_library(nue::legacy_platform ALIAS nue_legacy_platform)
 target_include_directories(nue_legacy_platform PUBLIC "$<BUILD_INTERFACE:${NUE_WIN32_ROOT}/include>")
 target_compile_features(nue_legacy_platform PUBLIC cxx_std_20)
@@ -31,8 +31,9 @@ if(WIN32)
     target_link_libraries(nue_legacy_win32_host PUBLIC nue_legacy_win32 advapi32 user32)
 endif()
 
-# The same interfaces implemented over the native API (nue_*): clock, threads, mutexes, conditions, semaphores, TLS, timers, system. Needs an initialised engine.
-add_library(nue_legacy_win32_nue STATIC nue_backend/nue_platform.cpp)
+# The same interfaces implemented over the native API (nue_*): clock, threads, mutexes, conditions, semaphores, TLS, timers, system,
+# and Window / Display / Input (nue_window_input.hpp: one event hub over nue_poll_event). Needs an initialised engine.
+add_library(nue_legacy_win32_nue STATIC nue_backend/nue_platform.cpp nue_backend/nue_window_input.cpp)
 add_library(nue::legacy_win32_nue ALIAS nue_legacy_win32_nue)
 target_link_libraries(nue_legacy_win32_nue PUBLIC nue_legacy_platform nue::nue)
 set_target_properties(nue_legacy_win32_nue PROPERTIES POSITION_INDEPENDENT_CODE ON)

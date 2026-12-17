@@ -17,6 +17,10 @@
  *   cache     writable, may be deleted by the OS or the user at any time
  *   settings  writable configuration (nue.ini, key bindings, graphics settings)
  *   temp      scratch space, cleared at start
+ *   documents (0.1.14) read-only, the user's own Documents folder, mounted only when it exists (check nue_vfs_has_root("documents")). Windows: the known folder (follows OneDrive
+ *             redirection); macOS ~/Documents; Linux XDG_DOCUMENTS_DIR (environment or ~/.config/user-dirs.dirs, else ~/Documents); Android / iOS: the platform layer answers
+ *             NUE_ROOT_DOCUMENTS through storage_root (nothing is mounted until it does). The environment variable NUE_DOCUMENTS_DIR overrides every rule. NUE_INIT_DETERMINISTIC
+ *             runs get it only through that variable. NUE never writes or creates anything there; an application that wants a folder inside it builds the path itself.
  *   Applications may add roots (nue_vfs_mount) and stack several directories under one root name (mods: searched first-added-last,
  *   i.e. the most recently mounted wins for reads; writes go to the first writable mount).
  *
@@ -35,7 +39,9 @@ extern "C" {
 /* ============================================================================================== roots and mounts */
 
 typedef enum nue_root_kind {
-    NUE_ROOT_DATA = 1, NUE_ROOT_USER, NUE_ROOT_CACHE, NUE_ROOT_SETTINGS, NUE_ROOT_TEMP, NUE_ROOT_CUSTOM = 100
+    NUE_ROOT_DATA = 1, NUE_ROOT_USER, NUE_ROOT_CACHE, NUE_ROOT_SETTINGS, NUE_ROOT_TEMP,
+    NUE_ROOT_DOCUMENTS,     /* (0.1.14) the user's Documents folder, read-only root "documents" */
+    NUE_ROOT_CUSTOM = 100
 } nue_root_kind;
 
 typedef uint32_t nue_mount_flags;

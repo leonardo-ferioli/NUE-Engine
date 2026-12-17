@@ -6,6 +6,10 @@
 //   nue_texconv compare <reference> <other>
 //   nue_texconv plan <file> --device CLASS [--priority balanced|quality|speed|memory] [--usage color|normal|data|hdr|ui] [--srgb] [--compress-raw]
 //   nue_texconv bench [--size N] [--threads N] [--seconds S]
+//   nue_texconv cook <srcdir> <cachedir> [--classes all|class,class,...] [--threads N] [--priority balanced|quality|speed|memory]
+//                                        cold conversion of every DDS/KTX2/PNG under srcdir into every device format at once (the cache can be copied to other machines)
+//   nue_texconv budget-sim <root> --device CLASS --available-mb N [--preset low_memory_mobile|mobile|desktop|high_end|unlimited] [--limit-mb N]
+//                                        texture memory per scene (<root>/<folder>/<file>/*.dds) for a device class, then a session that loads the scenes in order through the texture budget
 //   nue_texconv formats | classes | caps CLASS
 //   nue_texconv scan <dir> [--device CLASS]          plan every DDS/KTX2/PNG under a directory and print the totals (real game textures)
 #include "nue/texture.h"
@@ -16,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <thread>
 #include <vector>
@@ -131,6 +136,10 @@ static void fill_policy(int argc, char** argv, nue_tex_policy* p) {
     if (const char* s = arg_value(argc, argv, "--max-dimension")) p->max_dimension = (uint32_t)std::atoi(s);
 }
 
+struct Agg { uint32_t count = 0; uint64_t src = 0, dst = 0, rgba8 = 0; };
+static std::map<std::string, Agg> g_agg;
+static uint64_t g_rgba8_total = 0;
+
 static int plan_one(const char* path, const nue_tex_caps& caps, const nue_tex_policy& pol, nue_tex_usage usage, uint32_t flags, uint64_t* src_total, uint64_t* dst_total, bool verbose) {
     nue_tex_image im;
     if (nue_tex_image_load_file(path, NUE_TEX_FILE_AUTO, 0, &im) < 0) return 1;
@@ -147,7 +156,13 @@ static int plan_one(const char* path, const nue_tex_caps& caps, const nue_tex_po
     const nue_result r = nue_tex_make_plan(&caps, &rq, &plan);
     if (verbose) std::printf("%s\n%s\n  => %s (%s), %llu -> %llu bytes\n", path, plan.explanation, nue_tex_format_name(plan.target_format), nue_tex_action_name(plan.action),
                              (unsigned long long)plan.source_bytes, (unsigned long long)plan.target_bytes);
-    if (r >= 0) { *src_total += plan.source_bytes; *dst_total += plan.target_bytes; }
+    if (r >= 0) {
+        *src_total += plan.source_bytes; *dst_total += plan.target_bytes;
+        const uint64_t rgba8 = nue_tex_chain_size(NUE_TEX_RGBA8_UNORM, d.width, d.height, d.depth, d.mip_levels, d.layers, d.faces);
+        g_rgba8_total += rgba8;
+        Agg& a = g_agg[std::string(nue_tex_format_name(plan.source_format)) + " -> " + nue_tex_format_name(plan.target_format) + " (" + nue_tex_action_name(plan.action) + ")"];
+        ++a.count; a.src += plan.source_bytes; a.dst += plan.target_bytes; a.rgba8 += rgba8;
+    }
     nue_tex_image_destroy(im);
     return r < 0 ? 1 : 0;
 }
@@ -163,11 +178,8 @@ static int cmd_plan(int argc, char** argv) {
     return plan_one(argv[2], caps, pol, usage, has_flag(argc, argv, "--srgb") ? NUE_TEX_REQ_SRGB : 0u, &a, &b, true);
 }
 
-static int cmd_scan(int argc, char** argv) {
-    if (argc < 3) return 2;
-    nue_tex_caps caps;
-    nue_tex_caps_for_class(nue_tex_device_class_from_name(arg_value(argc, argv, "--device") ? arg_value(argc, argv, "--device") : "android_astc"), &caps);
-    nue_tex_policy pol; fill_policy(argc, argv, &pol);
+static int scan_class(int argc, char** argv, const nue_tex_caps& caps, const nue_tex_policy& pol) {
+    g_agg.clear(); g_rgba8_total = 0;
     uint64_t a = 0, b = 0; uint32_t n = 0, failed = 0;
     for (const auto& e : fs::recursive_directory_iterator(argv[2])) {
         if (!e.is_regular_file()) continue;
@@ -175,9 +187,195 @@ static int cmd_scan(int argc, char** argv) {
         std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
         if (ext != ".dds" && ext != ".ktx2" && ext != ".png") continue;
         ++n;
-        if (plan_one(e.path().string().c_str(), caps, pol, NUE_TEX_USAGE_COLOR, 0, &a, &b, has_flag(argc, argv, "--verbose"))) ++failed;
+        if (plan_one(e.path().string().c_str(), caps, pol, NUE_TEX_USAGE_COLOR, has_flag(argc, argv, "--srgb") ? NUE_TEX_REQ_SRGB : 0u, &a, &b, has_flag(argc, argv, "--verbose"))) ++failed;
     }
-    std::printf("%u textures (%u unreadable): %.1f MB as shipped -> %.1f MB on %s\n", n, failed, a / 1048576.0, b / 1048576.0, nue_tex_device_class_name(caps.device_class));
+    std::printf("== %s: %u textures (%u unreadable): shipped %.1f MB -> %.1f MB (RGBA8 fallback of the current D3D9 layer: %.1f MB)\n", nue_tex_device_class_name(caps.device_class), n, failed,
+                a / 1048576.0, b / 1048576.0, g_rgba8_total / 1048576.0);
+    for (const auto& kv : g_agg)
+        std::printf("   %-52s %5u textures  %8.1f -> %8.1f MB   (RGBA8: %.1f MB)\n", kv.first.c_str(), kv.second.count, kv.second.src / 1048576.0, kv.second.dst / 1048576.0, kv.second.rgba8 / 1048576.0);
+    return 0;
+}
+
+static int cmd_scan(int argc, char** argv) {
+    if (argc < 3) return 2;
+    nue_tex_policy pol; fill_policy(argc, argv, &pol);
+    const char* dev = arg_value(argc, argv, "--device") ? arg_value(argc, argv, "--device") : "android_astc";
+    if (std::strcmp(dev, "all") == 0) {
+        for (int i = 0; i < NUE_TEX_DEVICE_COUNT; ++i) { nue_tex_caps caps; nue_tex_caps_for_class(nue_tex_device_class(i), &caps); scan_class(argc, argv, caps, pol); }
+        return 0;
+    }
+    nue_tex_caps caps;
+    nue_tex_caps_for_class(nue_tex_device_class_from_name(dev), &caps);
+    return scan_class(argc, argv, caps, pol);
+}
+
+static int cmd_cook(int argc, char** argv) {
+    if (argc < 4) return 2;
+    uint32_t mask = NUE_TEX_CLASS_MASK_ALL;
+    if (const char* c = arg_value(argc, argv, "--classes")) {
+        if (std::strcmp(c, "all") != 0) {
+            mask = 0;
+            std::string list = c;
+            size_t pos = 0;
+            while (pos <= list.size()) {
+                const size_t e = list.find(',', pos);
+                const std::string name = list.substr(pos, e == std::string::npos ? std::string::npos : e - pos);
+                bool found = false;
+                for (int i = 0; i < NUE_TEX_DEVICE_COUNT; ++i) if (name == nue_tex_device_class_name(nue_tex_device_class(i))) { mask |= NUE_TEX_CLASS_BIT(i); found = true; }
+                if (!found) { std::fprintf(stderr, "unknown device class '%s' (see: nue_texconv classes)\n", name.c_str()); return 2; }
+                if (e == std::string::npos) break;
+                pos = e + 1;
+            }
+        }
+    }
+    nue_tex_caps caps;
+    nue_tex_caps_for_class(NUE_TEX_DEVICE_ANDROID_ASTC, &caps);
+    nue_tex_policy pol; fill_policy(argc, argv, &pol);
+    nue_tex_context_desc cd; NUE_STRUCT_INIT(&cd);
+    cd.caps = &caps; cd.policy = &pol; cd.cache_dir = argv[3];
+    if (const char* t = arg_value(argc, argv, "--threads")) cd.worker_threads = (uint32_t)std::atoi(t);
+    nue_tex_context cx;
+    if (nue_tex_context_create(&cd, &cx) < 0) { std::fprintf(stderr, "cannot open the cache folder %s\n", argv[3]); return 1; }
+    nue_tex_importer imp;
+    nue_tex_importer_create(cx, [](void*, const nue_tex_import_progress* p) {
+        std::printf("\r%u/%u textures, %u already cooked, %u failed, %.0f s, eta %.0f s   ", p->done + p->failed, p->total, p->skipped_cached, p->failed, p->elapsed_seconds, p->eta_seconds);
+        std::fflush(stdout);
+    }, nullptr, &imp);
+    nue_tex_importer_set_classes(imp, mask);
+    std::vector<std::string> paths;
+    for (const auto& e : fs::recursive_directory_iterator(argv[2])) {
+        if (!e.is_regular_file()) continue;
+        std::string ext = e.path().extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        if (ext == ".dds" || ext == ".ktx2" || ext == ".png") paths.push_back(e.path().string());
+    }
+    for (const std::string& p : paths) {
+        nue_tex_import_item it; NUE_STRUCT_INIT(&it);
+        std::string lower = fs::path(p).filename().string();
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        it.name = p.c_str(); it.path = p.c_str();
+        // name heuristic for normal maps (the content type is not stored in DDS files); a game integration passes the real usage
+        it.usage = (lower.find("normal") != std::string::npos || lower.find("_n.") != std::string::npos) ? NUE_TEX_USAGE_NORMAL_MAP : NUE_TEX_USAGE_COLOR;
+        nue_tex_importer_add(imp, &it);
+    }
+    std::printf("cooking %zu textures into %s\n", paths.size(), argv[3]);
+    nue_tex_importer_start(imp);
+    nue_tex_importer_wait(imp, -1);
+    nue_tex_import_progress p; NUE_STRUCT_INIT(&p);
+    nue_tex_importer_get_progress(imp, &p);
+    nue_tex_cache_stats st; NUE_STRUCT_INIT(&st);
+    nue_tex_cache_scan(cx);
+    nue_tex_cache_get_stats(cx, &st);
+    if (has_flag(argc, argv, "--profile")) {
+        nue_tex_profile pf; NUE_STRUCT_INIT(&pf); nue_tex_profile_get(&pf);
+        auto ms = [](uint64_t ns) { return ns / 1e6; };
+        std::printf("\nprofile (thread-seconds; phases nest): load %.0f ms, alpha scan %.0f, plan %.0f, source hash %.0f, cache lookup %.0f, drop mips %.0f, convert %.0f (decode %.0f, mips %.0f, encode %.0f), level hashes %.0f, store %.0f; %.1f MB hashed\n",
+                    ms(pf.load_ns), ms(pf.alpha_scan_ns), ms(pf.plan_ns), ms(pf.source_hash_ns), ms(pf.cache_lookup_ns), ms(pf.drop_mips_ns), ms(pf.convert_ns), ms(pf.decode_ns), ms(pf.mips_ns), ms(pf.encode_ns), ms(pf.level_hash_ns), ms(pf.store_ns), pf.hashed_bytes / 1048576.0);
+    }
+    if (has_flag(argc, argv, "--profile")) {
+        std::printf("encode by target (thread time):\n");
+        nue_tex_format list[NUE_TEX_FORMAT_COUNT];
+        const uint32_t n = nue_tex_format_list(list, NUE_TEX_FORMAT_COUNT);
+        for (uint32_t i = 0; i < n; ++i) {
+            uint64_t ns = 0, px = 0;
+            nue_tex_profile_encode(list[i], &ns, &px);
+            if (px) std::printf("  %-22s %9.1f s  %8.1f MPixel  %6.2f MPixel/s per thread\n", nue_tex_format_name(list[i]), ns / 1e9, px / 1e6, px / 1e6 / (ns / 1e9));
+        }
+    }
+    std::printf("\ndone: %u textures (%u failed), %.1f s; cache now %llu files, %.1f MB\n", p.done, p.failed, p.elapsed_seconds, (unsigned long long)st.entries, st.bytes / 1048576.0);
+    nue_tex_importer_destroy(imp);
+    nue_tex_context_destroy(cx);
+    return p.failed ? 1 : 0;
+}
+
+struct SimScene { std::string name; uint32_t textures = 0; uint64_t shipped = 0, planned = 0, rgba8 = 0; std::vector<uint64_t> sizes; };
+static uint64_t g_sim_evicted = 0;
+static nue_tex_budget g_sim_budget = nullptr;
+static std::vector<std::pair<nue_tex_resource_id, uint64_t>> g_sim_live;      // id, bytes (the "game" side bookkeeping)
+
+static uint64_t NUE_CALL sim_evict(void*, const nue_tex_resource_id* c, uint32_t n, uint64_t need) {
+    uint64_t freed = 0;
+    for (uint32_t i = 0; i < n && freed < need; ++i) {
+        for (size_t k = 0; k < g_sim_live.size(); ++k)
+            if (g_sim_live[k].first == c[i]) { freed += g_sim_live[k].second; g_sim_live.erase(g_sim_live.begin() + long(k)); break; }
+        nue_tex_budget_remove(g_sim_budget, c[i]);
+    }
+    g_sim_evicted += freed;
+    return freed;
+}
+
+static int cmd_budget_sim(int argc, char** argv) {
+    if (argc < 3) return 2;
+    nue_tex_caps caps;
+    nue_tex_caps_for_class(nue_tex_device_class_from_name(arg_value(argc, argv, "--device") ? arg_value(argc, argv, "--device") : "android_astc"), &caps);
+    nue_tex_policy pol; fill_policy(argc, argv, &pol);
+    std::map<std::string, SimScene> scenes;
+    for (const auto& e : fs::recursive_directory_iterator(argv[2])) {
+        if (!e.is_regular_file() || e.path().extension() != ".dds") continue;
+        const fs::path rel = fs::relative(e.path(), argv[2]);
+        auto it = rel.begin();
+        std::string folder = it != rel.end() ? it->string() : "", file = "";
+        if (it != rel.end()) ++it;
+        if (it != rel.end()) file = it->string();
+        if (file == "GLOBALB" || file == "InGameCommon" || file == "GlobalB" || file == "GLOBALB.BUN") continue;        // same content as the other global packs (reported by the assets session)
+        nue_tex_image im;
+        if (nue_tex_image_load_file(e.path().string().c_str(), NUE_TEX_FILE_AUTO, 0, &im) < 0) continue;
+        nue_tex_image_desc d; NUE_STRUCT_INIT(&d); nue_tex_image_get_desc(im, &d);
+        nue_tex_level_view v; NUE_STRUCT_INIT(&v); nue_tex_image_get_level(im, 0, 0, 0, &v);
+        nue_tex_scan_result sr; NUE_STRUCT_INIT(&sr); nue_tex_scan_level(d.format, v.width, v.height, v.data, size_t(v.size), &sr);
+        nue_tex_plan_request rq; NUE_STRUCT_INIT(&rq);
+        rq.source_format = d.format; rq.width = d.width; rq.height = d.height; rq.depth = d.depth; rq.mip_levels = d.mip_levels; rq.layers = d.layers; rq.faces = d.faces;
+        rq.alpha_info = sr.alpha_info; rq.policy = &pol;
+        nue_tex_plan plan; NUE_STRUCT_INIT(&plan);
+        if (nue_tex_make_plan(&caps, &rq, &plan) >= 0) {
+            SimScene& s = scenes[folder + "/" + file];
+            s.name = folder + "/" + file; ++s.textures; s.shipped += plan.source_bytes; s.planned += plan.target_bytes;
+            s.rgba8 += nue_tex_chain_size(NUE_TEX_RGBA8_UNORM, d.width, d.height, d.depth, d.mip_levels, d.layers, d.faces);
+            s.sizes.push_back(plan.target_bytes);
+        }
+        nue_tex_image_destroy(im);
+    }
+    uint64_t ts = 0, tp = 0, tr = 0;
+    std::printf("%-34s %6s %10s %10s %12s   (%s)\n", "scene", "tex", "shipped MB", "planned MB", "RGBA8 MB", nue_tex_device_class_name(caps.device_class));
+    for (auto& kv : scenes) {
+        const SimScene& s = kv.second;
+        std::printf("%-34s %6u %10.1f %10.1f %12.1f\n", s.name.c_str(), s.textures, s.shipped / 1048576.0, s.planned / 1048576.0, s.rgba8 / 1048576.0);
+        ts += s.shipped; tp += s.planned; tr += s.rgba8;
+    }
+    std::printf("%-34s %6s %10.1f %10.1f %12.1f\n", "ALL SCENES TOGETHER", "", ts / 1048576.0, tp / 1048576.0, tr / 1048576.0);
+
+    // session: pinned global packs, then every other scene loaded in order through the budget (the next one is loaded before the previous is released: streaming overlap)
+    nue_tex_budget_policy bp; NUE_STRUCT_INIT(&bp);
+    const uint64_t avail = (arg_value(argc, argv, "--available-mb") ? (uint64_t)std::atoll(arg_value(argc, argv, "--available-mb")) : 0) << 20;
+    if (const char* l = arg_value(argc, argv, "--limit-mb")) { bp.mode = NUE_TEX_BUDGET_BYTES; bp.limit_bytes = (uint64_t)std::atoll(l) << 20; }
+    else {
+        const char* ps = arg_value(argc, argv, "--preset") ? arg_value(argc, argv, "--preset") : "unlimited";
+        nue_tex_budget_preset pr = !std::strcmp(ps, "low_memory_mobile") ? NUE_TEX_BUDGET_PRESET_LOW_MEMORY_MOBILE : !std::strcmp(ps, "mobile") ? NUE_TEX_BUDGET_PRESET_MOBILE : !std::strcmp(ps, "desktop") ? NUE_TEX_BUDGET_PRESET_DESKTOP :
+                                    !std::strcmp(ps, "high_end") ? NUE_TEX_BUDGET_PRESET_HIGH_END : NUE_TEX_BUDGET_PRESET_UNLIMITED;
+        nue_tex_budget_policy_preset(pr, avail, &bp);
+    }
+    nue_tex_budget_create(&bp, sim_evict, nullptr, &g_sim_budget);
+    const uint64_t limit = nue_tex_budget_resolve(&bp);
+    std::printf("\nsession through the texture budget: limit %s%.1f MB (of %llu MB available)\n", limit == UINT64_MAX ? "none " : "", limit == UINT64_MAX ? 0.0 : limit / 1048576.0, (unsigned long long)(avail >> 20));
+    uint64_t peak = 0;
+    for (auto& kv : scenes) {
+        const SimScene& s = kv.second;
+        const bool pinned = s.name.compare(0, 6, "GLOBAL") == 0;
+        const uint64_t before_evicted = g_sim_evicted;
+        uint32_t overflow = 0;
+        for (uint64_t sz : s.sizes) {
+            nue_tex_resource_id id = 0;
+            if (nue_tex_budget_add(g_sim_budget, sz, pinned ? NUE_TEX_RES_PINNED : 0, &id) >= 0) g_sim_live.push_back({id, sz});
+            else ++overflow;
+        }
+        nue_tex_budget_stats st; NUE_STRUCT_INIT(&st); nue_tex_budget_get_stats(g_sim_budget, &st);
+        peak = std::max(peak, st.used);
+        std::printf("  after %-34s resident %8.1f MB, evicted by this scene %8.1f MB%s\n", s.name.c_str(), st.used / 1048576.0, (g_sim_evicted - before_evicted) / 1048576.0, overflow ? " (some did not fit)" : "");
+    }
+    nue_tex_budget_stats st; NUE_STRUCT_INIT(&st); nue_tex_budget_get_stats(g_sim_budget, &st);
+    std::printf("session end: resident %.1f MB, peak %.1f MB, evicted in total %.1f MB in %llu eviction rounds, over-limit events %u\n", st.used / 1048576.0, st.peak / 1048576.0, g_sim_evicted / 1048576.0,
+                (unsigned long long)st.evictions_requested, st.over_budget_events);
+    nue_tex_budget_destroy(g_sim_budget);
     return 0;
 }
 
@@ -286,6 +484,8 @@ int main(int argc, char** argv) {
     else if (cmd == "plan") rc = cmd_plan(argc, argv);
     else if (cmd == "scan") rc = cmd_scan(argc, argv);
     else if (cmd == "bench") rc = cmd_bench(argc, argv);
+    else if (cmd == "cook") rc = cmd_cook(argc, argv);
+    else if (cmd == "budget-sim") rc = cmd_budget_sim(argc, argv);
     else if (cmd == "formats") {
         nue_tex_format list[NUE_TEX_FORMAT_COUNT];
         const uint32_t n = nue_tex_format_list(list, NUE_TEX_FORMAT_COUNT);

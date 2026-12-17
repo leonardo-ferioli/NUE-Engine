@@ -170,6 +170,17 @@ void push_memory_pressure(int android_pressure) {
     nue_internal_push_event(&e);
 }
 
+// Physical keyboard attached / removed. The payload is the key payload: device_id = Android InputDevice id tagged with
+// 0x40000000 so it cannot collide with SDL ids (informative only, the API exposes a count, not ids).
+void push_keyboard_event(bool added, int32_t android_device_id) {
+    nue_event e;
+    std::memset(&e, 0, sizeof e);
+    e.type = added ? NUE_EVENT_KEYBOARD_ADDED : NUE_EVENT_KEYBOARD_REMOVED;
+    e.window_id = 0;
+    e.payload.key.device_id = keyboard_nue_id(android_device_id);
+    nue_internal_push_event(&e);
+}
+
 void push(uint32_t type) {
     nue_event e;
     std::memset(&e, 0, sizeof e);
@@ -223,6 +234,8 @@ nue_result p_init(const nue_backend_init*) {
         nue_android_trace_end,
         nue_android_trace_counter,
         nue_android_dump_capabilities,
+        nue_android_keyboard_count,
+        nue_android_keyboard_list,
     };
     nue_internal_register_extension(NUE_EXT_ANDROID_V1, &ext);
     fill_capabilities(&g_ops);
@@ -289,6 +302,11 @@ void p_pump(void) {
             else if (ev.i[0] == NUE_ANDROID_AUDIO_FOCUS_RESUME) push(NUE_EVENT_AUDIO_RESUMED);
             break;
         case NUE_ANDROID_EVENT_AUDIO_ROUTE: push(NUE_EVENT_AUDIO_ROUTE_CHANGED); break;
+        case NUE_ANDROID_EVENT_KEYBOARD:
+            // The registry was updated before this event was queued, so nue_keyboard_get_count() is already right inside
+            // a handler. Keyboards present at start arrive as one ADDED each (NueInput enumerates them in onCreate).
+            push_keyboard_event(ev.i[1] != 0, ev.i[0]);
+            break;
         case NUE_ANDROID_EVENT_THERMAL: push(NUE_EVENT_THERMAL_CHANGED); break;
         case NUE_ANDROID_EVENT_BATTERY_SAVER: push(NUE_EVENT_LOW_POWER_MODE_CHANGED); break;
         case NUE_ANDROID_EVENT_GAME_MODE: push(NUE_EVENT_GAME_MODE_CHANGED); break;
@@ -526,10 +544,11 @@ nue_result p_storage_root(nue_root_kind kind, const nue_init_desc*, char* buffer
         std::lock_guard<std::mutex> lock(st.mu);
         switch (kind) {
         case NUE_ROOT_DATA: path = st.storage.game_dir; break;
-        case NUE_ROOT_USER: path = st.storage.files_dir; break;
+        case NUE_ROOT_USER: path = user_root(st.storage.files_dir, st.storage.external_files_dir); break;   // Android/data/<package>/files (docs/APP_FOLDERS.md)
         case NUE_ROOT_CACHE: path = st.storage.cache_dir; break;
         case NUE_ROOT_SETTINGS: path = st.storage.config_dir; break;
         case NUE_ROOT_TEMP: path = std::string(st.storage.cache_dir) + "/tmp"; break;
+        case NUE_ROOT_DOCUMENTS: path = shared_documents_dir(st.storage.external_files_dir); break;   // read-only; reading it needs all files access
         default: return NUE_ERR_UNSUPPORTED;
         }
     }
@@ -860,6 +879,9 @@ nue_result p_perf_hint_report(void* impl, int64_t ns) {
 
 // ---------------------------------------------------------------------------------------------------- haptics
 
+// Physical alphabetic keyboards (Bluetooth, USB OTG, docks); never the on-screen keyboard. Any thread (registry under lock).
+uint32_t p_keyboard_count(void) { return nue_android_keyboard_count(); }
+
 nue_bool p_haptics_available(void) { return nue_android_has_vibrator() ? NUE_TRUE : NUE_FALSE; }
 
 nue_result p_haptics_vibrate(uint32_t duration_ms, float intensity) {
@@ -996,6 +1018,7 @@ extern "C" const nue_platform_ops* nue_platform_android_get_ops(void) {
         g_ops.perf_hint_report = p_perf_hint_report;
         g_ops.haptics_available = p_haptics_available;
         g_ops.haptics_vibrate = p_haptics_vibrate;
+        g_ops.keyboard_count = p_keyboard_count; // SDL3 registers no keyboard on Android: the whole count is ours
         g_ops.crash_install = p_crash_install;
         g_ops.crash_uninstall = p_crash_uninstall;
         g_ops.crash_write_dump = p_crash_write_dump;

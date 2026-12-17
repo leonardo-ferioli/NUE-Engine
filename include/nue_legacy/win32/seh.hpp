@@ -40,7 +40,7 @@ struct SehTokens { uint32_t handler_return = 0, unwind_return = 0, filter_return
 class Seh {
 public:
     static constexpr uint32_t kContextSize = 0x2CC, kExceptionRecordSize = 0x50;
-    Seh(guest::Memory& memory, SehTokens tokens, std::function<void(std::string_view)> log = {});
+    Seh(GuestMemory& memory, SehTokens tokens, std::function<void(std::string_view)> log = {});
 
     uint32_t set_unhandled_exception_filter(uint32_t filter);       // the previous filter (0 = none)
     uint32_t unhandled_exception_filter() const { return filter_; }
@@ -79,7 +79,7 @@ private:
     void push(const GuestCpuState&, const State&);
     void note(std::string_view text) const { if (log_) log_(text); }
 
-    guest::Memory& memory_;
+    GuestMemory& memory_;
     SehTokens tokens_;
     std::function<void(std::string_view)> log_;
     uint32_t filter_ = 0;

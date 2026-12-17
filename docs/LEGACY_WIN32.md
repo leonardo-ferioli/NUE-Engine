@@ -6,10 +6,11 @@ Owner: legacy (win32/dinput). Enable with `-DNUE_WITH_LEGACY_WIN32=ON` (needs on
 
 ```
 include/nue_legacy/status.hpp               Id, Status, Result, spans; status_from(nue_result) / result_from(Status)
-include/nue_legacy/guest_memory.hpp         nue::legacy::guest::Memory (shared with legacy_dsound): the one door between a 32-bit guest address and the host
+include/nue_legacy/guest_memory.hpp         nue::legacy::GuestMemory (core's, shared with legacy_dsound and the d3d9 layer; ArenaMemory / IdentityMemory): the one door between a 32-bit guest address and the host
 include/nue_legacy/platform/*.hpp           the interfaces the layer is written against (Clock, Threads, Storage, Config, System, Input, Window, Display),
-                                            std_platform.hpp (std implementations), null_services.hpp / null_window.hpp (deterministic fixtures), nue_platform.hpp
-include/nue_legacy/win32/*.hpp              Level A modules: time, text, registry, sync, files, memory (+ arena_memory), process, window, seh, guest_threads
+                                            std_platform.hpp (std implementations), null_services.hpp / null_window.hpp (deterministic fixtures), nue_platform.hpp (clock, threads, system over nue_*),
+                                            nue_window_input.hpp (Window, Display, Input over nue_*), virtual_gamepad.hpp (a pad driven by the keyboard / touch)
+include/nue_legacy/win32/*.hpp              Level A modules: time, text, registry, sync, files, memory (+ block_memory), resources, process, window, seh, guest_threads
 include/nue_legacy/win32/host/*.hpp         the real Windows behind a Level A interface (registry, address space, polling input); Windows only
 include/nue_legacy/dinput.hpp               DirectInput 8 device model
 src/legacy/win32/{src,host,platform,nue_backend,tools}   implementations (nue_backend: the interfaces over nue_*; tools/gen_text_data.cpp regenerates src/text_data.inc on Windows)
@@ -25,7 +26,7 @@ belongs to the host that runs the guest (today the NFS Underground 2 port, `win3
 uses; NUE's own facade is written against `docs/ABI.md`.
 
 Differences between the text below and this tree (the text was written in the port repository): `legacy_win32/` is `include/nue_legacy/win32` + `src/legacy/win32`;
-`platform/` is `include/nue_legacy/platform` + `src/legacy/win32/platform`; `nfsu2::` is `nue::legacy::`; `guest::Memory` is `nue::legacy::guest::Memory`; ctest names
+`platform/` is `include/nue_legacy/platform` + `src/legacy/win32/platform`; `nfsu2::` is `nue::legacy::`; `guest::Memory` is `nue::legacy::GuestMemory` (the old win32 test fixture `ArenaMemory` is now `BlockMemory`, `win32/block_memory.hpp`); ctest names
 carry the prefix `nue_test_`; `docs/legacy/*.tbl` and the inventory tools are in the port repository.
 
 
@@ -105,7 +106,7 @@ want to borrow later are in the research note (Wine is LGPL, ReactOS and the Lin
 | registry | `registry.hpp` | keys, typed values, enumeration, deletion; `ConfigRegistry` over `platform::Config`, and a Windows host backend | scripted run against the real registry |
 | sync | `sync.hpp` | events, mutexes, critical sections, TLS, threads (exit codes, suspended start), multimedia timers, `WaitFor*` exact on several objects (no polling) | scenarios against kernel32 (`sync_windows`) |
 | files | `files.hpp` | the CreateFile dispositions and errors, share and access modes, find, paths (drive letters, `\\?\`, trailing dots), mappings, standard handles | 87 observations against kernel32 |
-| memory | `memory.hpp`, `arena_memory.hpp` | `AddressSpace` with the Win32 region rules and page protections in a software table (4 KiB guest pages, never the host MMU), size-class heaps, GlobalAlloc, `IsBad*Ptr`; `make_arena_address_space(guest::Memory&, window)` (portable) and a Windows host address space; `VirtualApi` (announces memory that becomes executable outside the image, register only); `ArenaMemory` (a portable `guest::Memory` for tests and tools) | 33 observations against VirtualAlloc / HeapAlloc |
+| memory | `memory.hpp`, `block_memory.hpp` | `AddressSpace` with the Win32 region rules and page protections in a software table (4 KiB guest pages, never the host MMU), size-class heaps, GlobalAlloc, `IsBad*Ptr`; `make_arena_address_space(guest::Memory&, window)` (portable) and a Windows host address space; `VirtualApi` (announces memory that becomes executable outside the image, register only); `ArenaMemory` (a portable `guest::Memory` for tests and tools) | 33 observations against VirtualAlloc / HeapAlloc |
 | process | `process.hpp` | module table + exports, `GetProcAddress`, environment, version, system info, processor features, toolhelp (own process), priorities, error mode, `OutputDebugString` sink, exit | 16 checks against kernel32 (host-derived facts compared) |
 | window | `window.hpp` | classes, windows, queues, `GetMessage` / `PeekMessage` / `PostMessage` / `DefWindowProc`, focus, cursor, platform input and window events as `WM_*` | message sequences against user32 |
 | seh | `seh.hpp` | `RaiseException`, `RtlUnwind`, `UnhandledExceptionFilter`, `SetUnhandledExceptionFilter` as a state machine over guest registers and memory (`GuestCpuState`), tokens for handler returns; executes no guest code | scripted CPU + guest memory (56 checks); the i386 rules are ported from the bridge's state machine |
@@ -214,7 +215,7 @@ All headless, deterministic (virtual clock, in-memory storage, scripted input); 
 | `legacy_win32_dinput`, `_dinput_windows` | the device model (98 checks); call rules against the real DirectInput 8 |
 | `legacy_win32_process`, `_process_windows` | modules, environment, version, system info, toolhelp; host-derived facts compared |
 | `legacy_win32_memory`, `_memory_windows` | address space, heaps; 33 observations against VirtualAlloc / HeapAlloc |
-| `legacy_win32_arena_memory` | `ArenaMemory` allocation zone (alignment, zero fill, reuse, coalescing, exhaustion), the address space over a `guest::Memory` window (refused when unmapped), software page protections, guest address != host address on 64 bits (23 checks) |
+| `legacy_win32_block_memory` | `BlockMemory` allocation zone (alignment, zero fill, reuse, coalescing, exhaustion), the address space over a `guest::Memory` window (refused when unmapped), software page protections, guest address != host address on 64 bits (23 checks) |
 | `legacy_win32_virtual_api` | executable regions announced outside the image and retired on release; errors pass through (16 checks) |
 | `legacy_win32_seh` | RaiseException chain walk, ContinueSearch / ContinueExecution, non-continuable and bad dispositions, unbalanced stack, top-level filter, RtlUnwind with and without target and given record, purge of dead states (56 checks) |
 | `legacy_win32_guest_threads`, `_guest_timers` | CreateThread / ExitThread / suspended start / faults / shutdown (19 checks); timeSetEvent function and event callbacks, kill from the callback, one shared context, PulseEvent (24 checks) |
@@ -289,3 +290,23 @@ Plug in a game controller before starting, then start the game with the environm
 controller or controls screen in Options if there is one, and quit. Send the lines of `logs/native_trace.log` that start with `DI action format` and `DI action[`
 (PowerShell: `Select-String -Path logs\native_trace.log -Pattern "DI action" | ForEach-Object Line`). They hold the game's genre and the semantic of every action; the genre tables cannot be written without them.
 
+## 12. Brought up to date for NUE v0.2.0 (2026-12-16)
+
+The branch was merged with `main` and the library follows what the NFS Underground 2 port learned after the copy of 2026-10-27:
+
+- **`GuestMemory` is core's** (`include/nue_legacy/guest_memory.hpp` of `main`, `docs/GUEST_MEMORY.md`): the old four-method `guest::Memory` is gone. `make_arena_address_space(GuestMemory&, window)`,
+  `Seh` and the tests take it. The old win32 fixture is renamed `BlockMemory` (`win32/block_memory.hpp`: a portable `GuestMemory` over one block of host memory, everything mapped read-write, `alloc` with
+  alignment, `identity() == false`) so it does not collide with core's `nue::legacy::ArenaMemory` (a real reserved arena); every other module is tested over either.
+- **Reserve-only window** (`MemoryBacking`, `make_arena_address_space(..., MemoryBacking*)`): the window is reserved and the library commits what `VirtualAlloc` and the heaps need in 64 KiB steps through the backing,
+  gives it back on free / decommit (a freed large heap block is kept in a limbo of up to 8 MiB, so a churning allocator does not hit the host each time). Without a backing nothing changes. Test `arena_backing`.
+- **PE resources** (`win32/resources.hpp`): `FindResource` / `LoadResource` / `SizeofResource` over the image's resource directory. Test `resources`.
+- **Window**: the `WindowSystem` drives the platform window (`Window::set_mode`, `place_client`, `client_logical_rect`, the desktop-parent top-level rule), `GetCursorPos` is reported in the program's desktop
+  coordinates (client origin plus the platform position scaled to the program's client size), input is pumped with the platform events. Tests `window_drives_platform`, `window_desktop_parent`, `window_cursor_position`.
+- **DirectInput**: a device with an action map is acquired with the default cooperative level; the pad GUID carries the whole 32-bit pad id (a synthetic id and a real one cannot collide).
+- **Virtual gamepad** (`platform/virtual_gamepad.hpp`): `VirtualGamepad` / `VirtualPadInput` give a host with no pad a pad driven by the keyboard or the touch screen. Test `virtual_gamepad`.
+- **Storage**: the std storage caches the file table, uses a `shared_mutex`, stats through `GetFileAttributesExW` / `fstat` for size; `SetFilePointer` follows Windows on a seek past the end. Test `storage_std`.
+- **Time**: a listener for the timer resolution (`timeBeginPeriod`) so a host can move its own timer. **Sync / common**: small additions the tests above use.
+- **Window, Display and Input over the native API** (`nue_window_input.hpp`, in `nue::legacy_win32_nue`): one event hub over `nue_poll_event` shared by the three services (window events to the Window,
+  keyboard / mouse / gamepad to the Input; the raw joystick state is what DirectInput needs), the mouse is always present, `nue_window_create` makes the window (never a hand-made OS window), trace with
+  `NUE_LEGACY_WINDOW_TRACE=1` / `NUE_LEGACY_INPUT_TRACE=1`. Test `nue_test_legacy_win32_nue_window` runs it on the null backend.
+- Not brought (it is the port's, not generic): the pack-backed storage (`platform/nue/nue_storage*`, `pack_convert`) and the facade.

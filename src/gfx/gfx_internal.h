@@ -63,7 +63,18 @@ struct GfxBackend {
     nue_result (*merge_gpu_caps)(nue_gfx g, nue_gpu_caps* inout);
     nue_result (*get_tex_caps)(nue_gfx g, nue_tex_caps* out);
     nue_result (*request_capture)(nue_gfx g, nue_gfx_capture_fn fn, void* userdata);
+    // ---- appended in 0.1.9 (nullable: a backend without them answers NUE_ERR_UNSUPPORTED; the core checks the context and the arguments first)
+    // [render] the native object behind a bgfx texture id, for a native pass of the frame being built.
+    nue_result (*native_texture)(nue_gfx g, uint32_t bgfx_texture, nue_gfx_native_texture* out);
+    // [render] run `fn` on bgfx's render thread while it records the frame, after the commands of `after_view` (needs the bgfx patch of the gfx module).
+    nue_result (*schedule_native_pass)(nue_gfx g, uint16_t after_view, nue_gfx_native_pass_fn fn, void* userdata);
 };
+
+// Pre-device hooks and extra Vulkan extensions registered with nue_gfx_add_pre_device_hook / nue_gfx_add_vulkan_extension (owned by the core, src/core/gfx.cpp).
+// The core already calls run_pre_device_hooks(renderer) in nue_gfx_create right before be->init; the backend only reads the extension lists when it fills bgfx::Init
+// (Vulkan instance / device extensions) and, for NUE_GFX_OFFSCREEN contexts (g->flags), initialises bgfx with no native window handle.
+void run_pre_device_hooks(nue_renderer renderer);
+std::vector<std::string> extra_vulkan_extensions(bool device_level);
 
 const GfxBackend* backend();                         // nullptr when NUE_WITH_GFX is off
 const GfxBackend* bgfx_backend();                    // defined by src/gfx/gfx_bgfx.cpp (only when NUE_HAS_GFX)
@@ -72,6 +83,9 @@ void native_handles(const nue_native_window& nw, uint64_t* ndt, uint64_t* nwh);
 
 // Called by the backend (any thread) when the renderer reports that the device was removed.
 void on_device_lost(nue_gfx g);
+// True on bgfx's render thread while a native pass callback runs (set by the bgfx backend); nue_gfx_get_native_texture is legal there.
+bool in_native_pass();
+void set_in_native_pass(bool on);
 // Helpers shared with the backend.
 std::string shader_cache_file(nue_gfx g, const char* name);   // native path inside the shader cache directory ("" when none)
 bool window_native(nue_gfx g, nue_native_window* out);        // adopted handle or the nue_window's; false when there is none

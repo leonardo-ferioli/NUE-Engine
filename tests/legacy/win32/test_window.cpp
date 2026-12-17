@@ -101,6 +101,8 @@ static void test_window_platform() {
     null::NullDisplay display(1280, 720);
     Fixture f;
     f.windows.attach_platform(&native, &input, &display);
+    std::vector<std::string> trace_lines;
+    f.windows.set_trace([&](const std::string& line) { trace_lines.push_back(line); });
     CHECK_EQ(f.windows.get_system_metrics(sm::cxscreen), 1280);
     CHECK_EQ(f.windows.get_system_metrics(sm::cyscreen), 720);
     WndClass cls; cls.name = "G"; cls.proc = 2;
@@ -114,8 +116,7 @@ static void test_window_platform() {
     input.key(225 /* left shift */, true, 3500);
     input.key(5 /* B */, true, 4000);
     Msg m;
-    CHECK(f.windows.peek_message(m, 0, 0, 0, pm::noremove).value == false);    // nothing until the platform pumps
-    input.pump();
+    // No explicit pump: the message loop pumps the input itself (a key reaches the program as a message whether or not it uses DirectInput).
     CHECK(f.windows.peek_message(m, 0, 0, 0, pm::remove).value && m.message == wm::keydown && m.wparam == 'A');
     CHECK((m.lparam & 0xFF0000) >> 16 == 0x1E);                               // scan code of A
     CHECK(f.windows.translate_message(m));
@@ -136,10 +137,138 @@ static void test_window_platform() {
     CHECK(f.windows.peek_message(m, 0, 0, 0, pm::remove).value && m.message == wm::close);
     native.events.push_back({nue::legacy::platform::EventKind::resized, 800, 600});
     CHECK(f.windows.peek_message(m, 0, 0, 0, pm::remove).value && m.message == wm::size && (m.lparam & 0xFFFF) == 800 && (m.lparam >> 16) == 600);
+    bool traced_key = false;
+    for (const auto& line : trace_lines) if (line.find("key message to window") != std::string::npos && line.find("virtual key 0x41") != std::string::npos) traced_key = true;
+    CHECK(traced_key);                                                        // the trace names every key message the platform input made
     int32_t x, y;
     CHECK(f.windows.get_cursor_pos(x, y) && x == 100 && y == 50);
 }
 REGISTER_TEST("window_platform", test_window_platform);
+
+// The game's top-level window drives the platform window: the mode (borderless when it covers the display without a frame), the frame and the rectangle.
+static void test_window_drives_platform() {
+    null::NullInput input;
+    null::NullWindow native;
+    null::NullDisplay display(1280, 720);
+    Fixture f;
+    f.windows.attach_platform(&native, &input, &display);
+    WndClass cls; cls.name = "G"; cls.proc = 2;
+    f.windows.register_class(cls);
+
+    CreateParams hidden; hidden.class_name = "G"; hidden.style = ws::popup; hidden.width = 1280; hidden.height = 720;      // not visible: nothing reaches the platform window
+    auto w = f.windows.create_window(hidden);
+    CHECK_EQ(native.mode_changes, 0u);
+    f.windows.show_window(w.value, sw::show);
+    CHECK(native.mode == nue::legacy::platform::WindowMode::borderless && native.mode_changes == 1);       // covers the display, no frame: borderless full screen
+    f.windows.show_window(w.value, sw::show);
+    CHECK_EQ(native.mode_changes, 1u);                                                               // nothing changed: nothing asked
+    // The game leaves full screen: a framed window of 800x600 at (40, 30).
+    f.windows.set_window_long(w.value, gwl::style, int32_t(ws::overlappedwindow | ws::visible));
+    f.windows.set_window_pos(w.value, 40, 30, 800, 600);
+    CHECK(native.mode == nue::legacy::platform::WindowMode::windowed && !native.frame.borderless && native.frame.resizable);
+    CHECK(native.outer.left == 45 && native.outer.top == 55 && native.outer.right == 835 && native.outer.bottom == 625 && native.client_placements > 0);   // the client area: the frame is 5 wide and 25 high
+    // Back to a borderless window of the display's size.
+    f.windows.set_window_long(w.value, gwl::style, int32_t(ws::popup | ws::visible));
+    f.windows.set_window_pos(w.value, 0, 0, 1280, 720);
+    CHECK(native.mode == nue::legacy::platform::WindowMode::borderless);
+    // A second top-level window (a dialog) does not take the platform window over; a child never does.
+    const unsigned changes = native.mode_changes;
+    CreateParams dialog; dialog.class_name = "G"; dialog.style = ws::overlappedwindow | ws::visible; dialog.width = 300; dialog.height = 200;
+    f.windows.create_window(dialog);
+    CHECK_EQ(native.mode_changes, changes);
+}
+
+// A program passes GetDesktopWindow() as the parent of its main window: that is still a top-level window.
+static void test_window_desktop_parent() {
+    null::NullInput input;
+    null::NullWindow native;
+    null::NullDisplay display(1280, 720);
+    Fixture f;
+    f.windows.attach_platform(&native, &input, &display);
+    WndClass cls; cls.name = "G"; cls.proc = 2;
+    f.windows.register_class(cls);
+    CreateParams p; p.class_name = "G"; p.style = ws::popup | ws::visible; p.width = 1280; p.height = 720; p.parent = f.windows.get_desktop_window();
+    auto w = f.windows.create_window(p);
+    CHECK(w.value != 0);
+    CHECK(native.mode == nue::legacy::platform::WindowMode::borderless && native.mode_changes == 1);
+    CHECK(f.windows.get_focus() == w.value && f.windows.get_foreground_window() == w.value);          // and it is activated like one
+}
+REGISTER_TEST("window_drives_platform", test_window_drives_platform);
+// The pointer as the program sees it. The program finds its client position with (cursor - GetWindowRect().left) * 640 / client width (the game does); the platform gives
+// the position inside its own window, in its own units.
+static void test_window_cursor_position() {
+    struct Setup {
+        null::NullInput input;
+        null::NullWindow native;
+        null::NullDisplay display{1280, 720};
+        Fixture f;
+        Handle window = 0;
+        Setup(uint32_t style, int32_t x, int32_t y, int32_t width, int32_t height) {
+            f.windows.attach_platform(&native, &input, &display);
+            WndClass cls; cls.name = "G"; cls.proc = 2;
+            f.windows.register_class(cls);
+            CreateParams p; p.class_name = "G"; p.style = style | ws::visible; p.x = x; p.y = y; p.width = width; p.height = height; p.parent = f.windows.get_desktop_window();
+            window = f.windows.create_window(p).value;
+        }
+        int32_t at_x = 0, at_y = 0;                                                   // where the pointer is (the null input moves by deltas)
+        std::pair<int32_t, int32_t> cursor_after(int32_t px, int32_t py) {
+            input.mouse_move(px - at_x, py - at_y, 1000);
+            at_x = px; at_y = py;
+            input.pump();
+            int32_t x = -1, y = -1;
+            f.windows.get_cursor_pos(x, y);
+            return {x, y};
+        }
+    };
+    {   // a borderless window that covers the display: screen = platform position
+        Setup s(ws::popup, 0, 0, 1280, 720);
+        auto c = s.cursor_after(320, 180);
+        CHECK(c.first == 320 && c.second == 180);
+        const auto rect = s.f.windows.get_window_rect(s.window).value;
+        const auto client = s.f.windows.get_client_rect(s.window).value;
+        CHECK(int((c.first - rect.left) * 640.0 / client.right) == 160 && int((c.second - rect.top) * 480.0 / client.bottom) == 120);   // 640x480 space, as the game computes it
+    }
+    {   // a borderless window that does not start at the origin
+        Setup s(ws::popup, 200, 100, 800, 600);
+        auto c = s.cursor_after(400, 300);                                            // the middle of the client area
+        CHECK(c.first == 600 && c.second == 400);
+        const auto rect = s.f.windows.get_window_rect(s.window).value;
+        const auto client = s.f.windows.get_client_rect(s.window).value;
+        CHECK(int((c.first - rect.left) * 640.0 / client.right) == 320 && int((c.second - rect.top) * 480.0 / client.bottom) == 240);
+    }
+    {   // a framed window: the platform window is the client area, the program's rectangle is the outer one (a 5 pixel frame, a 25 pixel title)
+        Setup s(ws::overlappedwindow, 100, 50, 1290, 750);
+        const auto client = s.f.windows.get_client_rect(s.window).value;
+        CHECK(client.right == 1280 && client.bottom == 720);
+        CHECK(s.native.outer.right - s.native.outer.left == 1280 && s.native.outer.bottom - s.native.outer.top == 720);       // the platform window got the client size
+        auto c = s.cursor_after(640, 360);
+        CHECK(c.first == 100 + 5 + 640 && c.second == 50 + 25 + 360);                  // the client origin on the desktop plus the position
+        auto corner = s.cursor_after(0, 0);
+        CHECK(corner.first == 105 && corner.second == 75);
+    }
+    {   // a platform window that is not the size the program thinks: a program window of 2560x1440 on a platform window of 1280x720 (a scaled display)
+        Setup s(ws::popup, 0, 0, 2560, 1440);
+        s.native.outer = {0, 0, 1280, 720};                                           // what the platform really has
+        auto c = s.cursor_after(640, 360);
+        CHECK(c.first == 1280 && c.second == 720);                                    // the middle of the program's window
+        auto edge = s.cursor_after(1279, 719);
+        CHECK(edge.first == 2558 && edge.second == 1438);
+    }
+    {   // no window of the program: the platform's position as it is
+        null::NullInput input;
+        null::NullWindow native;
+        null::NullDisplay display(1280, 720);
+        Fixture f;
+        f.windows.attach_platform(&native, &input, &display);
+        input.mouse_move(33, 44, 1000);
+        input.pump();
+        int32_t x = 0, y = 0;
+        f.windows.get_cursor_pos(x, y);
+        CHECK(x == 33 && y == 44);
+    }
+}
+REGISTER_TEST("window_cursor_position", test_window_cursor_position);
+REGISTER_TEST("window_desktop_parent", test_window_desktop_parent);
 
 #if defined(_WIN32)
 namespace {

@@ -1,6 +1,6 @@
 // Structured exception handling: the state machine driven by a fake guest CPU and a guest memory. The test plays the part of the execution engine: it reads
 // where the machine sent the guest, checks the arguments of the handler on the guest stack, and "returns" from the handler to a token with a disposition.
-#include "nue_legacy/win32/arena_memory.hpp"
+#include "nue_legacy/win32/block_memory.hpp"
 #include "nue_legacy/win32/seh.hpp"
 #include "test_support.hpp"
 #include <cstring>
@@ -19,7 +19,7 @@ struct FakeCpu final : GuestCpuState {
 };
 
 struct World {
-    ArenaMemory memory{64u << 20, 16u << 20};
+    BlockMemory memory{64u << 20, 16u << 20};
     FakeCpu cpu;
     Seh seh{memory, kTokens};
     uint32_t stack_top = 0, teb = 0;

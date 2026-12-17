@@ -30,13 +30,18 @@ struct GamepadState {
     uint8_t hats[4] = {};                       // bit mask 1=up 2=right 4=down 8=left
 };
 
-enum class InputEventKind : uint8_t { key, mouse_button, mouse_motion, mouse_wheel, pad_button, pad_axis, pad_hat, pad_added, pad_removed };
+enum class InputEventKind : uint8_t { key, mouse_button, mouse_motion, mouse_wheel, pad_button, pad_axis, pad_hat, pad_added, pad_removed,
+                                      finger_down, finger_motion, finger_up,     // finger_up also ends a touch the system cancelled
+                                      keyboard_added, keyboard_removed };        // a hardware keyboard connected / disconnected (code = its id)
+
+constexpr int32_t kFingerUnit = 65536;          // finger positions: fractions of the window's width and height in 1/65536
 
 struct InputEvent {
     InputEventKind kind = InputEventKind::key;
     int64_t time_ns = 0;                        // monotonic, same domain as Clock::time_ns
-    uint32_t code = 0;                          // scancode / mouse button / pad button, axis or hat index
-    int32_t value = 0;                          // key and buttons: 1 down, 0 up; motion: delta x (y in `value2`); wheel: notches*120; axis: raw value; hat: mask
+    uint32_t code = 0;                          // scancode / mouse button / pad button, axis or hat index / finger (stable while it is down)
+    int32_t value = 0;                          // key and buttons: 1 down, 0 up; motion: delta x (y in `value2`); wheel: notches*120; axis: raw value; hat: mask;
+                                                // finger: x in kFingerUnit of the window width (y in `value2`, of the height)
     int32_t value2 = 0;
     GamepadId pad = 0;
 };
@@ -50,6 +55,8 @@ public:
     virtual uint32_t mouse_state(float* x, float* y) = 0;                    // button mask (1 << (button - 1)), position in the window
     virtual uint32_t mouse_relative(float* dx, float* dy) = 0;               // motion since the last call (consumes)
     virtual bool mouse_present() = 0;
+    // Hardware keyboards connected now; an on-screen keyboard never counts (NUE: nue_keyboard_get_count). Backends that cannot tell report one.
+    virtual uint32_t keyboards() { return 1; }
     virtual std::vector<GamepadInfo> gamepads() = 0;
     virtual bool gamepad_state(GamepadId, GamepadState& out) = 0;
     // The event stream. Every listener sees every event, in order, from the pump that produced it.

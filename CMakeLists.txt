@@ -13,7 +13,7 @@
 # src/platform/<os>/ belongs to the platform sessions; see docs/PORTING.md for the contract of its CMakeLists.txt.
 cmake_minimum_required(VERSION 3.21)
 
-project(nue VERSION 0.1.3 LANGUAGES C CXX)
+project(nue VERSION 0.1.14 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,6 +46,7 @@ option(NUE_BACKEND_SDL3 "Compile the SDL3 backend (needs third_party/SDL, see do
 option(NUE_BUILD_LEGACY "Build the legacy ABI layer (src/legacy -> libnue_legacy) when it exists; native games never link it" ON)
 option(NUE_WITH_GFX "Compile the bgfx graphics module (nue_gfx); needs bgfx.cmake" OFF)
 option(NUE_WITH_LEGACY_D3D9 "Build the legacy Direct3D 9 layer (src/legacy/d3d9: translator, bgfx adapter, drop-in d3d9.dll on Windows); needs third_party/bgfx.cmake" OFF)
+option(NUE_WITH_LEGACY_DSOUND "Build the legacy DirectSound layer (src/legacy/dsound: Level A library on nue::audio, drop-in dsound.dll on Windows)" OFF)
 option(NUE_WITH_LEGACY_WIN32 "Build the legacy Win32 subset and DirectInput layers (src/legacy/win32, src/legacy/dinput: Level A libraries and the platform interfaces they use)" OFF)
 option(NUE_STATIC_CRT "MSVC/clang-cl/Windows: link the C runtime statically (no redistributable next to the game)" OFF)
 option(NUE_INSTALL "Generate install and package-config rules" ${NUE_IS_TOP_LEVEL})
@@ -194,6 +195,20 @@ if(NOT _nue_texture_sources)
     target_sources(nue_texture_obj PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/nue_texture_empty.cpp")
 endif()
 
+# ---------------------------------------------------------------------------------------------------- upscale module (own session)
+# Contract: src/upscale/CMakeLists.txt adds its sources with target_sources(nue_upscale_obj PRIVATE ...). It provides nue_upscale_builtin_providers()
+# (src/core/internal/upscale_provider.h); a tree without the module gets an empty table.
+add_library(nue_upscale_obj OBJECT)
+target_link_libraries(nue_upscale_obj PUBLIC nue_internal)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/upscale/CMakeLists.txt")
+    add_subdirectory(src/upscale)
+endif()
+get_target_property(_nue_upscale_sources nue_upscale_obj SOURCES)
+if(NOT _nue_upscale_sources)
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/nue_upscale_empty.cpp" "// upscale module not present\n#include \"internal/upscale_provider.h\"\nextern \"C\" const nue_upscaler_ops* const* nue_upscale_builtin_providers(uint32_t* n) { *n = 0; return nullptr; }\n")
+    target_sources(nue_upscale_obj PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/nue_upscale_empty.cpp")
+endif()
+
 # ---------------------------------------------------------------------------------------------------- SDL3 backend (shared by all platforms)
 add_library(nue_backend_sdl3_obj OBJECT)
 target_link_libraries(nue_backend_sdl3_obj PUBLIC nue_internal)
@@ -227,6 +242,7 @@ target_sources(nue PRIVATE
     $<TARGET_OBJECTS:nue_core_obj>
     $<TARGET_OBJECTS:nue_platform_obj>
     $<TARGET_OBJECTS:nue_texture_obj>
+    $<TARGET_OBJECTS:nue_upscale_obj>
     $<TARGET_OBJECTS:nue_backend_sdl3_obj>)
 if(TARGET nue_gfx_obj)
     target_sources(nue PRIVATE $<TARGET_OBJECTS:nue_gfx_obj>)
@@ -256,7 +272,7 @@ if(TARGET nue_gfx_obj)
 endif()
 # Libraries/frameworks the platform and texture fragments asked for: libraries linked PUBLIC to an OBJECT library do not travel with
 # $<TARGET_OBJECTS>, so they are forwarded to the final library here (iOS frameworks, Android liblog, Linux libs...).
-foreach(_obj nue_platform_obj nue_texture_obj)
+foreach(_obj nue_platform_obj nue_texture_obj nue_upscale_obj)
     get_target_property(_deps ${_obj} INTERFACE_LINK_LIBRARIES)
     if(_deps)
         list(FILTER _deps EXCLUDE REGEX "nue_internal")
@@ -266,7 +282,7 @@ foreach(_obj nue_platform_obj nue_texture_obj)
     endif()
 endforeach()
 if(WIN32)
-    target_link_libraries(nue PRIVATE winmm ole32 advapi32 shell32 user32 dbghelp)
+    target_link_libraries(nue PRIVATE winmm ole32 advapi32 shell32 user32 dbghelp comctl32)
 elseif(UNIX AND NOT APPLE AND NOT ANDROID)
     target_link_libraries(nue PRIVATE pthread dl m)
 elseif(ANDROID)
@@ -300,6 +316,13 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/CMakeLists.txt")
     add_subdirectory(src/assets)
 endif()
 
+# ---------------------------------------------------------------------------------------------------- audio module (owned by the audio session)
+# Contract: src/audio/CMakeLists.txt defines the static library nue_audio (alias nue::audio) on top of nue::nue, plus tools/nue_audio and tests/audio.
+# Public headers include/nue/audio_*.h (not included by nue.h: they need the separate library).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/audio/CMakeLists.txt")
+    add_subdirectory(src/audio)
+endif()
+
 # ---------------------------------------------------------------------------------------------------- legacy ABI layer (libnue_legacy)
 # Contract: src/legacy/CMakeLists.txt defines the target `nue_legacy` (linking nue::nue) and an alias nue::legacy. Native games never link it.
 if(NUE_BUILD_LEGACY AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/legacy/CMakeLists.txt")
@@ -320,6 +343,12 @@ endif()
 # ---------------------------------------------------------------------------------------------------- legacy ABI: Direct3D 9 layer (owner: legacy-d3d9)
 if(NUE_WITH_LEGACY_D3D9)
     add_subdirectory(src/legacy/d3d9)
+endif()
+
+# ---------------------------------------------------------------------------------------------------- legacy ABI: DirectSound layer (owner: legacy-dsound)
+# Needs nue_audio (src/audio, above): resampler, channel mixer, spatial, reverb. Registers its own tests (tests/legacy/dsound) when NUE_BUILD_TESTS is on.
+if(NUE_WITH_LEGACY_DSOUND)
+    add_subdirectory(src/legacy/dsound)
 endif()
 
 # ---------------------------------------------------------------------------------------------------- legacy ABI: Win32 subset and DirectInput (owner: legacy-win32)
@@ -358,10 +387,11 @@ if(NUE_INSTALL)
             INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
     install(DIRECTORY include/nue include/nuepp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
             FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
+    # legacy-layer headers (header-only GuestMemory / GuestCpu contracts, the layers' public headers): installed even when libnue_legacy itself is not built
+    install(DIRECTORY include/nue_legacy DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
     if(TARGET nue_legacy)
         install(TARGETS nue_legacy EXPORT nueTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
                 RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-        install(DIRECTORY include/nue_legacy DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
     endif()
     # Extension headers published by platform layers (optional): src/platform/<os>/include/nue_ext_*.h
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/${NUE_OS}/include")

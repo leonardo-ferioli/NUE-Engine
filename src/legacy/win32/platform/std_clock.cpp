@@ -1,4 +1,5 @@
 #include "nue_legacy/platform/std_platform.hpp"
+#include <algorithm>
 #include <chrono>
 #include <ctime>
 #include <thread>
@@ -52,6 +53,25 @@ public:
     }
     void sleep_ns(int64_t ns) override {
         if (ns <= 0) { std::this_thread::yield(); return; }
+#if defined(_WIN32)
+        // A high-resolution waitable timer: the guest's Sleep(1) lasts about 1 ms whatever the system timer resolution. sleep_for goes through
+        // Sleep(), which rounds up to the timer tick (15.6 ms by default; Windows 11 may ignore a process' 1 ms request): the game's loader
+        // thread polls with Sleep(1) and would advance 10-15 times slower than it was written for.
+        struct Timer {
+            HANDLE handle = nullptr;
+            Timer() {
+                handle = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+                if (!handle) handle = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);   // before Windows 10 1803
+            }
+            ~Timer() { if (handle) CloseHandle(handle); }
+        };
+        static thread_local Timer timer;
+        if (timer.handle) {
+            LARGE_INTEGER due;
+            due.QuadPart = -std::max<int64_t>(ns / 100, 1);   // relative, in 100 ns units
+            if (SetWaitableTimer(timer.handle, &due, 0, nullptr, nullptr, FALSE) && WaitForSingleObject(timer.handle, INFINITE) == WAIT_OBJECT_0) return;
+        }
+#endif
         std::this_thread::sleep_for(std::chrono::nanoseconds(ns));
     }
 private:

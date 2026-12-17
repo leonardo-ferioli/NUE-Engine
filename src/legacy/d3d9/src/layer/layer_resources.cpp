@@ -216,6 +216,56 @@ void LayerImpl::recreate_auto_depth(uint32_t width, uint32_t height) {
     auto_depth_surface_ = surfaces_.add(std::move(s));
 }
 
+static gpu::Format render_target_format(const FormatInfo& info);
+
+void LayerImpl::gpu_objects_lost() {
+    ++stats_.gpu_resets;
+    // nothing of the old device may be used again: the open pass, every cache of Gpu ids, the objects waiting to be destroyed
+    pass_open_ = pass_submitted_ = false;
+    pass_ = gpu::PassDesc{}; pass_attachments_ = Attachment{}; pass_key_ = PassKey{};
+    ++surface_generation_; ++program_epoch_; ++vs_version_; ++ps_version_;
+    program_cache_ = ProgramCache{};
+    last_vs_key_ = ConstantsKey{}; last_ps_key_ = ConstantsKey{};
+    programs_.clear();
+    for (auto& e : transient_cache_) e = TransientEntry{};
+    retired_buffers_.clear(); pending_destroy_textures_.clear(); matching_depth_.clear();
+    dummy_2d_ = dummy_cube_ = checker_2d_ = checker_cube_ = gpu::Texture{};
+    for (auto& b : buffers_.items) if (b.alive) { b.gpu = gpu::Buffer{}; b.gpu_version = 0; }   // made again from the shadow by their next draw
+    for (auto& t : textures_.items) {
+        if (!t.alive || !t.gpu) continue;   // system-memory textures have no Gpu object
+        const uint32_t faces = t.cube ? 6u : 1u;
+        auto r = gpu_.create_texture(t.width, t.height, t.render_target ? 1 : t.levels, t.gpu_format, t.render_target, t.cube);
+        t.gpu = r ? r.value : gpu::Texture{};
+        if (!r) { ++stats_.texture_create_failures; note_create_failure(t.cube ? "cube texture (after a device reset)" : "texture (after a device reset)", t.width, t.height, t.levels, t.format); continue; }
+        if (t.render_target) { t.uploaded_levels = ~0u; continue; }   // a render target's contents are gone, as on Direct3D 9
+        t.uploaded_levels = 0;
+        for (uint32_t face = 0; face < faces; ++face) {
+            for (uint32_t level = 0; level < t.levels; ++level) {
+                const auto& copy = t.contents[size_t(face) * t.levels + level];
+                if (copy.empty()) { ++stats_.levels_lost; continue; }
+                const uint32_t lw = mip_dimension(t.width, level), lh = mip_dimension(t.height, level);
+                const uint32_t rect[4] = {0, 0, lw, lh};
+                upload_level_region(t, level, face, rect, true, copy.data(), copy.size(), level_pitch(*t.info, lw), lw, lh);
+                ++stats_.levels_restored;
+            }
+        }
+    }
+    for (auto& s : surfaces_.items) {
+        if (!s.alive || !s.gpu) continue;   // the back buffer is the adapter's; texture levels use their texture
+        const FormatInfo& info = format_info(s.format);
+        const gpu::Format f = s.kind == SurfaceObject::Kind::depth ? (info.valid ? info.native : gpu::Format::d24s8) : render_target_format(info);
+        auto r = gpu_.create_texture(s.width, s.height, 1, f, true, false, s.samples);
+        s.gpu = r ? r.value : gpu::Texture{};
+        if (r && s.kind == SurfaceObject::Kind::render_target && !format_has_alpha(s.format)) init_opaque_target(s.gpu);
+    }
+    if (params_.back_width && params_.back_height) {   // the adapter's back buffer
+        gpu_.set_backbuffer_samples(backbuffer_samples_);
+        gpu_.resize(params_.back_width, params_.back_height);
+        if (!format_has_alpha(params_.back_format)) init_opaque_target(gpu::backbuffer);
+    }
+    log("the GPU device was re-created: " + std::to_string(stats_.levels_restored) + " texture levels restored from their copies, " + std::to_string(stats_.levels_lost) + " without a copy (so far)");
+}
+
 Status LayerImpl::reset(const DeviceParams& p) {
     ++surface_generation_;
     end_pass();
@@ -478,9 +528,12 @@ Result<LockedRegion> LayerImpl::lock_texture(TextureId id, uint32_t level, uint3
     lock.rect[0] = x; lock.rect[1] = y; lock.rect[2] = w; lock.rect[3] = h;
     lock.pitch = level_pitch(info, w);
     const size_t size = level_bytes(info, w, h);
-    lock.staging.assign(size, std::byte{0});
     const size_t index = size_t(face) * t->levels + level;
-    const std::vector<std::byte>& copy = t->contents[index];
+    const ByteBuffer& copy = t->contents[index];
+    // The staging is not zero-filled when the kept copy covers it (a lock without DISCARD) or the game discards the contents (they are undefined
+    // in Direct3D 9); only a lock of a level without a copy that keeps its contents starts from zeros, as before.
+    lock.staging.resize(size);
+    if (copy.empty() && !(flags & k::lock_discard)) std::memset(lock.staging.data(), 0, size);
     const bool has_data = !copy.empty() || (!t->cube && (t->uploaded_levels & (1u << std::min(level, 31u))));   // a cube's faces are told apart by their kept copy
     if (has_data) {
         ++stats_.relocks_with_data; ++t->relocks;
@@ -524,13 +577,13 @@ void LayerImpl::upload_level_region(TextureObject& t, uint32_t level, uint32_t f
     ++t.uploads;
     t.last_upload_frame = frame_;
     if (t.used) { ++t.updates_after_use; ++stats_.texture_updates_after_use; }
-    if (level == 0 && face == 0) {
-        if (whole) t.hash0 = hash_bytes(data, bytes, t.zero0); else ++t.partial_writes0;
+    if (level == 0 && face == 0) {   // a diagnostic of the texture report and the audit: only the first whole writes are hashed (a texture rewritten every frame paid a pass)
+        if (whole) { if (t.uploads <= 4) t.hash0 = hash_bytes(data, bytes, t.zero0); } else ++t.partial_writes0;
     }
 }
 
 // Keeps what a level holds, in the game's own format, so that a later Lock can show it (the managed pool of the real runtime keeps a system copy of every texture).
-void LayerImpl::retain_copy(TextureObject& t, uint32_t index, uint32_t level, const uint32_t rect[4], bool whole, std::vector<std::byte>& staging, uint32_t pitch) {
+void LayerImpl::retain_copy(TextureObject& t, uint32_t index, uint32_t level, const uint32_t rect[4], bool whole, ByteBuffer& staging, uint32_t pitch) {
     const FormatInfo& info = *t.info;
     auto& copy = t.contents[index];
     const uint32_t lw = mip_dimension(t.width, level), lh = mip_dimension(t.height, level);
@@ -589,7 +642,7 @@ Status LayerImpl::update_texture(TextureId source, TextureId destination) {
             const uint32_t lw = mip_dimension(d->width, level), lh = mip_dimension(d->height, level);
             const uint32_t rect[4] = {0, 0, lw, lh};
             upload_level_region(*d, level, face, rect, true, copy.data(), copy.size(), level_pitch(*d->info, lw), lw, lh);
-            std::vector<std::byte> again;
+            ByteBuffer again;
             if (d->contents[size_t(face) * d->levels + level].empty()) { again = copy; retain_copy(*d, uint32_t(size_t(face) * d->levels + level), level, rect, true, again, level_pitch(*d->info, lw)); }
         }
     }

@@ -139,6 +139,11 @@ void platform_handles(const nue_native_window& nw, uint64_t* ndt, uint64_t* nwh)
 namespace nuei {
 namespace gfxi {
 
+// True on bgfx's render thread while a native pass callback runs: the calls that a native pass is documented to make (nue_gfx_get_native_texture) are legal there.
+static thread_local bool t_in_native_pass = false;
+bool in_native_pass() { return t_in_native_pass; }
+void set_in_native_pass(bool on) { t_in_native_pass = on; }
+
 void on_device_lost(nue_gfx g) {
     if (!known(g)) return;
     { std::lock_guard<std::mutex> lock(g->m); if (g->device_lost) return; g->device_lost = true; }
@@ -169,6 +174,27 @@ const GfxBackend* backend() {
 #else
     return nullptr;
 #endif
+}
+
+namespace {
+struct DeviceHooks {
+    std::mutex mutex;
+    std::vector<std::pair<nue_gfx_pre_device_fn, void*>> pre_device;
+    std::vector<std::string> instance_extensions, device_extensions;
+};
+DeviceHooks& H() { static DeviceHooks* h = new DeviceHooks(); return *h; }
+}  // namespace
+
+void run_pre_device_hooks(nue_renderer renderer) {
+    std::vector<std::pair<nue_gfx_pre_device_fn, void*>> hooks;
+    { DeviceHooks& h = H(); std::lock_guard<std::mutex> lock(h.mutex); hooks = h.pre_device; }
+    for (auto& hk : hooks) hk.first(hk.second, renderer);
+}
+
+std::vector<std::string> extra_vulkan_extensions(bool device_level) {
+    DeviceHooks& h = H();
+    std::lock_guard<std::mutex> lock(h.mutex);
+    return device_level ? h.device_extensions : h.instance_extensions;
 }
 
 }  // namespace gfxi
@@ -319,8 +345,11 @@ NUE_API nue_result NUE_CALL nue_gfx_create(const nue_gfx_desc* desc, nue_gfx* ou
         }
     }
     if (candidates.empty()) return nuei::fail(NUE_ERR_UNSUPPORTED, "nue_gfx_create: no renderer is available in this build");
-    const bool wants_surface = candidates.front() != NUE_RENDERER_NOOP;
-    if (wants_surface && !desc->window && !has_adopt) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_gfx_create: a window is required unless the renderer is NOOP");
+    const bool offscreen = (desc->flags & NUE_GFX_OFFSCREEN) != 0;
+    const bool wants_surface = candidates.front() != NUE_RENDERER_NOOP && !offscreen;
+    if (offscreen && (desc->window || has_adopt)) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_gfx_create: NUE_GFX_OFFSCREEN has no window: leave window and native_window NULL");
+    if (offscreen && (desc->width <= 0 || desc->height <= 0)) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_gfx_create: NUE_GFX_OFFSCREEN needs width and height");
+    if (wants_surface && !desc->window && !has_adopt) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_gfx_create: a window is required unless the renderer is NOOP or NUE_GFX_OFFSCREEN is set");
     if (desc->window && has_adopt) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_gfx_create: give either window or native_window");
     if (has_adopt && (desc->width <= 0 || desc->height <= 0)) return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_gfx_create: native_window needs width and height");
     if (!prepare && !be && candidates.front() != NUE_RENDERER_NOOP)
@@ -389,6 +418,7 @@ NUE_API nue_result NUE_CALL nue_gfx_create(const nue_gfx_desc* desc, nue_gfx* ou
             }
             g->desc.max_draw_calls = max_draw_calls;
             std::string err;
+            if (!noop) nuei::gfxi::run_pre_device_hooks(c);   // right before the device / instance exists (nue_gfx_add_pre_device_hook)
             const nue_result ir = be->init(g, c, err);
             if (NUE_SUCCEEDED(ir)) { g->renderer = c; { std::lock_guard<std::mutex> lock(g->m); g->bgfx_initialized = true; } done = true; break; }
             { GfxRegistry& r = G(); std::lock_guard<std::mutex> lock(r.mutex); if (r.bgfx_owner == g) r.bgfx_owner = nullptr; }
@@ -642,6 +672,55 @@ NUE_API nue_result NUE_CALL nue_gfx_request_capture(nue_gfx g, nue_gfx_capture_f
     if (!(g->flags & NUE_GFX_CAPTURE)) return nuei::fail(NUE_ERR_BAD_STATE, "create the context with NUE_GFX_CAPTURE to read frames back");
     if (!live(g) || !be) return nuei::fail(NUE_ERR_BAD_STATE, "bgfx is not initialised");
     return be->request_capture(g, fn, userdata);
+}
+
+static bool native_renderer(nue_renderer r) { return r == NUE_RENDERER_D3D11 || r == NUE_RENDERER_D3D12 || r == NUE_RENDERER_VULKAN || r == NUE_RENDERER_METAL; }
+
+NUE_API nue_result NUE_CALL nue_gfx_get_native_texture(nue_gfx g, uint32_t texture, nue_gfx_native_texture* out) {
+    if (!out || out->struct_size < offsetof(nue_gfx_native_texture, reserved)) return NUE_ERR_INVALID_ARGUMENT;
+    GFX_OR_RETURN(g);
+    const GfxBackend* be = nuei::gfxi::backend();
+    if (!live(g) || !be || !native_renderer(g->renderer) || !be->native_texture)
+        return nuei::fail(NUE_ERR_UNSUPPORTED, "native textures need a live MANAGED context on D3D11, D3D12, Vulkan or Metal and the gfx module's bgfx patch");
+    if (!on_render_thread(g) && !nuei::gfxi::in_native_pass()) return nuei::fail(NUE_ERR_WRONG_THREAD, "nue_gfx_get_native_texture must be called on the render thread (or inside a native pass)");
+    return be->native_texture(g, texture, out);
+}
+
+NUE_API nue_result NUE_CALL nue_gfx_schedule_native_pass(nue_gfx g, uint16_t after_view, nue_gfx_native_pass_fn fn, void* userdata) {
+    if (!fn) return NUE_ERR_INVALID_ARGUMENT;
+    GFX_OR_RETURN(g);
+    const GfxBackend* be = nuei::gfxi::backend();
+    if (!live(g) || !be || !native_renderer(g->renderer) || !be->schedule_native_pass)
+        return nuei::fail(NUE_ERR_UNSUPPORTED, "native passes need a live MANAGED context on D3D11, D3D12, Vulkan or Metal and the gfx module's bgfx patch");
+    if (!on_render_thread(g)) return nuei::fail(NUE_ERR_WRONG_THREAD, "nue_gfx_schedule_native_pass must be called on the render thread");
+    return be->schedule_native_pass(g, after_view, fn, userdata);
+}
+
+NUE_API nue_result NUE_CALL nue_gfx_add_pre_device_hook(nue_gfx_pre_device_fn fn, void* userdata) {
+    if (!fn) return NUE_ERR_INVALID_ARGUMENT;
+    nuei::gfxi::DeviceHooks& h = nuei::gfxi::H();
+    std::lock_guard<std::mutex> lock(h.mutex);
+    for (auto& e : h.pre_device) if (e.first == fn && e.second == userdata) return NUE_OK_NOOP;
+    h.pre_device.emplace_back(fn, userdata);
+    return NUE_OK;
+}
+
+NUE_API nue_result NUE_CALL nue_gfx_remove_pre_device_hook(nue_gfx_pre_device_fn fn, void* userdata) {
+    nuei::gfxi::DeviceHooks& h = nuei::gfxi::H();
+    std::lock_guard<std::mutex> lock(h.mutex);
+    for (size_t i = 0; i < h.pre_device.size(); ++i)
+        if (h.pre_device[i].first == fn && h.pre_device[i].second == userdata) { h.pre_device.erase(h.pre_device.begin() + long(i)); return NUE_OK; }
+    return NUE_ERR_NOT_FOUND;
+}
+
+NUE_API nue_result NUE_CALL nue_gfx_add_vulkan_extension(const char* name, nue_bool device_level) {
+    if (!name || !*name) return NUE_ERR_INVALID_ARGUMENT;
+    nuei::gfxi::DeviceHooks& h = nuei::gfxi::H();
+    std::lock_guard<std::mutex> lock(h.mutex);
+    std::vector<std::string>& list = device_level ? h.device_extensions : h.instance_extensions;
+    for (const std::string& s : list) if (s == name) return NUE_OK_NOOP;
+    list.emplace_back(name);
+    return NUE_OK;
 }
 
 NUE_API nue_result NUE_CALL nue_gfx_memory_request(nue_gfx g, uint64_t bytes) {

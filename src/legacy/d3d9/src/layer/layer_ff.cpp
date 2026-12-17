@@ -59,6 +59,7 @@ ShaderObject* LayerImpl::fixed_function_vertex(const Declaration& decl) {
         obj->vertex = true; obj->valid = true; obj->hash = h;
         obj->program = build_ff_vertex(key);
         it = ff_shaders_.emplace(h, std::move(obj)).first;
+        ff_keys_[h] = std::string(reinterpret_cast<const char*>(&key), sizeof key);
     }
     return it->second.get();
 }
@@ -88,8 +89,36 @@ ShaderObject* LayerImpl::fixed_function_pixel() {
         obj->vertex = false; obj->valid = true; obj->hash = h;
         obj->program = build_ff_pixel(key);
         it = ff_shaders_.emplace(h, std::move(obj)).first;
+        ff_keys_[h] = std::string(reinterpret_cast<const char*>(&key), sizeof key);
     }
     return it->second.get();
+}
+
+ShaderObject* LayerImpl::listed_half(bool vertex, uint64_t hash, const std::string& ff_key) {
+    if (ff_key.empty()) {
+        const auto& alive = vertex ? game_vs_ : game_ps_;
+        const auto it = alive.find(hash);
+        return it == alive.end() ? nullptr : shaders_.get(it->second);
+    }
+    if (auto it = ff_shaders_.find(hash); it != ff_shaders_.end()) return it->second.get();
+    // the key's bytes as an earlier run wrote them: the generated shader is made only when they give the same hash again (same build, no damage)
+    auto obj = std::make_unique<ShaderObject>();
+    obj->vertex = vertex; obj->valid = true; obj->hash = hash;
+    if (vertex) {
+        if (ff_key.size() != sizeof(FfVertexKey)) return nullptr;
+        FfVertexKey key;
+        std::memcpy(&key, ff_key.data(), sizeof key);
+        if (key.hash() != hash) return nullptr;
+        obj->program = build_ff_vertex(key);
+    } else {
+        if (ff_key.size() != sizeof(FfPixelKey)) return nullptr;
+        FfPixelKey key;
+        std::memcpy(&key, ff_key.data(), sizeof key);
+        if ((key.hash() ^ 0xFF00FF00FF00FF00ull) != hash) return nullptr;
+        obj->program = build_ff_pixel(key);
+    }
+    ff_keys_[hash] = ff_key;
+    return ff_shaders_.emplace(hash, std::move(obj)).first->second.get();
 }
 
 void LayerImpl::fill_ff_vertex_constants(std::array<Float4, 128>& c) const {

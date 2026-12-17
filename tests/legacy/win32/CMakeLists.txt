@@ -7,7 +7,7 @@ if(WIN32)
     target_link_libraries(nue_test_legacy_win32 PRIVATE nue_legacy_win32_host advapi32 user32 winmm dinput8 dxguid)
 endif()
 
-set(NUE_LEGACY_WIN32_TEST_MODULES handles time text registry sync files window window_platform dinput process memory arena_memory seh guest_threads guest_timers virtual_api event_input)
+set(NUE_LEGACY_WIN32_TEST_MODULES handles time text registry sync files storage_std window window_platform window_drives_platform window_desktop_parent window_cursor_position dinput process memory block_memory arena_backing seh guest_threads guest_timers virtual_api event_input resources virtual_gamepad)
 if(WIN32)
     list(APPEND NUE_LEGACY_WIN32_TEST_MODULES time_windows text_codepages_windows text_classes_windows text_collation_windows text_locale_windows text_wsprintf_windows
          registry_windows sync_windows files_windows window_windows dinput_windows process_windows memory_windows)
@@ -23,3 +23,8 @@ target_link_libraries(nue_test_legacy_win32_nue PRIVATE nue_legacy_win32_nue)
 foreach(module platform_conformance_std platform_conformance_nue)
     add_test(NAME nue_test_legacy_win32_${module} COMMAND nue_test_legacy_win32_nue ${module})
 endforeach()
+
+# Window, Display and Input over the native API on the null backend (no window of the operating system): what a test injects is what the interfaces report.
+add_executable(nue_test_legacy_win32_nue_window nue/test_nue_window_input.cpp)
+target_link_libraries(nue_test_legacy_win32_nue_window PRIVATE nue_legacy_win32_nue)
+add_test(NAME nue_test_legacy_win32_nue_window COMMAND nue_test_legacy_win32_nue_window)

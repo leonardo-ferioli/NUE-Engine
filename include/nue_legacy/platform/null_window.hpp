@@ -27,10 +27,12 @@ public:
     Status adopt(NativeSurface s) override { surface = s; exists = true; return Status::ok; }
     bool adopted() override { return exists; }
     void destroy() override { exists = false; }
+    Status set_mode(WindowMode m) override { mode = m; ++mode_changes; return Status::ok; }
     NativeSurface native_surface() override { return surface; }
     void set_frame(FrameStyle f) override { frame = f; }
     void refresh_frame() override { ++refreshes; }
     void place_outer(int32_t x, int32_t y, int32_t w, int32_t h) override { outer = {x, y, x + w, y + h}; ++placements; }
+    void place_client(int32_t x, int32_t y, int32_t w, int32_t h) override { outer = {x, y, x + w, y + h}; ++placements; client_placements++; }   // the null window has no frame: client = outer
     void place_client_centered(int32_t cw, int32_t ch, int32_t dw, int32_t dh, bool show) override {
         const int32_t x = (dw - cw) / 2, y = (dh - ch) / 2;
         outer = {x, y, x + cw, y + ch};
@@ -57,7 +59,7 @@ public:
     FrameStyle frame;
     Rect outer;
     bool exists = false, shown = false, cursor_inside = true, cursor_visible = true;
-    unsigned refreshes = 0, placements = 0, clip_releases = 0;
+    unsigned refreshes = 0, placements = 0, clip_releases = 0, mode_changes = 0, client_placements = 0;
     std::deque<WindowEvent> events;
 };
 

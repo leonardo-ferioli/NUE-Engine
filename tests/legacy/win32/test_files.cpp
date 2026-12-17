@@ -5,10 +5,14 @@
 #include "nue_legacy/platform/std_platform.hpp"
 #include "test_support.hpp"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <string>
+#include <thread>
 #include <vector>
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -340,3 +344,88 @@ static void test_files_against_windows() {
 }
 REGISTER_TEST("files_windows", test_files_against_windows);
 #endif
+
+// The standard storage on a scratch folder: names resolved once and cached (and found again when the disk changed behind the cache), the size of an open file from its
+// descriptor, one stat for a path, and calls from several threads at once.
+static void test_storage_std() {
+    namespace pl = nue::legacy::platform;
+    const fs::path dir = fs::temp_directory_path() / ("nfsu2_storage_std_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(dir / "Data" / "Sub");
+    auto write_text = [](const fs::path& p, const std::string& text) { std::ofstream f(p, std::ios::binary); f << text; };
+    write_text(dir / "Data" / "Sub" / "File.BIN", "0123456789");
+    auto storage = stdlib::make_storage();
+    pl::MountDesc mount;
+    mount.root = "data"; mount.native_path = dir.string(); mount.create_directory = false;
+    CHECK(storage->mount(mount) == pl::Status::ok);
+
+    pl::StatInfo info;
+    CHECK(storage->stat("data:data/SUB/file.bin", info) == pl::Status::ok);                 // any case, and a second time from the cache
+    CHECK(storage->stat("data:DATA/sub/FILE.bin", info) == pl::Status::ok);
+    CHECK(info.kind == pl::EntryKind::file && info.size == 10 && info.modified_unix_ms > 1600000000000ll);
+    CHECK(storage->stat("data:data/sub", info) == pl::Status::ok && info.kind == pl::EntryKind::directory);
+    CHECK(storage->stat("data:data/sub/missing.bin", info) == pl::Status::not_found);
+
+    auto opened = storage->open("data:data/sub/file.bin", pl::open_flags::read);
+    CHECK(opened.status == pl::Status::ok);
+    uint64_t size = 0;
+    CHECK(storage->size(opened.value, size) == pl::Status::ok && size == 10);
+    CHECK(storage->size(opened.value, size) == pl::Status::ok && size == 10);               // the second answer is kept
+    char buffer[16] = {};
+    size_t got = 0;
+    CHECK(storage->read(opened.value, pl::MutableBytes(reinterpret_cast<std::byte*>(buffer), 4), got) == pl::Status::ok && got == 4 && std::string(buffer, 4) == "0123");
+    uint64_t position = 0;
+    CHECK(storage->seek(opened.value, 0, pl::SeekOrigin::end, position) == pl::Status::ok && position == 10);
+    CHECK(storage->close(opened.value) == pl::Status::ok);
+
+    // A file opened for writing: its size follows the writes.
+    auto writer = storage->open("data:data/new.txt", pl::open_flags::write | pl::open_flags::create | pl::open_flags::truncate);
+    CHECK(writer.status == pl::Status::ok);
+    const char text[] = "abcdef";
+    size_t written = 0;
+    CHECK(storage->write(writer.value, pl::Bytes(reinterpret_cast<const std::byte*>(text), 6), written) == pl::Status::ok && written == 6);
+    CHECK(storage->size(writer.value, size) == pl::Status::ok && size == 6);
+    CHECK(storage->write(writer.value, pl::Bytes(reinterpret_cast<const std::byte*>(text), 3), written) == pl::Status::ok);
+    CHECK(storage->size(writer.value, size) == pl::Status::ok && size == 9);
+    CHECK(storage->close(writer.value) == pl::Status::ok);
+
+    // The disk changes behind the cache: the file is gone, then comes back under another case.
+    CHECK(storage->stat("data:data/new.txt", info) == pl::Status::ok);                      // cached
+    fs::remove(dir / "Data" / "new.txt");
+    CHECK(storage->stat("data:data/new.txt", info) == pl::Status::not_found);
+    CHECK(storage->open("data:data/new.txt", pl::open_flags::read).status == pl::Status::not_found);
+    write_text(dir / "Data" / "NEW.txt", "again");
+    auto again = storage->open("data:data/new.txt", pl::open_flags::read);
+    CHECK(again.status == pl::Status::ok);
+    CHECK(storage->size(again.value, size) == pl::Status::ok && size == 5);
+    storage->close(again.value);
+    // And a create where a cached name has vanished: the file is made, not refused.
+    CHECK(storage->stat("data:data/sub/file.bin", info) == pl::Status::ok);                 // cached
+    fs::remove(dir / "Data" / "Sub" / "File.BIN");
+    auto made = storage->open("data:data/sub/file.bin", pl::open_flags::write | pl::open_flags::create);
+    CHECK(made.status == pl::Status::ok);
+    if (made.status == pl::Status::ok) storage->close(made.value);
+    CHECK(storage->remove("data:data/new.txt") == pl::Status::ok);
+    CHECK(storage->stat("data:data/new.txt", info) == pl::Status::not_found);                // remove cleared the cache
+
+    // Several threads resolve, stat, open and read at once.
+    write_text(dir / "Data" / "Sub" / "Shared.bin", "shared bytes");
+    std::atomic<int> bad{0};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 4; ++t) threads.emplace_back([&] {
+        for (int i = 0; i < 200; ++i) {
+            pl::StatInfo local;
+            if (storage->stat("data:DATA/Sub/SHARED.bin", local) != pl::Status::ok || local.size != 12) { ++bad; continue; }
+            auto f = storage->open("data:data/sub/shared.bin", pl::open_flags::read);
+            if (f.status != pl::Status::ok) { ++bad; continue; }
+            char b[16] = {};
+            size_t n = 0;
+            if (storage->read(f.value, pl::MutableBytes(reinterpret_cast<std::byte*>(b), 12), n) != pl::Status::ok || n != 12) ++bad;
+            storage->close(f.value);
+        }
+    });
+    for (auto& th : threads) th.join();
+    CHECK_EQ(bad.load(), 0);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+REGISTER_TEST("storage_std", test_storage_std);

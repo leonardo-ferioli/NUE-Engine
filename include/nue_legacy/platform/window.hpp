@@ -35,6 +35,9 @@ public:
     virtual Status adopt(NativeSurface existing) = 0;
     virtual bool   adopted() = 0;
     virtual void   destroy() = 0;
+    // Changes the mode of an existing window: windowed (the size and position it had), borderless (covers its display at the desktop mode) or fullscreen. The Win32 layer
+    // calls it when the game's top-level window covers the display or leaves it. A platform that cannot change the mode of a window it did not create says unsupported.
+    virtual Status set_mode(WindowMode mode) { (void)mode; return Status::unsupported; }
     virtual NativeSurface native_surface() = 0;
 
     // Decoration and placement. Positions are desktop pixels.
@@ -46,6 +49,12 @@ public:
     virtual void place_client_centered(int32_t client_width, int32_t client_height, int32_t display_width, int32_t display_height, bool show) = 0;
     virtual Rect outer_rect() = 0;
     virtual Rect client_rect() = 0;                     // origin (0,0)
+    // Places the CLIENT area (what is drawn into): its top-left corner at (x, y) of the desktop and its size. A host that knows the frame (a window system with decorations)
+    // makes the outer rectangle around it; the default, for a host that sizes windows by their client area (NUE), is place_outer.
+    virtual void place_client(int32_t x, int32_t y, int32_t client_width, int32_t client_height) { place_outer(x, y, client_width, client_height); }
+    // The client area in the units of the mouse position (Input::mouse_state: NUE gives it in the window's logical coordinates, which are not pixels on a scaled display).
+    // Origin (0,0). The default is client_rect().
+    virtual Rect client_logical_rect() { return client_rect(); }
 
     // Cursor.
     virtual bool cursor_inside_client() = 0;

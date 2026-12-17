@@ -39,7 +39,7 @@ enum class SeekOrigin : uint8_t { set, current, end };
 
 struct MountDesc {
     std::string root;                   // "data", "user", ...
-    std::string native_path;
+    std::string native_path;            // UTF-8
     bool read_only = false;
     bool create_directory = false;
     bool append = false;                // lowest priority instead of highest

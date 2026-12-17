@@ -4,6 +4,7 @@
 #include "nue_legacy/platform/null_services.hpp"
 #include "test_support.hpp"
 #include <random>
+#include <vector>
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -92,6 +93,18 @@ static void test_time() {
     CHECK_EQ(time.time_end_period(1), 0u);
     CHECK_EQ(time.time_end_period(1), 97u);                          // unbalanced
     CHECK_EQ(time.time_begin_period(0), 97u);
+    // The finest open request is what the host is asked for, and only when it changes.
+    std::vector<uint32_t> asked;
+    time.set_timer_resolution_listener([&](uint32_t ms) { asked.push_back(ms); });
+    CHECK(asked.empty());                                            // nothing open: nothing said
+    CHECK_EQ(time.time_begin_period(5), 0u);
+    CHECK_EQ(time.time_begin_period(1), 0u);
+    CHECK_EQ(time.time_begin_period(10), 0u);                        // coarser than the open ones: no change
+    CHECK_EQ(time.time_end_period(1), 0u);                           // the 5 ms request is the finest left
+    CHECK_EQ(time.time_end_period(5), 0u);
+    CHECK_EQ(time.time_end_period(10), 0u);
+    CHECK(asked == (std::vector<uint32_t>{5, 1, 5, 10, 0}));
+    CHECK_EQ(time.time_end_period(1), 97u);
 }
 REGISTER_TEST("time", test_time);
 

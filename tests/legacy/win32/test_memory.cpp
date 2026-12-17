@@ -1,5 +1,5 @@
 // Memory: the arena address space and the heap manager, then the same operations through the real VirtualAlloc / HeapAlloc with outcomes compared.
-#include "nue_legacy/win32/arena_memory.hpp"
+#include "nue_legacy/win32/block_memory.hpp"
 #include "nue_legacy/win32/memory.hpp"
 #include "test_support.hpp"
 #include <cstdint>
@@ -17,7 +17,7 @@
 using namespace nue::legacy::win32;
 
 static void test_memory() {
-    ArenaMemory guest_memory(96u << 20, 64u << 20);
+    BlockMemory guest_memory(96u << 20, 64u << 20);
     auto space = make_arena_address_space(guest_memory, 64u << 20);
     uint32_t base = 0;
     CHECK_EQ(space->virtual_alloc(0, 0, mem::commit, page::readwrite, base), uint32_t(err::invalid_parameter));           // zero size
@@ -105,14 +105,14 @@ static void test_memory() {
 REGISTER_TEST("memory", test_memory);
 
 // The guest memory under the address space: allocation zone, window, host pointers, and a layout where no guest address is a host address.
-static void test_arena_memory() {
-    ArenaMemory memory(96u << 20, 64u << 20);
+static void test_block_memory() {
+    BlockMemory memory(96u << 20, 64u << 20);
     CHECK(memory.host(0, 16) == nullptr && memory.host(0xFFFF, 1) == nullptr);                                  // the null guard
-    CHECK(memory.host(ArenaMemory::kWindowBase, 64u << 20) != nullptr);                                         // the window the address space manages
+    CHECK(memory.host(BlockMemory::kWindowBase, 64u << 20) != nullptr);                                         // the window the address space manages
     CHECK(memory.host(96u << 20, 1) == nullptr && memory.host(0xFFFFFFF0u, 32) == nullptr);                     // beyond the block
     const uint32_t a = memory.alloc(100), b = memory.alloc(1), c = memory.alloc(4096);
     CHECK(a && b && c && a % 16 == 0 && b % 16 == 0 && c % 16 == 0);
-    CHECK(a >= ArenaMemory::kWindowBase + (64u << 20));                                                          // above the window
+    CHECK(a >= BlockMemory::kWindowBase + (64u << 20));                                                          // above the window
     CHECK(b >= a + 112 && c >= b + 16);
     uint8_t* pa = memory.host(a, 100);
     CHECK(pa != nullptr);
@@ -149,11 +149,118 @@ static void test_arena_memory() {
     CHECK(reinterpret_cast<uint8_t*>(space->host(base, 4096)) == memory.host(base, 4096));                                                   // one mapping, two views of it
     CHECK(sizeof(void*) == 4 || reinterpret_cast<uintptr_t>(memory.host(base, 1)) != base);                      // on a 64-bit host the guest address is not the host address
 }
-REGISTER_TEST("arena_memory", test_arena_memory);
+REGISTER_TEST("block_memory", test_block_memory);
+
+// ---- a window that is only reserved: the library commits what VirtualAlloc and the heaps need, through a backing, and gives it back
+namespace {
+// Records what is committed in 4 KiB pages; a page taken back is poisoned (a read of it would show), a page committed is zeroed (as the host's fresh pages are).
+struct RecordingBacking final : MemoryBacking {
+    RecordingBacking(std::byte* memory_, uint32_t base_, uint32_t bytes) : memory(memory_), base(base_), committed(bytes / 4096, false) {}
+    bool commit(uint32_t address, uint32_t bytes) override {
+        if (limit_pages && committed_pages() + bytes / 4096 > limit_pages) return false;
+        for (uint32_t a = address; a < address + bytes; a += 4096) {
+            if (committed[(a - base) / 4096]) ++double_commits;
+            committed[(a - base) / 4096] = true;
+        }
+        std::memset(memory + (address - base), 0, bytes);
+        ++commit_calls;
+        return true;
+    }
+    void decommit(uint32_t address, uint32_t bytes) override {
+        for (uint32_t a = address; a < address + bytes; a += 4096) {
+            if (!committed[(a - base) / 4096]) ++bad_decommits;
+            committed[(a - base) / 4096] = false;
+        }
+        std::memset(memory + (address - base), 0xDD, bytes);
+        ++decommit_calls;
+    }
+    uint32_t committed_pages() const { uint32_t n = 0; for (bool b : committed) n += b; return n; }
+    uint64_t committed_bytes() const { return uint64_t(committed_pages()) * 4096; }
+    std::byte* memory;
+    uint32_t base;
+    std::vector<bool> committed;
+    uint32_t limit_pages = 0, commit_calls = 0, decommit_calls = 0, double_commits = 0, bad_decommits = 0;
+};
+}  // namespace
+
+static void test_arena_backing() {
+    constexpr uint32_t kBase = 0x20000000u, kBytes = 64u << 20;
+    std::vector<std::byte> window(kBytes, std::byte{0xAB});          // what the host holds before a commit: anything
+    RecordingBacking backing(window.data(), kBase, kBytes);
+    auto space = make_arena_address_space_over(window.data(), kBase, kBytes, &backing);
+    CHECK_EQ(backing.committed_bytes(), 0u);                          // reserve-only: nothing is committed by creating it
+
+    uint32_t base = 0;
+    CHECK_EQ(space->virtual_alloc(0, 1u << 20, mem::reserve, page::readwrite, base), 0u);
+    CHECK(base >= kBase && backing.committed_bytes() == 0 && space->host(base, 16) == nullptr);
+    uint32_t got = 0;
+    CHECK_EQ(space->virtual_alloc(base + 3 * 4096, 3 * 4096, mem::commit, page::readwrite, got), 0u);
+    CHECK(backing.committed_bytes() == 3 * 4096 && backing.commit_calls == 1);          // one run, three pages
+    CHECK(space->host(base + 3 * 4096, 3 * 4096) != nullptr && space->host(base + 2 * 4096, 16) == nullptr);
+    CHECK_EQ(space->virtual_alloc(base + 4 * 4096, 4 * 4096, mem::commit, page::readwrite, got), 0u);    // overlaps two committed pages
+    CHECK(backing.committed_bytes() == 5 * 4096 && backing.double_commits == 0);          // pages 3..7: only the two new ones were asked for
+    std::memset(space->host(base + 3 * 4096, 4), 0x5A, 4);
+    CHECK_EQ(space->virtual_free(base + 4 * 4096, 4096, mem::decommit), 0u);
+    CHECK(backing.committed_bytes() == 4 * 4096 && space->host(base + 4 * 4096, 16) == nullptr);
+    CHECK_EQ(space->virtual_alloc(base + 4 * 4096, 4096, mem::commit, page::readwrite, got), 0u);
+    const std::byte* again = space->host(base + 4 * 4096, 4096);
+    bool zero = again != nullptr;
+    for (uint32_t i = 0; again && i < 4096; ++i) zero = zero && again[i] == std::byte{0};
+    CHECK(zero);                                                                         // a page committed again is zero
+    CHECK_EQ(space->virtual_free(base, 0, mem::decommit), 0u);                           // the whole allocation
+    CHECK_EQ(backing.committed_bytes(), 0u);
+    CHECK_EQ(space->virtual_alloc(base, 4096, mem::commit, page::readwrite, got), 0u);   // still reserved: it can be committed again
+    CHECK_EQ(space->virtual_free(base, 0, mem::release), 0u);
+    CHECK(backing.committed_bytes() == 0 && backing.bad_decommits == 0);
+    RegionInfo info;
+    CHECK(space->virtual_query(base, info) == 0 && info.state == mem::free_);
+
+    // A MEM_COMMIT | MEM_RESERVE allocation commits at once; a refusal of the host is ERROR_NOT_ENOUGH_MEMORY and leaves nothing behind.
+    CHECK_EQ(space->virtual_alloc(0, 5 * 4096, mem::commit | mem::reserve, page::readwrite, base), 0u);
+    CHECK_EQ(backing.committed_bytes(), 5u * 4096);
+    backing.limit_pages = backing.committed_pages() + 2;
+    uint32_t refused = 0;
+    CHECK_EQ(space->virtual_alloc(0, 4 * 4096, mem::commit | mem::reserve, page::readwrite, refused), uint32_t(err::not_enough_memory));
+    CHECK(refused == 0 && backing.committed_bytes() == 5u * 4096);
+    CHECK(space->virtual_query(base + 5 * 65536, info) == 0);
+    backing.limit_pages = 0;
+    CHECK_EQ(space->virtual_alloc(0, 4 * 4096, mem::commit | mem::reserve, page::readwrite, refused), 0u);   // the refused range was not left reserved
+    CHECK(refused != 0);
+    CHECK_EQ(space->virtual_free(refused, 0, mem::release), 0u);
+    CHECK_EQ(space->virtual_free(base, 0, mem::release), 0u);
+    CHECK_EQ(backing.committed_bytes(), 0u);
+
+    // Heaps: a chunk is reserved whole and committed as the bump pointer moves; a big block that was freed is given back after a while.
+    {
+        HeapManager heaps(*space);
+        const HeapId heap = heaps.get_process_heap();
+        for (int i = 0; i < 100; ++i) CHECK(heaps.heap_alloc(heap, heap_flag::zero_memory, 100).value != 0);
+        CHECK(backing.committed_bytes() <= 128u << 10);                                   // 100 small blocks: one or two steps, not a megabyte
+        std::vector<uint32_t> blocks;
+        for (int i = 0; i < 1000; ++i) blocks.push_back(heaps.heap_alloc(heap, 0, 1000).value);
+        bool all = true;
+        for (uint32_t b : blocks) all = all && b != 0 && space->host(b, 1000) != nullptr;
+        CHECK(all);
+        const uint64_t after_small = backing.committed_bytes();
+        CHECK(after_small >= 1000u * 1000 && after_small <= (3u << 20));
+        uint32_t big = heaps.heap_alloc(heap, heap_flag::zero_memory, 300u << 10).value;
+        CHECK(big != 0 && backing.committed_bytes() >= after_small + (300u << 10));
+        CHECK(heaps.heap_free(heap, 0, big).value);
+        CHECK(space->host(big, 16) != nullptr);                                           // freed, still readable: a stale read does not fault
+        std::vector<uint32_t> more;
+        for (int i = 0; i < 40; ++i) more.push_back(heaps.heap_alloc(heap, 0, 300u << 10).value);
+        for (uint32_t m : more) heaps.heap_free(heap, 0, m);
+        CHECK(space->host(big, 16) == nullptr);                                           // the oldest went back once more than 8 MiB were waiting
+        CHECK(backing.committed_bytes() <= after_small + (9u << 20));
+        CHECK_EQ(backing.double_commits, 0u);
+    }
+}
+REGISTER_TEST("arena_backing", test_arena_backing);
+
 
 // VirtualApi: memory that becomes executable outside the main image is announced (register only), released regions are retired.
 static void test_virtual_api() {
-    ArenaMemory memory(96u << 20, 64u << 20);
+    BlockMemory memory(96u << 20, 64u << 20);
     auto space = make_arena_address_space(memory, 64u << 20);
     std::vector<std::pair<uint32_t, uint32_t>> announced, released;
     VirtualApi api(*space, 0x400000, 0x300000, [&](uint32_t b, uint32_t s) { announced.push_back({b, s}); }, [&](uint32_t b, uint32_t s) { released.push_back({b, s}); });
@@ -236,7 +343,7 @@ std::vector<std::string> virtual_script(Alloc alloc, Free free_, Protect protect
 }  // namespace
 
 static void test_memory_against_windows() {
-    ArenaMemory guest_memory(96u << 20, 64u << 20);
+    BlockMemory guest_memory(96u << 20, 64u << 20);
     auto space = make_arena_address_space(guest_memory, 64u << 20);
     // Real.
     const auto expected = virtual_script(

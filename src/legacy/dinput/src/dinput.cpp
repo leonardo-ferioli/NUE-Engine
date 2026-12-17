@@ -235,6 +235,10 @@ public:
             write_object(out, i);
         }
         if (kind_ == Kind::mouse && relative_) { rel_x_ = rel_y_ = rel_z_ = 0; }   // relative axes report the motion since the last read
+        // A mouse button pressed and released between two reads is reported down once. The real DirectInput reports only the state at the
+        // moment of the read and loses such a press; a tap on a touch screen (the platform's mouse emulation) can be shorter than a game's
+        // frame, and it is the only way to click there.
+        if (kind_ == Kind::mouse) for (bool& pressed : pressed_since_read_) pressed = false;
         return hr::ok;
     }
 
@@ -397,6 +401,10 @@ public:
         std::lock_guard lock(m_);
         for (auto& p : app) action_app_data_[p.first] = p.second;
         if (f.buffer_size) { capacity_ = f.buffer_size; }
+        // The game takes its keyboard from EnumDevicesBySemantics, maps it with BuildActionMap / SetActionMap and acquires it without ever calling SetCooperativeLevel on it
+        // (traced: SetActionMap, Unacquire, SetActionMap, Acquire). An action-mapped device therefore has a cooperative level once its map is set: non-exclusive, in the
+        // foreground, for no window in particular (so any window of the program is foreground enough). SetCooperativeLevel still overrides it.
+        if (!has_coop_) { coop_ = coop::nonexclusive | coop::foreground; hwnd_ = 0; has_coop_ = true; }
         return hr::ok;
     }
 
@@ -465,7 +473,10 @@ protected:
         case Kind::mouse:
             if (e.kind == platform::InputEventKind::mouse_motion) { rel_x_ += e.value; rel_y_ += e.value2; abs_x_ += e.value; abs_y_ += e.value2; }
             else if (e.kind == platform::InputEventKind::mouse_wheel) { rel_z_ += e.value; abs_z_ += e.value; }
-            else if (e.kind == platform::InputEventKind::mouse_button) { const uint32_t b = mouse_button_of(e.code); if (b < 5) buttons_[b] = e.value != 0; }
+            else if (e.kind == platform::InputEventKind::mouse_button) {
+                const uint32_t b = mouse_button_of(e.code);
+                if (b < 5) { buttons_[b] = e.value != 0; if (e.value) pressed_since_read_[b] = true; }
+            }
             break;
         case Kind::joystick:
             if (e.pad != instance_.pad) break;
@@ -513,7 +524,7 @@ protected:
         if (o.kind == 1) {
             bool down = false;
             if (kind_ == Kind::keyboard) down = key_down_[o.native_offset];
-            else if (kind_ == Kind::mouse) down = buttons_[o.index];
+            else if (kind_ == Kind::mouse) down = buttons_[o.index] || pressed_since_read_[o.index];
             else down = (pad_.buttons >> o.index) & 1;
             if (offset < out.size()) out[offset] = down ? std::byte{0x80} : std::byte{0};
         } else if (o.kind == 2) {
@@ -602,6 +613,7 @@ protected:
     std::array<uint32_t, kAxisCount> deadzone_{}, saturation_{};
     bool key_down_[256] = {};
     bool buttons_[8] = {};
+    bool pressed_since_read_[8] = {};              // mouse: a press seen since the last GetDeviceState (see get_device_state)
     int32_t rel_x_ = 0, rel_y_ = 0, rel_z_ = 0, abs_x_ = 0, abs_y_ = 0, abs_z_ = 0;
     platform::GamepadState pad_;
 };
@@ -636,7 +648,9 @@ void DirectInput::pump() { impl_->input.pump(); }
 
 namespace {
 Guid pad_guid(platform::GamepadId id) {
-    return make_guid(0x4E465532 /* 'NFU2' */, 0x0001, 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, uint8_t(id & 0xFF), uint8_t((id >> 8) & 0xFF)});
+    // The whole 32-bit id: a synthetic pad has an id far above the ones a backend counts up from 1, and its low 16 bits must not name the same device as a real pad's.
+    // (Ids below 65536 keep the GUIDs they always had.)
+    return make_guid(0x4E465532 /* 'NFU2' */, uint16_t(0x0001 + (id >> 16)), 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, uint8_t(id & 0xFF), uint8_t((id >> 8) & 0xFF)});
 }
 }  // namespace
 
@@ -645,7 +659,10 @@ std::vector<DeviceInstance> DirectInput::enum_devices(uint32_t filter, uint32_t 
     DeviceInstance k;
     k.instance = kGuidSysKeyboard; k.product = kGuidSysKeyboard; k.device_type = devtype::keyboard | (4u << 8); k.instance_name = "Keyboard"; k.product_name = "Keyboard";
     all.push_back(k);
-    if (impl_->input.mouse_present()) {
+    {
+        // The system mouse is always there, as on Windows (CreateDevice(GUID_SysMouse) succeeds with no mouse plugged in): games take it for granted and do not
+        // check the result. NFS Underground 2 dereferences the device it got, so a phone with no mouse crashed right after DirectInput8Create. With no mouse
+        // the device simply reports no movement (a touch HUD feeds its own clicks).
         DeviceInstance m;
         m.instance = kGuidSysMouse; m.product = kGuidSysMouse; m.device_type = devtype::mouse | (1u << 8); m.instance_name = "Mouse"; m.product_name = "Mouse";
         all.push_back(m);

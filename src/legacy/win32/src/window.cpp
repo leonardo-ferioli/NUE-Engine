@@ -1,6 +1,7 @@
 #include "nue_legacy/win32/window.hpp"
 #include "nue_legacy/platform/storage_path.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace nue::legacy::win32 {
@@ -156,7 +157,33 @@ struct WindowSystem::Impl {
     }
     void destroy(Handle hwnd);
     void enqueue_focus_change(Handle gained, Handle lost);
+
+    // The program's main window is the platform's window: its style and rectangle decide the platform window's mode, frame, size and position. The main window is
+    // the first top-level window that becomes visible (until it is destroyed); a window that covers the display without a frame is the borderless full screen.
+    std::function<void(const std::string&)> trace;
+    Handle primary = 0, desktop = 0;
+    // A window whose parent is the desktop window (or nothing) is a top-level window: GetDesktopWindow is what programs pass as the parent of their main window.
+    bool top_level(const WindowObject& w) const { return (w.parent == 0 || w.parent == desktop) && !(w.style & ws::child); }
+    struct Applied { int mode = -1; uint32_t style = 0; Rect32 rect; bool valid = false; } applied;
+    void drive_platform(Handle h, WindowObject& w);
 };
+
+void WindowSystem::Impl::drive_platform(Handle h, WindowObject& w) {
+    if (!window || !top_level(w) || !w.visible || (w.ex_style & ws_ex::toolwindow)) return;
+    if (!primary || !window_of(primary)) primary = h;
+    if (primary != h) return;
+    const int32_t width = w.rect.right - w.rect.left, height = w.rect.bottom - w.rect.top;
+    const bool framed = (w.style & ws::caption) == ws::caption;
+    const bool covers = w.rect.left <= 0 && w.rect.top <= 0 && width >= screen_w && height >= screen_h;
+    const int mode = covers && !framed ? 1 : 0;
+    if (applied.valid && applied.mode == mode && applied.style == w.style && applied.rect.left == w.rect.left && applied.rect.top == w.rect.top && applied.rect.right == w.rect.right && applied.rect.bottom == w.rect.bottom) return;
+    applied = {mode, w.style, w.rect, true};
+    if (mode == 1) { window->set_mode(platform::WindowMode::borderless); return; }
+    window->set_mode(platform::WindowMode::windowed);
+    window->set_frame({!framed, (w.style & ws::thickframe) != 0});
+    const Rect32 frame = WindowSystem::adjust_window_rect({0, 0, 0, 0}, w.style, false, w.ex_style);          // how far the frame reaches around the client area
+    window->place_client(w.rect.left - frame.left, w.rect.top - frame.top, width - (frame.right - frame.left), height - (frame.bottom - frame.top));
+}
 
 void WindowSystem::Impl::destroy(Handle hwnd) {
     auto w = window_of(hwnd);
@@ -186,6 +213,7 @@ WindowSystem::WindowSystem(platform::Clock& clock, platform::Threads& threads, H
     desk->rect = {0, 0, impl_->screen_w, impl_->screen_h};
     desk->title = "Desktop";
     desktop_ = handles.add(desk);
+    impl_->desktop = desktop_;
 }
 
 WindowSystem::~WindowSystem() {
@@ -197,7 +225,14 @@ void WindowSystem::set_wndproc_invoker(WndProcInvoker invoker) { impl_->invoker 
 void WindowSystem::attach_platform(platform::Window* window, platform::Input* input, platform::Display* display) {
     impl_->window = window;
     impl_->display = display;
-    if (display) { auto all = display->list(false); for (auto& d : all) if (d.primary) { impl_->screen_w = int32_t(d.current.width); impl_->screen_h = int32_t(d.current.height); } }
+    // The screen is the display's area of the desktop (what window coordinates are in): equal to the current mode's size unless the system scales (a 150% desktop).
+    if (display) {
+        auto all = display->list(false);
+        for (auto& d : all) if (d.primary) {
+            impl_->screen_w = int32_t(d.desktop_width ? d.desktop_width : d.current.width);
+            impl_->screen_h = int32_t(d.desktop_height ? d.desktop_height : d.current.height);
+        }
+    }
     if (auto desk = impl_->window_of(desktop_)) desk->rect = {0, 0, impl_->screen_w, impl_->screen_h};
     impl_->input = input;
     if (input) {
@@ -298,7 +333,7 @@ Ret<bool> WindowSystem::show_window(Handle h, uint32_t command) {
     }
     w->minimized = command == sw::showminimized || command == sw::minimize;
     // A top-level window that becomes visible takes the activation and the focus when nothing else has them.
-    if (show && command != sw::shownoactivate && w->parent == 0 && !(w->style & ws::child)) {
+    if (show && command != sw::shownoactivate && impl_->top_level(*w)) {
         const Handle previous_active = impl_->active;
         if (previous_active != h) {
             impl_->active = h;
@@ -309,6 +344,7 @@ Ret<bool> WindowSystem::show_window(Handle h, uint32_t command) {
         }
         if (impl_->focus != h) { impl_->focus = h; impl_->call(w, h, wm::setfocus, 0, 0); }
     }
+    impl_->drive_platform(h, *w);
     return ok(was_visible);
 }
 
@@ -349,8 +385,7 @@ Ret<Rect32> WindowSystem::get_client_rect(Handle h) {
     // The client area: the window rectangle minus the frame; its origin is (0, 0).
     const Rect32 outer = adjust_window_rect({0, 0, 0, 0}, w->style, false, w->ex_style);
     Rect32 c;
-    c.right = (w->rect.right - w->rect.left) + outer.left + outer.left * 0 - outer.right * 0 + (outer.left - outer.left);   // width minus both side borders
-    c.right = (w->rect.right - w->rect.left) - (outer.right - outer.left);
+    c.right = (w->rect.right - w->rect.left) - (outer.right - outer.left);                 // width minus both side borders
     c.bottom = (w->rect.bottom - w->rect.top) - (outer.bottom - outer.top);
     return ok(c);
 }
@@ -367,6 +402,7 @@ Ret<bool> WindowSystem::set_window_pos(Handle h, int32_t x, int32_t y, int32_t w
             impl_->call(w, h, wm::size, 0, (((height - (outer.bottom - outer.top))) << 16) | ((width - (outer.right - outer.left)) & 0xFFFF));
         }
     }
+    impl_->drive_platform(h, *w);
     return ok(true);
 }
 
@@ -395,6 +431,7 @@ Ret<int32_t> WindowSystem::set_window_long(Handle h, int32_t index, int32_t valu
     case gwl::hwndparent: previous = int32_t(w->parent); w->parent = Handle(value); break;
     default: previous = w->longs.count(index) ? w->longs[index] : 0; w->longs[index] = value; break;
     }
+    if (index == gwl::style || index == gwl::exstyle) impl_->drive_platform(h, *w);
     return ok(previous);
 }
 
@@ -451,7 +488,19 @@ Handle WindowSystem::set_active_window(Handle h) {
 Handle WindowSystem::get_active_window() const { return impl_->active; }
 
 // ------------------------------------------------------------------------------------------------------------------------------ messages
+void WindowSystem::set_trace(std::function<void(const std::string&)> trace) {
+    Impl::Lock lock(*impl_);
+    impl_->trace = std::move(trace);
+}
+
+void WindowSystem::reapply_platform_window() {
+    Impl::Lock lock(*impl_);
+    impl_->applied = {};
+    if (auto w = impl_->window_of(impl_->primary)) impl_->drive_platform(impl_->primary, *w);
+}
+
 void WindowSystem::pump_platform() {
+    if (impl_->input) impl_->input->pump();             // a key or a mouse event reaches the program as a message whether or not it uses DirectInput
     std::vector<platform::InputEvent> events;
     {
         Impl::Lock lock(*impl_);
@@ -481,7 +530,10 @@ void WindowSystem::pump_platform() {
     Impl::Lock lock(*impl_);
     const Handle target = impl_->focus ? impl_->focus : impl_->active;
     auto w = impl_->window_of(target);
-    if (!w) return;
+    if (!w) {
+        if (impl_->trace && !events.empty()) impl_->trace("input dropped: " + std::to_string(events.size()) + " event(s) and no window has the focus or is active");
+        return;
+    }
     const bool hold_capture = impl_->capture != 0;
     const Handle mouse_target = hold_capture ? impl_->capture : target;
     auto mw = impl_->window_of(mouse_target);
@@ -501,7 +553,9 @@ void WindowSystem::pump_platform() {
             else flags |= (1u << 30) | (1u << 31);                                 // previous state down, transition to up
             if (down && was_down) flags |= 1u << 30;
             const bool system = alt && vk != 0x12 && vk != 0xA4 && vk != 0xA5 ? true : (vk == 0x12 || vk == 0xA4 || vk == 0xA5 ? true : false);
-            impl_->post(target, w->thread, down ? (system ? wm::syskeydown : wm::keydown) : (system ? wm::syskeyup : wm::keyup), vk, int32_t(flags));
+            const uint32_t message = down ? (system ? wm::syskeydown : wm::keydown) : (system ? wm::syskeyup : wm::keyup);
+            impl_->post(target, w->thread, message, vk, int32_t(flags));
+            if (impl_->trace) { char text[96]; std::snprintf(text, sizeof text, "key message to window %x: message 0x%x virtual key 0x%x", target, message, vk); impl_->trace(text); }
             break;
         }
         case platform::InputEventKind::mouse_button: {
@@ -645,10 +699,28 @@ int32_t WindowSystem::show_cursor(bool show) {
     return impl_->cursor_count;
 }
 uint32_t WindowSystem::set_cursor(uint32_t cursor) { const uint32_t previous = impl_->cursor; impl_->cursor = cursor; return previous; }
+// The pointer in the coordinates the program lives in. The platform gives the position inside the platform window's client area (in the window's logical units);
+// the program has a window of its own size at its own place on a desktop, so the answer is: the origin of its client area on that desktop plus the position
+// scaled from the platform window's client size to the program's. A program that finds its client coordinates as (cursor - window.left) * k then sees the same
+// numbers it would on Windows (a frame shifts them by the frame's width, as there). With no window to relate to the platform's position is returned as is.
 bool WindowSystem::get_cursor_pos(int32_t& x, int32_t& y) {
     float fx = 0, fy = 0;
     if (impl_->input) impl_->input->mouse_state(&fx, &fy);
     x = int32_t(fx); y = int32_t(fy);
+    std::shared_ptr<WindowObject> w;
+    {
+        Impl::Lock lock(*impl_);
+        for (Handle candidate : {impl_->primary, impl_->active, impl_->foreground}) if ((w = impl_->window_of(candidate))) break;
+    }
+    if (!w || !impl_->window) return true;
+    const Rect32 frame = adjust_window_rect({0, 0, 0, 0}, w->style, false, w->ex_style);
+    const int32_t client_w = (w->rect.right - w->rect.left) - (frame.right - frame.left), client_h = (w->rect.bottom - w->rect.top) - (frame.bottom - frame.top);
+    const auto logical = impl_->window->client_logical_rect();
+    const int32_t logical_w = logical.right - logical.left, logical_h = logical.bottom - logical.top;
+    double scale_x = 1.0, scale_y = 1.0;
+    if (logical_w > 0 && logical_h > 0 && client_w > 0 && client_h > 0) { scale_x = double(client_w) / logical_w; scale_y = double(client_h) / logical_h; }
+    x = (w->rect.left - frame.left) + int32_t(std::lround(fx * scale_x));
+    y = (w->rect.top - frame.top) + int32_t(std::lround(fy * scale_y));
     return true;
 }
 Handle WindowSystem::set_capture(Handle h) {

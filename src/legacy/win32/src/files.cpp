@@ -352,9 +352,9 @@ Ret<uint64_t> FileSystem::set_file_pointer(Handle h, int64_t distance, uint32_t 
     uint64_t position = 0;
     std::lock_guard lock(f->m);
     // Seeking before the start is an error; the storage would clamp or refuse, so check against the current position first.
-    uint64_t current = 0, size = 0;
-    f->storage.seek(f->file, 0, platform::SeekOrigin::current, current);
-    f->storage.size(f->file, size);
+    uint64_t current = 0, size = 0;                                            // only what the method needs: FILE_BEGIN needs neither the position nor the size
+    if (method == seek_method::current) f->storage.seek(f->file, 0, platform::SeekOrigin::current, current);
+    else if (method == seek_method::end) f->storage.size(f->file, size);
     const int64_t base = method == seek_method::begin ? 0 : method == seek_method::current ? int64_t(current) : int64_t(size);
     if (base + distance < 0) return fail<uint64_t>(kErrorNegativeSeek, kInvalidFilePointer);
     const platform::Status s = f->storage.seek(f->file, base + distance, platform::SeekOrigin::set, position);
@@ -367,7 +367,7 @@ Ret<uint64_t> FileSystem::get_file_size(Handle h) {
     if (!f) return fail<uint64_t>(err::invalid_handle, kInvalidFilePointer);
     uint64_t size = 0;
     std::lock_guard lock(f->m);
-    if (f->character_device) return ok(0ull);
+    if (f->character_device) return ok(uint64_t(0));
     f->storage.size(f->file, size);
     return ok(size);
 }

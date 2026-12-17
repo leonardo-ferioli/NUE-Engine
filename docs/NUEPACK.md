@@ -24,13 +24,13 @@ data blocks       each on a multiple of data_alignment (64); identical blocks ar
 | offset | field |
 |---|---|
 | 0 | u32 magic `0x5045554E` ("NUEP") |
-| 4 | u16 version major (1), u16 version minor (0). A reader refuses another major; a higher minor only adds fields |
+| 4 | u16 version major (1), u16 version minor (1; packs of 1.0 are read as well). A reader refuses another major; a higher minor only adds fields |
 | 8 | u32 header size (128) |
 | 12 | u32 flags: bit 0 = the pack holds a container tree |
 | 16 | u64 file size |
 | 24 | u64 entry table offset; 32: u32 entry count; 36: u32 entry size (136) |
 | 40 | u64 string table offset; 48: u64 string table size |
-| 56 | u64 tree table offset; 64: u32 tree count; 68: u32 tree entry size (48) |
+| 56 | u64 tree table offset; 64: u32 tree count; 68: u32 tree entry size (56; 48 in version 1.0) |
 | 72 | u32 variant mask (bit `1 << nue_pack_variant`) |
 | 76 | u32 data alignment (power of two, 64) |
 | 80 | u32 string table offset of the source name (free text, e.g. `GlobalB.lzc`) |
@@ -59,13 +59,14 @@ Texture entries hold the mip levels back to back, largest first, layers/faces/le
 `data offset` points at pixels that can be handed to the GPU. Blobs larger than 256 bytes are JDLZ compressed when that makes them at least 16 bytes
 smaller. A texture exists once per variant with the same name; a reader asks for a variant and falls back to the others (`nue_pack_entry_find`).
 
-### Tree entry (48 bytes) - packs made from a game container
+### Tree entry (56 bytes, 48 in version 1.0) - packs made from a game container
 
 | offset | field |
 |---|---|
 | 0 | u64 id (format specific: the NFS chunk id) |
 | 8 | u32 parent node (0xFFFFFFFF root); 12: u32 kind (blob, group, padding, tail); 16: u32 flags (bit 8: payload is generated from the textures); 20: u32 header size |
 | 24 | u32 padding alignment; 28: u32 entry holding the payload (0xFFFFFFFF none); 32: u64 payload size; 40: u32 name offset or 0xFFFFFFFF |
+| 48 | u64 offset of the payload in the original file (version 1.1; in 1.0 packs the reader derives it by laying the nodes out one after the other, children starting at their parent's payload, which is exact for chunk streams) |
 
 Nodes are in pre-order, as in the container. Padding made of zeros has no entry (its size is enough); the pixel data chunk of a texture pack has none
 either: it is generated from the textures.
@@ -97,8 +98,23 @@ uncompressed source (BGRA8, RGBA8 images) is compressed for every platform varia
   give `NUE_ERR_CORRUPT` (`NUE_ERR_VERSION_MISMATCH` for another major); `NUE_PACK_OPEN_VERIFY` / `nue_pack_verify` also check every entry's SHA-256 and CRC.
   Of 400 random single bit flips in a test pack, all but the unused alignment bytes were caught.
 - `nue_pack_export_container` rebuilds the game container (needs the tree and a registered format) from the source variant; writing it gives the
-  original `.BUN` byte for byte (tested on all 70 game files). Writing with the pack's codec recompresses with the engine's encoder, so an `.LZC`
+  original `.BUN` byte for byte (tested on all 70 game files and on the car packs). The nodes keep the offsets they had in the original file, which structures such
+  as the car texture pack descriptors (absolute offsets of their blobs) need. Payloads are read from the pack on demand (a compressed entry is decoded once and the
+  last one is kept), so nothing is copied up front; the pack is reference counted and stays alive as long as an exported container uses it. Textures of layouts the
+  writer does not rebuild (read only, like the car packs) are not re-applied: their bytes are in the tree. Writing with the pack's codec recompresses with the engine's encoder, so an `.LZC`
   produced this way is equivalent, not identical, to the game's original.
+
+## Ranges, lookup by content, catalog
+
+- `nue_asset_container_write_range(container, flags, offset, buffer, size, &written, &total)` produces bytes `[offset, offset + size)` of what the writer would
+  write, without keeping the rest. The NFS writer asks the sink (`nue_asset_sink_discards`) whether it needs the next bytes and skips every chunk, filler and texture
+  block outside the range, so reading 4 KiB out of a 120 MB `STREAML4R*.BUN` rebuilt from a pack reads only what lies in that range plus the chunk headers around it
+  (cost proportional to the number of chunks, not to the file size). Keep the exported container open and call it for every read.
+- `nue_pack_entry_find_by_content(pack, sha256 | NULL, crc32, raw_size, variant)` finds the entry with those raw bytes and returns the entry of the same resource in
+  the preferred variant (`nue_pack_entry_sibling` does the second step alone): the DXT chain a game unlocked gives the ASTC / ETC2 / BC data of the same texture.
+- `nue_pack_catalog_*` keeps the content index of many packs without opening them again: `add` reads only header and tables of a pack and records the texture entries
+  (SHA-256, CRC-32, size, name hash, variant); `find` answers like `find_by_content` and tells which pack; `save` / `load` write the catalog as a `.nuecat` file
+  (magic `NUEC`, version 1.0, pack paths, 64 byte records, CRC-32 of the file) that is checked on load.
 
 ## Mount (storage source)
 

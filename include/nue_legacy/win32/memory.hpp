@@ -3,7 +3,7 @@
 //
 // The guest's memory is an `AddressSpace`: a 32-bit address space the library asks for pages (reserve, commit, protect...) and that tells it where a
 // guest address lives in the host (`host()`), which is how the facade reads and writes guest data. Two implementations: the portable one
-// (make_arena_address_space: a window of the guest's address range that a guest::Memory maps, the model of NUE's WINDOW64 / INDIRECT guests) and, on Windows,
+// (make_arena_address_space: a window of the guest's address range that a GuestMemory maps, the model of NUE's WINDOW64 / INDIRECT guests) and, on Windows,
 // the real VirtualAlloc of a 32-bit process (identity mapping, legacy_win32/host). The Win32 rules (alignment, errors, state machine of a region) and the page
 // protections (software table in 4 KiB guest pages, never the host MMU: hosts have 4 or 16 KiB pages) live in the portable one; the heap manager on top is
 // independent of which address space it runs in. No guest address is ever taken for a host address here: host() is the only way to a pointer.
@@ -41,7 +41,19 @@ public:
 
 // The address space over the window [0x10000, 0x10000 + window_bytes) of `memory` (which must map it contiguously: host(0x10000, window_bytes) not null).
 // `memory` must outlive the result. Throws std::runtime_error when the window is not mapped.
-std::unique_ptr<AddressSpace> make_arena_address_space(guest::Memory& memory, uint32_t window_bytes = 256u << 20);
+std::unique_ptr<AddressSpace> make_arena_address_space(GuestMemory& memory, uint32_t window_bytes = 256u << 20);
+// The same rules over a window of memory somebody else owns (the port's 64-bit guest arena): `memory` is the host memory of guest address `base_address` (64 KiB aligned).
+// Nothing is allocated or freed by the returned object.
+//   without `backing`: the window is already committed and zero for `bytes` bytes (the library zeroes the pages it hands out and the ones it takes back).
+//   with `backing`: the window is only reserved. The library asks `backing` to commit the pages a VirtualAlloc(MEM_COMMIT) or a heap needs, in runs, and to decommit them
+//   on MEM_DECOMMIT and MEM_RELEASE; pages fresh from the backing are zero and are not filled again. `backing` must outlive the address space.
+class MemoryBacking {
+public:
+    virtual ~MemoryBacking() = default;
+    virtual bool commit(uint32_t address, uint32_t bytes) = 0;     // read-write, zero pages; false when the host refuses (VirtualAlloc then fails with ERROR_NOT_ENOUGH_MEMORY)
+    virtual void decommit(uint32_t address, uint32_t bytes) = 0;   // gives the pages back: they read as an access violation until committed again, and as zero after
+};
+std::unique_ptr<AddressSpace> make_arena_address_space_over(std::byte* memory, uint32_t base_address, uint32_t bytes, MemoryBacking* backing = nullptr);
 
 // IsBadReadPtr / IsBadWritePtr / IsBadCodePtr on any address space: true when some byte of the range cannot be accessed that way.
 bool is_bad_read_ptr(AddressSpace&, uint32_t address, uint32_t size);

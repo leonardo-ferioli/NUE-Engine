@@ -1,0 +1,16 @@
+set(_nue_mysofa "${CMAKE_CURRENT_LIST_DIR}")
+set(_nue_zlib "${CMAKE_CURRENT_LIST_DIR}/../zlib")
+foreach(_f btree dataobject fractalhead gcol gunzip superblock)
+    list(APPEND NUE_AUDIO_TP_SOURCES "${_nue_mysofa}/src/hdf/${_f}.c")
+endforeach()
+foreach(_f check reader spherical tools)
+    list(APPEND NUE_AUDIO_TP_SOURCES "${_nue_mysofa}/src/hrtf/${_f}.c")
+endforeach()
+foreach(_f adler32 crc32 inffast inflate inftrees zutil)
+    list(APPEND NUE_AUDIO_TP_SOURCES "${_nue_zlib}/${_f}.c")
+endforeach()
+list(APPEND NUE_AUDIO_TP_INCLUDES "${_nue_mysofa}" "${_nue_mysofa}/src/hrtf" "${_nue_mysofa}/src/hdf" "${_nue_zlib}")
+# zlib symbols are renamed (z_inflate...) so that the module never clashes with a zlib the application links itself
+list(APPEND NUE_AUDIO_TP_DEFINES Z_PREFIX)
+# glibc declares le64toh / be64toh (<endian.h>) only with _DEFAULT_SOURCE; the sources are compiled as strict C99 there
+list(APPEND NUE_AUDIO_TP_DEFINES _DEFAULT_SOURCE)

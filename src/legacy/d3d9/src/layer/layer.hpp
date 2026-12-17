@@ -16,6 +16,19 @@
 
 namespace nue::d3d9 {
 
+// Bytes whose new elements are not zero-filled (std::vector value-initialises them): the staging of a lock is either overwritten at once (by the kept
+// copy, or by the game after a DISCARD) or zeroed on purpose, so the default fill was a wasted pass over every locked level.
+template <class T> struct UninitAllocator : std::allocator<T> {
+    using value_type = T;
+    template <class U> struct rebind { using other = UninitAllocator<U>; };
+    UninitAllocator() noexcept = default;
+    template <class U> UninitAllocator(const UninitAllocator<U>&) noexcept {}
+    template <class U> void construct(U* p) noexcept { ::new (static_cast<void*>(p)) U; }
+    template <class U, class... A> void construct(U* p, A&&... a) { ::new (static_cast<void*>(p)) U(std::forward<A>(a)...); }
+};
+using ByteBuffer = std::vector<std::byte, UninitAllocator<std::byte>>;
+
+
 struct DeclElement { uint8_t stream = 0; uint16_t offset = 0; uint8_t type = 0, usage = 0, usage_index = 0; };
 
 struct Declaration {
@@ -60,10 +73,10 @@ struct TextureObject {
     const FormatInfo* info = nullptr;
     gpu::Format gpu_format = gpu::Format::rgba8;
     gpu::Texture gpu;
-    struct Lock { bool active = false; std::vector<std::byte> staging; uint32_t pitch = 0, rect[4] = {}, flags = 0; };
+    struct Lock { bool active = false; ByteBuffer staging; uint32_t pitch = 0, rect[4] = {}, flags = 0; };
     std::vector<Lock> locks;           // levels * faces
-    std::vector<std::vector<std::byte>> contents;   // kept copy per face*levels+level (the whole level, in the game's format): what a Lock reads back; system-memory textures live only here
-    uint64_t hash0 = 0;                // hash of the last whole write of level 0 / face 0
+    std::vector<ByteBuffer> contents;   // kept copy per face*levels+level (the whole level, in the game's format): what a Lock reads back; system-memory textures live only here
+    uint64_t hash0 = 0;                // hash of the last whole write of level 0 / face 0 among the texture's first four uploads
     bool zero0 = false, used = false;  // that write was all zero bytes; a draw has sampled this texture
     uint32_t partial_writes0 = 0, uploads = 0, last_upload_frame = 0, updates_after_use = 0, relocks = 0, written_frame = 0xFFFFFFFFu, stale_frame = 0xFFFFFFFFu;
     uint32_t uploaded_levels = 0;      // bit per level of face 0 (any face for cubes) that has received data; render targets count as uploaded
@@ -139,6 +152,7 @@ public:
     const LayerStats& stats() const override { return stats_; }
     std::string report() const override;
     void flush() override { end_pass(); }
+    void gpu_objects_lost() override;
     std::string profile_report() const override;
     std::string audit() const override;
     void request_texture_report() override { capture_request_ = true; }
@@ -276,8 +290,11 @@ private:
     struct DrawProgram { gpu::Program program; const shader::TranslateResult* vertex = nullptr; const shader::TranslateResult* pixel = nullptr; bool ok = false; };
     DrawProgram select_program(const Declaration* declaration, const DeviceState& st, ShaderObject* vs, ShaderObject* ps, bool vertex_fog_from_fixed_function);
     DrawProgram program_for(ShaderObject& vs, ShaderObject& ps, const shader::TranslateOptions& vo, const shader::TranslateOptions& po, uint64_t po_key, bool ahead);
+    struct ListedProgram;
     void load_program_list();
     void make_listed_programs(const ShaderObject& created);
+    void make_listed(const ListedProgram& l);
+    ShaderObject* listed_half(bool vertex, uint64_t hash, const std::string& ff_key);   // a game shader alive now, or the generated one of a fixed-function key
     ShaderObject* fixed_function_vertex(const Declaration&);
     ShaderObject* fixed_function_pixel();
     void fill_ff_vertex_constants(std::array<Float4, 128>&) const;
@@ -313,7 +330,7 @@ private:
     void note_texture_use(uint32_t id, uint32_t stage, uint32_t pixel_shader, bool stale);
     std::string build_texture_report();
     void upload_level_region(TextureObject& t, uint32_t level, uint32_t face, const uint32_t rect[4], bool whole, const std::byte* data, size_t bytes, uint32_t pitch, uint32_t w, uint32_t h);
-    void retain_copy(TextureObject& t, uint32_t index, uint32_t level, const uint32_t rect[4], bool whole, std::vector<std::byte>& staging, uint32_t pitch);
+    void retain_copy(TextureObject& t, uint32_t index, uint32_t level, const uint32_t rect[4], bool whole, ByteBuffer& staging, uint32_t pitch);
 
     Table<TextureObject> textures_;
     Table<BufferObject> buffers_;
@@ -350,7 +367,8 @@ private:
     std::unordered_map<TranslationKey, std::unique_ptr<shader::TranslateResult>, TranslationKeyHash> translations_;
     std::unordered_map<uint64_t, gpu::Program> programs_;
     // the program list of earlier runs (LayerOptions::program_list): vertex shader hash, pixel shader hash, vertex attribute masks, pixel options key
-    struct ListedProgram { uint64_t vs, ps; uint32_t bgra, uints, sints; uint64_t po_key; };
+    // ff_vs / ff_ps: the bytes of the FfVertexKey / FfPixelKey of a fixed-function half (empty: a game shader)
+    struct ListedProgram { uint64_t vs, ps; uint32_t bgra, uints, sints; uint64_t po_key; std::string ff_vs, ff_ps; };
     std::vector<ListedProgram> listed_programs_;
     std::unordered_map<uint64_t, bool> listed_keys_;            // program keys in the file
     std::unordered_map<uint64_t, uint32_t> game_vs_, game_ps_;   // hash -> id of the game's shaders alive now
@@ -370,6 +388,7 @@ private:
     uint64_t prof_[8] = {};   // ns: total, program, sources, textures, constants, states+gpu draw, (unused), draws profiled
     uint64_t clock_ns() const;
     std::unordered_map<uint64_t, std::unique_ptr<ShaderObject>> ff_shaders_;
+    std::unordered_map<uint64_t, std::string> ff_keys_;   // hash of a generated shader -> the bytes of its key (for the program list)
     std::array<Float4, 128> ff_constants_{};
     // The program of the last draw, valid while nothing that selects it changed (program_epoch_ is bumped by the setters of such state).
     struct ProgramCache { bool valid = false; uint64_t epoch = 0; const Declaration* decl = nullptr; ShaderObject* vs = nullptr; ShaderObject* ps = nullptr; bool ff_vertex = false, ff_pixel = false; DrawProgram program; };

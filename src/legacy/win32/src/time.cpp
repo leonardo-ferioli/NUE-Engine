@@ -96,15 +96,38 @@ uint32_t TimeApi::get_time_zone_information(TimeZoneInfo& out) {
     return kTimeZoneIdUnknown;
 }
 
+void TimeApi::set_timer_resolution_listener(std::function<void(uint32_t ms)> listener) {
+    std::unique_lock lock(periods_mutex_);
+    resolution_listener_ = std::move(listener);
+    reported_resolution_ = 0;
+    report_resolution_locked(lock);
+}
+
+// Calls the listener (without the lock) when the finest open request is not the one it was told about last.
+void TimeApi::report_resolution_locked(std::unique_lock<std::mutex>& lock) {
+    const uint32_t finest = periods_.empty() ? 0 : periods_.begin()->first;
+    if (finest == reported_resolution_ || !resolution_listener_) return;
+    reported_resolution_ = finest;
+    auto listener = resolution_listener_;
+    lock.unlock();
+    listener(finest);
+}
+
 uint32_t TimeApi::time_begin_period(uint32_t ms) {
     if (ms < 1 || ms > 1000000) return 97;
-    periods_.fetch_add(1);
+    std::unique_lock lock(periods_mutex_);
+    ++periods_[ms];
+    report_resolution_locked(lock);
     return 0;
 }
 uint32_t TimeApi::time_end_period(uint32_t ms) {
     if (ms < 1 || ms > 1000000) return 97;
-    if (periods_.load() <= 0) return 97;
-    periods_.fetch_sub(1);
+    std::unique_lock lock(periods_mutex_);
+    if (periods_.empty()) return 97;
+    auto it = periods_.find(ms);
+    if (it == periods_.end()) it = periods_.begin();           // not a period that was asked for: the pairs still balance, one request is closed
+    if (--it->second <= 0) periods_.erase(it);
+    report_resolution_locked(lock);
     return 0;
 }
 

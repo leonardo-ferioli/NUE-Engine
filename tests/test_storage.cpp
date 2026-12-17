@@ -82,6 +82,49 @@ TEST_CASE(portable_mode_keeps_every_writable_root_below_the_user_folder) {
     }
 }
 
+namespace {
+void set_env(const char* name, const char* value) {   // "" removes the variable
+#if defined(_WIN32)
+    _putenv_s(name, value);
+#else
+    if (*value) setenv(name, value, 1); else unsetenv(name);
+#endif
+}
+}
+
+TEST_CASE(documents_root_is_read_only_and_follows_the_override) {
+    set_env("NUE_DOCUMENTS_DIR", "");
+    {   // a deterministic run does not depend on the machine's Documents folder
+        Engine e;
+        CHECK(!nue_vfs_has_root("documents"));
+    }
+    const std::string docs = nue_test::unique_temp_dir("docs");
+    nue_test::write_file(docs + "/NUE Recomp/game/readme.txt", "hello");
+    set_env("NUE_DOCUMENTS_DIR", docs.c_str());
+    {
+        Engine e;
+        CHECK(nue_vfs_has_root("documents"));
+        char p[512];
+        size_t need = 0;
+        CHECK_EQ(nue_vfs_get_root_path("documents", p, sizeof(p), &need), NUE_OK);
+        CHECK(std::string(p) == docs);
+        nue_file f;
+        CHECK_EQ(nue_file_open("documents:NUE Recomp/game/readme.txt", NUE_OPEN_READ, &f), NUE_OK);
+        nue_file_close(f);
+        CHECK_EQ(nue_file_open("documents:new.txt", NUE_OPEN_WRITE | NUE_OPEN_CREATE, &f), NUE_ERR_ACCESS_DENIED);   // never written
+        CHECK_EQ(nue_vfs_remove_tree("documents:NUE Recomp"), NUE_ERR_ACCESS_DENIED);
+        CHECK(std::filesystem::exists(docs + "/NUE Recomp/game/readme.txt"));
+    }
+    set_env("NUE_DOCUMENTS_DIR", (docs + "/missing").c_str());   // a folder that does not exist is not mounted (and not created)
+    {
+        Engine e;
+        CHECK(!nue_vfs_has_root("documents"));
+        CHECK(!std::filesystem::exists(docs + "/missing"));
+    }
+    set_env("NUE_DOCUMENTS_DIR", "");
+    std::filesystem::remove_all(docs);
+}
+
 TEST_CASE(roots_are_protected) {
     Engine e;
     nue_file f;
@@ -488,6 +531,7 @@ TEST_MAIN_BEGIN
     RUN(path_normalization_is_pure);
     RUN(case_insensitive_resolution_and_backslashes);
     RUN(portable_mode_keeps_every_writable_root_below_the_user_folder);
+    RUN(documents_root_is_read_only_and_follows_the_override);
     RUN(roots_are_protected);
     RUN(mount_overlay_newest_wins_and_listing_merges);
     RUN(file_io_seek_append_truncate_and_atomic_save);

@@ -1,0 +1,5 @@
+liblc3: Low Complexity Communication Codec (Bluetooth LE Audio, LC3 / LC3plus-free subset), Google
+Source:   https://github.com/google/liblc3  commit f9c127fd35975a0494b9e187589501ee984dc4b6  (include/lc3.h, include/lc3_private.h, src/*.c|h, LICENSE)
+Licence:  Apache-2.0 (LICENSE; headers carry "Copyright 2022 Google LLC")
+Changes:  none. Not copied: lc3_cpp.h, the Python bindings, the tests and the tools; the ARM NEON / MVE paths are in the sources and only compile on ARM.
+Used by:  src/audio/codecs/lc3.cpp

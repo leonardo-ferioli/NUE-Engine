@@ -1,0 +1,8 @@
+libmysofa 1.3.x: reader of SOFA (AES69) HRTF files, from the HDF5 / netCDF-4 container to the measurement arrays
+Source:   https://github.com/hoene/libmysofa  commit 648eed03472e6720a1ea45d1a1f86c4efb569ff9  (src/hdf/*, src/hrtf/*, LICENSE)
+Licence:  BSD-3-Clause style (LICENSE, Copyright (c) 2016-2017 Symonics GmbH, Christian Hoene)
+Changes:  none to the sources; only the reader is used (hdf/*, hrtf/reader, check, spherical, tools): the lookup, interpolation, resampling and cache files, which need the Speex resampler, were not copied. src/hrtf/config.h and mysofa_export.h (ours, next to reader.c so that the opus config.h cannot shadow them) replace the CMake generated ones; nue_fragment.cmake builds it with the vendored zlib.
+Data:     none. libmysofa ships MIT_KEMAR_normal_pinna.sofa, but the file itself says "No license provided, ask the author for permission", so it was NOT copied.
+          The loader is tested with a SOFA file the developer provides (NUE_TEST_SOFA, e.g. CIPIC subject 003 from the libmysofa tests, UC Regents licence that
+          allows any use with the notice); the repository ships no HRTF data.
+Used by:  src/audio/spatial/sofa.cpp

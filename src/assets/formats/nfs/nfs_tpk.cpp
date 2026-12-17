@@ -364,10 +364,10 @@ nue_result plan_tpk(nue_asset_container c, const Tpk& t, TpkPlan* out) {
             if (pal) code = 41;
             const uint8_t* bytes = static_cast<const uint8_t*>(nt.data);
             q.edited = true;
-            q.image.assign(bytes, bytes + (nt.size - nt.palette_size));
-            q.pal_data.assign(bytes + (nt.size - nt.palette_size), bytes + nt.size);
+            q.image_ptr = bytes;                                     // the container keeps the bytes of a native edit alive: no copy per write
+            q.pal_ptr = pal ? bytes + (nt.size - nt.palette_size) : nullptr;
             q.pal_edited = pal;
-            q.image_size = q.image.size();
+            q.image_size = nt.size - nt.palette_size;
             q.pal_size = nt.palette_size;
             wr32(q.rec + 0x38, uint32_t(q.image_size));
             wr32(q.rec + 0x3C, nt.palette_size);
@@ -459,6 +459,7 @@ nue_result plan_tpk(nue_asset_container c, const Tpk& t, TpkPlan* out) {
 namespace {
 
 nue_result copy_from_node(nue_asset_container c, nue_asset_sink* sink, uint32_t node, uint64_t off, uint64_t size) {
+    if (size && nue_asset_sink_discards(sink, size)) return nue_asset_sink_skip(sink, size);
     std::vector<uint8_t> tmp;
     for (uint64_t done = 0; done < size;) {
         if (const void* ptr = nue_asset_node_peek(c, node, off + done, size_t(size - done))) return nue_asset_sink_write(sink, ptr, size_t(size - done));
@@ -475,6 +476,7 @@ nue_result copy_from_node(nue_asset_container c, nue_asset_sink* sink, uint32_t 
 }
 
 nue_result write_fill(nue_asset_sink* sink, uint8_t value, uint64_t count) {
+    if (count && nue_asset_sink_discards(sink, count)) return nue_asset_sink_skip(sink, count);
     uint8_t buf[256];
     std::memset(buf, value, sizeof(buf));
     while (count) {
@@ -495,7 +497,7 @@ nue_result emit_tpk_data(nue_asset_container c, nue_asset_sink* sink, const TpkP
     uint64_t cur = 0;                                                    // relative to base
     for (const TexPlan& q : plan.tex) {
         if (!q.pal_size) continue;
-        if (q.pal_edited) r = nue_asset_sink_write(sink, q.pal_data.data(), q.pal_data.size());
+        if (q.pal_edited) r = q.pal_ptr ? (nue_asset_sink_discards(sink, q.pal_size) ? nue_asset_sink_skip(sink, q.pal_size) : nue_asset_sink_write(sink, q.pal_ptr, q.pal_size)) : nue_asset_sink_write(sink, q.pal_data.data(), q.pal_data.size());
         else r = copy_from_node(c, sink, plan.data_node, q.pal_src, q.pal_size);
         if (r < 0) return r;
         cur += q.pal_size;
@@ -503,7 +505,8 @@ nue_result emit_tpk_data(nue_asset_container c, nue_asset_sink* sink, const TpkP
     for (const TexPlan& q : plan.tex) {
         r = write_fill(sink, 0, q.placement - cur);
         if (r < 0) return r;
-        if (q.edited) r = nue_asset_sink_write(sink, q.image.data(), q.image.size());
+        if (q.edited && q.image_ptr) r = nue_asset_sink_discards(sink, q.image_size) ? nue_asset_sink_skip(sink, q.image_size) : nue_asset_sink_write(sink, q.image_ptr, size_t(q.image_size));
+        else if (q.edited) r = nue_asset_sink_write(sink, q.image.data(), q.image.size());
         else r = copy_from_node(c, sink, plan.data_node, q.src_off, q.image_size);
         if (r < 0) return r;
         cur = q.placement + q.image_size;

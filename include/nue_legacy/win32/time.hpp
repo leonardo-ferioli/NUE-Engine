@@ -4,6 +4,9 @@
 #include "nue_legacy/win32/common.hpp"
 #include "nue_legacy/platform/clock.hpp"
 #include <atomic>
+#include <functional>
+#include <map>
+#include <mutex>
 
 namespace nue::legacy::win32 {
 
@@ -43,9 +46,11 @@ public:
     uint64_t local_file_time_to_file_time(uint64_t local_file_time);
     uint32_t get_time_zone_information(TimeZoneInfo& out);   // returns TIME_ZONE_ID_*
 
-    // timeBeginPeriod / timeEndPeriod: a request for finer timer resolution. Counted so that the pairs balance; the value is advisory here.
+    // timeBeginPeriod / timeEndPeriod: a request for finer timer resolution. The pairs are counted (an unbalanced end is TIMERR_NOCANDO) and the finest period asked
+    // for by any open request is the resolution the host is asked for: the listener gets it in milliseconds whenever it changes, 0 when no request is left.
     uint32_t time_begin_period(uint32_t ms);   // 0 = TIMERR_NOERROR, 97 = TIMERR_NOCANDO
     uint32_t time_end_period(uint32_t ms);
+    void set_timer_resolution_listener(std::function<void(uint32_t ms)> listener);
     TimeDevCaps time_get_dev_caps() const { return {}; }
 
     // Set by the host when the guest must stop: sleeps and waits come back at once.
@@ -54,7 +59,11 @@ public:
 private:
     platform::Clock& clock_;
     int64_t boot_offset_ms_;              // makes GetTickCount start at a plausible uptime instead of 0
-    std::atomic<int32_t> periods_{0};
+    std::mutex periods_mutex_;
+    std::map<uint32_t, int32_t> periods_;                      // requested period (ms) -> open requests
+    std::function<void(uint32_t)> resolution_listener_;
+    uint32_t reported_resolution_ = 0;
+    void report_resolution_locked(std::unique_lock<std::mutex>& lock);
 };
 
 }  // namespace nue::legacy::win32

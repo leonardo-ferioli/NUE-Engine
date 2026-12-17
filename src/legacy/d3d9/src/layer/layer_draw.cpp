@@ -3,6 +3,7 @@
 #include "layer/layer.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -214,15 +215,21 @@ LayerImpl::DrawProgram LayerImpl::program_for(ShaderObject& vs_object, ShaderObj
         found = programs_.emplace(key, r.value).first;
         ++stats_.programs;
         if (ahead) ++stats_.programs_ahead;
-        // a program of two game shaders made at a draw goes to the list, so that the next run makes it ahead
-        const auto v = game_vs_.find(vs->hash), p = game_ps_.find(ps->hash);
-        if (!ahead && !options_.program_list.empty() && v != game_vs_.end() && p != game_ps_.end() && !listed_keys_.count(key)) {
+        // a program made at a draw goes to the list, so that the next run makes it ahead: its halves are game shaders (by hash) or generated
+        // fixed-function shaders (by the bytes of their key, written as hex after "v:" / "p:")
+        const auto fv = ff_keys_.find(vs->hash), fp = ff_keys_.find(ps->hash);
+        const bool vs_known = fv != ff_keys_.end() || game_vs_.count(vs->hash), ps_known = fp != ff_keys_.end() || game_ps_.count(ps->hash);
+        if (!ahead && !options_.program_list.empty() && vs_known && ps_known && !listed_keys_.count(key)) {
             listed_keys_[key] = true;
-            listed_programs_.push_back(ListedProgram{vs->hash, ps->hash, vo.bgra_attributes, vo.uint_attributes, vo.sint_attributes, po_key});
+            ListedProgram l{vs->hash, ps->hash, vo.bgra_attributes, vo.uint_attributes, vo.sint_attributes, po_key, fv != ff_keys_.end() ? fv->second : std::string(), fp != ff_keys_.end() ? fp->second : std::string()};
             if (FILE* f = std::fopen(options_.program_list.c_str(), "ab")) {
-                std::fprintf(f, "%016llx %016llx %x %x %x %016llx\n", static_cast<unsigned long long>(vs->hash), static_cast<unsigned long long>(ps->hash), vo.bgra_attributes, vo.uint_attributes, vo.sint_attributes, static_cast<unsigned long long>(po_key));
+                std::fprintf(f, "%016llx %016llx %x %x %x %016llx", static_cast<unsigned long long>(vs->hash), static_cast<unsigned long long>(ps->hash), vo.bgra_attributes, vo.uint_attributes, vo.sint_attributes, static_cast<unsigned long long>(po_key));
+                auto hex = [&](const char* tag, const std::string& bytes) { if (bytes.empty()) return; std::fprintf(f, " %s:", tag); for (char c : bytes) std::fprintf(f, "%02x", unsigned(uint8_t(c))); };
+                hex("v", l.ff_vs); hex("p", l.ff_ps);
+                std::fprintf(f, "\n");
                 std::fclose(f);
             }
+            listed_programs_.push_back(std::move(l));
         }
     }
     out.program = found->second;
@@ -431,6 +438,26 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
         program_uses_ff_ = ff_vertex || ff_pixel;
         program_cache_ = ProgramCache{true, program_epoch_, decl, vs, ps, ff_vertex, ff_pixel, program};
     }
+    // Debugging aid (NUE_VERIFY_DRAW_CACHE=1): every draw selects its program and collects its constants again and compares them with what the
+    // caches gave (program_epoch_, vs_version_ / ps_version_); a difference is a missing invalidation and is logged.
+    static const bool verify = std::getenv("NUE_VERIFY_DRAW_CACHE") != nullptr;
+    if (verify) {
+        static bool announced = false;
+        if (!announced) { announced = true; log("draw cache verification on (NUE_VERIFY_DRAW_CACHE)"); }
+        ShaderObject* fvs = shaders_.get(state_.vertex_shader);
+        ShaderObject* fps = shaders_.get(state_.pixel_shader);
+        const Declaration* fdecl = declarations_.get(state_.declaration);
+        if (!fdecl && state_.fvf) { auto c = fvf_declarations_.find(state_.fvf); if (c != fvf_declarations_.end()) fdecl = &c->second; }
+        if (fdecl) {
+            if (!fvs) fvs = fixed_function_vertex(*fdecl);
+            if (!fps) fps = fixed_function_pixel();
+            const DrawProgram fresh = select_program(fdecl, state_, fvs, fps, !shaders_.get(state_.vertex_shader));
+            if (fresh.ok != program.ok || fresh.program.value != program.program.value || fresh.vertex != program.vertex || fresh.pixel != program.pixel || fdecl != decl) {
+                ++stats_.verify_mismatches;
+                if (stats_.verify_mismatches <= 20) log("draw cache verification: draw " + std::to_string(stats_.draws) + " got another program than a fresh selection gives");
+            }
+        }
+    }
     if (!program.ok) { ++stats_.draws_skipped; return; }
     if (options_.profile) { const uint64_t n = clock_ns(); prof_[1] += n - t_phase; t_phase = n; }
 
@@ -603,6 +630,17 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
         else collect_constants(ps_constants_scratch_, state_.ps_constants.data(), uint32_t(state_.ps_constants.size()), *program.pixel, pfix, state_.ps_int.data(), state_.ps_bool.data());
         last_ps_key_ = ff_pixel ? ConstantsKey{} : ps_key;
     }
+    if (verify) {
+        std::vector<std::byte> fresh;
+        if (d.vertex_constants_same) {
+            collect_constants(fresh, state_.vs_constants.data(), uint32_t(state_.vs_constants.size()), *program.vertex, vfix, state_.vs_int.data(), state_.vs_bool.data());
+            if (fresh != vs_constants_scratch_ && ++stats_.verify_mismatches <= 20) log("draw cache verification: draw " + std::to_string(stats_.draws) + " reused stale vertex shader constants");
+        }
+        if (d.pixel_constants_same) {
+            collect_constants(fresh, state_.ps_constants.data(), uint32_t(state_.ps_constants.size()), *program.pixel, pfix, state_.ps_int.data(), state_.ps_bool.data());
+            if (fresh != ps_constants_scratch_ && ++stats_.verify_mismatches <= 20) log("draw cache verification: draw " + std::to_string(stats_.draws) + " reused stale pixel shader constants");
+        }
+    }
     d.vertex_constants = Bytes(vs_constants_scratch_.data(), vs_constants_scratch_.size());
     d.pixel_constants = Bytes(ps_constants_scratch_.data(), ps_constants_scratch_.size());
 
@@ -665,7 +703,18 @@ void LayerImpl::load_program_list() {
     if (options_.program_list.empty()) return;
     FILE* f = std::fopen(options_.program_list.c_str(), "rb");
     if (!f) return;
-    char line[256];
+    char line[1024];
+    auto unhex = [](const char* line, const char* tag) {   // the bytes after " v:" / " p:", empty when absent or damaged
+        std::string out;
+        const char* p = std::strstr(line, tag);
+        if (!p) return out;
+        for (p += std::strlen(tag); std::isxdigit(uint8_t(p[0])) && std::isxdigit(uint8_t(p[1])); p += 2) {
+            auto v = [](char c) { return c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10; };
+            out.push_back(char(v(p[0]) << 4 | v(p[1])));
+        }
+        return out;
+    };
+    uint32_t generated = 0;
     while (std::fgets(line, sizeof line, f)) {
         unsigned long long vs = 0, ps = 0, po_key = 0;
         unsigned bgra = 0, uints = 0, sints = 0;
@@ -673,22 +722,30 @@ void LayerImpl::load_program_list() {
         const uint64_t key = program_key_of(vs, ps, bgra, uints, sints, po_key);
         if (listed_keys_.count(key)) continue;
         listed_keys_[key] = true;
-        listed_programs_.push_back(ListedProgram{vs, ps, bgra, uints, sints, po_key});
+        ListedProgram l{vs, ps, bgra, uints, sints, po_key, unhex(line, " v:"), unhex(line, " p:")};
+        if (!l.ff_vs.empty() || !l.ff_ps.empty()) ++generated;
+        listed_programs_.push_back(std::move(l));
     }
     std::fclose(f);
-    log("shader program list: " + std::to_string(listed_programs_.size()) + " programs of earlier runs (" + options_.program_list + ")");
+    log("shader program list: " + std::to_string(listed_programs_.size()) + " programs of earlier runs (" + std::to_string(generated) + " with a fixed-function half; " + options_.program_list + ")");
+    // the programs whose two halves are fixed-function need no game shader: they are made now
+    for (const ListedProgram& l : listed_programs_) if (!l.ff_vs.empty() && !l.ff_ps.empty()) make_listed(l);
 }
 
 // a game shader was created: the listed programs whose two shaders now exist are made
 void LayerImpl::make_listed_programs(const ShaderObject& created) {
     for (const ListedProgram& l : listed_programs_) {
-        if ((created.vertex ? l.vs : l.ps) != created.hash) continue;
-        const auto v = game_vs_.find(l.vs), p = game_ps_.find(l.ps);
-        if (v == game_vs_.end() || p == game_ps_.end()) continue;
-        if (programs_.count(program_key_of(l.vs, l.ps, l.bgra, l.uints, l.sints, l.po_key))) continue;
-        ShaderObject* vs = shaders_.get(v->second);
-        ShaderObject* ps = shaders_.get(p->second);
-        if (!vs || !ps || !vs->valid || !ps->valid) continue;
+        if (created.vertex ? (!l.ff_vs.empty() || l.vs != created.hash) : (!l.ff_ps.empty() || l.ps != created.hash)) continue;
+        make_listed(l);
+    }
+}
+
+void LayerImpl::make_listed(const ListedProgram& l) {
+    {
+        if (programs_.count(program_key_of(l.vs, l.ps, l.bgra, l.uints, l.sints, l.po_key))) return;
+        ShaderObject* vs = listed_half(true, l.vs, l.ff_vs);
+        ShaderObject* ps = listed_half(false, l.ps, l.ff_ps);
+        if (!vs || !ps || !vs->valid || !ps->valid) return;
         shader::TranslateOptions vo, po;
         vo.bgra_attributes = l.bgra; vo.uint_attributes = l.uints; vo.sint_attributes = l.sints;
         for (uint32_t i = 0; i < 16; ++i) po.sampler_dim[i] = (l.po_key >> i) & 1 ? 3 : 1;
