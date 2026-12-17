@@ -22,7 +22,9 @@ bool DynLib::open(const char* a, const char* b, const char* c) {
 }
 
 void DynLib::close() {
-    if (h_) dlclose(h_);
+    // Deliberately no dlclose(): libdbus, the Vulkan loader, libgamemode and the audio / display libraries keep global state, threads or
+    // atexit handlers that are not safe to unload. Unmapping them also hides their still-reachable globals from LeakSanitizer, which then
+    // reports false leaks. The handle only goes out of reach; the library stays mapped for the life of the process.
     h_ = nullptr;
 }
 

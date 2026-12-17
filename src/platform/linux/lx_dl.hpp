@@ -24,7 +24,7 @@ public:
 
     // Tries each name in order (e.g. "libvulkan.so.1", "libvulkan.so"); RTLD_NOW | RTLD_LOCAL.
     bool open(const char* name1, const char* name2 = nullptr, const char* name3 = nullptr);
-    void close();
+    void close();  // forgets the handle; the library is never unloaded (see lx_dl.cpp)
     bool is_open() const { return h_ != nullptr; }
     void* symbol(const char* name) const;
     template <class Fn>
