@@ -17,7 +17,7 @@ The development machine is Windows 11 without WSL. Zig 0.17 (bundled clang + gli
 | Window, input, audio on a real X11/Wayland/PipeWire session, gamescope, Steam Deck hardware, Flatpak, AppImage | **not possible here**, not tried |
 | Integration into the `nue` CMake build with SDL3 | built for x86-64 with Zig as a console SDL3 build (no X11 / Wayland video drivers); **never run** |
 
-What is needed to turn "compiled" into "run": WSL2 with a distribution or a Linux machine. The cross build is reproducible with `cmake/toolchain-linux-zig.cmake` (see "Building and testing").
+What turns "compiled" into "run": the Linux jobs of GitHub Actions (`.github/workflows/ci.yml`), the only place Linux code is built and run from now on (project rule: local builds are Windows 32/64-bit only). The Zig cross builds listed here were done earlier on the development machine and are reproducible with `cmake/toolchain-linux-zig.cmake`, but are no longer run locally.
 
 ## Architecture
 
@@ -258,6 +258,26 @@ None of this has been checked by Valve's process; it is the engineering list, no
 2. Players add `nue-launch.sh` as a Non-Steam game and force Steam Linux Runtime 3.0 (sniper) in Compatibility; a Steam page would instead upload the depot with a Linux launch option.
 3. Steamworks is optional: link nothing, ship `libsteam_api.so` beside the executable and let `SteamworksLite` find it.
 4. Saves go to `~/.local/share/<org>/<app>`, settings to `~/.config`, caches to `~/.cache` (or Steam's shader-cache directory).
+
+## Packaging scripts, containers and extra verification
+
+Everything is in `src/platform/linux/packaging/` (scripts, AppImage files, Flatpak manifest, README); the jobs that run it are `linux-sanitizers`, `linux-musl`, `linux-arch`, `linux-packaging` and `linux-flatpak` in `.github/workflows/ci.yml`.
+**Written, not run:** by project rule, Linux builds and tests happen only in GitHub Actions (local builds are for Windows 32/64-bit); until those jobs have run green, no script, AppImage, Flatpak or container job has executed anywhere. The Zig cross-builds mentioned below were done once before that rule and their build trees are deleted.
+
+| Item | Written | Compiled / built | Run |
+|---|---|---|---|
+| SDK + runtime tarballs (`build-redist.sh`), SDK sample = the repo samples + `linux_probe` | yes | no | no |
+| AppImage (`build-appimage.sh`, `AppRun --probe/--audio/--smoke`) | yes | no | no |
+| Flatpak manifest (`flatpak/org.nue.Sample.yml`, permissions for Wayland/X11, PipeWire via the PulseAudio socket, GPU, input, GameMode, logind, power profiles, rtkit) | yes | no | no |
+| Headless smoke test (`smoke-test.sh`) and clean-container runner (`clean-container-test.sh`) | yes | n/a | no |
+| musl: whole Linux layer, tests and probe | yes | **built and linked with Zig for x86_64-linux-musl and aarch64-linux-musl, no warnings** | no |
+| glibc 2.31: same | yes | built and linked with Zig, x86-64 and arm64 | no |
+| UBSan (`-DNUE_LINUX_SANITIZE=undefined`) | yes | **built and linked with Zig (x86-64 glibc)** | no |
+| ASan, LSan, valgrind | CI job + CMake option `NUE_LINUX_SANITIZE` | no (Zig ships no ASan runtime for a Windows host) | no |
+| Arch container as the SteamOS stand-in (build, tests under `dbus-run-session`, probe with Steam's environment; asserts a plain Arch is NOT reported as SteamOS) | CI job | no | no |
+
+What the SteamOS stand-in can and cannot prove: an Arch container proves the code builds and the portable logic behaves on Arch's toolchain and libc, that real libdbus paths run against a session bus, and that
+environment-driven detection works. It cannot prove anything about gamescope, Steam Input, the Deck panels, logind suspend/resume, steamos-manager or the amdgpu sysfs; those stay fixture-verified and unrun.
 
 ## Known gaps and next steps
 
