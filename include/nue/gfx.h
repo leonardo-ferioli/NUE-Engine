@@ -19,7 +19,7 @@
  *
  * Thread rules.
  *   RENDER THREAD = the thread that called bgfx::init: in MANAGED mode the thread that calls nue_gfx_create(); in PREPARE mode whichever thread the client
- *   initialises bgfx on (for the d3d9 layer with worker_thread=1, its worker). bgfx's API may only be used from that thread. [render] functions below must
+ *   initialises bgfx on (for the d3d9 layer with worker_thread=1, its worker). bgfx's API may only be used from that thread (nue_gfx_take_render_thread hands it to another one). [render] functions below must
  *   be called from it: nue_gfx_create, nue_gfx_destroy, nue_gfx_present, nue_gfx_apply_pending, nue_gfx_reset_device (MANAGED mode). Every other call is
  *   [any] (resize, suspend, resume, vsync and the window events may arrive on the event thread): in MANAGED mode they only record the change and the
  *   render thread applies it in its next nue_gfx_present / nue_gfx_apply_pending (called on the render thread itself, they apply it at once).
@@ -203,6 +203,13 @@ NUE_API nue_result NUE_CALL nue_gfx_reset_device(nue_gfx gfx, nue_bool force);
  * NEEDS_RESET. MANAGED mode reports it automatically. [any] */
 NUE_API nue_result NUE_CALL nue_gfx_report_device_lost(nue_gfx gfx);
 NUE_API nue_result NUE_CALL nue_gfx_apply_pending(nue_gfx gfx);
+/* [render, any] MANAGED mode: the calling thread becomes the context's render thread (API 0.2.1). From then on [render] functions, nue_gfx_present and
+ * nue_gfx_destroy belong to it; the previous render thread must not call them any more. The hand-over is not synchronised: the caller orders the two threads
+ * (a queue, a join) so that no [render] call is running or starts on the old thread. The [any] functions keep only recording when called off the render
+ * thread, so the event thread keeps working. Typical use: a game creates the context on its main thread and runs the whole drawing on a worker; at teardown
+ * the worker stops and the main thread calls this again before nue_gfx_destroy. NUE_ERR_UNSUPPORTED for a PREPARE context (there the render thread is the one
+ * that calls nue_gfx_notify_initialized) and for NUE_GFX_SINGLE_THREADED (bgfx then renders on the calling thread, and an OpenGL context is bound to one). */
+NUE_API nue_result NUE_CALL nue_gfx_take_render_thread(nue_gfx gfx);
 /* The shader cache directory resolved to a native path (created on demand), or NUE_ERR_NOT_FOUND when the descriptor had none. [any] */
 NUE_API nue_result NUE_CALL nue_gfx_get_shader_cache_dir(nue_gfx gfx, char* buffer, size_t capacity, size_t* out_size);
 

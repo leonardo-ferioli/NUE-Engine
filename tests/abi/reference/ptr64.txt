@@ -2,7 +2,7 @@
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 3
 version audio 7
-version core 8192
+version core 8193
 version texture 2
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
@@ -2631,6 +2631,7 @@ core function nue_gfx_schedule_native_pass
 core function nue_gfx_set_auto_events
 core function nue_gfx_set_vsync
 core function nue_gfx_suspend
+core function nue_gfx_take_render_thread
 core function nue_gpu_probe
 core function nue_haptics_is_available
 core function nue_haptics_vibrate

@@ -5,6 +5,7 @@
 
 #include "../gfx/gfx_internal.h"
 
+#include <thread>
 #include <vector>
 
 using nue_test::Engine;
@@ -115,3 +116,33 @@ TEST_MAIN_BEGIN
     RUN(native_entry_points_refuse_what_they_cannot_do);
     RUN(pre_device_hooks_and_vulkan_extensions_are_registered_once);
 TEST_MAIN_END
+
+TEST_CASE(take_render_thread_moves_the_render_thread) {
+    Engine e;
+    nue_gfx g = nullptr;
+    nue_gfx_desc gd = noop_desc();
+    CHECK_EQ(nue_gfx_take_render_thread(nullptr), NUE_ERR_INVALID_HANDLE);
+    CHECK_EQ(nue_gfx_create(&gd, &g), NUE_OK);
+    nue_result worker_apply = NUE_ERR_WRONG_THREAD, worker_take = NUE_ERR_WRONG_THREAD, worker_present = NUE_ERR_WRONG_THREAD;
+    std::thread t([&] {
+        worker_take = nue_gfx_take_render_thread(g);
+        worker_apply = nue_gfx_apply_pending(g);
+        uint32_t frame = 0;
+        worker_present = nue_gfx_present(g, &frame);
+    });
+    t.join();
+    CHECK_EQ(worker_take, NUE_OK);
+    CHECK(worker_apply != NUE_ERR_WRONG_THREAD);
+    CHECK(worker_present != NUE_ERR_WRONG_THREAD);
+    // the creating thread is no longer the render thread: a live context refuses it, a bookkeeping-only one has nothing to refuse
+    const nue_result old = nue_gfx_apply_pending(g);
+    CHECK(old == NUE_ERR_WRONG_THREAD || old == NUE_OK_NOOP);
+    CHECK_EQ(nue_gfx_take_render_thread(g), NUE_OK);   // taken back before the destroy
+    CHECK(nue_gfx_apply_pending(g) != NUE_ERR_WRONG_THREAD);
+    nue_gfx_destroy(g);
+
+    gd.flags = NUE_GFX_SINGLE_THREADED;
+    CHECK_EQ(nue_gfx_create(&gd, &g), NUE_OK);
+    CHECK_EQ(nue_gfx_take_render_thread(g), NUE_ERR_UNSUPPORTED);
+    nue_gfx_destroy(g);
+}

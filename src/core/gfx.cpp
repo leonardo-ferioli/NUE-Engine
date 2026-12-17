@@ -653,6 +653,14 @@ NUE_API nue_result NUE_CALL nue_gfx_apply_pending(nue_gfx g) {
     return apply_pending(g);
 }
 
+NUE_API nue_result NUE_CALL nue_gfx_take_render_thread(nue_gfx g) {
+    GFX_OR_RETURN(g);
+    if (!g->managed) return nuei::fail(NUE_ERR_UNSUPPORTED, "nue_gfx_take_render_thread: only MANAGED contexts (in PREPARE mode the render thread is where the client called nue_gfx_notify_initialized)");
+    if (g->flags & NUE_GFX_SINGLE_THREADED) return nuei::fail(NUE_ERR_UNSUPPORTED, "nue_gfx_take_render_thread: the context is single-threaded (bgfx renders on the calling thread and a GL context is bound to a thread)");
+    g->render_thread = nuei::current_thread_id();
+    return NUE_OK;
+}
+
 NUE_API nue_result NUE_CALL nue_gfx_reset_device(nue_gfx g, nue_bool force) {
     GFX_OR_RETURN(g);
     nue_gfx_state st;

@@ -24,6 +24,10 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
 * `nue_init` creates the upscale provider registry once (`nuei::upscale_registry_init`, after the diag subsystem, before any gfx can exist): `nue_upscale_builtin_providers()` of the upscale module runs then, so a builtin provider can register `nue_gfx_add_pre_device_hook` / `nue_gfx_add_vulkan_extension` (Streamline's slInit for DLSS, the instance/device extensions ANF asks for) before `nue_gfx_create` makes the device. Idempotent; the registry survives `nue_shutdown`. `nue_upscale_builtin_providers()` runs under the core's init lock and must not call `nue_init` / `nue_shutdown`. No public API change.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
 
+## 0.2.1 (additive; core, requested by the legacy-d3d9 session)
+
+* `gfx.h`: `nue_gfx_take_render_thread(gfx)`: the calling thread becomes the render thread of a MANAGED context, so a game that created `nue_gfx` on its main thread can run the Direct3D 9 translation, `nue_gfx_present`, `nue_gfx_apply_pending` and `nue_gfx_reset_device` on a worker (and take it back before `nue_gfx_destroy`). The hand-over is the caller's to order (queue, join); the [any] functions (resize, suspend, resume) keep recording when called from the event thread. `NUE_ERR_UNSUPPORTED` for PREPARE contexts and for `NUE_GFX_SINGLE_THREADED`. The internal render-thread id is now an atomic. New test `take_render_thread_moves_the_render_thread`.
+
 ## 0.2.0 (general release: everything integrated in `main` up to this point)
 
 The first general version of NUE-Engine. The core API is 0.2.0 (`NUE_API_VERSION` = 0.2.0, the encoded core ABI version is 8192); no C layout changed against 0.1.14, the minor number only marks the release. Modules keep their own counters (assets 3, audio 7, texture 2). Integrated into `main` for this release (each branch by its own session; the history keeps the merge commits):

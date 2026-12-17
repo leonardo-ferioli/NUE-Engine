@@ -34,7 +34,7 @@ struct nue_gfx_s {
     bool auto_events = false;
     bool bgfx_initialized = false;
     uint32_t generation = 0;
-    uint64_t render_thread = 0;             // nuei::current_thread_id() of the thread that created a MANAGED context
+    std::atomic<uint64_t> render_thread{0};   // nuei::current_thread_id() of the thread that created a MANAGED context (or took it with nue_gfx_take_render_thread)
     std::vector<std::pair<nue_gfx_listener_fn, void*>> listeners;
     std::vector<std::pair<nue_gfx_evict_fn, void*>> evictors;
 
