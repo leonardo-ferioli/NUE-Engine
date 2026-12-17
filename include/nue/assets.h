@@ -48,7 +48,7 @@ extern "C" {
 #  define NUE_ASSETS_API
 #endif
 
-#define NUE_ASSETS_API_VERSION 2u
+#define NUE_ASSETS_API_VERSION 3u
 #define NUE_ASSET_NO_NODE      0xFFFFFFFFu
 
 NUE_DEFINE_HANDLE(nue_assets_context);
@@ -242,6 +242,10 @@ NUE_ASSETS_API nue_result NUE_CALL nue_asset_sink_write(nue_asset_sink* sink, co
 NUE_ASSETS_API uint64_t NUE_CALL nue_asset_sink_position(const nue_asset_sink* sink);
 /* Overwrite bytes already written (offsets, sizes patched after the fact). The range must lie inside what was written. */
 NUE_ASSETS_API nue_result NUE_CALL nue_asset_sink_patch(nue_asset_sink* sink, uint64_t offset, const void* data, size_t size);
+/* A sink that keeps only a part of the output (nue_asset_container_write_range) says that the next `size` bytes are not needed: the writer then calls
+ * nue_asset_sink_skip(sink, size) instead of reading and writing them, which makes a range of a big file cheap. Writers may ignore this and write everything. */
+NUE_ASSETS_API nue_bool NUE_CALL nue_asset_sink_discards(const nue_asset_sink* sink, uint64_t size);
+NUE_ASSETS_API nue_result NUE_CALL nue_asset_sink_skip(nue_asset_sink* sink, uint64_t size);
 
 typedef struct nue_asset_format {
     uint32_t struct_size;
@@ -393,6 +397,12 @@ typedef struct nue_asset_write_desc {
 } nue_asset_write_desc;
 NUE_ASSETS_API nue_result NUE_CALL nue_asset_container_write(nue_asset_container container, const nue_asset_write_desc* desc);
 /* The container that is being written: the writer needs the pixels of edited and unedited resources alike. */
+/* Bytes [offset, offset + size) of what the writer would produce for the plain content (no codec; always rebuilt from the node tree), without keeping the rest
+ * in memory. *out_written = bytes of the range that exist (less than `size` at the end of the content), *out_total_size = length of the whole content (NUE_OK_PARTIAL
+ * when the range runs past it). The format writer decides how much work a range costs: the NFS writer skips every chunk outside the range, so a small read from a
+ * 120 MB file reads only what lies in it. */
+NUE_ASSETS_API nue_result NUE_CALL nue_asset_container_write_range(nue_asset_container container, nue_asset_write_flags flags, uint64_t offset, void* buffer, size_t size,
+                                                                   size_t* out_written, uint64_t* out_total_size);
 NUE_ASSETS_API nue_result NUE_CALL nue_asset_container_content_hash(nue_asset_container container, uint8_t out_sha256[32]);   /* of the current serialised content */
 
 /* ============================================================================================== texture helpers */
@@ -437,7 +447,7 @@ NUE_DEFINE_HANDLE(nue_pack_builder);        /* a package being built (write) */
 
 #define NUE_PACK_MAGIC 0x5045554Eu          /* "NUEP" little endian */
 #define NUE_PACK_VERSION_MAJOR 1u
-#define NUE_PACK_VERSION_MINOR 0u
+#define NUE_PACK_VERSION_MINOR 1u
 
 /* Variants: one entry per resource per platform class. The "source" variant keeps the pixels the way the game file had them, so a pack
  * can be exported back (nue_pack_export_container). */
@@ -457,6 +467,8 @@ NUE_ASSETS_API nue_pack_variant NUE_CALL nue_pack_variant_for_device_class(nue_t
  * capabilities mark as sampled and filtered, else rgba8. caps = what the GPU probe reported (nue_tex_caps_from_gpu_caps / nue_tex_context_get_caps) or a class
  * preset (nue_tex_caps_for_class). */
 NUE_ASSETS_API nue_pack_variant NUE_CALL nue_pack_variant_for_caps(const nue_tex_caps* caps);
+
+enum { NUE_PACK_BUILD_VERSION_1_0 = 1u << 0 /* write the version 1.0 layout (tree entries without the original file offsets): for readers of the first version */ };
 
 typedef struct nue_pack_builder_desc {
     uint32_t struct_size;
@@ -543,8 +555,40 @@ NUE_ASSETS_API nue_result NUE_CALL nue_pack_entry_data(nue_pack pack, uint32_t i
 NUE_ASSETS_API nue_result NUE_CALL nue_pack_entry_image(nue_pack pack, uint32_t index, nue_tex_image* out_image);
 NUE_ASSETS_API nue_result NUE_CALL nue_pack_verify(nue_pack pack, uint32_t* out_bad_entries);
 
-/* Rebuild an NFS style container from a pack that kept its tree: the result is an ordinary container (write it with nue_asset_container_write,
- * to .BUN or, with the pack's codec, to .LZC). */
+/* Lookup by content: the entry whose raw bytes have this SHA-256 (or, with sha256 == NULL, this CRC-32 and raw size), and then the entry of the SAME resource in
+ * the preferred variant (fallback as nue_pack_entry_find: preferred, then the widely usable variants, SOURCE last). This maps the DXT mip chain a game unlocked
+ * to its ASTC / ETC2 / BC copy. NUE_ASSET_NO_NODE if no entry has that content. The CRC form needs the index, built on first use. */
+NUE_ASSETS_API uint32_t NUE_CALL nue_pack_entry_find_by_content(nue_pack pack, const uint8_t* sha256_or_null, uint32_t crc32, uint64_t raw_size, nue_pack_variant preferred);
+/* The entry of the same resource (same name) as `entry` in another variant (NUE_ASSET_NO_NODE if the pack has no such variant). */
+NUE_ASSETS_API uint32_t NUE_CALL nue_pack_entry_sibling(nue_pack pack, uint32_t entry, nue_pack_variant variant);
+
+/* A catalog holds the content index of many packs without keeping them open: add packs once (only header and tables are read), then save it and load it at the
+ * next start. Every texture entry of every variant is recorded with its content hashes. */
+NUE_DEFINE_HANDLE(nue_pack_catalog);
+typedef struct nue_pack_catalog_hit {
+    uint32_t struct_size;
+    uint32_t pack;                          /* index of the pack in the catalog */
+    uint32_t entry;                         /* entry index in that pack (the one that matched) */
+    uint32_t variant;                       /* its variant */
+    uint32_t sibling;                       /* entry of the same resource in the preferred variant (NUE_ASSET_NO_NODE if none) */
+    uint32_t reserved;
+} nue_pack_catalog_hit;
+NUE_ASSETS_API nue_result NUE_CALL nue_pack_catalog_create(nue_assets_context ctx, nue_pack_catalog* out);
+NUE_ASSETS_API void NUE_CALL nue_pack_catalog_destroy(nue_pack_catalog catalog);
+/* `path` is stored as given (a VFS or native path): it is what pack_path returns later. NUE_ERR_ALREADY_EXISTS when the same path is already in. */
+NUE_ASSETS_API nue_result NUE_CALL nue_pack_catalog_add(nue_pack_catalog catalog, const char* path, uint32_t* out_pack_index);
+NUE_ASSETS_API uint32_t NUE_CALL nue_pack_catalog_pack_count(nue_pack_catalog catalog);
+NUE_ASSETS_API const char* NUE_CALL nue_pack_catalog_pack_path(nue_pack_catalog catalog, uint32_t pack);
+NUE_ASSETS_API uint64_t NUE_CALL nue_pack_catalog_entry_count(nue_pack_catalog catalog);
+/* Same arguments as nue_pack_entry_find_by_content; NUE_ERR_NOT_FOUND without a hit. */
+NUE_ASSETS_API nue_result NUE_CALL nue_pack_catalog_find(nue_pack_catalog catalog, const uint8_t* sha256_or_null, uint32_t crc32, uint64_t raw_size, nue_pack_variant preferred, nue_pack_catalog_hit* out);
+NUE_ASSETS_API nue_result NUE_CALL nue_pack_catalog_save(nue_pack_catalog catalog, const char* path);
+NUE_ASSETS_API nue_result NUE_CALL nue_pack_catalog_load(nue_assets_context ctx, const char* path, nue_pack_catalog* out);
+
+/* Rebuild a game container from a pack that kept its tree: the result is an ordinary container (write it with nue_asset_container_write, to .BUN or, with the
+ * pack's codec, to .LZC; or read parts of it with nue_asset_container_write_range). The nodes keep the offsets they had in the original file (format
+ * structures that refer to file offsets, like the car texture packs, rely on it). Payloads are not copied: the container reads them from the pack on demand, so
+ * the pack must stay open as long as the container is used (the pack object is reference counted: nue_pack_close only releases the caller's reference). */
 NUE_ASSETS_API nue_result NUE_CALL nue_pack_export_container(nue_pack pack, nue_asset_container* out);
 
 /* ---- VFS style mount: named entries read with asynchronous reads ---- */

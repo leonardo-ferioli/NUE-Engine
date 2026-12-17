@@ -147,6 +147,7 @@ struct Emitter {
     const std::vector<TpkPlan>& plans;
 
     nue_result copy_payload(uint32_t node, const nue_asset_node_info& info) {
+        if (info.size && nue_asset_sink_discards(sink, info.size)) return nue_asset_sink_skip(sink, info.size);       // outside the range somebody asked for
         std::vector<uint8_t> tmp;
         uint64_t done = 0;
         while (done < info.size) {
@@ -199,6 +200,7 @@ struct Emitter {
                     size = (n.size / a) * a + ((a - pay % a) % a);                  // keep any extra blocks, re-aim the end at the alignment
                 }
                 if (size == n.size && !(n.flags & NUE_ASSET_NODE_EDITED)) { r = copy_payload(idx, n); if (r < 0) return r; }
+                else if (nue_asset_sink_discards(sink, size)) { r = nue_asset_sink_skip(sink, size); if (r < 0) return r; }
                 else {
                     std::vector<uint8_t> z(size_t(std::min<uint64_t>(size, 1u << 16)), 0);
                     for (uint64_t left = size; left;) { size_t k = size_t(std::min<uint64_t>(left, z.size())); r = nue_asset_sink_write(sink, z.data(), k); if (r < 0) return r; left -= k; }

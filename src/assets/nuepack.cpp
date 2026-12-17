@@ -2,13 +2,16 @@
 #include "internal.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <map>
+#include <mutex>
 
 using namespace nuea;
 
 namespace {
 
-constexpr uint32_t kHeaderSize = 128, kEntrySize = 136, kNodeSize = 48;
+constexpr uint32_t kHeaderSize = 128, kEntrySize = 136, kNodeSize = 56, kNodeSizeV10 = 48;       // tree entries: 48 bytes in version 1.0, 56 (with the file offset) since 1.1
+constexpr uint64_t kNoOffset = ~0ull;
 constexpr uint32_t kDataAlign = 64;
 constexpr uint32_t kFlagTree = 1u;
 constexpr uint32_t kNoEntry = 0xFFFFFFFFu;
@@ -29,6 +32,7 @@ struct PNode {
     uint32_t parent = NUE_ASSET_NO_NODE, kind = 0, flags = 0, header_size = 0, align = 0, entry = kNoEntry;
     uint64_t size = 0;
     uint32_t name_off = kNoEntry;
+    uint64_t offset = kNoOffset;                            // payload offset in the original file (kNoOffset in packs of version 1.0: derived from the layout)
 };
 
 void encode_entry(const PEntry& e, uint8_t* p) {
@@ -52,15 +56,17 @@ void decode_entry(const uint8_t* p, PEntry* e) {
     e->res_hash = rd64(p + 128);
 }
 
-void encode_node(const PNode& n, uint8_t* p) {
-    std::memset(p, 0, kNodeSize);
+void encode_node(const PNode& n, uint8_t* p, uint32_t node_size) {
+    std::memset(p, 0, node_size);
     wr64(p + 0, n.id); wr32(p + 8, n.parent); wr32(p + 12, n.kind); wr32(p + 16, n.flags); wr32(p + 20, n.header_size);
     wr32(p + 24, n.align); wr32(p + 28, n.entry); wr64(p + 32, n.size); wr32(p + 40, n.name_off);
+    if (node_size >= 56) wr64(p + 48, n.offset);
 }
 
-void decode_node(const uint8_t* p, PNode* n) {
+void decode_node(const uint8_t* p, PNode* n, uint32_t node_size) {
     n->id = rd64(p + 0); n->parent = rd32(p + 8); n->kind = rd32(p + 12); n->flags = rd32(p + 16); n->header_size = rd32(p + 20);
     n->align = rd32(p + 24); n->entry = rd32(p + 28); n->size = rd64(p + 32); n->name_off = rd32(p + 40);
+    n->offset = node_size >= 56 ? rd64(p + 48) : kNoOffset;
 }
 
 void copy_fixed(char* dst, size_t cap, const std::string& s) { std::memset(dst, 0, cap); std::memcpy(dst, s.data(), std::min(s.size(), cap - 1)); }
@@ -177,6 +183,7 @@ struct nue_pack_builder_s {
     std::map<std::string, uint32_t> string_ids;
     std::map<std::string, uint32_t> dedupe;                 // "sha:codec" -> first entry
     bool partial = false;
+    bool v10 = false;                                       // write the 1.0 layout (tree entries without file offsets)
 
     uint32_t intern(const std::string& s) {
         if (s.empty()) return 0;
@@ -233,6 +240,7 @@ NUE_ASSETS_API nue_result NUE_CALL nue_pack_builder_create(nue_assets_context ct
     std::unique_ptr<nue_pack_builder_s> b(new nue_pack_builder_s());
     b->ctx = ctx_of(ctx);
     if (desc && desc->source_name) b->source_name = desc->source_name;
+    if (desc && desc->struct_size >= offsetof(nue_pack_builder_desc, flags) + sizeof(uint32_t) && (desc->flags & NUE_PACK_BUILD_VERSION_1_0)) b->v10 = true;
     *out = reinterpret_cast<nue_pack_builder>(b.release());
     return NUE_OK;
 }
@@ -431,6 +439,7 @@ NUE_ASSETS_API nue_result NUE_CALL nue_pack_builder_add_container(nue_pack_build
         pn.header_size = n.info.header_size;
         pn.align = n.info.align;
         pn.size = n.info.size;
+        pn.offset = n.info.offset;
         pn.name_off = (n.info.flags & NUE_ASSET_NODE_HAS_NAME) ? b->intern(n.name) : kNoEntry;
         if (derived[i]) pn.flags |= kNodeFlagDerived;
         if (n.info.kind != NUE_ASSET_NODE_GROUP && !derived[i] && n.info.size > 0) {
@@ -493,7 +502,8 @@ NUE_ASSETS_API nue_result NUE_CALL nue_pack_builder_write(nue_pack_builder build
     const uint64_t n_entries = b->entries.size(), n_nodes = b->nodes.size();
     const uint64_t entry_off = kHeaderSize;
     const uint64_t node_off = nuea::align_up(entry_off + n_entries * kEntrySize, 8);
-    const uint64_t str_off = nuea::align_up(node_off + n_nodes * kNodeSize, 8);
+    const uint32_t node_size = b->v10 ? kNodeSizeV10 : kNodeSize;
+    const uint64_t str_off = nuea::align_up(node_off + n_nodes * node_size, 8);
     const uint64_t str_size = b->strings.size();
     uint64_t pos = nuea::align_up(str_off + str_size, kDataAlign);
 
@@ -519,20 +529,20 @@ NUE_ASSETS_API nue_result NUE_CALL nue_pack_builder_write(nue_pack_builder build
     }
     for (size_t i = 0; i < b->nodes.size(); ++i) {
         PNode n = b->nodes[i];
-        encode_node(n, f + node_off + i * kNodeSize);
+        encode_node(n, f + node_off + i * node_size, node_size);
     }
     std::memcpy(f + str_off, b->strings.data(), b->strings.size());
 
     // header
     std::memset(f, 0, kHeaderSize);
     wr32(f + 0, NUE_PACK_MAGIC);
-    wr16(f + 4, uint16_t(NUE_PACK_VERSION_MAJOR)); wr16(f + 6, uint16_t(NUE_PACK_VERSION_MINOR));
+    wr16(f + 4, uint16_t(NUE_PACK_VERSION_MAJOR)); wr16(f + 6, b->v10 ? uint16_t(0) : uint16_t(NUE_PACK_VERSION_MINOR));
     wr32(f + 8, kHeaderSize);
     wr32(f + 12, b->has_tree ? kFlagTree : 0);
     wr64(f + 16, file_size);
     wr64(f + 24, entry_off); wr32(f + 32, uint32_t(n_entries)); wr32(f + 36, kEntrySize);
     wr64(f + 40, str_off); wr64(f + 48, str_size);
-    wr64(f + 56, node_off); wr32(f + 64, uint32_t(n_nodes)); wr32(f + 68, kNodeSize);
+    wr64(f + 56, node_off); wr32(f + 64, uint32_t(n_nodes)); wr32(f + 68, node_size);
     wr32(f + 72, b->variant_mask);
     wr32(f + 76, kDataAlign);
     wr32(f + 80, source_name_off);
@@ -556,6 +566,7 @@ NUE_ASSETS_API nue_result NUE_CALL nue_pack_builder_write(nue_pack_builder build
 
 // ======================================================================================================== reader
 struct nue_pack_s {
+    std::atomic<int> refs{1};                                // the caller's reference, plus one per container exported from the pack
     Ctx* ctx = nullptr;
     std::unique_ptr<nue_asset_source> src;
     FileSource* file_src = nullptr;                         // when opened from a path (the file handle serves asynchronous reads); owned by `src`
@@ -570,6 +581,8 @@ struct nue_pack_s {
     std::string strings;
     std::string source_name, format, codec;
     std::vector<std::pair<uint64_t, uint32_t>> by_hash;
+    std::vector<std::pair<uint64_t, uint32_t>> by_sha;       // first 8 bytes of the SHA-256 -> entry
+    std::vector<std::pair<uint64_t, uint32_t>> by_crc;       // (crc32 << 32 | low 32 bits of the raw size) -> entry
     ~nue_pack_s() { if (mapped_file) { if (mapped) nue_file_unmap(mapped_file, &map); nue_file_close(mapped_file); } }
     const char* str(uint32_t off) const { return off < strings.size() ? strings.c_str() + off : ""; }
 };
@@ -623,7 +636,7 @@ nue_result parse_pack(nue_pack_s* p, bool verify) {
     const uint32_t n_entries = rd32(h + 32), esize = rd32(h + 36), n_nodes = rd32(h + 64), nsize = rd32(h + 68);
     p->variant_mask = rd32(h + 72);
     const uint32_t align = rd32(h + 76);
-    if (esize != kEntrySize || nsize != kNodeSize || !nuea::is_pow2(align)) return NUE_ERR_CORRUPT;
+    if (esize != kEntrySize || (nsize != kNodeSize && nsize != kNodeSizeV10) || !nuea::is_pow2(align)) return NUE_ERR_CORRUPT;
     uint64_t e_end, n_end, s_end, tmp;
     if (!mul_ok(n_entries, esize, &tmp) || !add_ok(entry_off, tmp, &e_end) || !mul_ok(n_nodes, nsize, &tmp) || !add_ok(node_off, tmp, &n_end) || !add_ok(str_off, str_size, &s_end)) return NUE_ERR_CORRUPT;
     if (entry_off < kHeaderSize || e_end > p->size || node_off < e_end || n_end > p->size || str_off < n_end || s_end > p->size) { nue_set_last_error("nuepack: tables outside the file"); return NUE_ERR_CORRUPT; }
@@ -636,7 +649,7 @@ nue_result parse_pack(nue_pack_s* p, bool verify) {
         p->entries.resize(n_entries);
         for (uint32_t i = 0; i < n_entries; ++i) decode_entry(t.data() + size_t(i) * esize, &p->entries[i]);
         p->nodes.resize(n_nodes);
-        for (uint32_t i = 0; i < n_nodes; ++i) decode_node(t.data() + (node_off - entry_off) + size_t(i) * nsize, &p->nodes[i]);
+        for (uint32_t i = 0; i < n_nodes; ++i) decode_node(t.data() + (node_off - entry_off) + size_t(i) * nsize, &p->nodes[i], nsize);
         p->strings.assign(reinterpret_cast<const char*>(t.data() + (str_off - entry_off)), size_t(str_size));
     }
     if (p->strings.empty() || p->strings.back() != '\0') return NUE_ERR_CORRUPT;
@@ -650,12 +663,16 @@ nue_result parse_pack(nue_pack_s* p, bool verify) {
         if (!add_ok(e.data_off, e.stored, &end) || end > p->size || (e.stored && e.data_off % align != 0) || e.name_off >= p->strings.size()) { nue_set_last_error("nuepack: entry %u is outside the file", i); return NUE_ERR_CORRUPT; }
         if (e.codec > kCodecJdlz || (e.codec == kCodecNone && e.raw != e.stored)) return NUE_ERR_CORRUPT;
         p->by_hash.push_back({e.name_hash, i});
+        p->by_sha.push_back({rd64(e.sha), i});
+        p->by_crc.push_back({(uint64_t(e.crc) << 32) | (e.raw & 0xFFFFFFFFull), i});
     }
     for (uint32_t i = 0; i < n_nodes; ++i) {
         const PNode& n = p->nodes[i];
         if ((n.parent != NUE_ASSET_NO_NODE && n.parent >= i) || (n.entry != kNoEntry && n.entry >= n_entries)) { nue_set_last_error("nuepack: tree node %u is invalid", i); return NUE_ERR_CORRUPT; }
     }
     std::sort(p->by_hash.begin(), p->by_hash.end());
+    std::sort(p->by_sha.begin(), p->by_sha.end());
+    std::sort(p->by_crc.begin(), p->by_crc.end());
     (void)verify;
     return NUE_OK;
 }
@@ -721,7 +738,8 @@ NUE_ASSETS_API nue_result NUE_CALL nue_pack_open_file(nue_assets_context ctx, co
     return NUE_OK;
 }
 
-NUE_ASSETS_API void NUE_CALL nue_pack_close(nue_pack pack) { delete pk(pack); }
+static void pack_release(nue_pack_s* p) { if (p && --p->refs == 0) delete p; }
+NUE_ASSETS_API void NUE_CALL nue_pack_close(nue_pack pack) { pack_release(pk(pack)); }
 
 NUE_ASSETS_API nue_result NUE_CALL nue_pack_get_info(nue_pack pack, nue_pack_info* out) {
     nue_pack_s* p = pk(pack);
@@ -854,6 +872,76 @@ NUE_ASSETS_API nue_result NUE_CALL nue_pack_verify(nue_pack pack, uint32_t* out_
 }
 
 // ======================================================================================================== export
+namespace {
+
+// The content of an exported container, read from the pack on demand: node payloads sit at the offsets they had in the original file. Raw entries are read
+// straight from the pack; a compressed one is decoded once and the last decoded entry is kept.
+class PackNodeSource : public nue_asset_source {
+public:
+    struct Span { uint64_t off, size; uint32_t entry; };       // entry == kNoEntry: zeros (padding stored as its size only)
+    PackNodeSource(nue_pack_s* p, std::vector<Span> spans, uint64_t total) : p_(p), spans_(std::move(spans)), total_(total) { ++p_->refs; }
+    ~PackNodeSource() override { pack_release(p_); }
+
+    nue_result read(uint64_t offset, void* buffer, size_t size, size_t* out_read) const override {
+        uint8_t* out = static_cast<uint8_t*>(buffer);
+        size_t done = 0;
+        while (done < size) {
+            const Span* sp = find(offset + done);
+            if (!sp) break;
+            const uint64_t rel = offset + done - sp->off;
+            const size_t n = size_t(std::min<uint64_t>(size - done, sp->size - rel));
+            nue_result r = copy(*sp, rel, out + done, n);
+            if (r < 0) return r;
+            done += n;
+        }
+        if (out_read) *out_read = done;
+        return done == size ? NUE_OK : NUE_OK_PARTIAL;
+    }
+    uint64_t size() const override { return total_; }
+    const void* peek(uint64_t offset, size_t size) const override {
+        const Span* sp = find(offset);
+        if (!sp || sp->entry == kNoEntry || offset + size > sp->off + sp->size) return nullptr;
+        const PEntry& e = p_->entries[sp->entry];
+        if (e.codec != kCodecNone) return nullptr;
+        return p_->src->peek(e.data_off + (offset - sp->off), size);
+    }
+
+private:
+    const Span* find(uint64_t off) const {
+        auto it = std::upper_bound(spans_.begin(), spans_.end(), off, [](uint64_t v, const Span& s) { return v < s.off; });
+        if (it == spans_.begin()) return nullptr;
+        --it;
+        return off < it->off + it->size ? &*it : nullptr;
+    }
+    nue_result copy(const Span& sp, uint64_t rel, uint8_t* out, size_t n) const {
+        if (sp.entry == kNoEntry) { std::memset(out, 0, n); return NUE_OK; }
+        const PEntry& e = p_->entries[sp.entry];
+        if (e.codec == kCodecNone) return read_exact(p_->src.get(), e.data_off + rel, out, n);
+        std::lock_guard<std::mutex> lock(m_);
+        if (cached_ != sp.entry) {
+            if (e.raw > SIZE_MAX / 2) return NUE_ERR_OUT_OF_MEMORY;
+            cache_.assign(size_t(e.raw), 0);
+            std::vector<uint8_t> in(size_t(e.stored));
+            nue_result r = read_exact(p_->src.get(), e.data_off, in.data(), in.size());
+            if (r < 0) { cached_ = kNoEntry; return r; }
+            size_t written = 0;
+            r = nue_jdlz_decompress(in.data(), in.size(), cache_.data(), cache_.size(), &written);
+            if (r < 0 || written != e.raw) { cached_ = kNoEntry; return r < 0 ? r : NUE_ERR_CORRUPT; }
+            cached_ = sp.entry;
+        }
+        std::memcpy(out, cache_.data() + rel, n);
+        return NUE_OK;
+    }
+    nue_pack_s* p_;
+    std::vector<Span> spans_;
+    uint64_t total_;
+    mutable std::mutex m_;
+    mutable uint32_t cached_ = kNoEntry;
+    mutable std::vector<uint8_t> cache_;
+};
+
+}  // namespace
+
 NUE_ASSETS_API nue_result NUE_CALL nue_pack_export_container(nue_pack pack, nue_asset_container* out) {
     nue_pack_s* p = pk(pack);
     if (!p || !out) return NUE_ERR_INVALID_ARGUMENT;
@@ -868,33 +956,32 @@ NUE_ASSETS_API nue_result NUE_CALL nue_pack_export_container(nue_pack pack, nue_
     container_attach_format(c.get(), fmt);
     if (!p->codec.empty()) c->codec = x->find_codec(p->codec.c_str());
 
-    // the payloads of the tree, in tree order, in one memory block
-    Buffer store;
-    nue_result r = store.alloc(x, 0);
-    if (r < 0) return r;
-    std::vector<uint64_t> offsets(p->nodes.size(), 0);
-    for (uint32_t i = 0; i < p->nodes.size(); ++i) {
+    // where every payload sat in the original file: stored in packs of version 1.1, else the nodes are laid out one after the other, each group's children
+    // starting at its payload (the chunk stream layout)
+    const size_t count = p->nodes.size();
+    std::vector<uint64_t> payload(count, 0), child_pos(count, 0);
+    uint64_t root_pos = 0, total = 0;
+    for (size_t i = 0; i < count; ++i) {
         const PNode& n = p->nodes[i];
-        offsets[i] = store.size();
-        if (n.kind == NUE_ASSET_NODE_GROUP || (n.flags & kNodeFlagDerived)) continue;
-        if (n.entry != kNoEntry) {
-            const void* data = nullptr;
-            size_t size = 0;
-            nue_bool owned = NUE_FALSE;
-            r = entry_bytes(p, n.entry, &data, &size, &owned);
-            if (r < 0) return r;
-            if (size != n.size) { if (owned) nue_free(const_cast<void*>(data)); return NUE_ERR_CORRUPT; }
-            r = store.append(data, size);
-            if (owned) nue_free(const_cast<void*>(data));
-            if (r < 0) return r;
-        } else if (n.size) {
-            r = store.resize(store.size() + size_t(n.size));                      // zero padding stored as its size only
-            if (r < 0) return r;
-        }
+        const uint64_t header_at = n.parent == NUE_ASSET_NO_NODE ? root_pos : child_pos[n.parent];
+        payload[i] = n.offset != kNoOffset ? n.offset : header_at + n.header_size;
+        const uint64_t end = payload[i] + n.size;
+        if (n.parent == NUE_ASSET_NO_NODE) root_pos = end; else child_pos[n.parent] = end;
+        child_pos[i] = payload[i];
+        total = std::max(total, end);
     }
-    c->file_size = store.size();
-    c->content.reset(new MemSource(std::move(store)));
-    for (uint32_t i = 0; i < p->nodes.size(); ++i) {
+    std::vector<PackNodeSource::Span> spans;
+    for (size_t i = 0; i < count; ++i) {
+        const PNode& n = p->nodes[i];
+        if (n.kind == NUE_ASSET_NODE_GROUP || (n.flags & kNodeFlagDerived) || n.size == 0) continue;
+        if (n.entry != kNoEntry && p->entries[n.entry].raw != n.size) { nue_set_last_error("nuepack: tree node %zu does not match its entry", i); return NUE_ERR_CORRUPT; }
+        spans.push_back({payload[i], n.size, n.entry});
+    }
+    std::sort(spans.begin(), spans.end(), [](const PackNodeSource::Span& a, const PackNodeSource::Span& b) { return a.off < b.off; });
+    for (size_t i = 1; i < spans.size(); ++i) if (spans[i].off < spans[i - 1].off + spans[i - 1].size) { nue_set_last_error("nuepack: tree payloads overlap"); return NUE_ERR_CORRUPT; }
+    c->file_size = total;
+    c->content.reset(new PackNodeSource(p, std::move(spans), total));
+    for (uint32_t i = 0; i < count; ++i) {
         const PNode& n = p->nodes[i];
         nue_asset_node_info ni;
         NUE_STRUCT_INIT(&ni);
@@ -904,21 +991,22 @@ NUE_ASSETS_API nue_result NUE_CALL nue_pack_export_container(nue_pack pack, nue_
         ni.header_size = n.header_size;
         ni.align = n.align;
         ni.id = n.id;
-        ni.offset = offsets[i];
+        ni.offset = payload[i];
         ni.size = n.size;
         ni.name = n.name_off == kNoEntry ? nullptr : p->str(n.name_off);
-        r = container_add_node(c.get(), &ni, nullptr);
+        nue_result r = container_add_node(c.get(), &ni, nullptr);
         if (r < 0) return r;
     }
-    r = container_build_index(c.get());
+    nue_result r = container_build_index(c.get());
     if (r < 0) return r;
-    // the textures, in the game's own encoding
+    // the textures, in the game's own encoding (resources the format cannot rebuild keep their bytes in the tree and are skipped)
     for (uint32_t i = 0; i < p->entries.size(); ++i) {
         const PEntry& e = p->entries[i];
         if (e.kind != NUE_ASSET_RES_TEXTURE || e.variant != NUE_PACK_VARIANT_SOURCE || e.tree_node == kNoEntry) continue;
         uint32_t res = NUE_ASSET_NO_NODE;
         for (auto& rr : c->res) if (rr.info.kind == NUE_ASSET_RES_TEXTURE && rr.info.node == e.tree_node && rr.info.sub_index == e.sub_index) { res = rr.info.index; break; }
         if (res == NUE_ASSET_NO_NODE) { nue_set_last_error("nuepack: texture '%s' has no place in the rebuilt container", p->str(e.name_off)); return NUE_ERR_CORRUPT; }
+        if (c->res[res].info.flags & NUE_ASSET_RESFLAG_READONLY) continue;
         const void* data = nullptr;
         size_t size = 0;
         nue_bool owned = NUE_FALSE;
@@ -946,6 +1034,212 @@ NUE_ASSETS_API nue_result NUE_CALL nue_pack_export_container(nue_pack pack, nue_
     }
     c->dirty = true;                                                           // everything is serialised from the tree
     *out = wrap(c.release());
+    return NUE_OK;
+}
+
+// ======================================================================================================== content lookup
+namespace {
+
+int variant_rank(uint32_t variant, nue_pack_variant preferred, uint32_t kind) {
+    if (kind != NUE_ASSET_RES_TEXTURE || variant == uint32_t(preferred)) return 0;
+    return variant == NUE_PACK_VARIANT_SOURCE ? 8 : (variant == NUE_PACK_VARIANT_RGBA8 ? 7 : 5);
+}
+
+// the entry that has this content, preferring textures
+uint32_t entry_with_content(nue_pack_s* p, const uint8_t* sha, uint32_t crc, uint64_t raw) {
+    uint32_t best = NUE_ASSET_NO_NODE;
+    if (sha) {
+        const uint64_t key = rd64(sha);
+        for (auto it = std::lower_bound(p->by_sha.begin(), p->by_sha.end(), std::make_pair(key, uint32_t(0))); it != p->by_sha.end() && it->first == key; ++it) {
+            const PEntry& e = p->entries[it->second];
+            if (std::memcmp(e.sha, sha, 32) != 0) continue;
+            if (best == NUE_ASSET_NO_NODE || (e.kind == NUE_ASSET_RES_TEXTURE && p->entries[best].kind != NUE_ASSET_RES_TEXTURE)) best = it->second;
+        }
+    } else {
+        const uint64_t key = (uint64_t(crc) << 32) | (raw & 0xFFFFFFFFull);
+        for (auto it = std::lower_bound(p->by_crc.begin(), p->by_crc.end(), std::make_pair(key, uint32_t(0))); it != p->by_crc.end() && it->first == key; ++it) {
+            const PEntry& e = p->entries[it->second];
+            if (e.raw != raw) continue;
+            if (best == NUE_ASSET_NO_NODE || (e.kind == NUE_ASSET_RES_TEXTURE && p->entries[best].kind != NUE_ASSET_RES_TEXTURE)) best = it->second;
+        }
+    }
+    return best;
+}
+
+}  // namespace
+
+NUE_ASSETS_API uint32_t NUE_CALL nue_pack_entry_sibling(nue_pack pack, uint32_t entry, nue_pack_variant variant) {
+    nue_pack_s* p = pk(pack);
+    if (!p || entry >= p->entries.size()) return NUE_ASSET_NO_NODE;
+    const PEntry& e = p->entries[entry];
+    const char* name = p->str(e.name_off);
+    auto it = std::lower_bound(p->by_hash.begin(), p->by_hash.end(), std::make_pair(e.name_hash, uint32_t(0)));
+    for (; it != p->by_hash.end() && it->first == e.name_hash; ++it) {
+        const PEntry& o = p->entries[it->second];
+        if (o.variant == uint32_t(variant) && o.kind == e.kind && std::strcmp(p->str(o.name_off), name) == 0) return it->second;
+    }
+    return NUE_ASSET_NO_NODE;
+}
+
+NUE_ASSETS_API uint32_t NUE_CALL nue_pack_entry_find_by_content(nue_pack pack, const uint8_t* sha256, uint32_t crc32, uint64_t raw_size, nue_pack_variant preferred) {
+    nue_pack_s* p = pk(pack);
+    if (!p) return NUE_ASSET_NO_NODE;
+    const uint32_t e = entry_with_content(p, sha256, crc32, raw_size);
+    if (e == NUE_ASSET_NO_NODE) return NUE_ASSET_NO_NODE;
+    return nue_pack_entry_find(pack, p->str(p->entries[e].name_off), preferred);
+}
+
+// ======================================================================================================== catalog
+struct nue_pack_catalog_s {
+    struct Rec { uint8_t sha[32]; uint64_t raw, name_hash; uint32_t crc, pack, entry; uint8_t variant, kind; };
+    Ctx* ctx = nullptr;
+    std::vector<std::string> paths;
+    std::vector<Rec> recs;
+    std::vector<uint32_t> by_sha, by_crc, by_name;           // sorted record indexes, built on first lookup
+    bool indexed = false;
+    static uint64_t name_key(const Rec& r) { return r.name_hash; }
+    void build() {
+        if (indexed) return;
+        const size_t n = recs.size();
+        by_sha.resize(n); by_crc.resize(n); by_name.resize(n);
+        for (size_t i = 0; i < n; ++i) by_sha[i] = by_crc[i] = by_name[i] = uint32_t(i);
+        std::sort(by_sha.begin(), by_sha.end(), [&](uint32_t a, uint32_t b) { int c = std::memcmp(recs[a].sha, recs[b].sha, 32); return c != 0 ? c < 0 : a < b; });
+        std::sort(by_crc.begin(), by_crc.end(), [&](uint32_t a, uint32_t b) { return std::make_tuple(recs[a].crc, recs[a].raw, a) < std::make_tuple(recs[b].crc, recs[b].raw, b); });
+        std::sort(by_name.begin(), by_name.end(), [&](uint32_t a, uint32_t b) { return std::make_tuple(recs[a].pack, recs[a].name_hash, a) < std::make_tuple(recs[b].pack, recs[b].name_hash, b); });
+        indexed = true;
+    }
+};
+
+NUE_ASSETS_API nue_result NUE_CALL nue_pack_catalog_create(nue_assets_context ctx, nue_pack_catalog* out) {
+    if (!ctx || !out) return NUE_ERR_INVALID_ARGUMENT;
+    std::unique_ptr<nue_pack_catalog_s> c(new nue_pack_catalog_s());
+    c->ctx = ctx_of(ctx);
+    *out = reinterpret_cast<nue_pack_catalog>(c.release());
+    return NUE_OK;
+}
+
+NUE_ASSETS_API void NUE_CALL nue_pack_catalog_destroy(nue_pack_catalog catalog) { delete reinterpret_cast<nue_pack_catalog_s*>(catalog); }
+
+NUE_ASSETS_API nue_result NUE_CALL nue_pack_catalog_add(nue_pack_catalog catalog, const char* path, uint32_t* out_pack_index) {
+    nue_pack_catalog_s* c = reinterpret_cast<nue_pack_catalog_s*>(catalog);
+    if (!c || !path) return NUE_ERR_INVALID_ARGUMENT;
+    for (const std::string& s : c->paths) if (s == path) return NUE_ERR_ALREADY_EXISTS;
+    nue_pack pack = nullptr;
+    nue_result r = nue_pack_open_file(reinterpret_cast<nue_assets_context>(static_cast<nue_assets_context_s*>(c->ctx)), path, 0, &pack);
+    if (r < 0) return r;
+    nue_pack_s* p = pk(pack);
+    const uint32_t index = uint32_t(c->paths.size());
+    c->paths.push_back(path);
+    for (uint32_t i = 0; i < p->entries.size(); ++i) {
+        const PEntry& e = p->entries[i];
+        if (e.kind != NUE_ASSET_RES_TEXTURE) continue;
+        nue_pack_catalog_s::Rec rec;
+        std::memcpy(rec.sha, e.sha, 32);
+        rec.raw = e.raw; rec.name_hash = e.name_hash; rec.crc = e.crc; rec.pack = index; rec.entry = i; rec.variant = uint8_t(e.variant); rec.kind = uint8_t(e.kind);
+        c->recs.push_back(rec);
+    }
+    c->indexed = false;
+    nue_pack_close(pack);
+    if (out_pack_index) *out_pack_index = index;
+    return NUE_OK;
+}
+
+NUE_ASSETS_API uint32_t NUE_CALL nue_pack_catalog_pack_count(nue_pack_catalog catalog) { return catalog ? uint32_t(reinterpret_cast<nue_pack_catalog_s*>(catalog)->paths.size()) : 0; }
+NUE_ASSETS_API const char* NUE_CALL nue_pack_catalog_pack_path(nue_pack_catalog catalog, uint32_t pack) {
+    nue_pack_catalog_s* c = reinterpret_cast<nue_pack_catalog_s*>(catalog);
+    return c && pack < c->paths.size() ? c->paths[pack].c_str() : nullptr;
+}
+NUE_ASSETS_API uint64_t NUE_CALL nue_pack_catalog_entry_count(nue_pack_catalog catalog) { return catalog ? reinterpret_cast<nue_pack_catalog_s*>(catalog)->recs.size() : 0; }
+
+NUE_ASSETS_API nue_result NUE_CALL nue_pack_catalog_find(nue_pack_catalog catalog, const uint8_t* sha256, uint32_t crc32, uint64_t raw_size, nue_pack_variant preferred, nue_pack_catalog_hit* out) {
+    nue_pack_catalog_s* c = reinterpret_cast<nue_pack_catalog_s*>(catalog);
+    if (!c || !out) return NUE_ERR_INVALID_ARGUMENT;
+    c->build();
+    uint32_t hit = NUE_ASSET_NO_NODE;
+    if (sha256) {
+        auto it = std::lower_bound(c->by_sha.begin(), c->by_sha.end(), sha256, [&](uint32_t a, const uint8_t* key) { return std::memcmp(c->recs[a].sha, key, 32) < 0; });
+        if (it != c->by_sha.end() && std::memcmp(c->recs[*it].sha, sha256, 32) == 0) hit = *it;
+    } else {
+        auto it = std::lower_bound(c->by_crc.begin(), c->by_crc.end(), std::make_pair(crc32, raw_size), [&](uint32_t a, const std::pair<uint32_t, uint64_t>& key) { return std::make_pair(c->recs[a].crc, c->recs[a].raw) < key; });
+        if (it != c->by_crc.end() && c->recs[*it].crc == crc32 && c->recs[*it].raw == raw_size) hit = *it;
+    }
+    if (hit == NUE_ASSET_NO_NODE) return NUE_ERR_NOT_FOUND;
+    const auto& h = c->recs[hit];
+    nue_pack_catalog_hit r;
+    NUE_STRUCT_INIT(&r);
+    r.pack = h.pack; r.entry = h.entry; r.variant = h.variant; r.sibling = NUE_ASSET_NO_NODE;
+    int best = 99;
+    auto it = std::lower_bound(c->by_name.begin(), c->by_name.end(), std::make_pair(h.pack, h.name_hash), [&](uint32_t a, const std::pair<uint32_t, uint64_t>& key) { return std::make_pair(c->recs[a].pack, c->recs[a].name_hash) < key; });
+    for (; it != c->by_name.end() && c->recs[*it].pack == h.pack && c->recs[*it].name_hash == h.name_hash; ++it) {
+        const int rank = variant_rank(c->recs[*it].variant, preferred, NUE_ASSET_RES_TEXTURE);
+        if (rank < best) { best = rank; r.sibling = c->recs[*it].entry; }
+    }
+    *out = r;
+    return NUE_OK;
+}
+
+NUE_ASSETS_API nue_result NUE_CALL nue_pack_catalog_save(nue_pack_catalog catalog, const char* path) {
+    nue_pack_catalog_s* c = reinterpret_cast<nue_pack_catalog_s*>(catalog);
+    if (!c || !path) return NUE_ERR_INVALID_ARGUMENT;
+    std::vector<uint8_t> out(24, 0);
+    wr32(out.data(), 0x4355454Eu);                           // "NUEC"
+    wr16(out.data() + 4, 1); wr16(out.data() + 6, 0);
+    wr32(out.data() + 8, uint32_t(c->paths.size()));
+    wr64(out.data() + 16, c->recs.size());
+    for (const std::string& s : c->paths) {
+        uint8_t l[4];
+        wr32(l, uint32_t(s.size()));
+        out.insert(out.end(), l, l + 4);
+        out.insert(out.end(), s.begin(), s.end());
+    }
+    while (out.size() % 8) out.push_back(0);
+    for (const auto& r : c->recs) {
+        uint8_t b[64] = {0};
+        std::memcpy(b, r.sha, 32);
+        wr64(b + 32, r.raw); wr64(b + 40, r.name_hash); wr32(b + 48, r.crc); wr32(b + 52, r.pack); wr32(b + 56, r.entry); b[60] = r.variant; b[61] = r.kind;
+        out.insert(out.end(), b, b + 64);
+    }
+    uint8_t crc[4];
+    wr32(crc, nue_crc32(0, out.data(), out.size()));
+    out.insert(out.end(), crc, crc + 4);
+    return nue_file_save(path, out.data(), out.size());
+}
+
+NUE_ASSETS_API nue_result NUE_CALL nue_pack_catalog_load(nue_assets_context ctx, const char* path, nue_pack_catalog* out) {
+    if (!ctx || !path || !out) return NUE_ERR_INVALID_ARGUMENT;
+    *out = nullptr;
+    void* data = nullptr;
+    size_t size = 0;
+    nue_result r = nue_file_load(path, &data, &size);
+    if (r < 0) return r;
+    struct Free { void* p; ~Free() { nue_free(p); } } guard{data};
+    const uint8_t* d = static_cast<const uint8_t*>(data);
+    if (size < 28 || rd32(d) != 0x4355454Eu || rd16(d + 4) != 1) { nue_set_last_error("nuepack catalog: not a catalog file"); return NUE_ERR_CORRUPT; }
+    if (nue_crc32(0, d, size - 4) != rd32(d + size - 4)) { nue_set_last_error("nuepack catalog: checksum mismatch"); return NUE_ERR_CORRUPT; }
+    const uint32_t npacks = rd32(d + 8);
+    const uint64_t nrecs = rd64(d + 16);
+    std::unique_ptr<nue_pack_catalog_s> c(new nue_pack_catalog_s());
+    c->ctx = ctx_of(ctx);
+    uint64_t pos = 24;
+    for (uint32_t i = 0; i < npacks; ++i) {
+        if (pos + 4 > size - 4) return NUE_ERR_CORRUPT;
+        const uint32_t l = rd32(d + pos);
+        pos += 4;
+        if (l > size || pos + l > size - 4) return NUE_ERR_CORRUPT;
+        c->paths.emplace_back(reinterpret_cast<const char*>(d + pos), l);
+        pos += l;
+    }
+    pos = (pos + 7) & ~uint64_t(7);
+    if (nrecs > (size - 4) / 64 || pos + nrecs * 64 + 4 != size) return NUE_ERR_CORRUPT;
+    c->recs.resize(size_t(nrecs));
+    for (size_t i = 0; i < c->recs.size(); ++i) {
+        const uint8_t* b = d + pos + i * 64;
+        auto& rec = c->recs[i];
+        std::memcpy(rec.sha, b, 32);
+        rec.raw = rd64(b + 32); rec.name_hash = rd64(b + 40); rec.crc = rd32(b + 48); rec.pack = rd32(b + 52); rec.entry = rd32(b + 56); rec.variant = b[60]; rec.kind = b[61];
+        if (rec.pack >= c->paths.size()) return NUE_ERR_CORRUPT;
+    }
+    *out = reinterpret_cast<nue_pack_catalog>(c.release());
     return NUE_OK;
 }
 
