@@ -24,6 +24,22 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
 * `nue_init` creates the upscale provider registry once (`nuei::upscale_registry_init`, after the diag subsystem, before any gfx can exist): `nue_upscale_builtin_providers()` of the upscale module runs then, so a builtin provider can register `nue_gfx_add_pre_device_hook` / `nue_gfx_add_vulkan_extension` (Streamline's slInit for DLSS, the instance/device extensions ANF asks for) before `nue_gfx_create` makes the device. Idempotent; the registry survives `nue_shutdown`. `nue_upscale_builtin_providers()` runs under the core's init lock and must not call `nue_init` / `nue_shutdown`. No public API change.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
 
+## 0.2.0 (general release: everything integrated in `main` up to this point)
+
+The first general version of NUE-Engine. The core API is 0.2.0 (`NUE_API_VERSION` = 0.2.0, the encoded core ABI version is 8192); no C layout changed against 0.1.14, the minor number only marks the release. Modules keep their own counters (assets 3, audio 7, texture 2). Integrated into `main` for this release (each branch by its own session; the history keeps the merge commits):
+
+* core: engine core, null and SDL3 backends (hidden cursor on Windows, precise sleeps, keyboard presence, log level variable, documents root), upscale API 0.1.6 to 0.1.13 (provider ids FSR 1/2/3/4, XeSS, DLSS, Arm ASR, MetalFX spatial/temporal, SGSR 1/2, ANF), gfx native access (D3D11, D3D12, Vulkan and, compile-checked only, Metal), registry init in `nue_init`.
+* gfx: bgfx module, native access patch, `ios-arm64-gfx` preset and CI job.
+* upscale: the upscale module with 16 providers (spatial shaders; FSR 2.2.1 on bgfx compute with HDR / inverted depth; SGSR; Arm ASR; ANF; XeSS on D3D12; MetalFX) and the vendor runtimes `libxess.dll` and `libanf.so` with their licences (user decision).
+* audio: codecs, DSP, spatial audio (module version 7), the `nue_audio` tool.
+* android: Android backend, AAR, `android-roots` (user root = app external files folder, read-only `documents` root).
+* ios, windows, linux platform layers; Linux packaging and extra CI checks (sanitizers, musl, Flatpak, AppImage, SteamOS stand-in).
+* assets (nuepack 1.1, original file offsets in pack export, module version 3) and texture (cold conversion, module version 2).
+* legacy layers: Direct3D 9 on bgfx (`legacy-d3d9`), DirectSound (`legacy-dsound`, over `GuestMemory`) and Win32 subset + DirectInput 8 (`legacy-win32`, over `GuestMemory`), all behind `NUE_WITH_LEGACY_*` options.
+* CI: the Windows jobs use the clang of the image's Visual Studio (STL1000 fix).
+
+Known and left aside: `windows-x86` (the `ptr32` ABI reference of `audio` is stale; 32-bit is not a target for now). Verification of this release is the GitHub CI of the tagged commit; nothing of it was built locally.
+
 ## 0.1.14 (additive; core, requested by the nuepack-vfs session of the port)
 
 * `storage.h`: `NUE_ROOT_DOCUMENTS` = 6 appended to `nue_root_kind`, and a read-only VFS root `documents` (`documents:NUE Recomp/<game>/...`), mounted only when the user's Documents folder exists (`nue_vfs_has_root("documents")`; `nue_vfs_get_root_path("documents", ...)` gives the native path). NUE never writes or creates anything there (writes and `nue_vfs_remove_tree` are refused). Resolution: environment variable `NUE_DOCUMENTS_DIR` > the platform layer's `storage_root(NUE_ROOT_DOCUMENTS)` > the core's OS rule: Windows `SHGetKnownFolderPath(FOLDERID_Documents)` (follows OneDrive redirection; `%USERPROFILE%\Documents` only as a fallback), macOS `~/Documents`, Linux `XDG_DOCUMENTS_DIR` (environment, then `~/.config/user-dirs.dirs`, then `~/Documents`). Android and iOS: the platform layers must answer `NUE_ROOT_DOCUMENTS` in `storage_root` (iOS: the app's Documents folder; Android: shared storage Documents with the SAF grant or the import picker); until they do nothing is mounted. `NUE_INIT_DETERMINISTIC` runs mount it only through `NUE_DOCUMENTS_DIR`. The `user` root rules (org/app per host) are unchanged. New test `documents_root_is_read_only_and_follows_the_override`.
