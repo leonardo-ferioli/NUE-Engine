@@ -157,6 +157,7 @@ nue::d3d9::create_gfx_device(gfx) --->  the Direct3D 9 layer on that bgfx  -----
 * Only MANAGED contexts: nue_gfx owns `bgfx::init` / `shutdown` / `reset`; the layer's bgfx adapter runs with `external_init` and submits frames with
   `nue_gfx_present`, never `bgfx::frame`. A PREPARE context is refused.
 * Thread: the render thread (the one that called `nue_gfx_create`) for every call. A host that wants the translation on a worker calls `nue_gfx_take_render_thread` on that worker (API 0.2.1; the previous thread must not call [render] functions any more, and takes the thread back before `nue_gfx_destroy`); refused for `NUE_GFX_SINGLE_THREADED`.
+* Worker mode (off by default): `create_gfx_device(gfx, options, GfxDeviceOptions{worker_thread=true}, error)`: the device runs on its own worker, which holds the render thread (`nue_gfx_take_render_thread`) while the device lives and gives it back at destroy.
 * Window: the layer never creates, adopts or polls one. The swap chain follows the window in nue_gfx; `NUE_GFX_NOTIFY_RESIZED` only moves the layer's
   letterbox. The game's back buffer keeps the size the game asked for (`Reset` is not `nue_gfx_resize`).
 * Device loss (Direct3D 9 meaning): nue_gfx `SUSPENDED` / `DEVICE_LOST` / `ORPHANED` -> `D3DERR_DEVICELOST` (draws and clears do nothing, `Present` fails);
