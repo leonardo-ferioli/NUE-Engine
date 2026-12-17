@@ -4,6 +4,7 @@
 #include "test_env.h"
 #include "nue_test.h"
 
+#include <string>
 #include <type_traits>
 
 static nue_init_desc test_desc(const std::string& root, const std::string& data) {
@@ -43,7 +44,7 @@ TEST_CASE(wrapper_types_are_move_only_raii) {
         Env e;
         CHECK(e.ctx.ok());
         CHECK(nuepp::Context::initialized());
-        CHECK(nuepp::Context::version().find("0.1") == 0);
+        CHECK(nuepp::Context::version().find(std::to_string(NUE_VERSION_MAJOR) + "." + std::to_string(NUE_VERSION_MINOR)) == 0);
     }
     CHECK(!nuepp::Context::initialized());   // destroyed context shut the engine down
 }
