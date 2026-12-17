@@ -170,11 +170,13 @@ void n_onSurface(JNIEnv* env, jclass, jint event, jint w, jint h) {
         bool release = feed_life(LifeEvent::SurfaceDestroyed, 0, 0);
         // Wait for the engine to destroy its swapchain, but only if an engine is actually polling and never for long:
         // a stuck engine must not freeze the UI thread (ANR after 5 s).
-        if (release && now_ms() - st.last_poll_ms.load() < 2000) {
+        // Alive = pumped events in the last 30 s (a game loading a level pumps rarely; 2 s let the surface go while the renderer was still presenting on it).
+        if (release && now_ms() - st.last_poll_ms.load() < 30000) {
             std::unique_lock<std::mutex> lk(st.ack_mu);
             st.ack_pending = true;
-            st.ack_cv.wait_for(lk, std::chrono::milliseconds(750), [&] { return !st.ack_pending; });
-            if (st.ack_pending) NLOGW("engine did not acknowledge surface release within 750 ms");
+            st.ack_cv.wait_for(lk, std::chrono::milliseconds(1500), [&] { return !st.ack_pending; });   // well under the 5 s of an ANR
+            if (st.ack_pending) NLOGW("engine did not acknowledge surface release within 1500 ms");
+            else NLOGI("surface released by the engine");
             st.ack_pending = false;
         }
         std::lock_guard<std::mutex> lock(st.mu);

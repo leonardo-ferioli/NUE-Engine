@@ -268,6 +268,7 @@ void p_shutdown(void) {
 
 void p_pump(void) {
     State& st = state();
+    st.last_poll_ms = now_ms();   // the engine is alive: surfaceDestroyed waits for its swapchain release (android_jni.cpp)
     NueAndroidEvent ev;
     while (st.events.poll(&ev)) {
         switch (ev.type) {
