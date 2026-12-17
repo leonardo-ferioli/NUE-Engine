@@ -250,7 +250,7 @@ nue_gfx_state state_locked(const nue_gfx_s* g) {
 // [render] bring the live renderer in line with what other threads asked for
 nue_result apply_pending(nue_gfx g) {
     const GfxBackend* be = nuei::gfxi::backend();
-    bool size, vsync, surface_back, suspend_now = false;
+    bool size, vsync, surface_back, suspend_now = false, entering_suspend = false;
     {
         std::lock_guard<std::mutex> lock(g->m);
         const bool changed_suspend = g->suspended != g->applied_suspended;
@@ -259,11 +259,23 @@ nue_result apply_pending(nue_gfx g) {
         g->dirty_size = g->dirty_vsync = g->dirty_surface = false;
         if (!changed_suspend && !size && !vsync) return NUE_OK_NOOP;
         suspend_now = g->suspended;
+        entering_suspend = changed_suspend && g->suspended;
         surface_back = changed_suspend && !g->suspended;
         g->applied_suspended = g->suspended;
         if (!suspend_now) { g->applied_width = g->width; g->applied_height = g->height; g->applied_vsync = g->vsync; }
     }
-    if (!live(g) || !be || suspend_now) return NUE_OK;        // suspended: the new size / vsync are applied on resume (the surface may not exist)
+    if (!live(g) || !be) return NUE_OK;
+    if (suspend_now) {   // suspended: the new size / vsync are applied on resume (the surface may not exist)
+        if (entering_suspend) {
+            // The surface is about to go (Android: surfaceDestroyed waits for this). The renderer stops touching it (the backend's reset sees applied_suspended:
+            // bgfx BGFX_RESET_SUSPEND), and two frames make sure bgfx's render thread has finished the frame it was presenting: frame() waits for the previous
+            // one. Without this the render thread presented, or re-created its Vulkan swap chain, on the destroyed window (a crash in the driver).
+            be->reset(g, false);
+            be->frame(g);
+            be->frame(g);
+        }
+        return NUE_OK;
+    }
     if (!size && !vsync && !surface_back) return NUE_OK;
     uint32_t before;
     { std::lock_guard<std::mutex> lock(g->m); before = g->generation; }
@@ -608,7 +620,13 @@ NUE_API nue_result NUE_CALL nue_gfx_present(nue_gfx g, uint32_t* out_frame) {
     if (live(g) && !on_render_thread(g)) return nuei::fail(NUE_ERR_WRONG_THREAD, "nue_gfx_present must be called on the thread that created the context (the bgfx render thread)");
     if (live(g)) apply_pending(g);
     { std::lock_guard<std::mutex> lock(g->m); st = state_locked(g); }
-    if (st == NUE_GFX_STATE_SUSPENDED || st == NUE_GFX_STATE_DEVICE_LOST) return NUE_OK_NOOP;
+    if (st == NUE_GFX_STATE_SUSPENDED) {
+        // Frames go on with the renderer suspended (nothing drawn or presented): the work the client keeps queueing (resources, transient data) is consumed
+        // as usual instead of piling up until the surface comes back.
+        if (live(g) && be) be->frame(g);
+        return NUE_OK_NOOP;
+    }
+    if (st == NUE_GFX_STATE_DEVICE_LOST) return NUE_OK_NOOP;
     if (st == NUE_GFX_STATE_NEEDS_RESET) return NUE_ERR_DEVICE_LOST;
     if (live(g) && be) be->frame(g);
     ++g->frame;
