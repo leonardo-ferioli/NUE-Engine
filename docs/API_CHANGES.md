@@ -37,6 +37,7 @@ The first general version of NUE-Engine. The core API is 0.2.0 (`NUE_API_VERSION
 * assets (nuepack 1.1, original file offsets in pack export, module version 3) and texture (cold conversion, module version 2).
 * legacy layers: Direct3D 9 on bgfx (`legacy-d3d9`), DirectSound (`legacy-dsound`, over `GuestMemory`) and Win32 subset + DirectInput 8 (`legacy-win32`, over `GuestMemory`), all behind `NUE_WITH_LEGACY_*` options.
 * CI: the Windows jobs use the clang of the image's Visual Studio (STL1000 fix).
+* gfx (behaviour, from the Android port): a suspended context really stops using its surface (`BGFX_RESET_SUSPEND` plus two frames so bgfx's render thread finishes the frame it was presenting before the surface is destroyed); `nue_gfx_present` keeps running frames while suspended. Fixes a driver crash when leaving the app on Android (Vulkan, Mali).
 
 Known and left aside: `windows-x86` (the `ptr32` ABI reference of `audio` is stale; 32-bit is not a target for now). Verification of this release is the GitHub CI of the tagged commit; nothing of it was built locally.
 
