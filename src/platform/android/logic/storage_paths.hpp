@@ -64,6 +64,15 @@ struct SpaceReport {
 // file system metadata, the journal and `.part` rounding.  `already_present` bytes (resume) are not counted.
 SpaceReport check_free_space(uint64_t bytes_to_copy, uint64_t free_bytes);
 
+// ---- NUE's roots on Android (docs/APP_FOLDERS.md)
+// The "user" root: the app's external files folder (Context.getExternalFilesDir(null), /storage/emulated/<user>/Android/data/<package>/files: adb reaches it,
+// the app needs no permission, uninstalling deletes it), or the private files folder when the device has no external storage (empty `external`).
+std::string user_root(std::string_view files_dir, std::string_view external_files_dir);
+// The "documents" root: the shared storage's Documents folder of the same user, derived from the external files folder
+// ("/storage/emulated/0/Android/data/<package>/files" -> "/storage/emulated/0/Documents"); empty when it is not of that form. Read-only for NUE; reading
+// it by path needs the user's grant (all files access) from Android 11 on.
+std::string shared_documents_dir(std::string_view external_files_dir);
+
 struct ImportLayout {
     std::string root;      // <files>/gamedata
     std::string staging;   // <root>/.import
