@@ -388,4 +388,37 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 				nueAddExtraExtensions(m_physicalDevice, true, enabledExtension, numEnabledExtensions, Extension::Count + 3 + 16); // NUE-PATCH:vk-ext-device
 
 ]=])
+    # Android: the swap chain is made with the identity transform, so on a phone held in landscape (a portrait panel) the driver answers VK_SUBOPTIMAL_KHR
+    # to every acquire and present (the compositor rotates the picture). bgfx then recreated the swap chain on every frame: new buffers allocated through
+    # the system's allocator, the GPU drained, the game thread waiting in bgfx::frame (a phone at 22 fps with the game thread 54% busy and the render thread
+    # half of its time in vkCreateSwapchainKHR). The image is usable and the rotation is the compositor's, as it was: suboptimal is success there.
+    # VK_ERROR_OUT_OF_DATE_KHR (a real size change) still recreates.
+    _nue_bgfx_edit("${_f}" vk-suboptimal-acquire REPLACE [=[			case VK_ERROR_OUT_OF_DATE_KHR:
+			case VK_SUBOPTIMAL_KHR:
+				m_needToRecreateSwapchain = true;
+				return false;]=] [=[#if BX_PLATFORM_ANDROID
+			case VK_SUBOPTIMAL_KHR: // NUE-PATCH:vk-suboptimal-acquire
+				break;
+
+			case VK_ERROR_OUT_OF_DATE_KHR:
+#else
+			case VK_ERROR_OUT_OF_DATE_KHR:
+			case VK_SUBOPTIMAL_KHR:
+#endif // BX_PLATFORM_ANDROID
+				m_needToRecreateSwapchain = true;
+				return false;]=])
+    _nue_bgfx_edit("${_f}" vk-suboptimal-present REPLACE [=[			case VK_ERROR_OUT_OF_DATE_KHR:
+			case VK_SUBOPTIMAL_KHR:
+				m_needToRecreateSwapchain = true;
+				break;]=] [=[#if BX_PLATFORM_ANDROID
+			case VK_SUBOPTIMAL_KHR: // NUE-PATCH:vk-suboptimal-present
+				break;
+
+			case VK_ERROR_OUT_OF_DATE_KHR:
+#else
+			case VK_ERROR_OUT_OF_DATE_KHR:
+			case VK_SUBOPTIMAL_KHR:
+#endif // BX_PLATFORM_ANDROID
+				m_needToRecreateSwapchain = true;
+				break;]=])
 endfunction()
