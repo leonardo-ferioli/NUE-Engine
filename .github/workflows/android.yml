@@ -68,3 +68,26 @@ jobs:
           path: |
             android/nue-engine/build/outputs/aar/*.aar
             android/sample/build/outputs/apk/debug/*.apk
+      # Qualcomm's ANF runtime (src/upscale/runtimes/anf, branch upscale) rides in the AAR's jniLibs with its licence in the assets. With the real file in the tree the
+      # AAR built above is checked; without it (a branch that has no upscale work) a stand-in proves the wiring, after the artifact above was taken.
+      - name: ANF runtime packaging (libanf.so and its licence inside the AAR)
+        if: steps.project.outputs.present == 'true'
+        working-directory: android
+        run: |
+          ANF=../src/upscale/runtimes/anf
+          AAR=nue-engine/build/outputs/aar/nue-engine-debug.aar
+          if [ -f "$ANF/jniLibs/arm64-v8a/libanf.so" ] && [ -f "$ANF/LICENSE.txt" ]; then
+            echo "real ANF runtime in the tree"
+            NDK="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            "$NDK/llvm-readelf" -lW "$ANF/jniLibs/arm64-v8a/libanf.so" | grep LOAD | awk '{print $NF}' | sort -u | tee anf_align.txt
+            grep -qx 0x4000 anf_align.txt || echo "::warning::libanf.so is not 16 KB aligned: it will not load on 16 KB page devices"
+          else
+            echo "no ANF runtime in the tree: building with a stand-in to check the packaging"
+            mkdir -p "$ANF/jniLibs/arm64-v8a"
+            echo stand-in > "$ANF/jniLibs/arm64-v8a/libanf.so"
+            echo stand-in-licence > "$ANF/LICENSE.txt"
+            gradle :nue-engine:assembleDebug --console=plain -Pnue.abis=arm64-v8a
+            rm -rf "$ANF"
+          fi
+          unzip -l "$AAR" | grep -E 'jni/arm64-v8a/libanf\.so|assets/licenses/qualcomm-anf-LICENSE\.txt' | tee anf_listing.txt
+          test "$(wc -l < anf_listing.txt)" -eq 2
