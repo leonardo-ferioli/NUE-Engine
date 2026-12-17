@@ -63,6 +63,11 @@ def main():
     o.append(c_array('flac_stereo', encode(pcm, rate, 'FLAC', 'PCM_16', title='NUE FLAC')))
     o.append(c_array('flac_stereo_pcm', pcm.tobytes()))
     o.append('static const uint32_t flac_stereo_rate = %d, flac_stereo_frames = %d;\n' % (rate, n))
+    # MP3 stereo 44.1 kHz, 0.5 s: L = 440 Hz, R = 660 Hz
+    rate, n = 44100, 22050
+    mp = np.stack([tone(440, rate, n), tone(660, rate, n)], axis=1)
+    o.append(c_array('mp3_stereo', encode(mp, rate, 'MP3', 'MPEG_LAYER_III')))
+    o.append('static const uint32_t mp3_stereo_rate = %d, mp3_stereo_frames = %d;\n' % (rate, n))
     sys.stdout.write('\n'.join(o))
 
 

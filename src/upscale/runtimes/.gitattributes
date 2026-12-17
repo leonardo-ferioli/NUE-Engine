@@ -1,0 +1,3 @@
+# Vendor runtimes: binaries, never converted or diffed as text.
+*.dll binary
+*.so binary

@@ -68,8 +68,11 @@ struct Null {
     nue_keymod mods = 0;
     float mouse_x = 0, mouse_y = 0;
     uint32_t mouse_buttons = 0;
+    bool keyboard_present = true;   // a desktop-like machine; nue_null_set_keyboard_present(false) models a phone without a hardware keyboard
     bool active = false;
 };
+
+constexpr uint32_t kNullKeyboardId = 1;
 
 Null& N() {
     static Null* n = new Null();
@@ -202,6 +205,7 @@ nue_result b_init(const nue_backend_init* init) {
     n.mods = 0;
     n.mouse_x = n.mouse_y = 0;
     n.mouse_buttons = 0;
+    n.keyboard_present = true;
     n.next_pad = 1;
     n.active = true;
     return NUE_OK;
@@ -507,10 +511,12 @@ nue_result i_set_player(nue_gamepad_id id, int32_t index) {
 }
 nue_bool i_true(void) { return NUE_TRUE; }
 nue_bool i_false(void) { return NUE_FALSE; }
+uint32_t i_keyboard_count(void) { Null& n = N(); std::lock_guard<std::mutex> lock(n.mutex); return n.keyboard_present ? 1u : 0u; }
 
 const nue_backend_input g_input = {
     i_gamepad_enum, i_gamepad_state, i_rumble, nullptr, nullptr, nullptr, nullptr, i_add_mapping, i_get_mapping, i_set_player,
-    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, i_false, nullptr, i_false, i_true, i_false};
+    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, i_false, nullptr, i_false, i_true, i_false,
+    nullptr, i_keyboard_count};
 
 // audio
 nue_result a_list(nue_bool capture, nue_audio_device_info* infos, uint32_t capacity, uint32_t* out_count) {
@@ -812,6 +818,21 @@ NUE_API nue_result NUE_CALL nue_null_set_gamepad_axis(nue_gamepad_id id, nue_gam
     e.payload.gamepad.control = axis;
     e.payload.gamepad.value = value;
     push(NUE_EVENT_GAMEPAD_AXIS, 0, &e);
+    return NUE_OK;
+}
+
+NUE_API nue_result NUE_CALL nue_null_set_keyboard_present(nue_bool present) {
+    NULL_ONLY_OR_RETURN();
+    Null& n = N();
+    {
+        std::lock_guard<std::mutex> lock(n.mutex);
+        if (n.keyboard_present == (present != 0)) return NUE_OK_NOOP;
+        n.keyboard_present = present != 0;
+    }
+    nue_event e;
+    std::memset(&e, 0, sizeof(e));
+    e.payload.key.device_id = kNullKeyboardId;
+    push(present ? NUE_EVENT_KEYBOARD_ADDED : NUE_EVENT_KEYBOARD_REMOVED, 0, &e);
     return NUE_OK;
 }
 

@@ -1,0 +1,10 @@
+EXPERIMENTAL DATA - licence NOT confirmed
+
+MIT_KEMAR_normal_pinna.sofa
+  What:    the MIT KEMAR dummy-head HRTF ("normal pinna"), measured by Bill Gardner and Keith Martin at the MIT Media Lab in 1994, converted to SOFA (AES69).
+  Source:  https://github.com/hoene/libmysofa  share/MIT_KEMAR_normal_pinna.sofa  (commit 648eed03472e6720a1ea45d1a1f86c4efb569ff9), copied unchanged on 2026-12-14.
+  Licence: the SOFA file itself says "No license provided, ask the author for permission". The original MIT data came with a permission to "use, copy, or modify this
+           data, with or without fee" (Gardner & Martin, 1994), but the converted file carries no licence of its own. It was added at the request of the project owner as an
+           EXPERIMENT. Before shipping it in a product, confirm the licence (ask the converter / the MIT Media Lab) or replace it with a database with a clear licence
+           (CIPIC subject 003: UC Regents licence that allows any use with the notice; ARI, LISTEN and SADIE II have their own).
+  Used by: tests/audio/test_spatial.cpp (the SOFA loader and the measured-HRTF renderer). It is NOT linked into the library and NOT installed.

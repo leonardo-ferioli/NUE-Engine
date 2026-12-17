@@ -21,13 +21,15 @@ inline constexpr uint32_t HR_OK = 0, HR_INVALIDARG = 0x80070057, HR_NOINTERFACE 
 
 // Where the next Arena puts guest address 0 of its memory (tests run once low and once above 2 GiB to catch signed or truncated address arithmetic).
 inline uint32_t g_arena_base = 0x10000;
+// Run the next Guests over core's real ArenaMemory (a reserved 4 GiB range, 64-bit hosts only) instead of the fake flat arena.
+inline bool g_real_arena = false;
 
 // A guest arena: a flat byte array at 32-bit addresses starting at 0x10000. Its host addresses have nothing to do with the guest addresses (a heap block on
 // any host, 32 or 64 bits), so a library that confuses the two fails here.
 class Arena final : public Memory {
 public:
     Arena() : mem_(32u << 20, 0) {}
-    uint32_t alloc(uint32_t bytes) override {
+    uint32_t alloc(uint32_t bytes, uint32_t) override {
         next_ = (next_ + 15) & ~15u;
         const uint32_t a = next_;
         if (size_t(a) - base_ + bytes > mem_.size()) return 0;
@@ -37,6 +39,13 @@ public:
         return a;
     }
     void free(uint32_t) override { --live; }
+    bool readable(uint32_t a, uint32_t n) override { return host(a, n) != nullptr; }
+    bool writable(uint32_t a, uint32_t n) override { return host(a, n) != nullptr; }
+    uint32_t protection(uint32_t a) override { return host(a, 1) ? nue::legacy::kPageReadWrite : 0u; }
+    uint32_t protect(uint32_t a, uint32_t, uint32_t) override { return host(a, 1) ? nue::legacy::kPageReadWrite : 0u; }
+    nue_result commit(uint32_t, uint32_t, uint32_t) override { return NUE_OK; }
+    nue_result decommit(uint32_t, uint32_t) override { return NUE_OK; }
+    bool identity() const override { return false; }
     uint8_t* host(uint32_t a, uint32_t bytes) override {
         if (a < base_ || size_t(a) - base_ + bytes > mem_.size()) return nullptr;
         return mem_.data() + (a - base_);
@@ -63,12 +72,22 @@ struct Host final : HostServices {
 inline constexpr uint32_t token_base = 0xf1000000u;
 
 struct Guest {
-    Arena arena;
+    Arena fake;
+    std::unique_ptr<nue::legacy::ArenaMemory> real;
+    Memory& arena;   // the fake flat arena, or core's ArenaMemory when g_real_arena is set
     Host host;
     std::unique_ptr<Engine> engine;
     ManualSink* sink = nullptr;
     std::unique_ptr<DsoundGuestFacade> facade;
-    Guest() {
+    static Memory& pick(Guest& g) {
+        if (g_real_arena) {
+            nue_result err = NUE_OK;
+            g.real = nue::legacy::ArenaMemory::create(nue::legacy::ArenaConfig(), &err);
+            if (g.real) return *g.real;
+        }
+        return g.fake;
+    }
+    Guest() : arena(pick(*this)) {
         auto s = std::make_unique<ManualSink>(480, 480);
         sink = s.get();
         EngineConfig cfg;

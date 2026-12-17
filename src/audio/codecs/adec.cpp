@@ -57,6 +57,8 @@ std::unique_ptr<Backend> detect(ByteSource* src) {
             if (!std::memcmp(h + body, "OpusHead", 8)) return open_opus(src);
         }
     }
+    // MP3 has no fixed magic: an ID3v2 tag or a frame sync, then the decoder validates the stream
+    if (!std::memcmp(h, "ID3", 3) || (h[0] == 0xFF && (h[1] & 0xE0) == 0xE0)) return open_mp3(src);
     return nullptr;
 }
 
@@ -111,6 +113,8 @@ NUE_API const char* NUE_CALL nue_acodec_name(nue_acodec c) {
     case NUE_ACODEC_DSP_ADPCM: return "dsp_adpcm";
     case NUE_ACODEC_EA_XAS: return "ea_xas";
     case NUE_ACODEC_EA_XA: return "ea_xa";
+    case NUE_ACODEC_EA_XAS_V0: return "ea_xas_v0";
+    case NUE_ACODEC_MP3: return "mp3";
     case NUE_ACODEC_FLAC: return "flac";
     case NUE_ACODEC_VORBIS: return "vorbis";
     case NUE_ACODEC_OPUS: return "opus";

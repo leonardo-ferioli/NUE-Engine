@@ -1,0 +1,391 @@
+# The small patch of bgfx that the graphics module needs (docs/GFX.md "Native access and the bgfx patch"): native passes (recording into the command list of
+# Direct3D 11 / 12 and Vulkan), the native object behind a texture, extra Vulkan extensions. bgfx has no public API for any of it.
+#
+# bgfx is a git submodule of bgfx.cmake that we do not fork, so the patch is applied to the checkout at configure time:
+#   * new files are copied from third_party/patches/bgfx (include/bgfx/nue_native.h, src/nue_native_p.h, src/nue_native.cpp),
+#   * existing files get single-line anchored insertions (every anchor must occur exactly once or configuring stops), each carrying a "NUE-PATCH:<id>" marker, so
+#     running it again changes nothing and a bgfx update that moves an anchor fails loudly instead of silently dropping the feature.
+# The submodule shows as modified in `git status`; that is expected. To remove the patch: git -C third_party/bgfx.cmake/bgfx checkout . && git clean -fd.
+
+function(_nue_bgfx_edit FILE ID MODE ANCHOR TEXT)
+    file(READ "${FILE}" _content)
+    string(FIND "${_content}" "NUE-PATCH:${ID}" _done)
+    if(NOT _done EQUAL -1)
+        return()
+    endif()
+    string(FIND "${_content}" "${ANCHOR}" _pos)
+    if(_pos EQUAL -1)
+        message(FATAL_ERROR "bgfx patch '${ID}': anchor not found in ${FILE}: ${ANCHOR}\n(bgfx was updated? adapt cmake/NueBgfxPatch.cmake)")
+    endif()
+    string(REPLACE "${ANCHOR}" "" _without "${_content}")
+    string(LENGTH "${_content}" _len_all)
+    string(LENGTH "${_without}" _len_without)
+    string(LENGTH "${ANCHOR}" _len_anchor)
+    math(EXPR _count "(${_len_all} - ${_len_without}) / ${_len_anchor}")
+    if(NOT _count EQUAL 1)
+        message(FATAL_ERROR "bgfx patch '${ID}': the anchor occurs ${_count} times in ${FILE}: ${ANCHOR}")
+    endif()
+    string(SUBSTRING "${_content}" 0 ${_pos} _head)
+    math(EXPR _tail_start "${_pos} + ${_len_anchor}")
+    string(SUBSTRING "${_content}" ${_tail_start} -1 _tail)
+    if(MODE STREQUAL "BEFORE")
+        set(_new "${_head}${TEXT}${ANCHOR}${_tail}")
+    elseif(MODE STREQUAL "AFTER")
+        set(_new "${_head}${ANCHOR}${TEXT}${_tail}")
+    elseif(MODE STREQUAL "REPLACE")
+        set(_new "${_head}${TEXT}${_tail}")
+    else()
+        message(FATAL_ERROR "bgfx patch: unknown mode ${MODE}")
+    endif()
+    file(WRITE "${FILE}" "${_new}")
+    message(STATUS "bgfx patch: ${ID} applied to ${FILE}")
+endfunction()
+
+function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
+    set(_src "${BGFX_DIR}/src")
+    # ---- new files
+    file(COPY "${PATCH_DIR}/include/bgfx/nue_native.h" DESTINATION "${BGFX_DIR}/include/bgfx")
+    file(COPY "${PATCH_DIR}/src/nue_native_p.h" "${PATCH_DIR}/src/nue_native.cpp" DESTINATION "${_src}")
+
+    # ---- core: the frame carries the passes scheduled before bgfx::frame
+    _nue_bgfx_edit("${_src}/bgfx_p.h" p-include AFTER "#include <bgfx/bgfx.h>" [=[
+
+#include <bgfx/nue_native.h> // NUE-PATCH:p-include]=])
+    _nue_bgfx_edit("${_src}/bgfx_p.h" frame-fields AFTER "ViewId m_viewOrder[BGFX_CONFIG_MAX_VIEWS+1]; //!< Inverse of m_viewRemap." [=[
+
+		nue::PassSlot m_nuePasses[nue::kMaxNativePasses]; // NUE-PATCH:frame-fields
+		uint32_t      m_nueNumPasses;]=])
+    _nue_bgfx_edit("${_src}/bgfx_p.h" frame-start AFTER "			m_numBlitRepack  = 0;" [=[
+
+			m_nueNumPasses   = 0; // NUE-PATCH:frame-start]=])
+    _nue_bgfx_edit("${_src}/bgfx.cpp" include AFTER "#include \"bgfx_p.h\"" [=[
+
+#include "nue_native_p.h" // NUE-PATCH:include]=])
+    _nue_bgfx_edit("${_src}/bgfx.cpp" take BEFORE "		m_submit->m_capture = 0 != (_flags & BGFX_FRAME_DEBUG_CAPTURE);" [=[
+		nue::takePending(m_submit->m_nuePasses, &m_submit->m_nueNumPasses, m_viewOrder); // NUE-PATCH:take
+]=])
+
+    # ---- Direct3D 12
+    set(_f "${_src}/renderer_d3d12.cpp")
+    _nue_bgfx_edit("${_f}" d3d12-include AFTER "#	include \"video_d3d12.h\"" [=[
+
+#	include "nue_native_p.h" // NUE-PATCH:d3d12-include]=])
+    _nue_bgfx_edit("${_f}" d3d12-texture AFTER "	static RendererContextD3D12* s_renderD3D12;" [=[
+
+
+	// NUE-PATCH:d3d12-texture
+	bool nueTextureInfo(TextureHandle _handle, nue::NativeTextureInfo* _info)
+	{
+		if (NULL == s_renderD3D12)
+		{
+			return false;
+		}
+
+		const TextureD3D12& texture = s_renderD3D12->m_textures[_handle.idx];
+
+		if (NULL == texture.m_ptr)
+		{
+			return false;
+		}
+
+		_info->resource = uint64_t(uintptr_t(texture.m_ptr) );
+		_info->format   = uint32_t(s_textureFormat[texture.m_textureFormat].m_fmt);
+		_info->state    = uint32_t(texture.m_state);
+		_info->width    = texture.m_width;
+		_info->height   = texture.m_height;
+		return true;
+	}]=])
+    _nue_bgfx_edit("${_f}" d3d12-view BEFORE "					view = key.m_view;" [=[
+					{ // NUE-PATCH:d3d12-view
+						nue::NativePassInfo nueInfo = {};
+						nueInfo.type        = RendererType::Direct3D12;
+						nueInfo.device      = m_device;
+						nueInfo.commandList = m_commandList;
+						nueInfo.queue       = m_cmd.m_commandQueue;
+
+						if (nue::runDuePasses(_render, _render->m_viewOrder[key.m_view], nueInfo, uint32_t(_render->m_frameNum) ) )
+						{
+							commandListChanged = true; // root signature, heaps and pipeline state are set again before the next draw
+						}
+					}
+
+]=])
+    _nue_bgfx_edit("${_f}" d3d12-end BEFORE "			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);" [=[
+			{ // NUE-PATCH:d3d12-end
+				nue::NativePassInfo nueInfo = {};
+				nueInfo.type        = RendererType::Direct3D12;
+				nueInfo.device      = m_device;
+				nueInfo.commandList = m_commandList;
+				nueInfo.queue       = m_cmd.m_commandQueue;
+				nue::runDuePasses(_render, UINT32_MAX, nueInfo, uint32_t(_render->m_frameNum) );
+			}
+
+]=])
+
+    # ---- Direct3D 11
+    set(_f "${_src}/renderer_d3d11.cpp")
+    _nue_bgfx_edit("${_f}" d3d11-include AFTER "#	include \"video_d3d11.h\"" [=[
+
+#	include "nue_native_p.h" // NUE-PATCH:d3d11-include]=])
+    _nue_bgfx_edit("${_f}" d3d11-texture AFTER "	static RendererContextD3D11* s_renderD3D11;" [=[
+
+
+	// NUE-PATCH:d3d11-texture
+	bool nueTextureInfo(TextureHandle _handle, nue::NativeTextureInfo* _info)
+	{
+		if (NULL == s_renderD3D11)
+		{
+			return false;
+		}
+
+		const TextureD3D11& texture = s_renderD3D11->m_textures[_handle.idx];
+
+		if (NULL == texture.m_ptr)
+		{
+			return false;
+		}
+
+		_info->resource = uint64_t(uintptr_t(texture.m_ptr) );
+		_info->format   = uint32_t(s_textureFormat[texture.m_textureFormat].m_fmt);
+		_info->state    = 0;
+		_info->width    = texture.m_width;
+		_info->height   = texture.m_height;
+		return true;
+	}]=])
+    _nue_bgfx_edit("${_f}" d3d11-view BEFORE "					view = key.m_view;" [=[
+					{ // NUE-PATCH:d3d11-view
+						nue::NativePassInfo nueInfo = {};
+						nueInfo.type        = RendererType::Direct3D11;
+						nueInfo.device      = m_device;
+						nueInfo.commandList = m_deviceCtx;
+
+						if (nue::runDuePasses(_render, _render->m_viewOrder[key.m_view], nueInfo, uint32_t(_render->m_frameNum) ) )
+						{
+							// the pass may have changed any binding: render target, viewport, topology, shaders and compute state are set again
+							fbh.idx = BGFX_CONFIG_MAX_FRAME_BUFFERS;
+							prim    = s_primInfo[Topology::Count];
+							invalidateCompute();
+						}
+					}
+
+]=])
+    _nue_bgfx_edit("${_f}" d3d11-end BEFORE "			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);" [=[
+			{ // NUE-PATCH:d3d11-end
+				nue::NativePassInfo nueInfo = {};
+				nueInfo.type        = RendererType::Direct3D11;
+				nueInfo.device      = m_device;
+				nueInfo.commandList = m_deviceCtx;
+				nue::runDuePasses(_render, UINT32_MAX, nueInfo, uint32_t(_render->m_frameNum) );
+			}
+
+]=])
+
+    # ---- Vulkan
+    set(_f "${_src}/renderer_vk.cpp")
+    _nue_bgfx_edit("${_f}" vk-include AFTER "#	include \"video_vk.h\"" [=[
+
+#	include "nue_native_p.h" // NUE-PATCH:vk-include]=])
+    _nue_bgfx_edit("${_f}" vk-texture AFTER "	static RendererContextVK* s_renderVK;" [=[
+
+
+	// NUE-PATCH:vk-texture
+	bool nueTextureInfo(TextureHandle _handle, nue::NativeTextureInfo* _info)
+	{
+		if (NULL == s_renderVK)
+		{
+			return false;
+		}
+
+		const TextureVK& texture = s_renderVK->m_textures[_handle.idx];
+
+		if (VK_NULL_HANDLE == texture.m_textureImage)
+		{
+			return false;
+		}
+
+		_info->resource = 0;
+		bx::memCopy(&_info->resource, &texture.m_textureImage, sizeof(VkImage) ); // a pointer on 64-bit targets, a uint64_t on 32-bit ones
+		_info->format   = uint32_t(texture.m_format);
+		_info->state    = uint32_t(texture.m_currentImageLayout);
+		_info->width    = texture.m_width;
+		_info->height   = texture.m_height;
+		return true;
+	}]=])
+    _nue_bgfx_edit("${_f}" vk-view BEFORE "					view = key.m_view;" [=[
+					{ // NUE-PATCH:vk-view
+						const uint32_t nueNextOrder = _render->m_viewOrder[key.m_view];
+
+						if (nue::hasDuePass(_render, nueNextOrder) )
+						{
+							if (beginRenderPass)
+							{
+								vkCmdEndRenderPass(m_commandBuffer); // the SDKs record compute work: no render pass may be open
+								beginRenderPass = false;
+							}
+
+							nue::NativePassInfo nueInfo = {};
+							nueInfo.type             = RendererType::Vulkan;
+							nueInfo.device           = (void*)m_device;
+							nueInfo.commandList      = (void*)m_commandBuffer;
+							nueInfo.queue            = (void*)m_globalQueue;
+							nueInfo.vkInstance       = (void*)m_instance;
+							nueInfo.vkPhysicalDevice = (void*)m_physicalDevice;
+							nueInfo.vkQueueFamily    = m_globalQueueFamily;
+							nue::runDuePasses(_render, nueNextOrder, nueInfo, m_cmd.m_currentFrameInFlight);
+
+							currentPipeline      = VK_NULL_HANDLE;
+							currentDescriptorSet = VK_NULL_HANDLE;
+							currentBindHash      = 0;
+						}
+					}
+
+]=])
+    _nue_bgfx_edit("${_f}" vk-end BEFORE "			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);" [=[
+			if (nue::hasDuePass(_render, UINT32_MAX) )
+			{ // NUE-PATCH:vk-end
+				nue::NativePassInfo nueInfo = {};
+				nueInfo.type             = RendererType::Vulkan;
+				nueInfo.device           = (void*)m_device;
+				nueInfo.commandList      = (void*)m_commandBuffer;
+				nueInfo.queue            = (void*)m_globalQueue;
+				nueInfo.vkInstance       = (void*)m_instance;
+				nueInfo.vkPhysicalDevice = (void*)m_physicalDevice;
+				nueInfo.vkQueueFamily    = m_globalQueueFamily;
+				nue::runDuePasses(_render, UINT32_MAX, nueInfo, m_cmd.m_currentFrameInFlight);
+			}
+
+]=])
+    # ---- Metal (macOS, iOS): metal-cpp objects; NOT compiled or run on the machine that wrote this, see docs/GFX.md
+    set(_f "${_src}/renderer_mtl.cpp")
+    _nue_bgfx_edit("${_f}" mtl-include AFTER "#include \"video_mtl.h\"" [=[
+
+#include "nue_native_p.h" // NUE-PATCH:mtl-include]=])
+    _nue_bgfx_edit("${_f}" mtl-texture BEFORE "	uint32_t ChunkedScratchBufferMtl::currentFrameInFlight() const" [=[
+	// NUE-PATCH:mtl-texture: resource = MTL::Texture* (an id<MTLTexture>), format = MTLPixelFormat, state = MTLTextureUsage bits (ShaderRead, ShaderWrite, RenderTarget...)
+	bool nueTextureInfo(TextureHandle _handle, nue::NativeTextureInfo* _info)
+	{
+		if (NULL == s_renderMtl)
+		{
+			return false;
+		}
+
+		const TextureMtl& texture = s_renderMtl->m_textures[_handle.idx];
+
+		if (NULL == texture.m_ptr)
+		{
+			return false;
+		}
+
+		_info->resource = uint64_t(uintptr_t(texture.m_ptr) );
+		_info->format   = uint32_t(texture.m_ptr->pixelFormat() );
+		_info->state    = uint32_t(texture.m_ptr->usage() );
+		_info->width    = texture.m_width;
+		_info->height   = texture.m_height;
+		return true;
+	}
+
+]=])
+    _nue_bgfx_edit("${_f}" mtl-view AFTER "					submitBlit(bs, view);" [=[
+
+
+					{ // NUE-PATCH:mtl-view
+						const uint32_t nueNextOrder = _render->m_viewOrder[key.m_view];
+
+						if (viewChanged
+						&&  nue::hasDuePass(_render, nueNextOrder) )
+						{
+							endEncoding(); // MetalFX and friends encode into the command buffer themselves: no encoder may be open
+
+							if (NULL == m_commandBuffer)
+							{
+								m_commandBuffer = m_cmd.alloc();
+							}
+
+							nue::NativePassInfo nueInfo = {};
+							nueInfo.type        = RendererType::Metal;
+							nueInfo.device      = m_device;
+							nueInfo.commandList = m_commandBuffer;
+							nueInfo.queue       = m_cmd.m_commandQueue;
+							nue::runDuePasses(_render, nueNextOrder, nueInfo, uint32_t(_render->m_frameNum) );
+						}
+					}]=])
+    _nue_bgfx_edit("${_f}" mtl-end BEFORE "			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);" [=[
+			if (nue::hasDuePass(_render, UINT32_MAX) )
+			{ // NUE-PATCH:mtl-end
+				endEncoding();
+
+				if (NULL == m_commandBuffer)
+				{
+					m_commandBuffer = m_cmd.alloc();
+				}
+
+				nue::NativePassInfo nueInfo = {};
+				nueInfo.type        = RendererType::Metal;
+				nueInfo.device      = m_device;
+				nueInfo.commandList = m_commandBuffer;
+				nueInfo.queue       = m_cmd.m_commandQueue;
+				nue::runDuePasses(_render, UINT32_MAX, nueInfo, uint32_t(_render->m_frameNum) );
+			}
+
+]=])
+
+    set(_f "${_src}/renderer_vk.cpp")
+    # extra extensions: room in the arrays, a support check, the append before the trace of the enabled lists
+    _nue_bgfx_edit("${_f}" vk-ext-size-instance REPLACE "const char* enabledExtension[Extension::Count + 1];" [=[const char* enabledExtension[Extension::Count + 1 + 16]; // NUE-PATCH:vk-ext-size-instance]=])
+    _nue_bgfx_edit("${_f}" vk-ext-size-device REPLACE "const char* enabledExtension[Extension::Count + 3];" [=[const char* enabledExtension[Extension::Count + 3 + 16]; // NUE-PATCH:vk-ext-size-device]=])
+    _nue_bgfx_edit("${_f}" vk-ext-helper BEFORE "	void dumpExtensions(VkPhysicalDevice _physicalDevice, Extension _extensions[Extension::Count])" [=[
+	// NUE-PATCH:vk-ext-helper: appends the extensions added with nue::addVulkanExtension that the instance / device supports (and that are not enabled yet)
+	static void nueAddExtraExtensions(VkPhysicalDevice _physicalDevice, bool _deviceLevel, const char** _enabled, uint32_t& _numEnabled, uint32_t _max)
+	{
+		const char* extra[16];
+		const uint32_t numExtra = nue::extraVulkanExtensions(_deviceLevel, extra, BX_COUNTOF(extra) );
+
+		if (0 == numExtra)
+		{
+			return;
+		}
+
+		uint32_t numProperties = 0;
+		enumerateExtensionProperties(_physicalDevice, NULL, &numProperties, NULL);
+		VkExtensionProperties* properties = (VkExtensionProperties*)bx::alloc(g_allocator, (numProperties + 1) * sizeof(VkExtensionProperties) );
+		numProperties = (VK_SUCCESS == enumerateExtensionProperties(_physicalDevice, NULL, &numProperties, properties) ) ? numProperties : 0;
+
+		for (uint32_t ii = 0; ii < numExtra; ++ii)
+		{
+			bool supported = false;
+
+			for (uint32_t jj = 0; jj < numProperties && !supported; ++jj)
+			{
+				supported = 0 == bx::strCmp(extra[ii], properties[jj].extensionName);
+			}
+
+			bool already = false;
+
+			for (uint32_t jj = 0; jj < _numEnabled && !already; ++jj)
+			{
+				already = 0 == bx::strCmp(extra[ii], _enabled[jj]);
+			}
+
+			if (!supported)
+			{
+				BX_TRACE("NUE: Vulkan %s extension %s is not supported: skipped.", _deviceLevel ? "device" : "instance", extra[ii]);
+			}
+			else if (!already && _numEnabled < _max)
+			{
+				_enabled[_numEnabled++] = extra[ii];
+			}
+		}
+
+		bx::free(g_allocator, properties);
+	}
+
+]=])
+    _nue_bgfx_edit("${_f}" vk-ext-instance BEFORE "				BX_TRACE(\"Enabled instance extensions:\");" [=[
+				nueAddExtraExtensions(VK_NULL_HANDLE, false, enabledExtension, numEnabledExtensions, Extension::Count + 1 + 16); // NUE-PATCH:vk-ext-instance
+
+]=])
+    _nue_bgfx_edit("${_f}" vk-ext-device BEFORE "				BX_TRACE(\"Enabled device extensions:\");" [=[
+				nueAddExtraExtensions(m_physicalDevice, true, enabledExtension, numEnabledExtensions, Extension::Count + 3 + 16); // NUE-PATCH:vk-ext-device
+
+]=])
+endfunction()

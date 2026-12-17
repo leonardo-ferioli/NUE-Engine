@@ -236,6 +236,42 @@ TEST_CASE(attach_native_window_is_not_resizable_by_us) {
     nue_window_destroy(w);
 }
 
+TEST_CASE(keyboard_presence_and_hotplug_events_on_the_null_backend) {
+    Engine e;
+    CHECK(nue_keyboard_is_present());   // the null backend models a desktop: one keyboard
+    CHECK_EQ(nue_keyboard_get_count(), 1u);
+    nue_flush_events(0, 0xFFFFFF);
+    CHECK_EQ(nue_null_set_keyboard_present(NUE_TRUE), NUE_OK_NOOP);   // unchanged: no event
+    CHECK(types_of().empty());
+
+    CHECK_EQ(nue_null_set_keyboard_present(NUE_FALSE), NUE_OK);
+    CHECK(!nue_keyboard_is_present());
+    CHECK_EQ(nue_keyboard_get_count(), 0u);
+    nue_event ev;
+    CHECK(nue_poll_event(&ev));
+    CHECK_EQ(ev.type, uint32_t(NUE_EVENT_KEYBOARD_REMOVED));
+    CHECK_EQ(ev.payload.key.device_id, 1u);
+    CHECK(!nue_poll_event(&ev));
+
+    // a phone: no hardware keyboard, the soft keyboard is not one
+    nue_window_desc wd;
+    NUE_STRUCT_INIT(&wd);
+    nue_window w;
+    nue_window_create(&wd, &w);
+    nue_text_input_start(w);
+    nue_text_input_show_screen_keyboard(w, NUE_TRUE);
+    CHECK(!nue_keyboard_is_present());
+    nue_text_input_stop(w);
+
+    CHECK_EQ(nue_null_set_keyboard_present(NUE_TRUE), NUE_OK);
+    CHECK(nue_keyboard_is_present());
+    std::vector<uint32_t> t = types_of();
+    int added = 0;
+    for (uint32_t x : t) added += x == NUE_EVENT_KEYBOARD_ADDED;
+    CHECK_EQ(added, 1);
+    nue_window_destroy(w);
+}
+
 TEST_CASE(keyboard_mouse_state_and_focus_loss) {
     Engine e;
     nue_window_desc wd;
@@ -498,6 +534,7 @@ TEST_MAIN_BEGIN
     RUN(engine_loop_runs_callbacks_until_quit);
     RUN(displays_modes_and_windows);
     RUN(attach_native_window_is_not_resizable_by_us);
+    RUN(keyboard_presence_and_hotplug_events_on_the_null_backend);
     RUN(keyboard_mouse_state_and_focus_loss);
     RUN(scancode_and_keycode_mapping);
     RUN(last_used_device_and_glyphs);

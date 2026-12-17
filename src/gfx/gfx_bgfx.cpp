@@ -5,11 +5,13 @@
 #include "gfx_internal.h"
 
 #include <bgfx/bgfx.h>
+#include <bgfx/nue_native.h>
 
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 
 namespace {
 
@@ -189,9 +191,10 @@ bool be_renderer_compiled(nue_renderer r) {
 nue_result be_init(nue_gfx g, nue_renderer r, std::string& error) {
     nue_native_window nw;
     NUE_STRUCT_INIT(&nw);
-    const bool have_window = window_native(g, &nw);
+    const bool offscreen = (g->flags & NUE_GFX_OFFSCREEN) != 0;       // no window, no swap chain: bgfx::init with a null native window handle
+    const bool have_window = !offscreen && window_native(g, &nw);
     uint64_t ndt = 0, nwh = 0;
-    if (r != NUE_RENDERER_NOOP) {
+    if (r != NUE_RENDERER_NOOP && !offscreen) {
         if (!have_window) { error = "the window has no native surface (headless or dummy video driver)"; return NUE_ERR_UNSUPPORTED; }
         native_handles(nw, &ndt, &nwh);
         if (!nwh) { error = "the native window handle is empty"; return NUE_ERR_UNSUPPORTED; }
@@ -206,6 +209,11 @@ nue_result be_init(nue_gfx g, nue_renderer r, std::string& error) {
 
     if (g->flags & NUE_GFX_SINGLE_THREADED) bgfx::renderFrame();      // before init: no render thread, the backend runs inside bgfx::frame (the calling thread must stay the same)
 
+    if (r == NUE_RENDERER_VULKAN) {                                     // extensions the vendor SDKs ask for (nue_gfx_add_vulkan_extension), on top of bgfx's own; an unsupported one is skipped and logged
+        for (const bool device_level : {false, true})
+            for (const std::string& name : extra_vulkan_extensions(device_level)) bgfx::nue::addVulkanExtension(name.c_str(), device_level);
+    }
+
     bgfx::Init init;
     init.type = impl->type;
     choose_adapter_ids(&init.vendorId, &init.deviceId);
@@ -214,8 +222,9 @@ nue_result be_init(nue_gfx g, nue_renderer r, std::string& error) {
     init.fallback = false;                                              // the engine owns the fallback order (several candidates, config override)
     init.swapChain.nwh = reinterpret_cast<void*>(static_cast<uintptr_t>(nwh));
     init.swapChain.ndt = reinterpret_cast<void*>(static_cast<uintptr_t>(ndt));
-    init.swapChain.width = uint32_t(std::max(g->applied_width, 1));
-    init.swapChain.height = uint32_t(std::max(g->applied_height, 1));
+    // bgfx's headless mode (no native window handle) wants a back buffer of 0x0: the size the context reports is only bookkeeping (nue_gfx_get_native)
+    init.swapChain.width = offscreen ? 0u : uint32_t(std::max(g->applied_width, 1));
+    init.swapChain.height = offscreen ? 0u : uint32_t(std::max(g->applied_height, 1));
     init.swapChain.flags = impl->swap_flags;
     init.platformData.type = nw.kind == NUE_NATIVE_WAYLAND_SURFACE ? bgfx::NativeWindowHandleType::Wayland : bgfx::NativeWindowHandleType::Default;
     init.reset = global_reset_flags(g);
@@ -272,8 +281,9 @@ nue_result be_reset(nue_gfx g, bool surface_changed) {
         }
     }
     bgfx::SwapChain sc;
-    sc.width = uint32_t(std::max(g->applied_width, 1));
-    sc.height = uint32_t(std::max(g->applied_height, 1));
+    const bool offscreen = (g->flags & NUE_GFX_OFFSCREEN) != 0;
+    sc.width = offscreen ? 0u : uint32_t(std::max(g->applied_width, 1));
+    sc.height = offscreen ? 0u : uint32_t(std::max(g->applied_height, 1));
     sc.flags = impl->swap_flags;
     bgfx::reset(global_reset_flags(g), &sc);
     return NUE_OK;
@@ -424,7 +434,81 @@ nue_result be_request_capture(nue_gfx g, nue_gfx_capture_fn fn, void* ud) {
     return NUE_OK;
 }
 
-const GfxBackend g_backend = {be_renderer_compiled, be_init, be_shutdown, be_reset, be_frame, be_get_caps, be_merge_gpu_caps, be_get_tex_caps, be_request_capture};
+// ---- native access (needs the bgfx patch, cmake/NueBgfxPatch.cmake; Direct3D 11, Direct3D 12 and Vulkan) -----------------------------------
+
+bool native_renderer_type(bgfx::RendererType::Enum t) {
+    return t == bgfx::RendererType::Direct3D11 || t == bgfx::RendererType::Direct3D12 || t == bgfx::RendererType::Vulkan || t == bgfx::RendererType::Metal;
+}
+
+nue_renderer from_bgfx(bgfx::RendererType::Enum t) {
+    switch (t) {
+        case bgfx::RendererType::Direct3D11: return NUE_RENDERER_D3D11;
+        case bgfx::RendererType::Direct3D12: return NUE_RENDERER_D3D12;
+        case bgfx::RendererType::Vulkan: return NUE_RENDERER_VULKAN;
+        case bgfx::RendererType::Metal: return NUE_RENDERER_METAL;
+        case bgfx::RendererType::OpenGL: return NUE_RENDERER_OPENGL;
+        case bgfx::RendererType::OpenGLES: return NUE_RENDERER_GLES;
+        default: return NUE_RENDERER_NOOP;
+    }
+}
+
+nue_result be_native_texture(nue_gfx, uint32_t texture, nue_gfx_native_texture* out) {
+    const bgfx::RendererType::Enum type = bgfx::getRendererType();
+    if (!native_renderer_type(type)) return nuei::fail(NUE_ERR_UNSUPPORTED, "native textures exist for Direct3D 11, Direct3D 12, Vulkan and Metal only");
+    if (texture >= UINT16_MAX) return nuei::fail(NUE_ERR_INVALID_HANDLE, "not a bgfx texture id");
+    bgfx::nue::NativeTextureInfo info;
+    if (!bgfx::nue::getNativeTextureInfo(bgfx::TextureHandle{uint16_t(texture)}, &info))
+        return nuei::fail(NUE_ERR_BAD_STATE, "the native object of texture %u does not exist yet (bgfx creates it while it processes the frame that created the texture: present one frame first)", texture);
+    nue_gfx_native_texture t;
+    std::memset(&t, 0, sizeof t);
+    t.struct_size = sizeof t;
+    t.renderer = from_bgfx(type);
+    t.resource = uint64_t(info.resource);
+    t.native_format = info.format;
+    t.state = in_native_pass() ? info.state : 0;      // the state is only meaningful, and only race free, inside the pass
+    t.width = int32_t(info.width);
+    t.height = int32_t(info.height);
+    const uint32_t keep = out->struct_size;
+    std::memcpy(out, &t, keep < sizeof t ? keep : sizeof t);
+    out->struct_size = keep;
+    return NUE_OK;
+}
+
+struct PassCall {
+    nue_gfx g;
+    nue_gfx_native_pass_fn fn;
+    void* userdata;
+};
+
+void pass_trampoline(void* ud, const bgfx::nue::NativePassInfo* info) {
+    std::unique_ptr<PassCall> call(static_cast<PassCall*>(ud));            // one shot
+    nue_gfx_native_pass p;
+    std::memset(&p, 0, sizeof p);
+    p.struct_size = sizeof p;
+    p.renderer = from_bgfx(info->type);
+    p.device = reinterpret_cast<uint64_t>(info->device);
+    p.command_list = reinterpret_cast<uint64_t>(info->commandList);
+    p.queue = reinterpret_cast<uint64_t>(info->queue);
+    p.vk_instance = reinterpret_cast<uint64_t>(info->vkInstance);
+    p.vk_physical_device = reinterpret_cast<uint64_t>(info->vkPhysicalDevice);
+    p.frame_index = info->frameIndex;
+    p.reserved[0] = info->vkQueueFamily;                                  // Vulkan: family index of `queue` (documented in docs/GFX.md)
+    set_in_native_pass(true);
+    call->fn(call->userdata, call->g, &p);
+    set_in_native_pass(false);
+}
+
+nue_result be_schedule_native_pass(nue_gfx g, uint16_t after_view, nue_gfx_native_pass_fn fn, void* userdata) {
+    if (!native_renderer_type(bgfx::getRendererType())) return nuei::fail(NUE_ERR_UNSUPPORTED, "native passes exist for Direct3D 11, Direct3D 12, Vulkan and Metal only");
+    std::unique_ptr<PassCall> call(new (std::nothrow) PassCall{g, fn, userdata});
+    if (!call) return NUE_ERR_OUT_OF_MEMORY;
+    if (!bgfx::nue::scheduleNativePass(after_view, pass_trampoline, call.get())) return nuei::fail(NUE_ERR_BUSY, "too many native passes in one frame (%u) or a bad view id", unsigned(bgfx::nue::kMaxNativePasses));
+    call.release();                                                       // owned by the trampoline now
+    return NUE_OK;
+}
+
+const GfxBackend g_backend = {be_renderer_compiled, be_init, be_shutdown, be_reset, be_frame, be_get_caps, be_merge_gpu_caps, be_get_tex_caps, be_request_capture,
+                              be_native_texture, be_schedule_native_pass};
 
 }  // namespace
 

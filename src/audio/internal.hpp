@@ -84,6 +84,7 @@ std::unique_ptr<Backend> open_raw(ByteSource* src, const nue_adec_raw_desc& raw)
 std::unique_ptr<Backend> open_flac(ByteSource* src);
 std::unique_ptr<Backend> open_vorbis(ByteSource* src);
 std::unique_ptr<Backend> open_opus(ByteSource* src);
+std::unique_ptr<Backend> open_mp3(ByteSource* src);
 
 inline void s16_to_f32(const int16_t* in, float* out, size_t n) {
     for (size_t i = 0; i < n; ++i) out[i] = float(in[i]) * (1.0f / 32768.0f);

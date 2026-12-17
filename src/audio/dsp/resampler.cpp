@@ -42,7 +42,7 @@ struct nue_resampler_s {
     double in_rate = 1, out_rate = 1;
     // design (depends on the quality and on the cut-off class min(1, out/in))
     double design_ratio = 1;
-    uint32_t taps = 0, half = 0, phases = 0;
+    uint32_t taps = 0, half = 0, phases = 0, keep_half = 0;      // keep_half: history kept = the longest filter any quality would need, so that a switch up has data
     std::vector<float> table;               // (phases + 1) rows of `taps`
     uint64_t step = 0;                      // input frames per output frame, Q32
     uint64_t pos = 0;                       // position of the next output sample in `buf`, Q32 (integer part = frame index)
@@ -58,6 +58,10 @@ struct nue_resampler_s {
         uint32_t ph = d.phases;
         while (size_t(ph + 1) * t_in * sizeof(float) > size_t(24) * 1024 * 1024 && ph > 32) ph /= 2;
         taps = t_in; half = t_in / 2; phases = ph;
+        {   const Design& best = kDesigns[NUE_RESAMPLE_BEST];
+            uint32_t tb = uint32_t(std::ceil(((best.atten_db - 7.95) / (14.36 * 0.5 * (1.0 - best.passband))) / lo_ratio));
+            tb += tb & 1;
+            keep_half = std::max(half, tb / 2); }
         design_ratio = lo_ratio;
         const double fc = (0.5 - delta_f * 0.5) * lo_ratio;                      // cut-off in cycles per input sample
         const double beta = kaiser_beta(d.atten_db);
@@ -91,6 +95,16 @@ struct nue_resampler_s {
     }
 };
 
+// A filter longer than the history we hold (start of a stream): pad the front with silence.
+static void ensure_history(nue_resampler_s* r) {
+    const uint64_t have = r->pos >> 32, need = r->half - 1;
+    if (have >= need) return;
+    const uint64_t extra = need - have;
+    r->buf.insert(r->buf.begin(), size_t(extra) * r->ch, 0.0f);
+    r->buf_frames += extra;
+    r->pos += extra << 32;
+}
+
 extern "C" {
 
 NUE_API nue_result NUE_CALL nue_resampler_create(uint32_t channels, double in_rate, double out_rate, nue_resample_quality quality, nue_resampler* out) {
@@ -109,6 +123,29 @@ NUE_API nue_result NUE_CALL nue_resampler_create(uint32_t channels, double in_ra
 NUE_API void NUE_CALL nue_resampler_destroy(nue_resampler r) { delete r; }
 NUE_API void NUE_CALL nue_resampler_reset(nue_resampler r) { if (r) r->reset_state(); }
 
+NUE_API nue_result NUE_CALL nue_resampler_set_quality(nue_resampler r, nue_resample_quality quality) {
+    if (!r || quality < NUE_RESAMPLE_FAST || quality > NUE_RESAMPLE_BEST) return NUE_ERR_INVALID_ARGUMENT;
+    if (quality == r->quality) return NUE_OK;
+    const uint32_t old_half = r->half;
+    r->quality = quality;
+    r->design(std::min(1.0, r->out_rate / r->in_rate));
+    (void)old_half;
+    ensure_history(r);
+    return NUE_OK;
+}
+
+NUE_API uint64_t NUE_CALL nue_resampler_memory_bytes(uint32_t channels, double in_rate, double out_rate, nue_resample_quality quality) {
+    if (quality < NUE_RESAMPLE_FAST || quality > NUE_RESAMPLE_BEST || !(in_rate > 0) || !(out_rate > 0)) return 0;
+    const Design& d = kDesigns[quality];
+    const double lo = std::min(1.0, out_rate / in_rate);
+    const double delta_f = 0.5 * (1.0 - d.passband);
+    uint64_t taps = uint64_t(std::ceil(((d.atten_db - 7.95) / (14.36 * delta_f)) / lo));
+    taps += taps & 1;
+    uint64_t ph = d.phases;
+    while ((ph + 1) * taps * sizeof(float) > uint64_t(24) * 1024 * 1024 && ph > 32) ph /= 2;
+    return (ph + 1) * taps * sizeof(float) + (taps + 4096) * channels * sizeof(float) + sizeof(nue_resampler_s);
+}
+
 NUE_API nue_result NUE_CALL nue_resampler_set_rates(nue_resampler r, double in_rate, double out_rate) {
     if (!r || !(in_rate > 0) || !(out_rate > 0) || in_rate / out_rate > 1024.0 || out_rate / in_rate > 1024.0) return NUE_ERR_INVALID_ARGUMENT;
     r->in_rate = in_rate; r->out_rate = out_rate;
@@ -116,12 +153,8 @@ NUE_API nue_result NUE_CALL nue_resampler_set_rates(nue_resampler r, double in_r
     if (std::fabs(lo - r->design_ratio) > 0.02 * r->design_ratio) {
         const uint32_t old_half = r->half;
         r->design(lo);
-        if (r->half > old_half) {                                           // longer filter than the history we have: pad with silence in front
-            const uint64_t extra = r->half - old_half;
-            r->buf.insert(r->buf.begin(), size_t(extra) * r->ch, 0.0f);
-            r->buf_frames += extra;
-            r->pos += extra << 32;
-        }
+        (void)old_half;
+        ensure_history(r);
     }
     r->set_step();
     return NUE_OK;
@@ -156,7 +189,7 @@ NUE_API nue_result NUE_CALL nue_resampler_process(nue_resampler r, const float* 
         ++made;
         r->pos += r->step;
         // drop frames that can no longer be needed (keep the history window)
-        const uint64_t keep_from = (r->pos >> 32) - (half - 1);
+        const uint64_t keep_from = (r->pos >> 32) > r->keep_half ? (r->pos >> 32) - (r->keep_half - 1) : 0;
         if (keep_from > 4096) {
             r->buf.erase(r->buf.begin(), r->buf.begin() + size_t(keep_from) * ch);
             r->buf_frames -= keep_from;

@@ -50,6 +50,11 @@ Status install_crash_hook(const CrashHook& hook);
 Status install_crash_handler(const CrashOptions& options);
 void uninstall_crash_handler();
 bool crash_handler_installed();
+// Makes sure the CALLING thread keeps `bytes` of stack available while a stack overflow is being handled (SetThreadStackGuarantee). Without it the crash filter may find
+// only a few KiB left, fault again (as an access violation, not a stack overflow) and the process dies without a report; seen on a GitHub Windows runner. The
+// install functions do it for the installing thread; call it from every other thread that runs deep or untrusted code (game threads, workers). Returns the
+// guarantee in force (0 on failure).
+uint32_t reserve_crash_stack(uint32_t bytes = 128 * 1024);
 // Writes a dump for `ex` (may be null: dump without exception info, e.g. for a watchdog "hang" report). Callable from any fatal path.
 Status write_minidump(EXCEPTION_POINTERS* ex, const std::wstring& path, bool full_memory = false);
 std::wstring last_crash_dump_path();
@@ -110,7 +115,11 @@ struct MemorySample {
     uint32_t handle_count = 0, gdi_objects = 0, user_objects = 0, threads = 0;
     bool valid = false;
 };
-MemorySample sample_memory();
+// Quick = working set / peak / private bytes / pagefile only: one K32GetProcessMemoryInfo call, cheap enough for a per-second pump. Full also fills handles,
+// GDI/USER objects and the thread count; the thread count walks a snapshot of every thread of the whole system (60 ms measured on a laptop), so Full belongs
+// to explicit diagnostics (crash reports, nue_diag queries), never to nue_pump_events.
+enum class MemoryDetail { Quick, Full };
+MemorySample sample_memory(MemoryDetail detail = MemoryDetail::Full);
 
 // GPU engine utilisation of this process from the "GPU Engine" performance counters (PDH; Windows 10 1709+, no admin). Expensive (a few ms):
 // call about once per second, never per frame.

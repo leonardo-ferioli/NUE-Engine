@@ -23,6 +23,9 @@ set(NUE_GFX_MAX_FRAME_BUFFERS 1024 CACHE STRING "bgfx BGFX_CONFIG_MAX_FRAME_BUFF
 set(NUE_GFX_MAX_VERTEX_LAYOUTS 1024 CACHE STRING "bgfx BGFX_CONFIG_MAX_VERTEX_LAYOUTS")
 
 if(NOT TARGET bgfx)
+    # the small bgfx patch of the graphics module (native passes, native textures, extra Vulkan extensions): cmake/NueBgfxPatch.cmake
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/NueBgfxPatch.cmake")
+    nue_bgfx_apply_patch("${NUE_BGFX_CMAKE_DIR}/bgfx" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/patches/bgfx")
     set(BGFX_CONFIG_MAX_TEXTURES ${NUE_GFX_MAX_TEXTURES} CACHE STRING "" FORCE)
     set(BGFX_CONFIG_MAX_VERTEX_BUFFERS ${NUE_GFX_MAX_VERTEX_BUFFERS} CACHE STRING "" FORCE)
     set(BGFX_CONFIG_MAX_INDEX_BUFFERS ${NUE_GFX_MAX_INDEX_BUFFERS} CACHE STRING "" FORCE)

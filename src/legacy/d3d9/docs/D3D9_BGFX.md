@@ -136,7 +136,8 @@ worker-thread branch; this section adds the details it does not list. Nothing wa
 * Environment (wins over the ini): `NUE_RENDERER`, `NUE_VSYNC`, `NUE_RENDER_THREAD`, `NUE_TEXTURE_REPORT_AT`, `NUE_MARK_MISSING`,
   `NUE_RENDER_THREAD_PRIORITY`, `NUE_RENDER_THREAD_CPU`. `NUE_MSAA` is read by the layer itself (`src/layer/layer_resources.cpp`: the one `getenv` in
   the portable part). Debugging only, in the adapter: `NUE_NO_ANISO`, `NUE_NO_BC`, `NUE_LOG_CAPS`, `NUE_DUMP_GLSL`; in the dll: `NUE_PDH_DEBUG`.
-* Written: `nue_d3d9.log` (appended), `nue_shader_cache\<hash>.nsc` (Direct3D 11 bytecode only, key = hash of the translated shader and the target;
+* Written: `nue_d3d9.log` (appended), `nue_shader_cache\shaders.nsp` (every compiled shader of every target in one file, read whole at the first
+  program; key = hash of the translated shader and the target; files `<hash>.nsc` of the older one-per-shader layout are still read;
   `shader_cache=<folder>` moves it), `nue_screenshot_N.bmp` (F12), `nue_textures_N.txt` (F11 or `texture_report_at`). F10 toggles drawing textures
   without data as a magenta checker.
 
@@ -271,6 +272,24 @@ of `captures/loading` (three windows) have a mean of **0.99** (typical 0.4-0.9, 
 the same traces sits at 0.6-0.9, which is the floor of the method (the reference images come from a multisampled back buffer, ours is not multisampled).
 Bug history that mattered: setting render target 0 must reset the viewport to the whole target (Direct3D 9 behaviour); without it the post-processing
 chain of the game rendered 4x too large and the bloom washed the image out (loading frame 1829 went from MAE 32 to 0.94, the menu from 4.3 to 0.7).
+
+### Optimisation round for the 64-bit port (2026-12)
+
+Layer alone (`nue_replay <capture> --bench --bgfx null`: no bgfx, no window; replaying thread CPU per frame, median of 5 runs, both builds back to
+back): loading 3.39 -> 3.80 ms, menu 4.25 -> 3.88 ms, garage 0.95 -> 0.85 ms: inside the run-to-run spread (0.3-0.9 ms), so no measurable change.
+What the captures do per frame: ~333 state blocks applied (loading, menu; 215 in the garage), ~117 of them change what selects the program; 37 %
+(loading), 7.6 % (menu), 10.5 % (garage) of the draws select their program, unchanged, because the draws after the other applies change shaders
+through the setters anyway; ~30 texture uploads of ~400 KB. The layer costs about 1 microsecond per draw (1661 draws: ~1.7 ms) on this machine.
+* State block `apply()` invalidates the program and the constants only for values that change (the setters' rules). `NUE_VERIFY_DRAW_CACHE=1`
+  selects the program and collects the constants again at every draw and compares: 0 differences over the loading, menu and garage captures.
+* A texture lock's staging is not zero-filled when the kept copy or a DISCARD overwrites it; the level-0 hash (a diagnostic) only on the first uploads.
+* Not done: making static buffers at their first whole Unlock. Measured on the loading capture it made 8 times as many GPU buffers (buffers the game
+  fills and the capture never draws), more GPU memory for nothing; they stay made at their first draw. DISCARD / NOOVERWRITE on buffers need no
+  handling: every lock writes the CPU shadow, and buffers rewritten after a draw are drawn from per-draw transient copies.
+* Present skips the full-window clear when the picture covers the window (`BgfxStats::window_clears`); not measurable without a GPU.
+* Programs with a fixed-function half are listed in the program list; compiled shaders are kept in one pack file (`shaders.nsp`) for every target.
+* The adapter counts the transient vertex / index bytes of every frame, their peak and the refused allocations (`BgfxStats`, `GfxDeviceStats`,
+  `audit()`), to size the port's transient buffers from a real race.
 
 ## Multisampling
 
@@ -418,7 +437,9 @@ program ... in frame N`). In the live race the number of programs grew during th
 middle of the race. The dll now keeps a list of the programs made from the game's shaders (`nue_programs.txt` in the shader cache folder:
 `LayerOptions::program_list`): in the next run, a listed program is made as soon as the game has created both of its shaders, which it does while
 loading. Measured with the captures through the dll: the first run lists 33 programs (about 2-2.5 ms each in the translator), every later run makes
-the 33 ahead in 25-35 ms at load and none at a draw; images identical.
+the 33 ahead in 25-35 ms at load and none at a draw; images identical. Programs with a fixed-function half (no game vertex or pixel shader) are
+listed too, with the bytes of the generated shader's key after `v:` / `p:`: one with a game half is made when the game creates that shader, one that
+is fixed-function on both sides when the list is read.
 
 ## Dependencies on Windows and on the game repo (to replace with the NUE engine's native API)
 
@@ -478,6 +499,35 @@ All of it is off by default: the game's path (PREPARE mode: the adapter initiali
   the swap chain size comes from the mailbox (the polled client rectangle only gives the visible area), and `external_init` is set when the provider
   owns bgfx. Not done yet: re-creating the layer's GPU objects after the engine re-created the device (logged), and the provider on top of the real
   nue_gfx (after gfx's MANAGED mode is merged into main). Unit tests: `nue_tests` (`test_gfx_provider`).
+
+## The layer on nue_gfx (MANAGED mode): `include/nue_legacy/d3d9_gfx.hpp`, library `nue_d3d9_gfx`
+
+How any host (the game's 64-bit port, an Android app) shows the picture: `nue_window_create` -> `nue_gfx_create(window)` (MANAGED) ->
+`nue::d3d9::create_gfx_device(gfx, layer options)`; the game's facade drives `device()` (Level A). Built when the engine has `-DNUE_WITH_GFX=ON` and
+`-DNUE_WITH_LEGACY_D3D9=ON`. Agreed with nue-core (2026-10-29); the text for `docs/ABI.md` (2.8) goes through core.
+
+* The adapter runs with `external_init` on nue_gfx's bgfx and submits frames through `BgfxOptions::submit_frame` = `nue_gfx_present` (never
+  `bgfx::frame`, so nue_gfx applies its pending resize / vsync / suspend / resume). A PREPARE context is refused.
+* `NUE_GFX_NOTIFY_RESIZED` -> `WindowSizeMailbox` -> `set_window_size` at the next Present (letterbox only). The layer never touches a window.
+* Lifecycle of `device()`: `test_cooperative_level` / `present` / `reset` follow `nue_gfx_get_state` after `nue_gfx_apply_pending`: SUSPENDED / DEVICE_LOST /
+  ORPHANED = `Status::device_lost` (draws, clears and StretchRect do nothing, Present fails), NEEDS_RESET = `device_not_reset` and `reset` calls
+  `nue_gfx_reset_device`. When the generation changes (nue_gfx re-created bgfx: a new `ANativeWindow` on Android, a forced reset) the adapter forgets its
+  handles and makes its own objects again (`Gpu::device_reset`), the layer re-creates its GPU objects (`Layer::gpu_objects_lost`: textures with their kept
+  copies uploaded again, render targets and depth surfaces empty, buffers from their shadows and programs at their next draw, the back buffer), and the
+  game sees `device_not_reset` until it calls Reset, as after a lost Direct3D 9 device. Levels without a copy (beyond `texture_copy_mb`) come back empty:
+  `LayerStats::levels_lost` counts them.
+* Shader cache: `nue_gfx_get_shader_cache_dir`; `LayerOptions::program_list` defaults to `nue_programs.txt` there.
+* bgfx views: the adapter uses views 0..239 only (`BgfxOptions::view_limit`, default 240; present draws into the window on 238 and 239). Views
+  240..255 are the engine's: upscalers 240..249 (FSR2 240..247, spatial upscalers 248..249), the interface drawn over the picture 250..255. A frame that
+  needs more drops its later passes, copies and read-backs, logs it and counts them in `BgfxStats::views_exhausted` (test: `nue_bgfx_tests`).
+* Present hook (an upscaler): `GfxDevice::set_present_hook` (`BgfxOptions::present_hook` / `BgfxGpu::set_present_hook` in the adapter). Present
+  clears the black bars on view 238 (no clear when the picture covers the window: `BgfxStats::window_clears`), then calls the hook with the back buffer's bgfx texture index (sampleable; multisampled ones are resolved by bgfx when
+  sampled), its size, and the letterbox rectangle in the window; the hook draws on its own views (240..249) and returns true, or false and the layer
+  blits as usual on 239. `presents_by_hook` counts the frames it drew (test: `nue_d3d9_gfx_tests`).
+* Test: `nue_d3d9_gfx_tests` (ctest; bgfx Noop through nue_gfx, no window): frames, resize, suspend / resume, a refused PREPARE context, a forced device
+  re-creation with the texels of a managed texture intact, a reported device loss followed by Reset. Not verified: a real renderer through this path, and
+  anything on an Android device (the layer's own portability fixes for that build: `fseeko`, the x86 allocator only on Windows). OpenGL / GLES output of the
+  translator is untested: Android starts with Vulkan.
 
 ## What the NUE engine's graphics seam expects (nue_engine/docs/GFX_D3D9_SEAM.md, API.md, branch claude/nue-core-0454cf)
 

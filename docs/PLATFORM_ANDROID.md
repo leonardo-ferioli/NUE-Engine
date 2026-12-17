@@ -9,8 +9,9 @@ Written against core API 0.1 (`include/nue/*.h`, `src/core/internal/platform_ops
 |---|---|
 | **Compiled and run on the host (12 ctest suites, all green)** | everything in `src/platform/android/logic/` (lifecycle state machine, memory budget, display mode choice, thermal governor, ADPF target planner, GPU/texture-format policy, input/key/axis tables, audio plan + focus state machine, CPU big/little classification, storage path sanitising, manifest/journal/marker formats, **the import engine** (copy + CRC-32 + journal + resume + cancel + disk-full handling, run against real directories), crash-report text, event queue incl. a threaded test) |
 | **Built for Android (2026-10-22, NDK r28c 28.2.13676358, AGP 9.4.1, Gradle 9.8.2, JDK 21)** | `gradle :nue-engine:assembleDebug` -> `nue-engine-debug.aar` (libnue.so for arm64-v8a = core + SDL3 backend + this platform layer, all Java compiled against the real `android.jar`, prefab package `nue-engine`); `gradle :sample:assembleDebug` -> `sample-debug.apk` (libmain.so, libnue.so, libc++_shared.so). Checked on the binaries: `zipalign -c -P 16` ok, every `LOAD` segment aligned 0x4000, the 30 `Java_org_nue_engine_NueBridge_*` entry points are exported, exactly one `JNI_OnLoad` (SDL's) |
-| **Not built / not checked** | release build with R8 (`assembleRelease`), x86_64/armeabi-v7a, `lint`; Android Studio itself (its installer download failed twice, not needed for building) |
-| **Run on a device or emulator** | **nothing**. No device or emulator was used, nothing was installed on any phone |
+| **Also built** | the sample for x86_64 (`-Pnue.abis=arm64-v8a,x86_64`): `libnue.so`, `libmain.so`, `libc++_shared.so` for both ABIs in one APK |
+| **Not built / not checked** | release build with R8 (`assembleRelease`), armeabi-v7a, `lint`; Android Studio itself (its installer download failed twice, not needed for building) |
+| **Run on a device or emulator** | **nothing**. The emulator (37.2.12) and the Android 16 x86_64 image are installed and the AVD `nue_test` exists, but this machine has **no hardware acceleration for the emulator** (`emulator -accel-check`: "Android Emulator hypervisor driver is not installed", no hypervisor active; BIOS virtualisation and SLAT are on). A software-only start (`-no-accel`) crashed right after launch (exit 255). Enabling "Windows Hypervisor Platform" (or the AEHD driver) needs administrator rights and a reboot and was not done. `scripts/run_emulator_tests.ps1` is written and parse-checked but has **never run end to end** |
 | **Not possible / deliberately absent** | see section 9 |
 
 Errors found and fixed by the first real build: Kotlin DSL import in the sample script, a namespace slip in `android_crash.cpp`, `c++_static` vs prefab (a prefab library built with a static STL cannot be used by another library: both modules use `c++_shared` now), the prefab package is named after the module (`find_package(nue-engine)`, target `nue-engine::nue`). Section 8 has the commands.
@@ -153,6 +154,18 @@ signal inputs (events watched in `dispatch*Event`, JNI only when the source chan
 (`pad_button_from_keycode`, Xbox-vs-generic right stick detection, radial dead zone), `TYPE_GAME_ROTATION_VECTOR` (tilt-to-steer, not in
 SDL3), device vibration (`VibratorManager`, API 31, with fallback).
 
+**Physical keyboards.** SDL3 3.4 registers no keyboard on Android, so `nue_keyboard_is_present()` / `get_count()` / the
+KEYBOARD_ADDED/REMOVED events cannot come from SDL there. The platform layer keeps its own registry (`logic/keyboard_registry.*`, host-tested):
+a device counts when it has `SOURCE_KEYBOARD`, `getKeyboardType() == KEYBOARD_TYPE_ALPHABETIC` and `!isVirtual()`, and it is not a gamepad
+(`classify_sources` gives pads priority). So the on-screen keyboard, volume / power / headset-hook keys, remote-control buttons and gamepads that
+also announce a keyboard source are not counted. `NueInput` feeds it from `InputManager.InputDeviceListener` (live hot-plug) and enumerates the
+devices present at start, so every attached keyboard produces one "added" at startup. State is available now through the extension table
+(`nue.android.v1`: `keyboard_count`, `keyboard_list`) and the C API (`nue_android_keyboard_count/list`); ids handed to the core are
+`keyboard_nue_id(androidDeviceId)` = `0x40000000 | id`, so they cannot collide with SDL ids. The hook into core's keyboard API is wired: platform op `keyboard_count` (nue_keyboard_get_count() = SDL count + ours, SDL gives 0 on Android) and
+`NUE_EVENT_KEYBOARD_ADDED/REMOVED` (window_id 0, `payload.key.device_id`) pushed from `pump`, one ADDED per keyboard already present at start; the registry is updated before the event is queued. Verified: the counting rules and hot-plug sequences on the
+host. NOT verified: that a real Bluetooth / USB keyboard reports exactly these source/type values on every device (some cheap dongles report
+`KEYBOARD_TYPE_NON_ALPHABETIC`), anything on an emulator or phone.
+
 ## 7. Graphics support, memory, diagnostics
 * **GPU probe** (`android_gpu_probe.cpp`, own thread, <= a few hundred ms): Vulkan loaded with `dlopen`; device name, vendor id, API
   version, driver version, device-local heap, `framebufferColorSampleCounts`, and for BC1-3/4-5/6H-7, ETC2, ASTC 4x4, D24S8, D32S8,
@@ -180,6 +193,21 @@ cmake --build build_android_host
 ctest --test-dir build_android_host --output-on-failure
 ```
 Resultado esperado: 12 pruebas (`android_storage`, `android_import`, ...) en verde.
+
+### 8.3 Ejecutar en un emulador (SOLO si tu PC tiene aceleración por hardware; no se ha ejecutado nunca)
+Estado: el script `android/scripts/run_emulator_tests.ps1` está escrito y su sintaxis comprobada, pero **nunca se ha ejecutado de principio a fin**: el PC donde se
+desarrolló no tiene aceleración para el emulador (`emulator -accel-check` falla) y se decidió no activarla. Sin aceleración el emulador x86_64 se cierra al
+arrancar. Para repetirlo en un PC que sí la tenga (Windows con "Plataforma de hipervisor de Windows" activada, o el controlador AEHD; Linux con KVM):
+```
+cd android
+gradle :sample:assembleDebug -Pnue.abis=x86_64
+powershell -File scripts/run_emulator_tests.ps1 -Install        # -Install baja el emulador y la imagen Android 16 x86_64 (~1,3 GB)
+```
+El script comprueba la aceleración, crea el AVD `nue_test`, arranca sin ventana ni sonido, instala el APK y verifica en `adb logcat` (etiqueta `NUE`): informe de
+capacidades, pausa/reanudación, eventos de poca memoria (`am send-trim-memory`), térmico (`cmd thermalservice`), ahorro de batería, Game Mode, importación
+desde carpeta, y el manejador de fallos (SIGSEGV y conversión del informe en el siguiente arranque). Los resultados quedan en `android/emulator_results/`
+(ignorado por git) y el código de salida es distinto de cero si algo falla. Se niega a ejecutar si hay un móvil real conectado. Lo que NO cubre: audio real,
+Vulkan/GPU real, ADPF y térmico reales del SoC, rendimiento, el selector de carpetas (SAF), mando/táctil físicos.
 
 ### 8.2 Compilar el AAR y la app de ejemplo (necesita instalar cosas; no se ha hecho)
 Qué instalar y para qué (todo gratis, unos 6-8 GB en total):

@@ -23,7 +23,7 @@
 
 /* Version of the audio API group (audio_codec.h, audio_dsp.h, audio_spatial.h share it); see docs/ABI.md 3.2. */
 #ifndef NUE_AUDIO_API_VERSION
-#define NUE_AUDIO_API_VERSION 1u
+#define NUE_AUDIO_API_VERSION 7u
 #endif
 
 #include "nue/base.h"
@@ -116,6 +116,9 @@ typedef struct nue_spatial_desc {
 NUE_API nue_result NUE_CALL nue_spatial_create(const nue_spatial_desc* desc, nue_spatial* out);
 NUE_API void NUE_CALL nue_spatial_destroy(nue_spatial s);
 NUE_API uint32_t NUE_CALL nue_spatial_output_channels(nue_spatial s);
+/* Performance mode (see nue_dsp_quality in audio_dsp.h): BALANCED drops the measured HRTF for the head model and ambisonics above order 1, LOW renders
+ * panning instead of binaural, MINIMAL also drops the occlusion / air absorption filters. Real-time safe. */
+NUE_API nue_result NUE_CALL nue_spatial_set_quality(nue_spatial s, nue_dsp_quality quality);
 
 /* Per-source state (delay lines, smoothed gains). */
 NUE_API nue_result NUE_CALL nue_spatial_source_create(nue_spatial s, nue_spatial_source* out);
@@ -133,6 +136,21 @@ NUE_API const char* NUE_CALL nue_spatial_active_renderer(nue_spatial s);
  * azimuths / elevations in degrees, irs = count * 2 * ir_frames floats (left then right per direction). Replaces the spherical head model. */
 NUE_API nue_result NUE_CALL nue_spatial_set_hrtf(nue_spatial s, const float* azimuth_deg, const float* elevation_deg, const float* irs,
                                                  uint32_t direction_count, uint32_t ir_frames, uint32_t ir_sample_rate);
+
+/* SOFA (AES69) HRTF files: reads the HDF5 / netCDF-4 container (libmysofa) and keeps the nearest measurement distance. Needs two receivers (left, right).
+ * The arrays of the result belong to the set (one allocation, released with nue_hrtf_free). The engine ships no HRTF data: bring a SOFA file (the MIT KEMAR,
+ * CIPIC, ARI, LISTEN and SADIE II databases are available online under their own licences). */
+typedef struct nue_hrtf_set {
+    uint32_t struct_size;
+    uint32_t count, ir_frames, sample_rate;
+    float* azimuth_deg;                 /* count values, 0 front, + right, -180..180 */
+    float* elevation_deg;               /* count values */
+    float* irs;                         /* count * 2 * ir_frames: left then right response of each direction */
+} nue_hrtf_set;
+NUE_API nue_result NUE_CALL nue_hrtf_load_sofa(const void* data, size_t size, nue_hrtf_set* out);   /* NUE_ERR_CORRUPT, NUE_ERR_UNSUPPORTED (not binaural) */
+NUE_API void NUE_CALL nue_hrtf_free(nue_hrtf_set* set);
+/* Load and install in one call (the data is not kept; HRIRs longer than 1024 frames are refused). */
+NUE_API nue_result NUE_CALL nue_spatial_set_hrtf_sofa(nue_spatial s, const void* data, size_t size);
 
 #ifdef __cplusplus
 } /* extern "C" */

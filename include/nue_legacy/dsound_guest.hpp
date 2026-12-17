@@ -18,7 +18,8 @@
 
 namespace nue::dsound::guest {
 
-using Memory = nue::legacy::guest::Memory;
+// The one guest memory interface of every legacy layer (include/nue_legacy/guest_memory.hpp, docs/GUEST_MEMORY.md). This facade uses alloc, free and host only.
+using Memory = nue::legacy::GuestMemory;
 
 // Operating-system services the guest's handles refer to.
 class HostServices {

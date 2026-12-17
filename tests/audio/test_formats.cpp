@@ -253,6 +253,91 @@ TEST_CASE(streams_open_through_a_callback_source) {
     if (d) { CHECK_EQ(read_all(d, 2).size() / 2, size_t(flac_stereo_frames)); nue_adec_destroy(d); }
 }
 
+TEST_CASE(mp3_tones_length_and_seek) {
+    nue_adec d = nullptr;
+    CHECK_EQ(nue_adec_open_memory(mp3_stereo, sizeof(mp3_stereo), &d), NUE_OK);
+    if (!d) return;
+    nue_adec_info info;
+    NUE_STRUCT_INIT(&info);
+    nue_adec_get_info(d, &info);
+    CHECK_EQ(info.codec, NUE_ACODEC_MP3);
+    CHECK_EQ(info.spec.channels, 2u);
+    CHECK_EQ(info.spec.sample_rate, mp3_stereo_rate);
+    std::printf("  mp3: %llu frames (source %u)\n", (unsigned long long)info.frame_count, mp3_stereo_frames);
+    CHECK(info.frame_count + 3000 >= mp3_stereo_frames && info.frame_count <= mp3_stereo_frames + 3000);
+    std::vector<float> all = read_all(d, 2);
+    CHECK_EQ(all.size() / 2, size_t(info.frame_count));
+    const size_t from = 4000, n = 12000;
+    CHECK_NEAR(tone_amp(&all[from * 2], n, 2, 0, 440, mp3_stereo_rate), 0.5, 0.04);
+    CHECK_NEAR(tone_amp(&all[from * 2], n, 2, 1, 660, mp3_stereo_rate), 0.5, 0.04);
+    CHECK(tone_amp(&all[from * 2], n, 2, 0, 660, mp3_stereo_rate) < 0.03);
+    for (uint64_t at : {uint64_t(9000), uint64_t(0), uint64_t(15000), uint64_t(1234)}) {
+        CHECK_EQ(nue_adec_seek(d, at), NUE_OK);
+        CHECK_EQ(nue_adec_tell(d), at);
+        std::vector<float> blk(size_t(300) * 2);
+        uint32_t got = 0;
+        nue_adec_read_f32(d, blk.data(), 300, &got);
+        CHECK_EQ(got, 300u);
+        double err = 0;
+        for (size_t i = 0; i < blk.size(); ++i) err = std::max(err, double(std::fabs(blk[i] - all[size_t(at) * 2 + i])));
+        CHECK(err < 1e-4);                                        // minimp3 re-decodes the frames before the target: sample exact
+    }
+    nue_adec_destroy(d);
+    uint8_t junk[64] = {0xFF, 0xFB, 0x90, 0x00};
+    CHECK_EQ(nue_adec_open_memory(junk, sizeof(junk), &d), NUE_ERR_UNSUPPORTED);
+}
+
+TEST_CASE(lc3_roundtrip_and_concealment) {
+    const uint32_t rate = 48000, frame_us = 10000, ch = 2;
+    const uint32_t fs = nue_lc3_frame_samples(frame_us, rate);
+    CHECK_EQ(fs, 480u);
+    const uint32_t nbytes = nue_lc3_frame_bytes(frame_us, 96000);
+    CHECK_EQ(nbytes, 120u);
+    CHECK_EQ(nue_lc3_frame_samples(12345, rate), 0u);
+    CHECK_EQ(nue_lc3_frame_samples(7500, 44100), 0u);
+    nue_lc3_encoder e = nullptr;
+    nue_lc3_decoder d = nullptr;
+    CHECK_EQ(nue_lc3_encoder_create(frame_us, rate, ch, nbytes, &e), NUE_OK);
+    CHECK_EQ(nue_lc3_decoder_create(frame_us, rate, ch, &d), NUE_OK);
+    if (!e || !d) return;
+    const int frames = 60;
+    std::vector<int16_t> in(size_t(frames) * fs * ch), out(in.size(), 0);
+    for (size_t i = 0; i < size_t(frames) * fs; ++i) {
+        in[i * 2] = int16_t(12000.0 * std::sin(2.0 * 3.14159265358979 * 1000.0 * double(i) / rate));
+        in[i * 2 + 1] = int16_t(9000.0 * std::sin(2.0 * 3.14159265358979 * 2500.0 * double(i) / rate));
+    }
+    std::vector<uint8_t> packet(size_t(nbytes) * ch);
+    for (int f = 0; f < frames; ++f) {
+        CHECK_EQ(nue_lc3_encode(e, &in[size_t(f) * fs * ch], packet.data()), NUE_OK);
+        CHECK_EQ(nue_lc3_decode(d, packet.data(), nbytes, &out[size_t(f) * fs * ch]), NUE_OK);
+    }
+    // find the codec delay by correlation and measure the SNR of the left channel after it
+    const uint32_t delay = nue_lc3_delay_samples(frame_us, rate);
+    std::printf("  lc3: delay %u samples\n", delay);
+    double best_snr = -100;
+    for (int lag = int(delay) - 40; lag <= int(delay) + 40; ++lag) {
+        double sig = 0, err = 0;
+        for (size_t i = 6000; i < size_t(frames - 3) * fs; ++i) {
+            const double a = in[(i - size_t(lag)) * 2], b = out[i * 2];
+            sig += a * a; err += (a - b) * (a - b);
+        }
+        best_snr = std::max(best_snr, 10.0 * std::log10(sig / std::max(err, 1.0)));
+    }
+    std::printf("  lc3 96 kbps/channel: SNR %.1f dB\n", best_snr);
+    CHECK(best_snr > 20.0);
+    // a lost frame is concealed (not silence), and the next good frame decodes again
+    std::vector<int16_t> lost(size_t(fs) * ch);
+    CHECK_EQ(nue_lc3_decode(d, nullptr, nbytes, lost.data()), NUE_OK_PARTIAL);
+    double e2 = 0;
+    for (int16_t v : lost) e2 += double(v) * v;
+    CHECK(e2 > 0);
+    CHECK_EQ(nue_lc3_encode(e, &in[0], packet.data()), NUE_OK);
+    CHECK(!NUE_FAILED(nue_lc3_decode(d, packet.data(), nbytes, lost.data())));
+    CHECK_EQ(nue_lc3_decode(d, packet.data(), 5, lost.data()), NUE_ERR_INVALID_ARGUMENT);
+    CHECK_EQ(nue_lc3_encoder_create(frame_us, rate, ch, 5, &e), NUE_ERR_INVALID_ARGUMENT);
+    nue_lc3_encoder_destroy(e); nue_lc3_decoder_destroy(d);
+}
+
 TEST_MAIN_BEGIN
     RUN(flac_is_bit_exact_and_seekable);
     RUN(vorbis_stereo_tones_title_and_seek);
@@ -260,4 +345,6 @@ TEST_MAIN_BEGIN
     RUN(opus_stereo_length_tones_and_seek);
     RUN(opus_tags_carry_loop_points);
     RUN(streams_open_through_a_callback_source);
+    RUN(mp3_tones_length_and_seek);
+    RUN(lc3_roundtrip_and_concealment);
 TEST_MAIN_END

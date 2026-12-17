@@ -15,7 +15,85 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
   `nue_file_close`; `nue_file_unmap` rejects pointers that are not live mappings. `NUE_CAP_MMAP_FILES` is reported. Documented in `include/nue/storage.h`.
 * ABI guard (`tests/test_abi.cpp`, `tests/abi/reference`, `tools/abi`): from now on any change of the public layout needs a version bump, see `docs/ABI.md` 3.2.
 * The SDK installs completely (`nue::entry`, `nue::assets` exported under those names, tools, docs, SDL3 for static SDKs) and `samples/consume_sdk` proves it, see `docs/ABI.md` 3.1.
+* `nue_cursor_set_visible(false)` now holds on Windows whatever device moves the pointer (touch screen reporting as an HID mouse, pen, synthesized mouse events). SDL3 only hides the arrow
+  while it has a mouse-focus window and otherwise falls back to the default arrow, so the SDL3 backend subclasses its windows and answers `WM_SETCURSOR` (client area) with
+  `SetCursor(NULL)` while the application keeps the pointer hidden (`src/platform/sdl3/cursor_win32.cpp`). Applied at once on hide/show. Links `comctl32`. Other platforms unchanged.
+* `nue_sleep_until_ns` / `nue_sleep_ns` on Windows no longer depend on a platform layer or on `nue_init`: the core waits on a per-thread (high resolution when the OS has it, Windows 10 1803+)
+  waitable timer until 0.5 ms before the deadline, then yields until it (`NUE_SLEEP_PRECISE`); `NUE_SLEEP_COARSE` does one timer wait and returns. The old generic path (`sleep_for` + 1.5 ms)
+  overshot ~1.8 ms per call. A platform layer's `sleep_until` still has priority. New test `precise_sleep_wakes_on_time_for_1_to_16_ms` prints mean/median/p99/max over 1000 sleeps.
+* `nue_init` creates the upscale provider registry once (`nuei::upscale_registry_init`, after the diag subsystem, before any gfx can exist): `nue_upscale_builtin_providers()` of the upscale module runs then, so a builtin provider can register `nue_gfx_add_pre_device_hook` / `nue_gfx_add_vulkan_extension` (Streamline's slInit for DLSS, the instance/device extensions ANF asks for) before `nue_gfx_create` makes the device. Idempotent; the registry survives `nue_shutdown`. `nue_upscale_builtin_providers()` runs under the core's init lock and must not call `nue_init` / `nue_shutdown`. No public API change.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
+
+## 0.1.14 (additive; core, requested by the nuepack-vfs session of the port)
+
+* `storage.h`: `NUE_ROOT_DOCUMENTS` = 6 appended to `nue_root_kind`, and a read-only VFS root `documents` (`documents:NUE Recomp/<game>/...`), mounted only when the user's Documents folder exists (`nue_vfs_has_root("documents")`; `nue_vfs_get_root_path("documents", ...)` gives the native path). NUE never writes or creates anything there (writes and `nue_vfs_remove_tree` are refused). Resolution: environment variable `NUE_DOCUMENTS_DIR` > the platform layer's `storage_root(NUE_ROOT_DOCUMENTS)` > the core's OS rule: Windows `SHGetKnownFolderPath(FOLDERID_Documents)` (follows OneDrive redirection; `%USERPROFILE%\Documents` only as a fallback), macOS `~/Documents`, Linux `XDG_DOCUMENTS_DIR` (environment, then `~/.config/user-dirs.dirs`, then `~/Documents`). Android and iOS: the platform layers must answer `NUE_ROOT_DOCUMENTS` in `storage_root` (iOS: the app's Documents folder; Android: shared storage Documents with the SAF grant or the import picker); until they do nothing is mounted. `NUE_INIT_DETERMINISTIC` runs mount it only through `NUE_DOCUMENTS_DIR`. The `user` root rules (org/app per host) are unchanged. New test `documents_root_is_read_only_and_follows_the_override`.
+
+## 0.1.13 (additive; core, requested by the upscale module)
+
+* `upscale.h`: three more provider ids appended after `NUE_UPSCALER_METALFX_TEMPORAL`: `NUE_UPSCALER_SGSR1` = 16 (Qualcomm Snapdragon Game Super Resolution 1, spatial), `NUE_UPSCALER_SGSR2` = 17 (SGSR 2, temporal), `NUE_UPSCALER_ANF` = 18 (Qualcomm Adreno Neural Fusion, ML, Android + Adreno only). Names "Snapdragon GSR 1", "Snapdragon GSR 2", "Adreno Neural Fusion"; keys `sgsr1`, `sgsr2`, `anf`. `NUE_UPSCALER_AUTO` order is now DLSS, FSR 4, ANF, XeSS, MetalFX Temporal, FSR 3, SGSR 2, Arm ASR, FSR 2, MetalFX Spatial, SGSR 1, FSR 1, NIS, ... (unregistered or unavailable providers are skipped). The core ships no provider for them.
+
+## 0.1.12 (additive; core, requested by the upscale module)
+
+* `upscale.h`: three provider ids appended after `NUE_UPSCALER_DLSS` (existing values unchanged): `NUE_UPSCALER_ARM_ASR` = 13 (Arm Accuracy Super Resolution, temporal), `NUE_UPSCALER_METALFX_SPATIAL` = 14 and `NUE_UPSCALER_METALFX_TEMPORAL` = 15 (Apple MetalFX, Metal renderer only). Names "Arm ASR", "MetalFX Spatial", "MetalFX Temporal"; keys `arm_asr`, `metalfx_spatial`, `metalfx_temporal`. `NUE_UPSCALER_AUTO` order: DLSS, FSR 4, XeSS, MetalFX Temporal, FSR 3, Arm ASR, FSR 2, MetalFX Spatial, FSR 1, NIS, ... (a provider that is not registered or not available is skipped, as before). The core ships no provider for them; they come from the upscale module.
+
+## 0.1.11 (additive; core, requested by the upscale module)
+
+* `upscale.h`: `nue_upscale_inputs.color_width` / `color_height` appended (the real size of the colour texture when it differs from `nue_upscale_get_render_size`: a game that picks its own resolution, a CUSTOM scale rounded by a pixel; 0, 0 = the handle's render size, must be >= 0). Spatial providers accept any size; for temporal providers `nue_upscale_dispatch` refuses a size that is not the render size (`NUE_ERR_INVALID_ARGUMENT`).
+
+## 0.1.10 (additive; core, requested by the upscale module)
+
+* `upscale.h`: `nue_upscale_inputs.output_x` / `output_y` appended after `reserved` (top-left corner of the destination rectangle inside `output`, e.g. a letterbox; the size is `nue_upscale_desc.output_width/height`; 0, 0 = whole target; must be >= 0). `nue_upscale_dispatch` copies the caller's inputs into a full-size struct before calling the provider, so older callers (struct_size of 0.1.9) give providers 0, 0.
+
+## 0.1.9 (additive; core, authorised by the user for the upscalers: offscreen context and native access)
+
+* `gfx.h`: flag `NUE_GFX_OFFSCREEN` (a real renderer with no window and no swap chain; width and height required; checked by the core, bgfx init without a native window is the gfx
+  module's); native access for vendor upscalers and frame generators: `nue_gfx_native_texture` + `nue_gfx_get_native_texture`, `nue_gfx_native_pass` + `nue_gfx_native_pass_fn` +
+  `nue_gfx_schedule_native_pass` (D3D11, D3D12, Vulkan, Metal; needs a small bgfx patch, gfx module), `nue_gfx_add_pre_device_hook` / `nue_gfx_remove_pre_device_hook` (run inside
+  `nue_gfx_create` right before the device exists, e.g. Streamline's slInit), `nue_gfx_add_vulkan_extension` (extra instance / device extensions).
+* Internal: `GfxBackend` appended nullable `native_texture` and `schedule_native_pass`; `nuei::gfxi::run_pre_device_hooks` / `extra_vulkan_extensions` (src/core/gfx.cpp). The entry points answer
+  `NUE_ERR_UNSUPPORTED` until the gfx module fills the table entries. Tests: `nue_test_gfx_native` (NOOP only).
+* gfx module (table entries filled in, no layout change): `NUE_GFX_OFFSCREEN` on Direct3D 11 / 12 / Vulkan; `nue_gfx_get_native_texture` and `nue_gfx_schedule_native_pass` on Direct3D 11 / 12 /
+  Vulkan through a bgfx patch (`docs/GFX.md` section 10). Behaviour to know: the Vulkan queue family index of a native pass is `nue_gfx_native_pass.reserved[0]`;
+  `nue_gfx_get_native_texture` is also legal inside a native pass (that runs on bgfx's render thread); `nue_gfx_native_texture.state` is only filled inside a pass (0 outside); bgfx views
+  240..255 are reserved by the engine (`docs/GFX.md`).
+
+## 0.1.8 (additive; core, requested by the upscale module: menu helper)
+
+* `upscale.h`: `nue_upscale_settings`, `nue_upscale_settings_load/save` (config keys `gfx.upscale.*`), `nue_upscale_create_from_settings` (falls back like AUTO when the saved provider is
+  not available on this device), `nue_upscaler_key / nue_upscale_quality_name / nue_framegen_name` and the matching `*_from_key / *_from_name`. Behaviour: `nue_upscale_create` lowers a
+  requested frame generation level to what the provider it ended on offers (AUTO). The game's menu stays in the game; see `UPSCALING.md`.
+
+## 0.1.7 (additive; core, requested by the upscale module)
+
+* `upscale.h`: constant `NUE_UPSCALE_OUTPUT_BACKBUFFER` (0xFFFFFFFE) for `nue_upscale_inputs.output`: the provider writes directly into the backbuffer. Dispatch validation accepts it like any texture id.
+
+## 0.1.6 (additive; core, requested by the user: FSR, frame generation, every upscaler up to NVIDIA's)
+
+* New header `include/nue/upscale.h` (included by `nue.h`), design in `UPSCALING.md`: `nue_upscale_list` (providers with caps, renderers, version, availability and the reason when not available), `nue_upscale_create/destroy`
+  (`nue_upscale_desc`: provider or AUTO, quality mode, output size, `provides` = the inputs the app can supply, frame generation level), `nue_upscale_get_render_size`, `nue_upscale_set_output_size/quality/framegen`,
+  `nue_upscale_quality_scale`, `nue_upscale_get_jitter_phase_count`, `nue_upscale_get_jitter` (Halton 2,3), `nue_upscale_dispatch` (`nue_upscale_inputs`: colour, depth, motion, exposure, reactive, output as bgfx texture ids),
+  `nue_upscale_get_stats`, `nue_upscaler_name`; enums `nue_upscaler` (NONE, BILINEAR, BICUBIC, LANCZOS, CAS, FSR1, NIS, FSR2, FSR3, FSR4, XESS, DLSS, plugin range), `nue_upscale_quality`, `nue_framegen_mode`.
+* Internal contract for providers (gfx session, plugin modules): `src/core/internal/upscale_provider.h` (`nue_upscaler_ops`, `nue_internal_register_upscaler`). Only `NONE` ships in the core: **no real upscaler exists yet**.
+  Tests: `nue_test_upscale` (fake providers, NOOP gfx). Handles die with their `nue_gfx`.
+
+## 0.1.5 (additive; core, requested by the port's touch HUD)
+
+* `input.h`: `nue_keyboard_is_present`, `nue_keyboard_get_count` (hardware keyboards only: an on-screen keyboard never counts). `app.h`: events `NUE_EVENT_KEYBOARD_ADDED` / `NUE_EVENT_KEYBOARD_REMOVED`
+  (`payload.key.device_id`; ADDED is also sent for keyboards present at startup). `null_backend.h`: `nue_null_set_keyboard_present` (default present).
+* Per platform: Windows / Linux / macOS from SDL's keyboard list (laptop built-in keyboards count); iOS from GameController keyboards (hardware only, the soft keyboard is not one);
+  **Android: SDL3 3.4 does not enumerate keyboards, so the count is 0 even with a Bluetooth keyboard** (and 0 with the soft keyboard up, which is the wanted half). An Android platform layer
+  that reads `InputDevice` can supply the real count through `nue_backend_input::keyboard_count` later.
+* Behaviour without a version change of the layout: `nue_touch_set_mouse_emulation` now drives SDL (`c7c97c8`), and `nue_init` leaves it off.
+* Internal: `nue_backend_input` appended `touch_mouse_emulation` and `keyboard_count`; `nue_platform_ops` appended `keyboard_count` (platform layers add keyboards the backend cannot see and push
+  `NUE_EVENT_KEYBOARD_ADDED/REMOVED` themselves; the core sums both counts). The Android layer wires it (nue-android); real Bluetooth/USB-OTG hotplug and the virtual-device filter on OEM ROMs need a device to verify.
+
+## 0.1.4 (additive; core, approved by the user for the 64-bit guest memory model)
+
+* New header `include/nue/vm.h` (included by `nue.h`): `nue_vm_get_info`, `nue_vm_reserve` (size, power-of-two alignment such as 4 GiB, placement hint or `NUE_VM_RESERVE_EXACT`),
+  `nue_vm_region_get_info`, `nue_vm_commit`, `nue_vm_protect`, `nue_vm_decommit`, `nue_vm_release`; structs `nue_vm_info`, `nue_vm_reserve_desc`, `nue_vm_region_info`; flags `NUE_VM_READ/WRITE/EXEC`,
+  `NUE_VM_CAN_ALIGN/CAN_EXEC`. Windows: `VirtualAlloc2` (alignment requirement) with a probe-and-re-reserve fallback; POSIX: `mmap(PROT_NONE)` trimmed to the alignment. Regions are owned by
+  the caller (not released by `nue_shutdown`); the service works without `nue_init`. EXEC is refused with `NUE_ERR_UNSUPPORTED` on iOS. Offsets and sizes are in host pages.
+* `include/nue_legacy/guest_memory.hpp` (legacy-side C++, not part of the C ABI): `nue::legacy::GuestMemory`, `ArenaMemory`, `IdentityMemory`; `guest_cpu.hpp`: abstract `GuestCpu`. See `GUEST_MEMORY.md`.
 
 ## 0.1.3 (additive; gfx session)
 
@@ -72,3 +150,27 @@ Internal contracts (platform sessions)
 
 * New headers `include/nue/audio_codec.h`, `audio_dsp.h`, `audio_spatial.h` (library `nue::audio`, not included by `nue.h`), group version `NUE_AUDIO_API_VERSION 1`. Nothing in the core headers changed.
 * `tools/abi/gen_abi_probe.py`: the three headers map to the `audio` group (one-line change to `GROUPS`, requested in `docs/REQUESTS_audio.md`). References refreshed for `ptr64` and `ptr32`.
+
+## audio 2 (additive)
+
+* `audio_codec.h`: `nue_adpcm_ea_xas_v0_decode_frame` (EA XAS v0, the 0x13-byte "Ginsu" frames), `nue_adpcm_ea_xa_decode_frame_ex` (EA-XA ADPCM frame or 61-byte 0xEE PCM frame), `NUE_ACODEC_EA_XAS_V0`, `NUE_EA_XAS_V0_*` and `NUE_EA_XA_PCM_FRAME_BYTES`. `NUE_ACODEC_EA_XA` streams now accept the mixed frame grammar. `NUE_AUDIO_API_VERSION` is 2.
+
+
+## audio 3 (additive)
+
+* New header `audio_perf.h`: performance mode (`nue_perf_*`: calibration, tier choice by CPU and memory, automatic governor). `audio_dsp.h`: `nue_dsp_quality`, `nue_*_set_quality`, `nue_reverb_create_q`, `nue_*_memory_bytes`, `nue_resampler_set_quality`. `audio_spatial.h`: `nue_spatial_set_quality`.
+* New header `audio_fx.h`: time stretch / pitch (`nue_stretch_*`), engine sound (`nue_engine_synth_*`, `nue_engine_sweep_*`), haptics from audio (`nue_haptics_*`), latency tracker (`nue_latency_*`). `NUE_AUDIO_API_VERSION` is 4 (3 was the performance mode; every additive change of the group needs a higher number).
+
+
+## audio 5 (additive)
+
+* `audio_codec.h`: `NUE_ACODEC_MP3` (decoder through the streaming API), the LC3 codec (`nue_lc3_*`, Bluetooth LE Audio). `NUE_AUDIO_API_VERSION` is 5.
+
+
+## audio 6 (additive)
+
+* `audio_spatial.h`: SOFA (AES69) HRTF loading: `nue_hrtf_set`, `nue_hrtf_load_sofa`, `nue_hrtf_free`, `nue_spatial_set_hrtf_sofa`. `NUE_AUDIO_API_VERSION` is 6.
+
+## audio 7 (additive)
+
+* `audio_dsp.h`: the 113 EFX / EAX reverb presets: `NUE_EFX_PRESET_COUNT`, `nue_efx_preset_name`, `nue_efx_preset`, `nue_efx_preset_by_name`. `NUE_AUDIO_API_VERSION` is 7.

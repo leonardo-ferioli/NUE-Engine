@@ -271,6 +271,34 @@ TEST_CASE(real_clock_is_monotonic_and_precise_sleep_is_close) {
     CHECK(nue_time_counter_frequency() > 0);
 }
 
+TEST_CASE(precise_sleep_wakes_on_time_for_1_to_16_ms) {
+    // no engine: the OS clock, no platform layer state. 1000 sleeps of 1..16 ms (fixed pseudo-random sequence): never early, small overshoot.
+    uint32_t rng = 12345u;
+    const int count = 1000;
+    std::vector<int64_t> over;
+    over.reserve(count);
+    int64_t early = 0;
+    for (int i = 0; i < count; ++i) {
+        rng = rng * 1664525u + 1013904223u;
+        const int64_t ns = 1000000 + int64_t((rng >> 8) % 15000001u);   // 1.000000 .. 16.000000 ms
+        const int64_t a = nue_time_ns();
+        nue_sleep_ns(ns, NUE_SLEEP_PRECISE);
+        const int64_t d = nue_time_ns() - a - ns;
+        if (d < 0) ++early;
+        over.push_back(d);
+    }
+    std::sort(over.begin(), over.end());
+    double sum = 0;
+    for (int64_t v : over) sum += double(v);
+    std::printf("  precise sleep overshoot over %d sleeps: mean %.3f ms, median %.3f ms, p99 %.3f ms, max %.3f ms\n", count, sum / count / 1e6,
+                double(over[count / 2]) / 1e6, double(over[count * 99 / 100]) / 1e6, double(over.back()) / 1e6);
+    CHECK_EQ(early, 0);                      // never earlier than asked
+#if defined(_WIN32)
+    CHECK(over[count / 2] < 1000000);        // median under 1 ms (a waitable timer + short yield; sleep_for-based waits gave ~1.8 ms)
+    CHECK(sum / count < 2000000.0);          // mean under 2 ms even with a few stalls on a loaded runner
+#endif
+}
+
 TEST_CASE(allocator_hooks_and_alignment) {
     static int allocs, frees;
     allocs = frees = 0;
@@ -315,5 +343,6 @@ TEST_MAIN_BEGIN
     RUN(threads_mutex_cond_semaphore_tls);
     RUN(deterministic_time_and_sleep);
     RUN(real_clock_is_monotonic_and_precise_sleep_is_close);
+    RUN(precise_sleep_wakes_on_time_for_1_to_16_ms);
     RUN(allocator_hooks_and_alignment);
 TEST_MAIN_END

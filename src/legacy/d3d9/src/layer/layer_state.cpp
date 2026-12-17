@@ -7,16 +7,19 @@
 namespace nue::d3d9 {
 using namespace k;
 
+// render states that select the program
+static bool rs_selects_program(uint32_t state) {
+    switch (state) {
+    case rs_alphatestenable: case rs_alphafunc: case rs_fogenable: case rs_fogtablemode: case rs_fogvertexmode: case rs_specularenable: case rs_lighting:
+    case rs_colorvertex: case rs_localviewer: case rs_diffusematerialsource: case rs_specularmaterialsource: case rs_ambientmaterialsource: case rs_emissivematerialsource: return true;
+    default: return false;
+    }
+}
+
 void LayerImpl::set_render_state(uint32_t state, uint32_t value) {
     if (state >= 256) return;
     if (recording_) { recording_->values.rs[state] = value; recording_->rs.set(state); return; }
-    if (state_.rs[state] != value) {
-        switch (state) {   // render states that select the program
-        case rs_alphatestenable: case rs_alphafunc: case rs_fogenable: case rs_fogtablemode: case rs_fogvertexmode: case rs_specularenable: case rs_lighting:
-        case rs_colorvertex: case rs_localviewer: case rs_diffusematerialsource: case rs_specularmaterialsource: case rs_ambientmaterialsource: case rs_emissivematerialsource: ++program_epoch_; break;
-        default: break;
-        }
-    }
+    if (state_.rs[state] != value && rs_selects_program(state)) ++program_epoch_;
     state_.rs[state] = value;
 }
 
@@ -232,32 +235,41 @@ void LayerImpl::end_state_block(StateBlockId) {
 void LayerImpl::apply(StateBlockId id) {
     auto* slot = blocks_.get(id.value);
     if (!slot) { bad_handle("apply"); return; }
-    ++program_epoch_;
-    ++vs_version_; ++ps_version_;
+    // The program and the constants are invalidated only by values that really change, by the same rules as the setters: the game applies state
+    // blocks between most draws, and an unconditional invalidation made every following draw select its program and collect its constants again.
+    bool program = false, vs = false, ps = false;
+    auto rs = [&](uint32_t i, uint32_t v) { if (state_.rs[i] != v) { if (rs_selects_program(i)) program = true; state_.rs[i] = v; } };
+    auto tss = [&](uint32_t s, uint32_t t, uint32_t v) {
+        if (state_.tss[s][t] != v) { if (t == tss_texturetransformflags || program_uses_ff_) program = true; state_.tss[s][t] = v; }
+    };
+    auto vsc = [&](uint32_t i, const Float4& v) { if (std::memcmp(&state_.vs_constants[i], &v, sizeof v) != 0) { state_.vs_constants[i] = v; vs = true; } };
+    auto psc = [&](uint32_t i, const Float4& v) { if (std::memcmp(&state_.ps_constants[i], &v, sizeof v) != 0) { state_.ps_constants[i] = v; ps = true; } };
+    const uint32_t declaration = state_.declaration, fvf = state_.fvf, vertex_shader = state_.vertex_shader, pixel_shader = state_.pixel_shader;
+    const uint32_t lights_enabled = state_.lights_enabled, cube_mask = cube_mask_;
     const StateBlock& b = **slot;
     if (b.compiled.ready) {
         const StateBlock::Compiled& c = b.compiled;
-        for (const auto& e : c.rs) state_.rs[e.first] = e.second;
+        for (const auto& e : c.rs) rs(e.first, e.second);
         for (const auto& e : c.ss) state_.ss[std::get<0>(e)][std::get<1>(e)] = std::get<2>(e);
-        for (const auto& e : c.tss) state_.tss[std::get<0>(e)][std::get<1>(e)] = std::get<2>(e);
+        for (const auto& e : c.tss) tss(std::get<0>(e), std::get<1>(e), std::get<2>(e));
         for (const auto& e : c.textures) state_.textures[e.first] = e.second;
         for (const auto& e : c.streams) state_.streams[e.first] = e.second;
-        for (const auto& e : c.vs_constants) state_.vs_constants[e.first] = e.second;
-        for (const auto& e : c.ps_constants) state_.ps_constants[e.first] = e.second;
+        for (const auto& e : c.vs_constants) vsc(e.first, e.second);
+        for (const auto& e : c.ps_constants) psc(e.first, e.second);
     } else {
-        for (uint32_t i = 0; i < 256; ++i) if (b.rs.test(i)) state_.rs[i] = b.values.rs[i];
+        for (uint32_t i = 0; i < 256; ++i) if (b.rs.test(i)) rs(i, b.values.rs[i]);
         for (uint32_t s = 0; s < sampler_slots; ++s) for (uint32_t t = 0; t < ss_count; ++t) if (b.ss.test(s * ss_count + t)) state_.ss[s][t] = b.values.ss[s][t];
-        for (uint32_t s = 0; s < 8; ++s) for (uint32_t t = 0; t < tss_count; ++t) if (b.tss.test(s * tss_count + t)) state_.tss[s][t] = b.values.tss[s][t];
+        for (uint32_t s = 0; s < 8; ++s) for (uint32_t t = 0; t < tss_count; ++t) if (b.tss.test(s * tss_count + t)) tss(s, t, b.values.tss[s][t]);
         for (uint32_t s = 0; s < sampler_slots; ++s) if (b.textures.test(s)) state_.textures[s] = b.values.textures[s];
         for (uint32_t s = 0; s < 16; ++s) if (b.streams.test(s)) state_.streams[s] = b.values.streams[s];
-        for (uint32_t i = 0; i < 256; ++i) if (b.vs_constants.test(i)) state_.vs_constants[i] = b.values.vs_constants[i];
-        for (uint32_t i = 0; i < 224; ++i) if (b.ps_constants.test(i)) state_.ps_constants[i] = b.values.ps_constants[i];
+        for (uint32_t i = 0; i < 256; ++i) if (b.vs_constants.test(i)) vsc(i, b.values.vs_constants[i]);
+        for (uint32_t i = 0; i < 224; ++i) if (b.ps_constants.test(i)) psc(i, b.values.ps_constants[i]);
     }
     for (uint32_t i = 0; i < 16; ++i) {
-        if (b.vs_int.test(i)) state_.vs_int[i] = b.values.vs_int[i];
-        if (b.ps_int.test(i)) state_.ps_int[i] = b.values.ps_int[i];
-        if (b.vs_bool.test(i)) state_.vs_bool[i] = b.values.vs_bool[i];
-        if (b.ps_bool.test(i)) state_.ps_bool[i] = b.values.ps_bool[i];
+        if (b.vs_int.test(i) && std::memcmp(&state_.vs_int[i], &b.values.vs_int[i], sizeof state_.vs_int[i]) != 0) { state_.vs_int[i] = b.values.vs_int[i]; vs = true; }
+        if (b.ps_int.test(i) && std::memcmp(&state_.ps_int[i], &b.values.ps_int[i], sizeof state_.ps_int[i]) != 0) { state_.ps_int[i] = b.values.ps_int[i]; ps = true; }
+        if (b.vs_bool.test(i) && state_.vs_bool[i] != b.values.vs_bool[i]) { state_.vs_bool[i] = b.values.vs_bool[i]; vs = true; }
+        if (b.ps_bool.test(i) && state_.ps_bool[i] != b.values.ps_bool[i]) { state_.ps_bool[i] = b.values.ps_bool[i]; ps = true; }
     }
     for (uint32_t i = 0; i < 8; ++i) if (b.texture_transforms.test(i)) std::memcpy(state_.texture[i], b.values.texture[i], 64);
     if (b.index_buffer) state_.index_buffer = b.values.index_buffer;
@@ -272,6 +284,13 @@ void LayerImpl::apply(StateBlockId id) {
     state_.lights_enabled = (state_.lights_enabled & ~b.lights_mask) | (b.lights_value & b.lights_mask);
     cube_mask_ = 0;
     for (uint32_t s = 0; s < 16; ++s) if (const TextureObject* t = textures_.get(state_.textures[s])) if (t->cube) cube_mask_ |= 1u << s;
+    if (state_.declaration != declaration || state_.fvf != fvf || state_.vertex_shader != vertex_shader || state_.pixel_shader != pixel_shader ||
+        state_.lights_enabled != lights_enabled || cube_mask_ != cube_mask) program = true;
+    if (program) ++program_epoch_;
+    if (vs) ++vs_version_;
+    if (ps) ++ps_version_;
+    ++stats_.state_block_applies;
+    if (program) ++stats_.state_block_program_changes;
 }
 
 // ---- render targets and passes --------------------------------------------------------------------------------------------------------------

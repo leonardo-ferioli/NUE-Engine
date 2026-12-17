@@ -541,6 +541,44 @@ TEST_CASE(reverb_surround_stereo_image_and_determinism) {
     CHECK(hash_f32(a) != hash_f32(std::vector<float>(a.size(), 0.0f)));
 }
 
+TEST_CASE(efx_presets_are_in_range_and_drive_the_reverb) {
+    CHECK_STR(nue_efx_preset_name(0), "GENERIC");
+    CHECK(nue_efx_preset_name(NUE_EFX_PRESET_COUNT) == nullptr);
+    nue_reverb_params p;
+    CHECK_EQ(nue_efx_preset(NUE_EFX_PRESET_COUNT, &p), NUE_ERR_NOT_FOUND);
+    CHECK_EQ(nue_efx_preset_by_name("castle large-room", &p), NUE_OK);
+    CHECK(p.decay_time > 2.0f);                                    // a large castle room decays slowly
+    nue_reverb_params gen;
+    CHECK_EQ(nue_efx_preset_by_name("generic", &gen), NUE_OK);
+    nue_reverb_params def;
+    nue_reverb_params_default(&def);
+    CHECK_NEAR(gen.decay_time, def.decay_time, 0.01);              // the default is the EFX generic preset
+    CHECK_EQ(nue_efx_preset_by_name("nonexistent", &p), NUE_ERR_NOT_FOUND);
+    // every preset is inside the documented ranges and renders finite, bounded output
+    for (uint32_t i = 0; i < NUE_EFX_PRESET_COUNT; ++i) {
+        CHECK_EQ(nue_efx_preset(i, &p), NUE_OK);
+        CHECK(p.density >= 0.0f && p.density <= 1.0f && p.diffusion >= 0.0f && p.diffusion <= 1.0f);
+        CHECK(p.gain >= 0.0f && p.gain <= 1.0f && p.gain_hf >= 0.0f && p.gain_hf <= 1.0f && p.gain_lf >= 0.0f && p.gain_lf <= 1.0f);
+        CHECK(p.decay_time >= 0.1f && p.decay_time <= 20.0f);
+        CHECK(p.decay_hf_ratio >= 0.1f && p.decay_hf_ratio <= 2.0f && p.decay_lf_ratio >= 0.1f && p.decay_lf_ratio <= 2.0f);
+        CHECK(p.reflections_gain >= 0.0f && p.reflections_gain <= 3.17f && p.late_gain >= 0.0f && p.late_gain <= 10.0f);
+        CHECK(p.reflections_delay >= 0.0f && p.reflections_delay <= 0.3f && p.late_delay >= 0.0f && p.late_delay <= 0.1f);
+        nue_reverb rv = nullptr;
+        CHECK_EQ(nue_reverb_create(2, 0, 48000, &rv), NUE_OK);
+        CHECK_EQ(nue_reverb_set_params(rv, &p), NUE_OK);
+        std::vector<float> buf(2 * 1024);
+        double peak = 0.0;
+        for (int blk = 0; blk < 40; ++blk) {
+            std::fill(buf.begin(), buf.end(), 0.0f);
+            if (blk == 0) buf[0] = buf[1] = 1.0f;
+            nue_reverb_process(rv, buf.data(), 1024);
+            for (float v : buf) { CHECK(std::isfinite(v)); peak = std::max(peak, double(std::fabs(v))); }
+        }
+        CHECK(peak < 20.0);
+        nue_reverb_destroy(rv);
+    }
+}
+
 TEST_CASE(i3dl2_presets_and_unit_conversions) {
     CHECK_EQ(NUE_I3DL2_PRESET_COUNT, 30);
     CHECK_STR(nue_i3dl2_preset_name(0), "Default");
@@ -709,6 +747,7 @@ TEST_MAIN_BEGIN
     RUN(reverb_high_frequency_ratio_and_stability);
     RUN(reverb_surround_stereo_image_and_determinism);
     RUN(i3dl2_presets_and_unit_conversions);
+    RUN(efx_presets_are_in_range_and_drive_the_reverb);
     RUN(reverb_runs_as_a_mixer_bus_effect_deterministically);
     RUN(convolver_matches_direct_convolution);
 TEST_MAIN_END

@@ -112,6 +112,8 @@ typedef struct nue_backend_input {
     nue_bool (*touch_present)(void);
     nue_bool (*mouse_present)(void);
     nue_bool (*screen_keyboard)(void);
+    void (*touch_mouse_emulation)(nue_bool enabled);   /* touches also produce left-button mouse events (from_touch = 1); the backend's default is off */
+    uint32_t (*keyboard_count)(void);                  /* hardware keyboards connected; an on-screen (soft) keyboard never counts. Announce changes with NUE_EVENT_KEYBOARD_ADDED/REMOVED */
 } nue_backend_input;
 
 /* ------------------------------------------------------------------------------------------------ audio */

@@ -51,7 +51,8 @@ typedef enum NueAndroidEventType {
     NUE_ANDROID_EVENT_LAST_INPUT,    /* i[0] = NueAndroidInputKind of the last used input device */
     NUE_ANDROID_EVENT_IMPORT,        /* i[0] = NueAndroidImportState, i[1] = files done, i[2] = files total, l[0] = bytes done, l[1] = bytes total */
     NUE_ANDROID_EVENT_TREE_PICKED,   /* i[0] = 1 picked / 0 cancelled (storage access framework result) */
-    NUE_ANDROID_EVENT_ACTION         /* i[0] = NueAndroidAction: what the engine must do now (derived from the lifecycle) */
+    NUE_ANDROID_EVENT_ACTION,        /* i[0] = NueAndroidAction: what the engine must do now (derived from the lifecycle) */
+    NUE_ANDROID_EVENT_KEYBOARD       /* a physical alphabetic keyboard (Bluetooth, USB) i[0] = Android device id, i[1] = 1 attached / 0 removed */
 } NueAndroidEventType;
 
 /* Decisions of the lifecycle model (logic/lifecycle_model.hpp); executed in the order they arrive. */
@@ -326,6 +327,11 @@ NUE_ANDROID_EXPORT int nue_android_audio_focus_state(void);
 /* ------------------------------------------------------------------ input  */
 
 NUE_ANDROID_EXPORT int nue_android_last_input_kind(void);
+/* Physical keyboards (SOURCE_KEYBOARD, getKeyboardType() == ALPHABETIC, not virtual, not a gamepad): Bluetooth, USB OTG, docks.
+ * The on-screen keyboard, volume / power keys and remote-control buttons are not counted. SDL3 registers none on Android. */
+NUE_ANDROID_EXPORT uint32_t nue_android_keyboard_count(void);
+/* Fills up to `capacity` Android InputDevice ids (attach order); returns the number of keyboards (may exceed capacity). */
+NUE_ANDROID_EXPORT uint32_t nue_android_keyboard_list(int32_t *device_ids, uint32_t capacity);
 /* Game rotation vector (gyro + accelerometer fusion): the tilt-to-steer source. Off until enabled; paused with the
  * activity. nue_android_get_rotation returns 1 and a unit quaternion (x, y, z, w) once the sensor delivered data. */
 NUE_ANDROID_EXPORT int nue_android_rotation_available(void);

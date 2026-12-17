@@ -36,7 +36,7 @@ that project. Open items and requests to other areas: [REQUESTS_dsound.md](REQUE
 | Engine and sinks | `include/nue_legacy/dsound_engine.hpp`, `src/engine.cpp`, `src/nue_sink.cpp` | ties a Device to an output; the shipped sink is a native stream; reopens the stream when the primary format changes the channel count |
 | COM facade | `src/legacy/dsound/dll/com_facade.{hpp,cpp}` | the five interfaces as real COM objects (static library `nue_dsound_comlib`), used by the dll and the tests |
 | `dsound.dll` | `src/legacy/dsound/dll/main.cpp`, `dsound.def` | the drop-in: `DirectSoundCreate` and the other exports of the system dll, with its ordinals |
-| Guest facade | `include/nue_legacy/dsound_guest.hpp`, `guest_memory.hpp`, `src/legacy/dsound/guest/guest_facade.cpp` | the five interfaces for a recompiled 32-bit guest, over `guest::Memory` (no host address assumption) |
+| Guest facade | `include/nue_legacy/dsound_guest.hpp`, `src/legacy/dsound/guest/guest_facade.cpp` | the five interfaces for a recompiled 32-bit guest, over core's `nue::legacy::GuestMemory` (no host address assumption) |
 | Level A trace | `include/nue_legacy/dsound_trace.hpp`, `src/trace.cpp`, `tools/dsound_trace.cpp` | record every call and the PCM written, replay on a fresh Device, compare clients by the PCM hash |
 | Inventory tool | `src/legacy/dsound/tools/dsound_inventory.py` | finds out how any 32-bit Windows executable uses DirectSound (imports, interface IDs present, call sites, vtable slots); needs `capstone` |
 | Tests | `tests/legacy/dsound/` | see "Tests" |
@@ -147,13 +147,14 @@ game calls `IDirectSound*` through guest memory: a COM pointer whose first word 
 guest addresses, 32-bit event handles. The facade turns that into `Device` calls and back. It is the part of the layer that knows the guest ABI, and nothing else:
 
 ```cpp
-// include/nue_legacy/guest_memory.hpp (legacy_core will own it; the NFS Underground 2 port's guest::Memory is the same contract)
-class nue::legacy::guest::Memory {
-    uint32_t alloc(uint32_t bytes);                     // zeroed, 16-byte aligned, inside the guest address range; 0 on failure
+// include/nue_legacy/guest_memory.hpp (core; docs/GUEST_MEMORY.md): the ONE interface of every legacy layer. The facade uses these three members of it:
+class nue::legacy::GuestMemory {
+    uint32_t alloc(uint32_t bytes, uint32_t align = 16); // zeroed, aligned, inside the guest address range; 0 on failure
     void     free(uint32_t address);
     uint8_t* host(uint32_t address, uint32_t bytes);    // host pointer for the whole range, nullptr when not mapped
-    uint32_t address_of(const void* host_pointer);      // guest address of memory this object handed out (0 when foreign)
-};
+    // ... address_of, readable, writable, protection, protect, commit, decommit, identity: not needed by the DirectSound facade
+};   // ArenaMemory (64-bit hosts) and IdentityMemory (32-bit hosts) implement it
+using Memory = nue::legacy::GuestMemory;   // dsound_guest.hpp
 struct HostServices { void set_event(uint32_t guest_handle); bool is_window(uint32_t guest_hwnd); };
 ```
 

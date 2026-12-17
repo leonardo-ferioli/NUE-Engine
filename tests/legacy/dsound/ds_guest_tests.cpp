@@ -153,7 +153,7 @@ void test_game_sequence() {
     uint32_t pos = again.play_cursor();
     CHECK(pos == 0);   // a fresh device: the new ring starts at the beginning
     again.shutdown();
-    CHECK(g.arena.live >= 0);
+    CHECK(g.fake.live >= 0);
 
     // 5.1 as the game's surround setting would ask: 6-channel primary and ring; the engine follows with a 6-channel output.
     Guest g6;
@@ -423,8 +423,11 @@ void test_hostile_arguments() {
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     // Twice: guest address 0 of the arena at a low address and above 2 GiB (host addresses are unrelated to either).
-    for (uint32_t base : {0x10000u, 0xA0000000u}) {
-        g_arena_base = base;
+    // Then once over core's real ArenaMemory (a reserved 4 GiB range at a host-chosen base; 64-bit hosts).
+    for (uint32_t pass = 0; pass < 3; ++pass) {
+        if (pass == 2 && sizeof(void*) < 8) break;
+        g_real_arena = pass == 2;
+        g_arena_base = pass == 1 ? 0xA0000000u : 0x10000u;
         std::puts("run test_game_sequence");
         test_game_sequence();
         std::puts("run test_com_behaviour");

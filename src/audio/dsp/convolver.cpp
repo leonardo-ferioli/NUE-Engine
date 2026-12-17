@@ -3,6 +3,7 @@
 #include "dsp/common.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <new>
@@ -68,6 +69,8 @@ struct nue_convolver_s {
     std::vector<float> out_q[2];                 // finished output blocks per IR channel, consumed sample by sample
     uint32_t out_pos = 0;
     std::vector<float> tr, ti, acc_r, acc_i;     // scratch
+    std::atomic<uint32_t> quality{0};            // performance mode: 0 all partitions, 1 half, 2 a quarter, 3 bypass
+    uint32_t min_q = 0;
 
     ~nue_convolver_s() { delete fft; }
 
@@ -80,6 +83,8 @@ struct nue_convolver_s {
     }
 
     void run_block() {
+        const uint32_t q = quality.load(std::memory_order_relaxed);
+        const uint32_t p_eff = q == 0 ? P : (q == 1 ? std::max(1u, P / 2) : (q == 2 ? std::max(1u, P / 4) : 0u));
         // 1. spectrum of [prev | cur]
         for (uint32_t i = 0; i < B; ++i) { tr[i] = in_prev[i]; tr[B + i] = in_cur[i]; }
         std::fill(ti.begin(), ti.end(), 0.0f);
@@ -92,7 +97,7 @@ struct nue_convolver_s {
         for (uint32_t c = 0; c < ir_ch; ++c) {
             std::fill(acc_r.begin(), acc_r.end(), 0.0f);
             std::fill(acc_i.begin(), acc_i.end(), 0.0f);
-            for (uint32_t p = 0; p < P; ++p) {
+            for (uint32_t p = 0; p < p_eff; ++p) {
                 const float* hx = &H[(size_t(c) * P + p) * 2 * N];
                 const float* xs = &X[size_t((xpos + p) % P) * 2 * N];
                 for (uint32_t k = 0; k < N; ++k) {
@@ -109,6 +114,10 @@ struct nue_convolver_s {
     }
 
     void process(float* x, uint32_t frames) {
+        if (quality.load(std::memory_order_relaxed) >= 3) {                  // bypass: wet silence, nothing is convolved
+            std::memset(x, 0, size_t(frames) * ch * sizeof(float));
+            return;
+        }
         for (uint32_t f = 0; f < frames; ++f) {
             float* s = x + size_t(f) * ch;
             float in = 0;
@@ -178,6 +187,19 @@ NUE_API nue_result NUE_CALL nue_convolver_create(uint32_t channels, uint32_t rat
 }
 
 NUE_API void NUE_CALL nue_convolver_destroy(nue_convolver c) { delete c; }
+
+NUE_API nue_result NUE_CALL nue_convolver_set_quality(nue_convolver c, nue_dsp_quality quality) {
+    if (!c || quality > NUE_QUALITY_MINIMAL) return NUE_ERR_INVALID_ARGUMENT;
+    c->quality.store(quality, std::memory_order_relaxed);
+    return NUE_OK;
+}
+
+NUE_API uint64_t NUE_CALL nue_convolver_memory_bytes(uint32_t ir_frames, uint32_t ir_channels, uint32_t block_frames) {
+    if (!block_frames) block_frames = 512;
+    const uint64_t P = (uint64_t(ir_frames) + block_frames - 1) / block_frames, N = uint64_t(block_frames) * 2;
+    const uint64_t floats = (uint64_t(ir_channels) + 1) * P * 2 * N + N * 4 + uint64_t(block_frames) * 4;     // IR spectra + input spectra + scratch + queues
+    return floats * sizeof(float) + sizeof(nue_convolver_s) + N * 4 * sizeof(float);
+}
 NUE_API void NUE_CALL nue_convolver_reset(nue_convolver c) { if (c) c->reset(); }
 NUE_API uint32_t NUE_CALL nue_convolver_latency_frames(nue_convolver c) { return c ? c->B : 0; }
 NUE_API void NUE_CALL nue_convolver_process(nue_convolver c, float* x, uint32_t frames) { if (c && x) c->process(x, frames); }

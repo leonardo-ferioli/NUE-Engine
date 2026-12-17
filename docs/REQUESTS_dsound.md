@@ -77,10 +77,9 @@ No owner needs to touch `legacy_dsound` for this.
 
 ## To the legacy-core work (planned; not started)
 
-The guest-pointer facade of a recompiled 32-bit game is built (`dsound_guest.hpp`) on `nue::legacy::guest::Memory` (`include/nue_legacy/guest_memory.hpp`, the same contract as the NFS Underground 2
-port's `guest::Memory`); what `legacy_core` must provide is that header's implementation (a 4 GiB arena at any base on 64-bit hosts, identity on 32-bit), a call-token dispatcher for the
-75 vtable slots (`DsoundGuestFacade::methods()`), `override_import(module, ordinal)` and host services (event signalling, window validation). Please take ownership of
-`guest_memory.hpp` when `legacy_core` starts and reconcile it with the ptr32/ptr64 references of `docs/ABI.md`.
+The guest-pointer facade of a recompiled 32-bit game is built (`dsound_guest.hpp`) on core's `nue::legacy::GuestMemory` (`include/nue_legacy/guest_memory.hpp`, `docs/GUEST_MEMORY.md`; the facade needs only `alloc`, `free`, `host`); what
+`legacy_core` must provide besides `ArenaMemory`/`IdentityMemory` (core, done) is a call-token dispatcher for the
+75 vtable slots (`DsoundGuestFacade::methods()`), `override_import(module, ordinal)` and host services (event signalling, window validation). The NFS Underground 2 port's own `guest::Memory` has four members (alloc, free, host, address_of); its `PortGuestMemory` has to derive from `GuestMemory` (the other members are trivial over `host()`).
 
 ## To the d3d9 / platform-api sessions
 
