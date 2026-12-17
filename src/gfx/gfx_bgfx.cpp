@@ -150,6 +150,7 @@ void Callback::screenShot(const char*, uint32_t w, uint32_t h, uint32_t pitch, b
 uint32_t global_reset_flags(nue_gfx g) {
     uint32_t f = BGFX_RESET_NONE;
     if (g->applied_vsync) f |= BGFX_RESET_VSYNC;
+    if (g->applied_suspended) f |= BGFX_RESET_SUSPEND;   // nue_gfx_suspend: the renderer leaves the surface alone (it may be destroyed)
     if (g->flags & NUE_GFX_MAXANISOTROPY) f |= BGFX_RESET_MAXANISOTROPY;
     return f;
 }
