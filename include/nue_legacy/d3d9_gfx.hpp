@@ -20,6 +20,14 @@
  * see LayerOptions::texture_copy_mb) and reports Status::device_not_reset until the game calls reset(), as Direct3D 9 does after a lost device.
  *
  * Thread: every call on the render thread, the thread that called nue_gfx_create. The nue_gfx context must outlive the device.
+ *
+ * Worker mode (GfxDeviceOptions::worker_thread): the device runs on a worker thread of its own, like DXVK's command-stream thread. The creating thread
+ * keeps calling device() (and nothing else changes for the facade), but it only records the calls; the worker replays them on the layer, the bgfx
+ * adapter and nue_gfx. The worker takes the render thread (nue_gfx_take_render_thread, API 0.2.1) when the device is made and gives it back when the
+ * device is destroyed (on the creating thread, which then is the render thread again). Meanwhile the host must not call [render] nue_gfx functions on
+ * its own thread, and the present hook runs on the worker. Present waits only for the previous frame (the game runs at most one frame ahead) and
+ * answers with the state of the last frame the worker finished; TestCooperativeLevel waits for the worker only while the device is not usable.
+ * Needs a context where bgfx has its own render thread (not NUE_GFX_SINGLE_THREADED). The pictures are the same as without the worker.
  * C++17; no operating system type, no guest pointer.
  */
 #ifndef NUE_LEGACY_D3D9_GFX_HPP
@@ -68,22 +76,29 @@ struct PresentSource {
 // re-creates its device.
 using PresentHook = bool (*)(const PresentSource& source, void* user);
 
+struct GfxDeviceOptions {
+    bool worker_thread = false;       // the device runs on a worker thread (see above)
+    uint32_t worker_copy_mb = 256;    // worker mode: memory for the copies of buffers and texture levels the game locks again (served without waiting)
+};
+
 class GfxDevice {
 public:
     virtual ~GfxDevice() = default;
     // Level A for the game's facade. Its test_cooperative_level, present and reset follow nue_gfx's state (see above); everything else is the layer's.
     virtual Device& device() = 0;
-    virtual GfxDeviceStats stats() const = 0;
+    virtual GfxDeviceStats stats() const = 0;   // worker mode: waits until the worker has run everything recorded (for logs every few seconds, not every frame)
     virtual Layer& layer() = 0;   // statistics, reports and debug aids of the layer (LayerStats, audit())
     // Null = the layer's own blit. Takes effect at the next present; may be changed between frames (upscaler switched on or off).
     virtual void set_present_hook(PresentHook hook, void* user) = 0;
     virtual void reset_transient_peaks() = 0;   // the transient peaks of stats() start again from the next frame (e.g. after each log line)
+    virtual bool worker_thread() const = 0;     // the device runs on its own worker thread (GfxDeviceOptions::worker_thread)
 };
 
 // Makes the layer on `gfx`, which must be a MANAGED context (bgfx initialised by nue_gfx_create; NUE_GFX_PREPARE_ONLY is refused) created on this
 // thread. Compiled shaders are kept in nue_gfx's shader cache (nue_gfx_desc.shader_cache_dir), and LayerOptions::program_list defaults to
 // nue_programs.txt there. Null and `error` set on failure.
 std::unique_ptr<GfxDevice> create_gfx_device(nue_gfx gfx, const LayerOptions& options, std::string& error);
+std::unique_ptr<GfxDevice> create_gfx_device(nue_gfx gfx, const LayerOptions& options, const GfxDeviceOptions& device_options, std::string& error);
 
 }  // namespace nue::d3d9
 

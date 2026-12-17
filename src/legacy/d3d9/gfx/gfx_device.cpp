@@ -4,6 +4,7 @@
 #include "nue/bgfx_gpu.hpp"
 #include "nue/d3d9_gfx_provider.hpp"
 #include "nue/d3d9_layer.hpp"
+#include "nue/d3d9_worker.hpp"
 #include <atomic>
 
 namespace nue::d3d9 {
@@ -11,8 +12,9 @@ namespace {
 
 class GfxDeviceImpl;
 
-// Level A as the facade sees it: the layer, with the three lifecycle calls and the drawing calls guarded by the device state.
-class Front final : public Device {
+// Level A as the facade sees it: the layer, with the three lifecycle calls and the drawing calls guarded by the device state. A Layer, so that the worker
+// mode can run the whole of it (lifecycle included) on the worker thread.
+class Front final : public Layer {
 public:
     explicit Front(GfxDeviceImpl& owner) : o_(owner) {}
     Status reset(const DeviceParams& p) override;
@@ -81,6 +83,19 @@ public:
     void draw_indexed(uint32_t primitive, int32_t base_vertex, uint32_t min_vertex, uint32_t vertex_count, uint32_t start_index, uint32_t primitive_count) override;
     void draw_up(uint32_t primitive, uint32_t primitive_count, Bytes vertices, uint32_t stride) override;
 
+    const LayerStats& stats() const override { return l().stats(); }
+    void flush() override { l().flush(); }
+    void gpu_objects_lost() override { l().gpu_objects_lost(); }
+    std::string report() const override { return l().report(); }
+    std::string audit() const override { return l().audit(); }
+    void request_texture_report() override { l().request_texture_report(); }
+    std::string take_texture_report() override { return l().take_texture_report(); }
+    void set_mark_missing_textures(bool on) override { l().set_mark_missing_textures(on); }
+    bool mark_missing_textures() const override { return l().mark_missing_textures(); }
+    void reset_profile() override { l().reset_profile(); }
+    std::string profile_report() const override { return l().profile_report(); }
+    std::string recent_draws() const override { return l().recent_draws(); }
+
 private:
     GfxDeviceImpl& o_;
     Layer& l() const;
@@ -91,11 +106,38 @@ public:
     GfxDeviceImpl(nue_gfx gfx) : gfx_(gfx), front_(*this) {}
     ~GfxDeviceImpl() override {
         nue_gfx_remove_listener(gfx_, &GfxDeviceImpl::listener, this);
+        if (worker_) {   // the worker frees the objects (it is the render thread), stops, and this thread takes the render thread back
+            worker_->sync([this] { layer_.reset(); gpu_.reset(); });
+            worker_->stop();
+            worker_.reset();
+            nue_gfx_take_render_thread(gfx_);
+            return;
+        }
         layer_.reset();   // the layer frees its objects through the adapter, then the adapter frees its own (bgfx stays: it is nue_gfx's)
         gpu_.reset();
     }
 
-    bool init(const LayerOptions& layer_options, std::string& error) {
+    bool init(const LayerOptions& layer_options, const GfxDeviceOptions& device_options, std::string& error) {
+        if (!device_options.worker_thread) return init_here(layer_options, error);
+        // Worker mode: the worker takes the render thread from this one and makes everything there; from then on this thread only records.
+        worker_ = std::make_unique<WorkerLayer>(uint64_t(device_options.worker_copy_mb) << 20, layer_options.log);
+        bool ok = false;
+        worker_->sync([&] {
+            if (nue_gfx_take_render_thread(gfx_) != NUE_OK) { error = std::string("nue_gfx_take_render_thread: ") + nue_get_last_error_message(); return; }
+            ok = init_here(layer_options, error);
+            if (!ok) { layer_.reset(); gpu_.reset(); }
+        });
+        if (!ok) {
+            worker_->stop();
+            worker_.reset();
+            nue_gfx_take_render_thread(gfx_);
+            return false;
+        }
+        worker_->attach(&front_, gpu_.get());
+        return true;
+    }
+
+    bool init_here(const LayerOptions& layer_options, std::string& error) {
         nue_gfx_native native;
         NUE_STRUCT_INIT(&native);
         if (nue_gfx_get_native(gfx_, &native) != NUE_OK) { error = "nue_gfx_get_native failed"; return false; }
@@ -120,8 +162,12 @@ public:
         return true;
     }
 
-    Device& device() override { return front_; }
+    Device& device() override { return worker_ ? static_cast<Device&>(*worker_) : static_cast<Device&>(front_); }
     GfxDeviceStats stats() const override {
+        if (worker_) { GfxDeviceStats s; worker_->sync([&] { s = stats_here(); }); return s; }
+        return stats_here();
+    }
+    GfxDeviceStats stats_here() const {
         GfxDeviceStats s = stats_;
         s.generation = generation_;
         const gpu::BgfxStats& b = gpu_->stats();
@@ -131,7 +177,8 @@ public:
         s.bgfx_transient_vb_peak = b.bgfx_transient_vb_peak; s.bgfx_transient_ib_peak = b.bgfx_transient_ib_peak;
         return s;
     }
-    void reset_transient_peaks() override { gpu_->reset_transient_peaks(); }
+    void reset_transient_peaks() override { if (worker_) worker_->post([this] { gpu_->reset_transient_peaks(); }); else gpu_->reset_transient_peaks(); }
+    bool worker_thread() const override { return worker_ != nullptr; }
 
     // ---- the lifecycle, on the render thread
     // nue_gfx's state, after letting it apply what other threads recorded (resume, resize) and after following a device it re-created.
@@ -168,10 +215,10 @@ public:
         return layer_->reset(p);
     }
     void dropped() { ++stats_.lost_draws; }
-    Layer& layer() override { return *layer_; }
+    Layer& layer() override { return worker_ ? static_cast<Layer&>(*worker_) : *layer_; }
     void set_present_hook(PresentHook hook, void* user) override {
-        hook_ = hook; hook_user_ = user;
-        gpu_->set_present_hook(hook ? &GfxDeviceImpl::present_hook : nullptr, this);
+        auto set = [this, hook, user] { hook_ = hook; hook_user_ = user; gpu_->set_present_hook(hook ? &GfxDeviceImpl::present_hook : nullptr, this); };
+        if (worker_) worker_->post(set); else set();
     }
     Layer& layer_ref() const { return *layer_; }
 
@@ -214,6 +261,7 @@ private:
 
     nue_gfx gfx_;
     Front front_;
+    std::unique_ptr<WorkerLayer> worker_;   // worker mode: records on the creating thread, runs front_ (and with it everything below) on the worker
     std::unique_ptr<gpu::BgfxGpu> gpu_;
     std::unique_ptr<Layer> layer_;
     WindowSizeMailbox window_size_;
@@ -245,11 +293,13 @@ void Front::draw_up(uint32_t primitive, uint32_t primitive_count, Bytes vertices
 
 }  // namespace
 
-std::unique_ptr<GfxDevice> create_gfx_device(nue_gfx gfx, const LayerOptions& options, std::string& error) {
+std::unique_ptr<GfxDevice> create_gfx_device(nue_gfx gfx, const LayerOptions& options, const GfxDeviceOptions& device_options, std::string& error) {
     if (!gfx) { error = "no nue_gfx context"; return nullptr; }
     auto device = std::make_unique<GfxDeviceImpl>(gfx);
-    if (!device->init(options, error)) return nullptr;
+    if (!device->init(options, device_options, error)) return nullptr;
     return device;
 }
+
+std::unique_ptr<GfxDevice> create_gfx_device(nue_gfx gfx, const LayerOptions& options, std::string& error) { return create_gfx_device(gfx, options, GfxDeviceOptions{}, error); }
 
 }  // namespace nue::d3d9

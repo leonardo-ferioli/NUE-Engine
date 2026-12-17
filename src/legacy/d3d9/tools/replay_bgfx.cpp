@@ -5,6 +5,7 @@
 #include "nue/bgfx_gpu.hpp"
 #include "nue/d3d9_layer.hpp"
 #include "nue/d3d9_trace.hpp"
+#include "nue/d3d9_worker.hpp"
 #include "nue/null_gpu.hpp"
 #ifdef _WIN32
 #include "native_d3d9.hpp"
@@ -282,16 +283,19 @@ struct Sampler {
 #endif
 
 // ---- benchmark: replays one recording window many times from memory and reports the time per frame --------------------------------------
-// nue_replay <trace> --bench [--bgfx d3d11|vulkan|null] [--window N] [--loops L] [--mt]
+// nue_replay <trace> --bench [--bgfx d3d11|vulkan|null] [--window N] [--loops L] [--mt] [--worker]
+// --worker: the layer runs on a worker thread (nue/d3d9_worker.hpp); the replaying thread only records, as the game thread would. With --bgfx null
+// the call hash of the null Gpu is printed: it must be the same with and without --worker.
 // The records of window N are read once (blobs cached in memory); the window is replayed L + 1 times (the first loop is untimed warm-up: shader
 // translation, buffers, textures). Frame time = from one Present to the next, trace decoding included (it is small: the records are in memory).
 static int run_bench(int argc, char** argv) {
     std::string folder = argv[1], mode = "d3d11";
     unsigned window_index = 0, loops = 4;
-    bool multithreaded = false;
+    bool multithreaded = false, use_worker = false;
     std::string cache_dir;
     for (int i = 2; i < argc; ++i) {
-        if (!std::strcmp(argv[i], "--bgfx") && i + 1 < argc) mode = argv[++i];
+        if (!std::strcmp(argv[i], "--worker")) use_worker = true;
+        else if (!std::strcmp(argv[i], "--bgfx") && i + 1 < argc) mode = argv[++i];
         else if (!std::strcmp(argv[i], "--window") && i + 1 < argc) window_index = unsigned(std::atoi(argv[++i]));
         else if (!std::strcmp(argv[i], "--loops") && i + 1 < argc) loops = unsigned(std::atoi(argv[++i]));
         else if (!std::strcmp(argv[i], "--mt")) multithreaded = true;
@@ -331,10 +335,13 @@ static int run_bench(int argc, char** argv) {
     NullDevice bare_device;   // --bgfx devnull: only the replay harness, no layer
     const bool bare = mode == "devnull";
     d3d9::Layer* layer = layer_owner.get();
+    std::unique_ptr<d3d9::WorkerLayer> worker;
+    if (use_worker && layer) { worker = std::make_unique<d3d9::WorkerLayer>(uint64_t(256) << 20, log_line); worker->attach(layer, bgfx_gpu); }
+    d3d9::Layer* front = worker ? worker.get() : layer;
 #ifdef _WIN32
-    d3d9::Device& device = com_device ? com_device->device() : bare ? static_cast<d3d9::Device&>(bare_device) : static_cast<d3d9::Device&>(*layer);
+    d3d9::Device& device = com_device ? com_device->device() : bare ? static_cast<d3d9::Device&>(bare_device) : static_cast<d3d9::Device&>(*front);
 #else
-    d3d9::Device& device = bare ? static_cast<d3d9::Device&>(bare_device) : static_cast<d3d9::Device&>(*layer);
+    d3d9::Device& device = bare ? static_cast<d3d9::Device&>(bare_device) : static_cast<d3d9::Device&>(*front);
 #endif
     d3d9::TraceReader reader;
     if (!reader.open(folder, error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
@@ -383,7 +390,7 @@ static int run_bench(int argc, char** argv) {
     for (unsigned loop = 0; loop <= loops; ++loop) {
         timing = loop > 0;
         if (loop == 1) cpu_begin = thread_cpu();
-        if (loop == 1) { if (layer) layer->reset_profile(); if (bgfx_gpu) bgfx_gpu->reset_profile(); }
+        if (loop == 1) { if (front) front->reset_profile(); if (bgfx_gpu && !worker) bgfx_gpu->reset_profile(); }
 #ifdef _WIN32
         if (loop == 1 && sample) sampler.start();
 #endif
@@ -394,6 +401,12 @@ static int run_bench(int argc, char** argv) {
     if (sample) sampler.report(45);
 #endif
     const double cpu_ms = double(thread_cpu() - cpu_begin) / 1e4;
+    if (worker) {   // the rest reads the real layer: the worker must be done
+        worker->sync([] {});
+        std::printf("worker thread: %.2f ms busy per frame (all frames, warm-up included)\n", double(worker->worker_busy_us()) / 1000.0 / double(std::max<uint64_t>(stats.frames, 1)));
+        worker.reset();
+    }
+    if (null_gpu) std::printf("null gpu call hash %016llx (%s)\n", (unsigned long long)null_gpu->call_hash, use_worker ? "layer on a worker thread" : "layer on the replaying thread");
     if (frame_ms.empty()) { std::printf("no frames measured\n"); return 1; }
     std::printf("replaying thread CPU: %.2f ms per frame\n", cpu_ms / double(frame_ms.size()));
     if (std::getenv("NUE_BENCH_FRAMES")) for (size_t i = 0; i < frame_ms.size(); ++i) std::printf("frame %zu: %.2f ms\n", i % 120, frame_ms[i]);

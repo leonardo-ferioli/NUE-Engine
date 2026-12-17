@@ -37,10 +37,12 @@ target_include_directories(spirv_cross PUBLIC ${SPIRV_CROSS})
 target_compile_options(spirv_cross PRIVATE -O2 -w)
 
 # Core: Direct3D 9 semantics (layer), shader translator, trace reader/replay, null Gpu. Portable C++20.
-file(GLOB NUE_CORE_SOURCES CONFIGURE_DEPENDS src/*.cpp src/shader/*.cpp src/layer/*.cpp)
+file(GLOB NUE_CORE_SOURCES CONFIGURE_DEPENDS src/*.cpp src/shader/*.cpp src/layer/*.cpp src/worker/*.cpp)
 add_library(nue_d3d9 STATIC ${NUE_CORE_SOURCES})
 target_include_directories(nue_d3d9 PUBLIC include PRIVATE src)
 target_link_libraries(nue_d3d9 PUBLIC spirv_cross)
+find_package(Threads REQUIRED)
+target_link_libraries(nue_d3d9 PUBLIC Threads::Threads)   # the worker-thread device (src/worker)
 target_compile_definitions(nue_d3d9 PRIVATE _CRT_SECURE_NO_WARNINGS)
 if(WIN32)
     target_compile_options(nue_d3d9 PRIVATE -g -Xclang -gcodeview)   # symbols for the sampling profiler of nue_replay --bench --sample

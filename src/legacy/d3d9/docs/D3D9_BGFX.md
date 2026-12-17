@@ -517,6 +517,16 @@ How any host (the game's 64-bit port, an Android app) shows the picture: `nue_wi
   game sees `device_not_reset` until it calls Reset, as after a lost Direct3D 9 device. Levels without a copy (beyond `texture_copy_mb`) come back empty:
   `LayerStats::levels_lost` counts them.
 * Shader cache: `nue_gfx_get_shader_cache_dir`; `LayerOptions::program_list` defaults to `nue_programs.txt` there.
+* Worker mode (`GfxDeviceOptions::worker_thread`, `create_gfx_device(gfx, layer options, device options, error)`): the whole device (layer, adapter,
+  nue_gfx lifecycle, present hook) runs on a worker thread of its own (`nue/d3d9_worker.hpp`, `WorkerLayer`: the dll's worker mode made portable;
+  the 32-bit dll keeps `dll/threaded.cpp`). The worker takes the render thread with `nue_gfx_take_render_thread` (NUE API 0.2.1) and gives it back
+  when the device is destroyed. The creating thread only records: Present waits for the previous frame and answers with the state of the last frame
+  the worker finished (a lost device shows one frame late); TestCooperativeLevel asks the worker only while the device is not usable;
+  `GfxDevice::stats()` waits for the worker. Identical results: `nue_replay <capture> --bench --bgfx null [--worker]` prints the null Gpu's hash of
+  every call, the same with and without the worker on the loading, menu and garage captures. The replaying thread's CPU per frame (median of 3, the
+  trace's own decoding is 2.5 / 2.7 / 0.6 ms of it): loading 6.05 -> 4.56 ms, menu 9.05 -> 5.63 ms, garage 2.08 -> 0.88 ms. Test:
+  `nue_d3d9_gfx_tests` runs its whole sequence on a worker too (suspend, reported loss, Reset re-creating the device, texels kept, the render thread
+  handed back).
 * bgfx views: the adapter uses views 0..239 only (`BgfxOptions::view_limit`, default 240; present draws into the window on 238 and 239). Views
   240..255 are the engine's: upscalers 240..249 (FSR2 240..247, spatial upscalers 248..249), the interface drawn over the picture 250..255. A frame that
   needs more drops its later passes, copies and read-backs, logs it and counts them in `BgfxStats::views_exhausted` (test: `nue_bgfx_tests`).
