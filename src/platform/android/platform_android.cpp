@@ -548,7 +548,9 @@ nue_result p_storage_root(nue_root_kind kind, const nue_init_desc*, char* buffer
         case NUE_ROOT_CACHE: path = st.storage.cache_dir; break;
         case NUE_ROOT_SETTINGS: path = st.storage.config_dir; break;
         case NUE_ROOT_TEMP: path = std::string(st.storage.cache_dir) + "/tmp"; break;
+#if NUE_VERSION_MAJOR > 0 || NUE_VERSION_MINOR > 1 || (NUE_VERSION_MINOR == 1 && NUE_VERSION_PATCH >= 14)   // the documents root exists from API 0.1.14 on
         case NUE_ROOT_DOCUMENTS: path = shared_documents_dir(st.storage.external_files_dir); break;   // read-only; reading it needs all files access
+#endif
         default: return NUE_ERR_UNSUPPORTED;
         }
     }
