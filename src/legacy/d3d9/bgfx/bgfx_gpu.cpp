@@ -1,6 +1,7 @@
 // gpu::Gpu on bgfx. See nue/bgfx_gpu.hpp.
 #include "nue/bgfx_gpu.hpp"
 #include "shader_container.hpp"
+#include "pass_plan.hpp"
 #include "nue/shader/cross_compile.hpp"
 #include "nue/window_fit.hpp"
 #include "nue/shader/d3d9_shader.hpp"
@@ -243,6 +244,15 @@ private:
     void set_constants(bgfx::UniformHandle u, Bytes data, std::vector<std::byte>& last);
     uint32_t window_width_ = 0, window_height_ = 0;
     uint64_t transient_vb_bytes_ = 0, transient_ib_bytes_ = 0;   // taken by the frame being built
+    // the views of the frame being built, for the plan made at Present (pass_plan.hpp): what each one draws into, and its clear to set again
+    struct ViewClear { uint16_t view = 0, flags = 0; uint32_t rgba = 0; float z = 1.0f; uint8_t stencil = 0; bgfx::TextureHandle color = BGFX_INVALID_HANDLE; uint16_t layer = 0, mip = 0; };
+    std::vector<ViewUse> frame_views_;
+    std::vector<ViewClear> frame_clears_;
+    DepthHistory depth_history_;
+    bool plan_passes_ = true;
+    bool warned_depth_load_ = false;   // NUE_NO_PASS_PLAN=1 turns the plan off (to compare)
+    void note_view(const ViewUse& use, const ViewClear& clear) { frame_views_.push_back(use); frame_clears_.push_back(clear); }
+    void plan_frame_views();
     uint32_t next_view_ = 0, current_view_ = 0, pass_draws_ = 0;
     bool pass_open_ = false;
     uint32_t pass_rect_[4] = {};
@@ -334,10 +344,30 @@ void BgfxGpuImpl::release_own_objects() {
     textures_ = {}; buffers_ = {}; programs_ = {}; framebuffers_.clear(); layouts_.clear(); backbuffer_ = TextureEntry{};
 }
 
+void BgfxGpuImpl::plan_frame_views() {
+    if (plan_passes_ && !frame_views_.empty()) {
+        const FramePlan plan = plan_frame(frame_views_, depth_history_, 30);
+        for (size_t i = 0; i < frame_views_.size(); ++i) {
+            const ViewClear& vc = frame_clears_[i];
+            if (plan.depth[i] != frame_views_[i].depth) {
+                const bgfx::FrameBufferHandle fb = framebuffer_for(vc.color, bgfx::TextureHandle{plan.depth[i]}, vc.layer, vc.mip);
+                if (bgfx::isValid(fb)) { bgfx::setViewFrameBuffer(vc.view, fb); ++stats_.depth_attached; }
+            }
+            if (plan.discard[i]) { bgfx::setViewClear(vc.view, uint16_t(vc.flags | BGFX_CLEAR_DISCARD_DEPTH | BGFX_CLEAR_DISCARD_STENCIL), vc.rgba, vc.z, vc.stencil); ++stats_.depth_discards; }
+        }
+        if (plan.loaded_after_discard && options_.log && !warned_depth_load_) {
+            warned_depth_load_ = true;
+            options_.log("pass plan: a depth buffer the plan had let be discarded at the end of a frame was loaded at the start of the next one: that frame may differ; it is never discarded again");
+        }
+    }
+    frame_views_.clear(); frame_clears_.clear();
+}
+
 void BgfxGpuImpl::device_reset() {
     // The old handles belong to a bgfx that no longer exists: nothing is destroyed, the tables are emptied. The window size the owner gave stays.
     const uint32_t width = window_width_, height = window_height_;
     textures_ = {}; buffers_ = {}; programs_ = {}; framebuffers_.clear(); layouts_.clear(); layout_storage_.clear(); backbuffer_ = TextureEntry{};
+    frame_views_.clear(); frame_clears_.clear(); depth_history_.clear();
     dummy_vertex_layout_ = BGFX_INVALID_HANDLE; u_vs_ = BGFX_INVALID_HANDLE; u_ps_ = BGFX_INVALID_HANDLE;
     for (auto& u : u_tex_) u = BGFX_INVALID_HANDLE;
     blit_program_ = BGFX_INVALID_HANDLE; readback_ = BGFX_INVALID_HANDLE; readback_w_ = readback_h_ = 0;
@@ -380,6 +410,7 @@ LogCallback g_log_callback;
 
 bool BgfxGpuImpl::init(const BgfxOptions& options, std::string& error) {
     options_ = options;
+    if (std::getenv("NUE_NO_PASS_PLAN")) plan_passes_ = false;
     if (options.external_init) {   // bgfx belongs to the caller (nue_gfx MANAGED mode): use it as it is
         external_ = true;
         return finish_init();
@@ -552,6 +583,7 @@ void BgfxGpuImpl::update_texture(Texture id, uint32_t level, uint32_t face, cons
 void BgfxGpuImpl::destroy(Texture id) {
     TextureEntry* t = textures_.get(id.value);
     if (!t) return;
+    if (bgfx::isValid(t->handle)) depth_history_.forget(t->handle.idx);   // the handle number may be given to another texture
     for (auto it = framebuffers_.begin(); it != framebuffers_.end();) {
         const uint64_t key = it->first;
         if (uint16_t(key & 0xFFFF) == t->handle.idx || uint16_t(key >> 16) == t->handle.idx) { bgfx::destroy(it->second); it = framebuffers_.erase(it); } else ++it;
@@ -639,6 +671,14 @@ void BgfxGpuImpl::begin_pass(const PassDesc& p) {
     const uint32_t a = p.clear_argb;
     const uint32_t rgba = ((a >> 16 & 0xFF) << 24) | ((a >> 8 & 0xFF) << 16) | ((a & 0xFF) << 8) | (a >> 24);
     bgfx::setViewClear(uint16_t(current_view_), clear, rgba, p.clear_z, p.clear_stencil_value);
+    {
+        ViewUse use;
+        use.pass = true;
+        use.color = color->handle.idx; use.layer = p.color_layer[0]; use.mip = p.color_mip[0];
+        if (depth && bgfx::isValid(depth->handle)) { use.depth = depth->handle.idx; use.stencil_format = depth->format == Format::d24s8; }
+        use.clear_depth = (clear & BGFX_CLEAR_DEPTH) != 0; use.clear_stencil = (clear & BGFX_CLEAR_STENCIL) != 0;
+        note_view(use, ViewClear{uint16_t(current_view_), clear, rgba, p.clear_z, p.clear_stencil_value, color->handle, p.color_layer[0], p.color_mip[0]});
+    }
     bgfx::setViewMode(uint16_t(current_view_), bgfx::ViewMode::Sequential);
 }
 
@@ -690,6 +730,7 @@ void BgfxGpuImpl::set_constants(bgfx::UniformHandle u, Bytes data, std::vector<s
 
 void BgfxGpuImpl::draw(const DrawDesc& d) {
     if (!pass_open_) return;
+    if ((d.depth_stencil.depth_test || d.depth_stencil.depth_write || d.depth_stencil.stencil) && !frame_views_.empty()) frame_views_.back().draws_use_depth = true;
     const bool timed = options_.profile_draws;
     const uint64_t t0 = timed ? now_ns() : 0;
     ProgramEntry* program = programs_.get(d.program.value);
@@ -800,6 +841,8 @@ void BgfxGpuImpl::copy_texture(Texture dst_id, const int32_t* dr, Texture src_id
     if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
     uint32_t view = 0;
     if (!take_view(view, "texture copy")) return;
+    bgfx::setViewClear(uint16_t(view), BGFX_CLEAR_NONE);   // a clear (or discard) a pass of an earlier frame left on this view number
+    { ViewUse use; use.color = d->handle.idx; use.source = s->handle.idx; note_view(use, ViewClear{uint16_t(view)}); }
     if (sw == dw && sh == dh && s->format == d->format) {
         bgfx::TextureRegion to, from;
         to.init(d->handle, uint16_t(dx), uint16_t(dy), uint16_t(dw), uint16_t(dh));
@@ -819,6 +862,7 @@ void BgfxGpuImpl::copy_texture(Texture dst_id, const int32_t* dr, Texture src_id
 
 Status BgfxGpuImpl::present(uint32_t) {
     end_pass();
+    plan_frame_views();
     if (backbuffer_.alive) {
         // The picture goes to the visible part of the window with its own aspect ratio (black bars when the window or the screen differs from it); a view
         // that clears the whole window comes first.
@@ -893,6 +937,8 @@ Status BgfxGpuImpl::read_back(Texture id, uint32_t& width, uint32_t& height, std
     }
     uint32_t view = 0;
     if (!take_view(view, "read-back")) return Status::out_of_memory;
+    bgfx::setViewClear(uint16_t(view), BGFX_CLEAR_NONE);
+    frame_views_.clear(); frame_clears_.clear();   // the frame is submitted here without a plan (rare: screenshots, tests)
     bgfx::TextureRegion dst, from;
     dst.init(readback_);
     from.init(src->handle);

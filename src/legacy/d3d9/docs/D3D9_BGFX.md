@@ -291,6 +291,30 @@ through the setters anyway; ~30 texture uploads of ~400 KB. The layer costs abou
 * The adapter counts the transient vertex / index bytes of every frame, their peak and the refused allocations (`BgfxStats`, `GfxDeviceStats`,
   `audit()`), to size the port's transient buffers from a real race.
 
+### Passes on a tiled GPU (2026-12, the 64-bit port on a Mali-G615 phone)
+
+A tiled GPU (Mali, Adreno, Apple) loads a render pass's attachments from memory at its start and stores them at its end; bgfx's Vulkan backend
+begins a render pass for every view whose frame buffer changes. On the phone the game's free roam had 33-36 passes and 8 clears a frame (render
+1920x864), the GPU 17-22 ms. `NUE_PASS_REPORT=<frame>` (the layer, any Gpu; `nue_replay <capture> --bench --bgfx null`) lists a frame's passes and
+copies: colour and depth, clears, draws, what is loaded, whether the depth is used later. The loading capture has 36: the back buffer cleared in a
+pass of its own, a 320x240 reflection, six 128x128 maps with their own depths, the scene (1016 draws) loading colour and depth, ~20 one-draw
+effect passes, the last draws on the scene.
+* Clear-only passes wait (layer): a pass that only clears the back buffer or a render target surface (they cannot be sampled) is submitted later;
+  the next pass with the same attachments starts with that clear instead of loading what it wrote (the scene no longer loads its colour and depth).
+  Anything else that uses one of its attachments, a copy, a read-back, Reset and Present submit it first. `LayerStats::clears_deferred / folded`,
+  `NUE_NO_DEFERRED_CLEAR=1` turns it off.
+* The frame plan (adapter, `bgfx/pass_plan.hpp`, at Present before the frame is submitted): a depth-less view in a run of views on one colour target
+  that has one depth buffer gets that depth (its draws do not touch it), so the run is one render pass; the depth of a run is discarded at the run's
+  end when its next use in the frame clears it, or, at the frame's last use, when the game cleared it at its first use in each of the last 30 frames
+  (never again for a depth buffer loaded after such a run; logged). `BgfxStats::depth_attached / depth_discards`, `NUE_NO_PASS_PLAN=1` turns it off.
+  The discard flag is the Vulkan backend's store op (nue-gfx's bgfx patch applies it to the whole run); Direct3D 11/12 ignore it, OpenGL
+  invalidates the attachment when it leaves the frame buffer.
+* Identical pictures: `nue_replay <capture> --bench --bgfx content` hashes what every texture holds (clears, draws with what they sample, copies,
+  uploads) and every presented picture: the same hash with and without the deferred clears on the loading, menu and garage captures. The frame
+  plan is a unit test (`nue_bgfx_tests`: the game's frame shape, a mid-frame discard, the ban after a load, runs it must leave alone).
+* Not done: replacing the load of the one-draw effect passes with a clear. Their quads are placed by vertex programs: whether a draw covers every
+  pixel cannot be known exactly on the CPU, and a pixel it misses would change.
+
 ## Multisampling
 
 The game asks for a multisampled back buffer (`D3DMULTISAMPLE_NONMASKABLE` with a quality level, as the recorder's reference images say). Without it cars and

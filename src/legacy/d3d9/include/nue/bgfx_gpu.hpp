@@ -61,6 +61,7 @@ struct BgfxStats {
     uint64_t transient_vb_frame = 0, transient_ib_frame = 0, transient_vb_peak = 0, transient_ib_peak = 0;
     uint64_t transient_vb_failures = 0, transient_ib_failures = 0;
     int64_t bgfx_transient_vb_peak = 0, bgfx_transient_ib_peak = 0;
+    uint64_t depth_attached = 0, depth_discards = 0;   // the frame plan (pass_plan.hpp): views given the depth of their run, depth buffers not stored at a pass's end
     uint64_t window_clears = 0;              // presents that cleared the window first (the picture does not cover it: black bars)
     uint64_t presents_by_hook = 0;           // frames whose picture the present hook drew
     uint64_t views_exhausted = 0;            // passes, copies and read-backs dropped because the frame had used every view below BgfxOptions::view_limit

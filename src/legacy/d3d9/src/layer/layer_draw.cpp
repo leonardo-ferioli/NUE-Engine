@@ -649,6 +649,31 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
     // D3DCMP_EQUAL redraws through the fixed-function path (the game redraws geometry with its own transform): the transform of the first pass cannot be
     // reproduced bit for bit, so the test becomes "less or equal" and the redraw is pulled a hair towards the camera.
     if (robust_equal) d.depth_stencil.depth_func = gpu::Compare::less_equal;
+    if (frame_ == pass_report_frame_ && !pass_records_.empty() && pass_records_.back().first.empty()) {
+        // the pass report: the first draw of each pass, and whether it overwrites every pixel of the target (what decides if loading the target is needed)
+        char text[300];
+        float box[4] = {1e30f, 1e30f, -1e30f, -1e30f};
+        bool rhw = false;
+        if (decl) for (const DeclElement& e : decl->elements) if (e.usage == du_positiont && e.type == dt_float4) {
+            const uint8_t* base = nullptr; uint32_t stride = 0, count = 0;
+            if (up_vertices) { base = up_vertices; stride = up_stride; count = up_stride ? up_bytes / up_stride : 0; }
+            else if (const BufferObject* b = buffers_.get(state_.streams[e.stream].buffer)) {
+                stride = state_.streams[e.stream].stride; count = vertex_count;
+                const uint64_t at = uint64_t(state_.streams[e.stream].offset) + uint64_t(int64_t(base_vertex) + min_vertex) * stride;
+                if (stride && at + uint64_t(count) * stride <= b->shadow.size()) base = reinterpret_cast<const uint8_t*>(b->shadow.data()) + at;
+            }
+            for (uint32_t v = 0; base && v < count; ++v) { float p[2]; std::memcpy(p, base + size_t(v) * stride + e.offset, 8); box[0] = std::min(box[0], p[0]); box[1] = std::min(box[1], p[1]); box[2] = std::max(box[2], p[0]); box[3] = std::max(box[3], p[1]); }
+            rhw = base != nullptr;
+        }
+        bool kill = false;
+        if (const ShaderObject* p = shaders_.get(state_.pixel_shader)) kill = shader::disassemble(p->program).find("texkill") != std::string::npos;
+        std::snprintf(text, sizeof text, "first draw: prim %u x%u, blend %d (%u/%u), write %x, alpha test %u, z %d/%d, stencil %d, vp %ux%u at %u,%u, vs %u ps %u%s%s",
+                      primitive, primitive_count, d.blend.enable ? 1 : 0, state_.rs[rs_srcblend], state_.rs[rs_destblend], d.blend.write_mask, state_.rs[rs_alphatestenable], d.depth_stencil.depth_test ? 1 : 0,
+                      d.depth_stencil.depth_write ? 1 : 0, d.depth_stencil.stencil ? 1 : 0, state_.viewport.width, state_.viewport.height, state_.viewport.x, state_.viewport.y, state_.vertex_shader, state_.pixel_shader,
+                      kill ? ", texkill" : "", rhw ? "" : ", positions after a vertex program");
+        pass_records_.back().first = text;
+        if (rhw) { std::snprintf(text, sizeof text, ", rhw box %.1f,%.1f..%.1f,%.1f", box[0], box[1], box[2], box[3]); pass_records_.back().first += text; }
+    }
     gpu_.draw(d);
     static const char* dump = std::getenv("NUE_MEAN_TEX");
     if (dump) {   // debugging aid: "gpu:first-last" prints the mean colour of a gpu texture after each draw in the range
@@ -656,6 +681,7 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
         if (!parsed) { std::sscanf(dump, "%u:%llu-%llu", &gpu_id, &first, &last); parsed = true; }
         if (stats_.draws - 1 >= first && stats_.draws - 1 <= last) {
             end_pass();
+            flush_deferred_clear();
             uint32_t w = 0, h = 0; std::vector<std::byte> bgra;
             const Status rb = gpu_.read_back(gpu::Texture{gpu_id}, w, h, bgra);
             if (rb != Status::ok) std::fprintf(stderr, "draw %llu: read_back of gpu texture %u failed (status %d)%c", (unsigned long long)(stats_.draws - 1), gpu_id, int(rb), 10);

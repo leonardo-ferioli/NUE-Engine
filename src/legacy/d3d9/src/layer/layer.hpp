@@ -151,7 +151,7 @@ public:
     ~LayerImpl() override;
     const LayerStats& stats() const override { return stats_; }
     std::string report() const override;
-    void flush() override { end_pass(); }
+    void flush() override { end_pass(); flush_deferred_clear(); }
     void gpu_objects_lost() override;
     std::string profile_report() const override;
     std::string audit() const override;
@@ -266,12 +266,20 @@ private:
     void init_state(DeviceState&);
 
     // surfaces and passes
-    struct Attachment { gpu::Texture color[4]; uint8_t layer[4] = {}, mip[4] = {}; gpu::Texture depth; uint32_t width = 0, height = 0; bool valid = false; bool alpha = true; /* colour 0 has an alpha channel (Direct3D 9: X8R8G8B8 / R5G6B5 do not: it reads as 1) */ };
+    struct Attachment { gpu::Texture color[4]; uint8_t layer[4] = {}, mip[4] = {}; gpu::Texture depth; uint32_t width = 0, height = 0; bool valid = false; bool surfaces_only = false; /* colour 0 is the back buffer or a render target surface (not a texture level: cannot be sampled), no other colour */ bool alpha = true; /* colour 0 has an alpha channel (Direct3D 9: X8R8G8B8 / R5G6B5 do not: it reads as 1) */ };
     void init_opaque_target(gpu::Texture target);   // clears a target without an alpha channel to alpha 1 (it is never written afterwards)
     Attachment resolve_attachments();
     bool same_attachments(const gpu::PassDesc&, const Attachment&) const;
     void end_pass();
     void open_pass(const Attachment&);
+    // A pass that only clears the back buffer or a render target surface (neither can be sampled in Direct3D 9) waits: the next pass with the same
+    // attachments starts with its clear instead of loading what it wrote (a tiled GPU then neither stores nor loads that target for it). It is
+    // submitted as it was before anything else uses one of its attachments, before a copy, a read-back, Reset and Present.
+    gpu::PassDesc deferred_clear_;
+    Attachment deferred_attachments_;
+    bool deferred_ = false;
+    bool defer_clears_ = true;   // NUE_NO_DEFERRED_CLEAR=1 turns it off (to compare)
+    void flush_deferred_clear();
     void ensure_pass();
     void recreate_auto_depth(uint32_t width, uint32_t height);
     uint32_t samples_for(uint32_t multisample_type, uint32_t quality) const;
@@ -348,6 +356,13 @@ private:
     bool pass_open_ = false, pass_submitted_ = false;
     gpu::PassDesc pass_;
     Attachment pass_attachments_;
+    // NUE_PASS_REPORT=<frame>: the passes and copies of that frame are logged at its Present (the GPU work a tiled GPU pays per pass: what is loaded
+    // and stored), see note_pass / report_passes
+    struct PassRecord { char kind; uint32_t color, depth, width, height, format; bool clear_color, clear_depth; uint64_t first_draw; uint32_t copy_source; std::string first; };
+    std::vector<PassRecord> pass_records_;
+    uint32_t pass_report_frame_ = ~0u;
+    void note_pass(char kind, const gpu::PassDesc& p, const Attachment& a, uint32_t copy_source = 0);
+    void report_passes();
     // what the open pass was resolved from: while the bound targets and the surfaces are the same, a draw does not resolve the attachments again
     struct PassKey { std::array<uint32_t, 4> targets{}; uint32_t depth = 0; uint64_t generation = 0; bool operator==(const PassKey&) const = default; };
     PassKey pass_key_;

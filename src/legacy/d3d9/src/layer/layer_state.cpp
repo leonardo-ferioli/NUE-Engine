@@ -309,6 +309,8 @@ LayerImpl::Attachment LayerImpl::resolve_attachments() {
         }
         a.color[i] = tex;
         if (s->kind == SurfaceObject::Kind::texture_level) { a.layer[i] = uint8_t(s->face); a.mip[i] = uint8_t(s->level); }
+        if (i == 0) a.surfaces_only = s->kind == SurfaceObject::Kind::backbuffer || s->kind == SurfaceObject::Kind::render_target;
+        else a.surfaces_only = false;
         if (i == 0) {
             a.width = s->width; a.height = s->height;
             uint32_t format = s->format;
@@ -343,11 +345,42 @@ void LayerImpl::init_opaque_target(gpu::Texture target) {
 void LayerImpl::end_pass() {
     if (!pass_open_) return;
     if (pass_submitted_) gpu_.end_pass();
-    else if (pass_.clear_color || pass_.clear_depth || pass_.clear_stencil) { gpu_.begin_pass(pass_); gpu_.end_pass(); ++stats_.passes; }
+    else if (pass_.clear_color || pass_.clear_depth || pass_.clear_stencil) {
+        const bool whole = !pass_.rect[2] && !pass_.rect[3];
+        if (whole && pass_attachments_.surfaces_only && defer_clears_) {
+            flush_deferred_clear();
+            deferred_clear_ = pass_; deferred_attachments_ = pass_attachments_; deferred_ = true;
+            ++stats_.clears_deferred;
+        } else { note_pass('C', pass_, pass_attachments_); gpu_.begin_pass(pass_); gpu_.end_pass(); ++stats_.passes; }
+    }
     pass_open_ = pass_submitted_ = false;
 }
 
+void LayerImpl::flush_deferred_clear() {
+    if (!deferred_) return;
+    deferred_ = false;
+    note_pass('C', deferred_clear_, deferred_attachments_);
+    gpu_.begin_pass(deferred_clear_); gpu_.end_pass(); ++stats_.passes;
+}
+
 void LayerImpl::open_pass(const Attachment& a) {
+    if (deferred_) {
+        const gpu::PassDesc& d = deferred_clear_;
+        if (same_attachments(d, a)) {   // the pass that follows on the same targets starts with the clear
+            pass_ = d;
+            pass_.rect[0] = pass_.rect[1] = pass_.rect[2] = pass_.rect[3] = 0;
+            deferred_ = false;
+            ++stats_.clears_folded;
+            pass_attachments_ = a;
+            pass_open_ = true;
+            pass_submitted_ = false;
+            return;
+        }
+        bool shares = false;
+        for (int i = 0; i < 4; ++i) for (int j = 0; j < 4; ++j) if (a.color[i] && a.color[i] == d.colors[j]) shares = true;
+        if (a.depth && a.depth == d.depth_stencil) shares = true;
+        if (shares) flush_deferred_clear();
+    }
     pass_ = gpu::PassDesc{};
     for (int i = 0; i < 4; ++i) { pass_.colors[i] = a.color[i]; pass_.color_layer[i] = a.layer[i]; pass_.color_mip[i] = a.mip[i]; }
     pass_.depth_stencil = a.depth;
@@ -373,8 +406,40 @@ void LayerImpl::ensure_pass() {
     }
     if (!pass_submitted_) {
         if (options_.debug_log_passes && options_.log) { char t[200]; std::snprintf(t, sizeof t, "pass: rt surface %u (gpu %u) depth %u size %ux%u clear c%d z%d", state_.render_targets[0], pass_.colors[0].value, state_.depth_stencil, pass_attachments_.width, pass_attachments_.height, pass_.clear_color, pass_.clear_depth); log(t); }
+        note_pass('P', pass_, pass_attachments_);
         gpu_.begin_pass(pass_); pass_submitted_ = true; ++stats_.passes;
     }
+}
+
+void LayerImpl::note_pass(char kind, const gpu::PassDesc& p, const Attachment& a, uint32_t copy_source) {
+    if (frame_ != pass_report_frame_) return;
+    uint32_t format = 0;
+    if (SurfaceObject* s = surfaces_.get(state_.render_targets[0])) format = s->format;
+    pass_records_.push_back(PassRecord{kind, p.colors[0].value, p.depth_stencil.value, a.width, a.height, format, p.clear_color, p.clear_depth, stats_.draws, copy_source});
+}
+
+// One line per pass or copy of the reported frame: kind (P pass with draws, C clear only, S copy), colour and depth (gpu ids), size, clears, draws,
+// and what a tiled GPU must load and store: the colour is loaded when the pass does not clear it, the depth likewise; "again" = the colour target
+// was drawn earlier in the frame (the pass reopens it), "depth later" = a later pass of the frame uses the same depth (its store is needed).
+void LayerImpl::report_passes() {
+    if (pass_records_.empty()) return;
+    char line[300];
+    std::snprintf(line, sizeof line, "pass report, frame %u: %zu passes and copies, %llu draws", frame_, pass_records_.size(), (unsigned long long)(stats_.draws - pass_records_.front().first_draw));
+    log(line);
+    for (size_t i = 0; i < pass_records_.size(); ++i) {
+        const PassRecord& r = pass_records_[i];
+        const uint64_t draws = (i + 1 < pass_records_.size() ? pass_records_[i + 1].first_draw : stats_.draws) - r.first_draw;
+        bool again = false, depth_later = false, depth_cleared_next = false;
+        for (size_t j = 0; j < i; ++j) if (pass_records_[j].color == r.color && pass_records_[j].kind != 'S') again = true;
+        for (size_t j = i + 1; j < pass_records_.size(); ++j) if (r.depth && pass_records_[j].depth == r.depth) { depth_later = true; depth_cleared_next = pass_records_[j].clear_depth; break; }
+        if (r.kind == 'S') std::snprintf(line, sizeof line, "  %2zu S copy gpu %u -> gpu %u (%ux%u)", i, r.copy_source, r.color, r.width, r.height);
+        else std::snprintf(line, sizeof line, "  %2zu %c colour gpu %u %ux%u fmt %u%s | depth %u%s | clear%s%s | %llu draws%s%s",
+                           i, r.kind, r.color, r.width, r.height, r.format, again ? " again" : "", r.depth, r.depth ? (depth_later ? (depth_cleared_next ? " (next use clears it)" : " (used later)") : " (last use)") : "",
+                           r.clear_color ? " colour" : "", r.clear_depth ? " depth" : "", (unsigned long long)draws, !r.clear_color ? " [colour loaded]" : "", r.depth && !r.clear_depth ? " [depth loaded]" : "");
+        log(line);
+        if (!r.first.empty()) log("       " + r.first);
+    }
+    pass_records_.clear();
 }
 
 void LayerImpl::clear(std::span<const int32_t> rects, uint32_t flags, uint32_t argb, float z, uint32_t stencil) {
@@ -416,6 +481,7 @@ void LayerImpl::clear(std::span<const int32_t> rects, uint32_t flags, uint32_t a
         } else {
             ++stats_.partial_clears;
             end_pass();
+            flush_deferred_clear();   // a waiting clear of the whole target goes first: the partial clear's pass cannot take it
             open_pass(a);
             pass_.rect[0] = r[0]; pass_.rect[1] = r[1]; pass_.rect[2] = r[2] - r[0]; pass_.rect[3] = r[3] - r[1];
             apply_clear(pass_);

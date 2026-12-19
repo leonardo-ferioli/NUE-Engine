@@ -10,10 +10,15 @@ using namespace k;
 
 std::unique_ptr<Layer> create_layer(gpu::Gpu& gpu, const LayerOptions& options) { return std::make_unique<LayerImpl>(gpu, options); }
 
-LayerImpl::LayerImpl(gpu::Gpu& gpu, const LayerOptions& options) : gpu_(gpu), options_(options) { init_state(state_); mark_missing_ = options.mark_missing_textures; load_program_list(); }
+LayerImpl::LayerImpl(gpu::Gpu& gpu, const LayerOptions& options) : gpu_(gpu), options_(options) {
+    init_state(state_); mark_missing_ = options.mark_missing_textures; load_program_list();
+    if (const char* f = std::getenv("NUE_PASS_REPORT")) pass_report_frame_ = uint32_t(std::strtoul(f, nullptr, 10));
+    if (std::getenv("NUE_NO_DEFERRED_CLEAR")) defer_clears_ = false;
+}
 
 LayerImpl::~LayerImpl() {
     end_pass();
+    flush_deferred_clear();
     for (auto& t : textures_.items) if (t.alive && t.gpu) gpu_.destroy(t.gpu);
     for (auto& b : buffers_.items) if (b.alive && b.gpu) gpu_.destroy(b.gpu);
     for (auto& s : surfaces_.items) if (s.alive && s.gpu) gpu_.destroy(s.gpu);
@@ -222,6 +227,7 @@ void LayerImpl::gpu_objects_lost() {
     ++stats_.gpu_resets;
     // nothing of the old device may be used again: the open pass, every cache of Gpu ids, the objects waiting to be destroyed
     pass_open_ = pass_submitted_ = false;
+    deferred_ = false;
     pass_ = gpu::PassDesc{}; pass_attachments_ = Attachment{}; pass_key_ = PassKey{};
     ++surface_generation_; ++program_epoch_; ++vs_version_; ++ps_version_;
     program_cache_ = ProgramCache{};
@@ -269,6 +275,7 @@ void LayerImpl::gpu_objects_lost() {
 Status LayerImpl::reset(const DeviceParams& p) {
     ++surface_generation_;
     end_pass();
+    flush_deferred_clear();
     ++vs_version_; ++ps_version_;
     init_state(state_);   // Reset and CreateDevice: every state is back at its default, nothing is bound
     ++program_epoch_;
@@ -296,6 +303,8 @@ Status LayerImpl::reset(const DeviceParams& p) {
 
 Status LayerImpl::present() {
     end_pass();
+    flush_deferred_clear();
+    if (frame_ == pass_report_frame_) report_passes();
     if (capturing_) { texture_report_ = build_texture_report(); report_ready_ = true; capturing_ = false; }   // the frame that just ended is the one that was asked for
     if (capture_request_) { capture_request_ = false; capturing_ = true; uses_.clear(); capture_first_draw_ = stats_.draws; }
     gpu_.present(params_.present_interval);
@@ -733,11 +742,13 @@ Status LayerImpl::stretch_rect(SurfaceId from, const int32_t* fr, SurfaceId to, 
     const gpu::Texture src = texture_of(surfaces_.get(from.value)), dst = texture_of(surfaces_.get(to.value));
     if (!src || !dst) { note_unsupported("stretch_rect between these surface kinds"); return Status::unsupported; }
     end_pass();
+    flush_deferred_clear();
     auto rect = [](const int32_t* r, int32_t out[4]) { out[0] = r[0]; out[1] = r[1]; out[2] = r[2] - r[0]; out[3] = r[3] - r[1]; };
     int32_t sr[4], dr[4];
     if (fr) rect(fr, sr);
     if (tr) rect(tr, dr);
     if (options_.debug_log_passes && options_.log) { char t[200]; std::snprintf(t, sizeof t, "copy: surface %u (gpu %u) -> surface %u (gpu %u)", from.value, src.value, to.value, dst.value); log(t); }
+    if (frame_ == pass_report_frame_) { Attachment none; gpu::PassDesc p; p.colors[0] = dst; note_pass('S', p, none, src.value); }
     gpu_.copy_texture(dst, tr ? dr : nullptr, src, fr ? sr : nullptr, filter == texf_linear);
     if (SurfaceObject* to_surface = surfaces_.get(to.value); to_surface && to_surface->kind == SurfaceObject::Kind::texture_level) if (auto* t = textures_.get(to_surface->texture)) { t->uploaded_levels |= 1u; t->written_frame = frame_; }
     return Status::ok;

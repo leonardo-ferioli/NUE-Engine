@@ -22,6 +22,7 @@
 #include <map>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #ifdef _WIN32
@@ -288,6 +289,86 @@ struct Sampler {
 // the call hash of the null Gpu is printed: it must be the same with and without --worker.
 // The records of window N are read once (blobs cached in memory); the window is replayed L + 1 times (the first loop is untimed warm-up: shader
 // translation, buffers, textures). Frame time = from one Present to the next, trace decoding included (it is small: the records are in memory).
+// --bgfx content: a Gpu that keeps, for every texture, a hash of what it holds (its clears, the draws into it with the contents of the textures they
+// sample, its copies and uploads) and folds the back buffer's hash into `content_hash` at every Present. Two runs that differ only in how the work is
+// cut into passes (where a clear happens, which pass loads what) end with the same hash when every picture is the same.
+class ContentGpu final : public NullGpu {
+public:
+    uint64_t content_hash = 0xcbf29ce484222325ull;
+    Result<gpu::Texture> create_texture(uint32_t w, uint32_t h, uint32_t levels, gpu::Format f, bool rt, bool cube, uint32_t samples) override {
+        auto r = NullGpu::create_texture(w, h, levels, f, rt, cube, samples);
+        if (r) { content_[key(r.value, false)] = h64(0xC0, r.value.value); content_[key(r.value, true)] = h64(0xC1, r.value.value); }
+        return r;
+    }
+    void update_texture(gpu::Texture t, uint32_t level, uint32_t face, const uint32_t* rect4, Bytes data, uint32_t pitch) override {
+        NullGpu::update_texture(t, level, face, rect4, data, pitch);
+        uint64_t h = h64(content(t, false), level * 8 + face);
+        if (rect4) for (int i = 0; i < 4; ++i) h = h64(h, rect4[i]);
+        content_[key(t, false)] = h64(h, bytes_hash(data));
+    }
+    void copy_texture(gpu::Texture dst, const int32_t* dr, gpu::Texture src, const int32_t* sr, bool linear) override {
+        NullGpu::copy_texture(dst, dr, src, sr, linear);
+        uint64_t h = h64(content(dst, false), content(src, false));
+        for (int i = 0; i < 4; ++i) { h = h64(h, dr ? uint32_t(dr[i]) : 0xFFFFFFFFu); h = h64(h, sr ? uint32_t(sr[i]) : 0xFFFFFFFFu); }
+        content_[key(dst, false)] = h64(h, linear ? 1 : 0);
+    }
+    void begin_pass(const gpu::PassDesc& p) override {
+        NullGpu::begin_pass(p);
+        pass_ = p;
+        const bool whole = !p.rect[2] && !p.rect[3];
+        auto clear = [&](uint64_t k, uint64_t value) { uint64_t h = h64(0xC1EA, value); if (!whole) { h = h64(content_[k], h); for (int i = 0; i < 4; ++i) h = h64(h, uint32_t(p.rect[i])); } content_[k] = h; };
+        for (int i = 0; i < 4; ++i) if (p.colors[i] && p.clear_color) clear(key(p.colors[i], false), p.clear_argb);
+        if (p.depth_stencil && p.clear_depth) { uint32_t z; std::memcpy(&z, &p.clear_z, 4); clear(key(p.depth_stencil, false), z); }
+        if (p.depth_stencil && p.clear_stencil) clear(key(p.depth_stencil, true), p.clear_stencil_value);
+    }
+    void draw(const gpu::DrawDesc& d) override {
+        NullGpu::draw(d);
+        uint64_t h = h64(0xD4A7, d.program.value);
+        for (int i = 0; i < 4; ++i) { h = h64(h, d.vertex_buffer[i].value); h = h64(h, d.vertex_offset[i]); h = h64(h, d.vertex_stride[i]); }
+        h = h64(h, d.index_buffer.value); h = h64(h, d.index_offset); h = h64(h, d.index32); h = h64(h, uint32_t(d.base_vertex)); h = h64(h, d.first_index);
+        h = h64(h, d.index_count); h = h64(h, d.vertex_count); h = h64(h, uint32_t(d.topology));
+        auto f32 = [](float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; };   // the states field by field (their padding bytes are not set)
+        for (int i = 0; i < 16; ++i) if (d.textures[i]) {
+            const gpu::SamplerDesc& sd = d.samplers[i];
+            h = h64(h, d.textures[i].value); h = h64(h, content(d.textures[i], false));
+            h = h64(h, uint64_t(sd.min) | uint64_t(sd.mag) << 8 | uint64_t(sd.mip) << 16 | uint64_t(sd.use_mips) << 24 | uint64_t(sd.max_mip_level) << 32 | uint64_t(sd.address_u) << 40 | uint64_t(sd.address_v) << 48 | uint64_t(sd.address_w) << 56);
+            h = h64(h, uint64_t(sd.max_aniso) | uint64_t(f32(sd.lod_bias)) << 8); h = h64(h, sd.border_argb);
+        }
+        h = h64(h, bytes_hash(d.vertex_constants)); h = h64(h, bytes_hash(d.pixel_constants));
+        const gpu::BlendState& b = d.blend;
+        h = h64(h, uint64_t(b.enable) | uint64_t(b.src) << 8 | uint64_t(b.dst) << 16 | uint64_t(b.src_alpha) << 24 | uint64_t(b.dst_alpha) << 32 | uint64_t(b.op) << 40 | uint64_t(b.op_alpha) << 48 | uint64_t(b.write_mask) << 56);
+        h = h64(h, b.constant_argb);
+        const gpu::DepthStencilState& z = d.depth_stencil;
+        h = h64(h, uint64_t(z.depth_test) | uint64_t(z.depth_write) << 8 | uint64_t(z.depth_func) << 16 | uint64_t(z.stencil) << 24 | uint64_t(z.stencil_func) << 32 | uint64_t(z.stencil_fail) << 40 | uint64_t(z.stencil_depth_fail) << 48 | uint64_t(z.stencil_pass) << 56);
+        h = h64(h, uint64_t(z.stencil_ref) | uint64_t(z.stencil_read_mask) << 8 | uint64_t(z.stencil_write_mask) << 16);
+        h = h64(h, uint64_t(d.raster.cull) | uint64_t(d.raster.wireframe) << 8 | uint64_t(f32(d.raster.depth_bias)) << 16); h = h64(h, f32(d.raster.slope_scale_bias));
+        h = h64(h, d.scissor_enabled); for (int i = 0; i < 4; ++i) h = h64(h, uint32_t(d.scissor[i])), h = h64(h, uint32_t(pass_.rect[i]));
+        const bool writes_depth = d.depth_stencil.depth_write, reads_depth = d.depth_stencil.depth_test, uses_stencil = d.depth_stencil.stencil;
+        if (pass_.depth_stencil) {   // what the draw sees of the depth / stencil decides what it writes
+            if (reads_depth) h = h64(h, content(pass_.depth_stencil, false));
+            if (uses_stencil) h = h64(h, content(pass_.depth_stencil, true));
+        }
+        for (int i = 0; i < 4; ++i) if (pass_.colors[i] && d.blend.write_mask) { const uint64_t k = key(pass_.colors[i], false); content_[k] = h64(content_[k], h); }
+        if (pass_.depth_stencil && writes_depth) { const uint64_t k = key(pass_.depth_stencil, false); content_[k] = h64(content_[k], h); }
+        if (pass_.depth_stencil && uses_stencil) { const uint64_t k = key(pass_.depth_stencil, true); content_[k] = h64(content_[k], h); }
+    }
+    Status present(uint32_t interval) override {
+        content_hash = h64(content_hash, content(gpu::backbuffer, false));
+        static const bool each = std::getenv("NUE_CONTENT_FRAMES") != nullptr;
+        if (each) std::fprintf(stderr, "content frame %llu %016llx\n", (unsigned long long)frames, (unsigned long long)content(gpu::backbuffer, false));
+        return NullGpu::present(interval);
+    }
+    void destroy(gpu::Texture t) override { NullGpu::destroy(t); content_.erase(key(t, false)); content_.erase(key(t, true)); }
+
+private:
+    static uint64_t h64(uint64_t a, uint64_t b) { uint64_t x = (a ^ (b + 0x9E3779B97F4A7C15ull + (a << 6) + (a >> 2))) * 0xBF58476D1CE4E5B9ull; return x ^ (x >> 31); }
+    static uint64_t bytes_hash(Bytes b) { uint64_t h = 0xcbf29ce484222325ull; for (std::byte c : b) h = (h ^ uint8_t(c)) * 0x100000001b3ull; return h; }
+    static uint64_t key(gpu::Texture t, bool stencil) { return uint64_t(t.value) * 2 + (stencil ? 1 : 0); }
+    uint64_t content(gpu::Texture t, bool stencil) { auto it = content_.find(key(t, stencil)); return it == content_.end() ? h64(0xE0, key(t, stencil)) : it->second; }
+    std::unordered_map<uint64_t, uint64_t> content_;
+    gpu::PassDesc pass_;
+};
+
 static int run_bench(int argc, char** argv) {
     std::string folder = argv[1], mode = "d3d11";
     unsigned window_index = 0, loops = 4;
@@ -305,6 +386,7 @@ static int run_bench(int argc, char** argv) {
     std::unique_ptr<gpu::Gpu> gpu_owner;
     gpu::BgfxGpu* bgfx_gpu = nullptr;
     NullGpu* null_gpu = nullptr;
+    ContentGpu* content_gpu = nullptr;
 #ifdef _WIN32
     std::unique_ptr<d3d9::NativeCapture> com_device;
     if (mode == "com") {   // the drop-in dll through its COM objects (NUE_D3D9_DLL=<path>): the same calls the game makes, minus the launcher
@@ -313,7 +395,8 @@ static int run_bench(int argc, char** argv) {
         std::printf("device: %s through COM\n", std::getenv("NUE_D3D9_DLL") ? std::getenv("NUE_D3D9_DLL") : "the system d3d9.dll");
     } else
 #endif
-    if (mode == "null" || mode == "devnull") { auto g = std::make_unique<NullGpu>(); null_gpu = g.get(); gpu_owner = std::move(g); }
+    if (mode == "content") { auto g = std::make_unique<ContentGpu>(); content_gpu = g.get(); null_gpu = g.get(); gpu_owner = std::move(g); }
+    else if (mode == "null" || mode == "devnull") { auto g = std::make_unique<NullGpu>(); null_gpu = g.get(); gpu_owner = std::move(g); }
     else {
         gpu::BgfxOptions options;
         options.renderer = mode == "vulkan" ? gpu::Renderer::vulkan : mode == "opengl" ? gpu::Renderer::opengl : mode == "noop" ? gpu::Renderer::noop : gpu::Renderer::d3d11;
@@ -407,6 +490,7 @@ static int run_bench(int argc, char** argv) {
         worker.reset();
     }
     if (null_gpu) std::printf("null gpu call hash %016llx (%s)\n", (unsigned long long)null_gpu->call_hash, use_worker ? "layer on a worker thread" : "layer on the replaying thread");
+    if (content_gpu) std::printf("content hash of every presented picture %016llx\n", (unsigned long long)content_gpu->content_hash);
     if (frame_ms.empty()) { std::printf("no frames measured\n"); return 1; }
     std::printf("replaying thread CPU: %.2f ms per frame\n", cpu_ms / double(frame_ms.size()));
     if (std::getenv("NUE_BENCH_FRAMES")) for (size_t i = 0; i < frame_ms.size(); ++i) std::printf("frame %zu: %.2f ms\n", i % 120, frame_ms[i]);

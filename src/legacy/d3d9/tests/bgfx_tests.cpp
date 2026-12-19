@@ -4,6 +4,7 @@
 #include "layer/fixed_function.hpp"
 #include "nue/shader/d3d9_to_spirv.hpp"
 #include "shader_container.hpp"
+#include "pass_plan.hpp"
 #include <filesystem>
 #include <bgfx/bgfx.h>
 #include <cstdio>
@@ -150,7 +151,47 @@ static void test_shader_cache_pack() {
     fs::remove_all(dir, ec);
 }
 
+// The frame plan (pass_plan.hpp): depth attached to the depth-less views of a run, depth discarded where nothing reads it afterwards.
+static void test_pass_plan() {
+    using gpu::ViewUse;
+    auto pass = [](uint16_t color, uint16_t depth, bool clear_depth = false, bool uses_depth = true) {
+        ViewUse v; v.pass = true; v.color = color; v.depth = depth; v.clear_depth = v.clear_stencil = clear_depth; v.stencil_format = true;
+        v.draws_use_depth = depth != ViewUse::none && uses_depth; return v;
+    };
+    auto copy = [](uint16_t to, uint16_t from) { ViewUse v; v.color = to; v.source = from; return v; };
+    const uint16_t bb = 1, rt = 2, rt2 = 3, depth = 10, small_depth = 11, none = ViewUse::none;
+    // the shape of the game's frame: clear of the back buffer, a reflection target, the scene, a copy, effects, then the last draws on the scene
+    const std::vector<ViewUse> frame = {pass(bb, depth, true), pass(rt, small_depth, true), pass(bb, none), pass(bb, depth), copy(rt2, bb), pass(bb, none), pass(bb, depth)};
+    gpu::DepthHistory history;
+    gpu::FramePlan plan = gpu::plan_frame(frame, history, 30);
+    CHECK(plan.depth[2] == depth && plan.depth[5] == depth && plan.attached == 2);   // the depth-less views next to the scene's get its depth
+    CHECK(plan.depth[0] == depth && plan.depth[1] == small_depth && plan.depth[4] == none);
+    CHECK(plan.discarded == 0);   // the scene's depth is loaded again later in the frame; at the frame's end the history is too short
+    for (int f = 0; f < 30; ++f) plan = gpu::plan_frame(frame, history, 30);
+    CHECK(plan.discard[6] && plan.discard[1] && !plan.discard[0] && !plan.discard[3] && plan.discarded == 2);   // the last uses, once the game always clears first
+    CHECK(!plan.loaded_after_discard);
+    // a frame that loads the depth at its first use: no discard of it again
+    std::vector<ViewUse> loads = frame;
+    loads[0].clear_depth = loads[0].clear_stencil = false;
+    plan = gpu::plan_frame(loads, history, 30);
+    CHECK(plan.loaded_after_discard);
+    for (int f = 0; f < 40; ++f) plan = gpu::plan_frame(frame, history, 30);
+    CHECK(!plan.discard[6] && plan.discard[1]);
+    // in the middle of a frame: the next view on that depth clears it
+    plan = gpu::plan_frame({pass(rt, depth), pass(rt2, depth, true)}, history, 30);
+    CHECK(plan.discard[0] && !plan.discard[1]);
+    // a depth-less view whose draws use depth (cannot happen through the layer) or two depths in one run: nothing attached
+    plan = gpu::plan_frame({pass(bb, depth), pass(bb, none, false, false)}, history, 30);
+    CHECK(plan.attached == 1);
+    ViewUse odd = pass(bb, none); odd.draws_use_depth = true;
+    plan = gpu::plan_frame({pass(bb, depth), odd}, history, 30);
+    CHECK(plan.attached == 0);
+    plan = gpu::plan_frame({pass(bb, depth), pass(bb, none), pass(bb, small_depth)}, history, 30);
+    CHECK(plan.attached == 0);
+}
+
 int main() {
+    test_pass_plan();
     test_shader_cache_pack();
     test_external_init_leaves_bgfx_alive();
     test_own_init_still_works();
