@@ -144,3 +144,60 @@ namespace nue
 
 } // namespace nue
 } // namespace bgfx
+
+namespace bgfx
+{
+namespace nue
+{
+	namespace
+	{
+		bx::Mutex s_statsMutex;
+		PassStats s_statsCurrent = {};
+		PassStats s_statsLast    = {};
+		uint16_t  s_lastFramebuffer = UINT16_MAX - 1;
+	}
+
+	void statsPassBegin(uint16_t _framebuffer, uint32_t _width, uint32_t _height, bool _hasColor, bool _colorClear, bool _hasDepth, bool _depthClear, bool _depthDiscard)
+	{
+		bx::MutexScope scope(s_statsMutex);
+		PassStats& s = s_statsCurrent;
+		++s.passes;
+		s.sameTarget += _framebuffer == s_lastFramebuffer ? 1 : 0;
+		s_lastFramebuffer = _framebuffer;
+
+		if (_hasColor)
+		{
+			(_colorClear ? s.colorCleared : s.colorLoaded) += 1;
+		}
+
+		if (_hasDepth)
+		{
+			(_depthClear ? s.depthCleared : s.depthLoaded) += 1;
+			s.depthStored += _depthDiscard ? 0 : 1;
+		}
+
+		s.pixels += (_width * _height) / 1000;
+	}
+
+	void statsFrameEnd()
+	{
+		bx::MutexScope scope(s_statsMutex);
+		s_statsLast    = s_statsCurrent;
+		s_statsCurrent = {};
+		s_lastFramebuffer = UINT16_MAX - 1;
+	}
+
+	bool getPassStats(PassStats* _stats)
+	{
+		if (NULL == _stats)
+		{
+			return false;
+		}
+
+		bx::MutexScope scope(s_statsMutex);
+		*_stats = s_statsLast;
+		return true;
+	}
+
+} // namespace nue
+} // namespace bgfx

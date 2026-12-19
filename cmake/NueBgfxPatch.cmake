@@ -330,6 +330,14 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 ]=])
 
     set(_f "${_src}/renderer_vk.cpp")
+    _nue_bgfx_edit("${_f}" vk-stats-begin AFTER "							beginRenderPass = true;" [=[
+
+							nue::statsPassBegin(uint16_t(fbh.idx), rpbi.renderArea.extent.width, rpbi.renderArea.extent.height, 0 != numMrt, 0 != (clr.m_flags & BGFX_CLEAR_COLOR) // NUE-PATCH:vk-stats-begin
+								, NULL == fb.m_nwh ? isValid(fb.m_depth) : 0 != fb.m_swapChain.m_depthStencilAspect, 0 != (clr.m_flags & BGFX_CLEAR_DEPTH), 0 != (clr.m_flags & BGFX_CLEAR_DISCARD_DEPTH) );]=])
+    _nue_bgfx_edit("${_f}" vk-stats-end BEFORE "			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);" [=[
+			nue::statsFrameEnd(); // NUE-PATCH:vk-stats-end
+
+]=])
     # extra extensions: room in the arrays, a support check, the append before the trace of the enabled lists
     _nue_bgfx_edit("${_f}" vk-ext-size-instance REPLACE "const char* enabledExtension[Extension::Count + 1];" [=[const char* enabledExtension[Extension::Count + 1 + 16]; // NUE-PATCH:vk-ext-size-instance]=])
     _nue_bgfx_edit("${_f}" vk-ext-size-device REPLACE "const char* enabledExtension[Extension::Count + 3];" [=[const char* enabledExtension[Extension::Count + 3 + 16]; // NUE-PATCH:vk-ext-size-device]=])
