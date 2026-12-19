@@ -150,6 +150,7 @@ void run_on(nue_renderer rend) {
 
 TEST_CASE(offscreen_and_native_access) {
     nue_test::Engine e;
+    nue_config_set_int("gfx.stats_interval", 6);                    // the frame timing log line (gfx.stats_interval): exercised, read in the console output
     run_on(NUE_RENDERER_D3D11);
     run_on(NUE_RENDERER_D3D12);
     // extra Vulkan extensions are process wide and read when a Vulkan context is created: one that exists on every driver with it and one that does not exist (skipped, never fatal)

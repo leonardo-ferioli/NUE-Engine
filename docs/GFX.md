@@ -108,6 +108,7 @@ resume with a different native handle the device is rebuilt (generation++, `DEVI
   stores `bgfx_<id>.bin` files there (atomic rename). `nue_gfx_get_shader_cache_dir` gives the native path to clients with their own caches (the D3D9 layer's `.nsc` files).
 * bgfx's trace and fatal messages go to the engine log under the tag `bgfx` (errors as warnings, the rest as debug). Fatal errors other than device lost are logged and do **not**
   abort the process (bgfx's own default does).
+* **Frame timing log**: config `gfx.stats_interval = N` (frames; default 0 = off) makes the bgfx backend log one line every N frames under the tag `gfx`: average and worst GPU time of the frame (bgfx timestamp queries; 0 samples when the driver has none), bgfx render thread CPU time, time between two `bgfx::frame` calls, how long `frame()` waited for the render thread and the render thread for the API thread, draws per frame. Reads `bgfx::getStats` only (no per-view profiler, which would end render passes per view). The figures lag the frame being submitted by a frame or two. Only for contexts that submit through `nue_gfx_present`.
 
 ## 8. Frame capture
 
