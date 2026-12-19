@@ -156,6 +156,14 @@ is fixed with `git -C third_party/bgfx.cmake/bgfx checkout . && git -C third_par
 Not done: OpenGL, frame generation that replaces the swap chain (FSR 3 FG), a hook before the Vulkan device is created for
 features, the callback from the render thread when `NUE_GFX_SINGLE_THREADED` is set differs only in the thread (the callback then runs inside `nue_gfx_present`).
 
+**Vulkan render pass merging (tile-based GPUs).** Two more edits of the patch (`vk-rect-merge-break`, `vk-pass-merge`, `vk-pass-merge-clear`), picture-neutral: (1) a view whose rectangle differs but whose
+framebuffer is the same no longer ends the render pass. The pass is begun over the whole target, the view rectangle stays viewport and scissor, and a clear of a part of the target is a load plus a
+clear quad (a full-target clear is still a `LOAD_OP_CLEAR`); a different framebuffer, a blit, a compute or native pass, or the profiler still ends the pass. (2) `BGFX_CLEAR_DISCARD_DEPTH` /
+`BGFX_CLEAR_DISCARD_STENCIL` in the clear flags of ANY view of the pass (same framebuffer, contiguous, no blit / compute / native pass in between) applies to the whole pass: the depth is not written
+back (`STORE_OP_DONT_CARE`). Mark the last view that draws into a depth buffer nobody reads afterwards, never a pass whose depth a later pass of the frame loads. Run: `nue_gfx_gpu_offscreen` draws two
+views with different rectangles and partial clears on one target on D3D11, D3D12 and Vulkan: the picture is the same, and on Vulkan the two views are one render pass (`getPassStats`). Not done:
+lazily allocated / transient depth (every pass on that depth would have to clear and discard; opt-in per buffer, after the discard marks are measured), `LOAD_OP_DONT_CARE` for colour.
+
 **Views reserved by the engine.** bgfx has 256 views and the draw order is the view id order. Applications and the Direct3D 9 layer (`next_view_++`) use ids **below 240**. Reserved:
 
 | Views | Owner |

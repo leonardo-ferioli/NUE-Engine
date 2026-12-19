@@ -6,6 +6,7 @@
 #include "test_env.h"
 
 #include <bgfx/bgfx.h>
+#include <bgfx/nue_native.h>
 
 #include <cstring>
 #include <vector>
@@ -130,6 +131,40 @@ void run_on(nue_renderer rend) {
         CHECK(calls.order.empty());
     } else {
         CHECK_EQ(nue_gfx_schedule_native_pass(g, 0, on_pass, &after0), NUE_ERR_UNSUPPORTED);
+    }
+
+    // two views on the same target with different rectangles and partial clears: the picture must be the same on every renderer, and on Vulkan the two views are ONE render pass
+    // (a view rectangle change no longer ends the pass: the pass covers the whole target, the rectangles are viewport + scissor, partial clears are quads)
+    {
+        std::vector<uint8_t> merged(size_t(kSize) * kSize * 4, 0);
+        uint32_t merged_passes = 99;
+        for (int i = 0; i < 6; ++i) {
+            bgfx::setViewFrameBuffer(3, rt);
+            bgfx::setViewRect(3, 0, 0, kSize / 2, kSize);
+            bgfx::setViewClear(3, BGFX_CLEAR_COLOR, 0xff0000ffu);          // RGBA: red
+            bgfx::touch(3);
+            bgfx::setViewFrameBuffer(4, rt);
+            bgfx::setViewRect(4, kSize / 2, 0, kSize / 2, kSize);
+            bgfx::setViewClear(4, BGFX_CLEAR_COLOR, 0x0000ffffu);          // RGBA: blue
+            bgfx::touch(4);
+            if (i == 5) {
+                bgfx::TextureRegion dst_region, src_region;
+                dst_region.init(dst);
+                src_region.init(bgfx::getTexture(rt));
+                bgfx::blit(5, dst_region, src_region);
+                bgfx::read(dst_region, merged.data());
+                bgfx::nue::PassStats ps;
+                if (rend == NUE_RENDERER_VULKAN && bgfx::nue::getPassStats(&ps)) merged_passes = ps.passes;     // the last finished frame had the same two views
+            }
+            present_frames(g, 1);
+        }
+        present_frames(g, 6);
+        const uint8_t* left = merged.data() + (size_t(kSize / 2) * kSize + 4) * 4;
+        const uint8_t* right = merged.data() + (size_t(kSize / 2) * kSize + kSize - 4) * 4;
+        std::printf("    two rectangles on one target: left %02x%02x%02x right %02x%02x%02x\n", left[0], left[1], left[2], right[0], right[1], right[2]);
+        CHECK(left[0] == 0xff && left[1] == 0x00 && left[2] == 0x00);
+        CHECK(right[0] == 0x00 && right[1] == 0x00 && right[2] == 0xff);
+        if (rend == NUE_RENDERER_VULKAN) { std::printf("    render passes for the two views: %u\n", merged_passes); CHECK_EQ(merged_passes, 1u); }
     }
 
     // the swap chain does not exist, so a resize only moves the size bgfx reports

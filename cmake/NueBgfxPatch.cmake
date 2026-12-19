@@ -338,6 +338,79 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 			nue::statsFrameEnd(); // NUE-PATCH:vk-stats-end
 
 ]=])
+    # Vulkan pass merging for tile based GPUs (Mali, Adreno): a view whose rectangle differs but whose framebuffer is the same no longer ends the render pass (the pass is begun
+    # over the whole framebuffer, the view rectangle stays viewport + scissor, partial clears become clear quads), and BGFX_CLEAR_DISCARD_DEPTH / _STENCIL set on a later view of the
+    # same pass applies to the whole pass (the depth is not written back). Nothing is dropped from the picture: loads, clears and stores keep their meaning.
+    _nue_bgfx_edit("${_f}" vk-rect-merge-break REPLACE "					|| !renderView->m_rect.isEqual(viewState.m_rect)" [=[					|| false // NUE-PATCH:vk-rect-merge-break: a view rectangle change continues the pass]=])
+    _nue_bgfx_edit("${_f}" vk-pass-merge BEFORE "							rpbi.clearValueCount = mrt;" [=[
+							bool nuePartialClear = false;
+
+							{ // NUE-PATCH:vk-pass-merge
+								uint16_t nueFlags = clr.m_flags;
+
+								// depth the pass does not need to keep: a later view of the same pass (same framebuffer, no blit, compute or native pass in between) says so
+								SortKey nueKey;
+
+								for (int32_t jj = item; jj < numItems; ++jj)
+								{
+									const bool nueCompute = nueKey.decode(_render->m_sortKeys[jj], _render->m_viewRemap);
+									const ViewId nueView = nueKey.m_view;
+
+									if (nueView == view)
+									{
+										continue;
+									}
+
+									const View& nueViewData = _render->view(nueView);
+
+									if (nueCompute
+									||  nueViewData.m_fbh.idx != renderView->m_fbh.idx
+									||  bs.hasItem(nueView)
+									||  nue::hasDuePass(_render, _render->m_viewOrder[nueView]) )
+									{
+										break;
+									}
+
+									nueFlags |= nueViewData.m_clear.m_flags & (BGFX_CLEAR_DISCARD_DEPTH | BGFX_CLEAR_DISCARD_STENCIL);
+								}
+
+								const bool nueCovers = true
+									&& 0 == renderArea.m_x
+									&& 0 == renderArea.m_y
+									&& renderArea.m_width  == fb.m_width
+									&& renderArea.m_height == fb.m_height
+									;
+
+								rpbi.renderArea.offset.x      = 0;
+								rpbi.renderArea.offset.y      = 0;
+								rpbi.renderArea.extent.width  = fb.m_width;
+								rpbi.renderArea.extent.height = fb.m_height;
+
+								const uint16_t nueClearMask = BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH | BGFX_CLEAR_STENCIL;
+
+								if (!nueCovers
+								&&  0 != (clr.m_flags & nueClearMask) )
+								{
+									// a clear of a part of the target: load, then clear the rectangle with a quad (the pass covers the whole target)
+									rpbi.renderPass = fb.getRenderPass(nueFlags & ~nueClearMask);
+									nuePartialClear = true;
+								}
+								else if (nueFlags != clr.m_flags)
+								{
+									rpbi.renderPass = fb.getRenderPass(partialColorClear
+										? nueFlags & ~BGFX_CLEAR_COLOR
+										: nueFlags
+										);
+								}
+							}
+
+]=])
+    _nue_bgfx_edit("${_f}" vk-pass-merge-clear AFTER "							beginRenderPass = true;" [=[
+
+							if (nuePartialClear) // NUE-PATCH:vk-pass-merge-clear
+							{
+								clearQuad(renderArea, clr, _render->m_colorPalette);
+							}]=])
     # extra extensions: room in the arrays, a support check, the append before the trace of the enabled lists
     _nue_bgfx_edit("${_f}" vk-ext-size-instance REPLACE "const char* enabledExtension[Extension::Count + 1];" [=[const char* enabledExtension[Extension::Count + 1 + 16]; // NUE-PATCH:vk-ext-size-instance]=])
     _nue_bgfx_edit("${_f}" vk-ext-size-device REPLACE "const char* enabledExtension[Extension::Count + 3];" [=[const char* enabledExtension[Extension::Count + 3 + 16]; // NUE-PATCH:vk-ext-size-device]=])
