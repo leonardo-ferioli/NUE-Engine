@@ -125,6 +125,7 @@ struct Impl {
     nue_upscale_desc desc{};
     int32_t render_w = 1, render_h = 1;
     uint32_t frames = 0;
+    float gpu_ms = 0.0f;       // GPU time of this upscaler's views in the last frame bgfx reported (nue_upscale_stats.gpu_ms; needs BGFX_DEBUG_PROFILER)
 #if defined(NUE_HAS_GFX)
     Gpu gpu;
     uint32_t generation = 0;   // gfx generation the handles of `gpu` belong to
@@ -263,6 +264,7 @@ struct Pass {
     int32_t dst_w, dst_h;
     uint32_t sampler_flags;
     float sharp, max_value;
+    bool clear = false;   // the view covers its whole target: clear it instead of loading it (tile GPUs read nothing from memory; every pixel is overwritten)
 };
 
 const uint32_t kLinear = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIP_POINT;
@@ -274,7 +276,7 @@ void run_pass(const Gpu& g, const Pass& p, const float* nis_params, int32_t ox =
     bgfx::setViewName(p.view, "nue upscale");
     bgfx::setViewRect(p.view, uint16_t(ox), uint16_t(oy), uint16_t(p.dst_w), uint16_t(p.dst_h));
     bgfx::setViewFrameBuffer(p.view, p.target);
-    bgfx::setViewClear(p.view, BGFX_CLEAR_NONE);
+    bgfx::setViewClear(p.view, p.clear ? BGFX_CLEAR_COLOR : BGFX_CLEAR_NONE, 0x00000000);
     bgfx::setViewTransform(p.view, nullptr, nullptr);
     const float params[12] = {float(p.src_w), float(p.src_h), 1.0f / float(p.src_w), 1.0f / float(p.src_h),
                               float(p.dst_w), float(p.dst_h), float(p.src_w) / float(p.dst_w), float(p.src_h) / float(p.dst_h),
@@ -422,6 +424,13 @@ nue_result sp_dispatch(void* impl, const nue_upscale_inputs* in) {
         im->generation = n.generation;
         im->has_gpu = true;
     }
+    {   // GPU time of the previous frame's upscale views (bgfx fills per-view times only with BGFX_DEBUG_PROFILER; 0 otherwise)
+        const bgfx::Stats* st = bgfx::getStats();
+        int64_t ticks = 0;
+        for (uint16_t v = 0; st && v < st->numViews; ++v)
+            if (st->viewStats[v].view == kViewFirst || st->viewStats[v].view == kViewFirst + 1) ticks += st->viewStats[v].gpuTimeEnd - st->viewStats[v].gpuTimeBegin;
+        im->gpu_ms = (st && st->gpuTimerFreq > 0 && ticks > 0) ? float(double(ticks) * 1000.0 / double(st->gpuTimerFreq)) : 0.0f;
+    }
     Gpu& g = im->gpu;
     const int32_t ow = im->desc.output_width, oh = im->desc.output_height;
     // the colour's real size (API 0.1.11: a game that picks its own resolution), else the handle's render size
@@ -447,11 +456,27 @@ nue_result sp_dispatch(void* impl, const nue_upscale_inputs* in) {
         if (own_target) bgfx::destroy(target);
         return nuei::fail(NUE_ERR_INVALID_ARGUMENT, "nue_upscale_dispatch: destination rectangle out of range");
     }
+    // Tile-based GPUs (Mali, Adreno, Apple; renderers Vulkan / Metal / GLES): a view without a clear LOADS its target into tile memory before drawing (a
+    // full read of the target from memory). Every pass here overwrites every pixel of its rectangle without blending, so when the rectangle is the whole
+    // target the view clears instead (Vulkan: loadOp CLEAR, free on a tiler) and the image is the same. With letterbox bars (a smaller rectangle) the
+    // rest of the target must survive: those views still load. Direct3D keeps loading (no tiler; a clear would only add work).
+    const bool tiler_api = n.renderer == NUE_RENDERER_VULKAN || n.renderer == NUE_RENDERER_METAL || n.renderer == NUE_RENDERER_GLES;
+    bool whole_target = false;
+    if (tiler_api && ox == 0 && oy == 0) {
+        if (in->output == NUE_UPSCALE_OUTPUT_BACKBUFFER) {
+            whole_target = n.pixel_width == ow && n.pixel_height == oh;
+        } else {
+            nue_gfx_native_texture t;
+            std::memset(&t, 0, sizeof(t));
+            t.struct_size = sizeof(t);
+            whole_target = NUE_SUCCEEDED(nue_gfx_get_native_texture(im->gfx, in->output, &t)) && t.width == ow && t.height == oh;
+        }
+    }
     switch (im->kind) {
-        case NUE_UPSCALER_BILINEAR: run_pass(g, {kViewFirst, FS_BILINEAR, color, sw, sh, target, ow, oh, kLinear, 0.0f, maxv}, nullptr, ox, oy); break;
-        case NUE_UPSCALER_BICUBIC: run_pass(g, {kViewFirst, FS_BICUBIC, color, sw, sh, target, ow, oh, kLinear, 0.0f, maxv}, nullptr, ox, oy); break;
-        case NUE_UPSCALER_LANCZOS: run_pass(g, {kViewFirst, FS_LANCZOS, color, sw, sh, target, ow, oh, kPoint, 0.0f, maxv}, nullptr, ox, oy); break;
-        case NUE_UPSCALER_CAS: run_pass(g, {kViewFirst, FS_CAS, color, sw, sh, target, ow, oh, kPoint, sharp, 1.0f}, nullptr, ox, oy); break;
+        case NUE_UPSCALER_BILINEAR: run_pass(g, {kViewFirst, FS_BILINEAR, color, sw, sh, target, ow, oh, kLinear, 0.0f, maxv, whole_target}, nullptr, ox, oy); break;
+        case NUE_UPSCALER_BICUBIC: run_pass(g, {kViewFirst, FS_BICUBIC, color, sw, sh, target, ow, oh, kLinear, 0.0f, maxv, whole_target}, nullptr, ox, oy); break;
+        case NUE_UPSCALER_LANCZOS: run_pass(g, {kViewFirst, FS_LANCZOS, color, sw, sh, target, ow, oh, kPoint, 0.0f, maxv, whole_target}, nullptr, ox, oy); break;
+        case NUE_UPSCALER_CAS: run_pass(g, {kViewFirst, FS_CAS, color, sw, sh, target, ow, oh, kPoint, sharp, 1.0f, whole_target}, nullptr, ox, oy); break;
         case NUE_UPSCALER_FSR1: {
             if (!bgfx::isValid(g.mid) || g.mid_w != ow || g.mid_h != oh) {
                 if (bgfx::isValid(g.mid)) bgfx::destroy(g.mid);
@@ -465,8 +490,9 @@ nue_result sp_dispatch(void* impl, const nue_upscale_inputs* in) {
                     return nuei::fail(NUE_ERR_OUT_OF_MEMORY, "FSR 1: cannot create the %dx%d intermediate target", ow, oh);
                 }
             }
-            run_pass(g, {kViewFirst, FS_EASU, color, sw, sh, g.mid, ow, oh, kPoint, 0.0f, 1.0f}, nullptr);
-            run_pass(g, {bgfx::ViewId(kViewFirst + 1), FS_RCAS, bgfx::getTexture(g.mid), ow, oh, target, ow, oh, kPoint, ref::rcas_strength_from_sharpness(sharp), 1.0f},
+            run_pass(g, {kViewFirst, FS_EASU, color, sw, sh, g.mid, ow, oh, kPoint, 0.0f, 1.0f, tiler_api}, nullptr);   // the intermediate is exactly ow x oh
+            run_pass(g, {bgfx::ViewId(kViewFirst + 1), FS_RCAS, bgfx::getTexture(g.mid), ow, oh, target, ow, oh, kPoint, ref::rcas_strength_from_sharpness(sharp), 1.0f,
+                      whole_target},
                      nullptr, ox, oy);
             break;
         }
@@ -474,11 +500,11 @@ nue_result sp_dispatch(void* impl, const nue_upscale_inputs* in) {
             const ref::NisConfig c = ref::nis_config(sharp);
             const float nis[12] = {c.detectRatio,   c.detectThres, c.minContrastRatio, c.ratioNorm,          c.contrastBoost, c.eps,
                                    c.sharpStartY,   c.sharpScaleY, c.sharpStrengthMin, c.sharpStrengthScale, c.sharpLimitMin, c.sharpLimitScale};
-            run_pass(g, {kViewFirst, FS_NIS, color, sw, sh, target, ow, oh, kLinear, 0.0f, 1.0f}, nis, ox, oy);
+            run_pass(g, {kViewFirst, FS_NIS, color, sw, sh, target, ow, oh, kLinear, 0.0f, 1.0f, whole_target}, nis, ox, oy);
             break;
         }
         // Qualcomm's EdgeSharpness 1..2 (its default 2 = sharpness 1); bilinear sampler for the centre tap, the gathers read texel centres
-        case NUE_UPSCALER_SGSR1: run_pass(g, {kViewFirst, FS_SGSR1, color, sw, sh, target, ow, oh, kLinear, 1.0f + sharp, 1.0f}, nullptr, ox, oy); break;
+        case NUE_UPSCALER_SGSR1: run_pass(g, {kViewFirst, FS_SGSR1, color, sw, sh, target, ow, oh, kLinear, 1.0f + sharp, 1.0f, whole_target}, nullptr, ox, oy); break;
         default: break;
     }
     if (own_target) bgfx::destroy(target);   // bgfx keeps it alive until the frame that uses it was rendered
@@ -494,6 +520,7 @@ nue_result sp_dispatch(void* impl, const nue_upscale_inputs* in) {
 nue_result sp_stats(void* impl, nue_upscale_stats* out) {
     auto* im = static_cast<Impl*>(impl);
     out->frames_rendered = im->frames;
+    out->gpu_ms = im->gpu_ms;
     return NUE_OK;
 }
 

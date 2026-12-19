@@ -40,6 +40,11 @@ Provider details:
 * **Ports**: CAS/EASU/RCAS follow `ffx_cas.h` / `ffx_fsr1.h` in full precision (exact reciprocals and square roots instead of the FidelityFX approximations), so they
   are not bit-exact with AMD's shaders. NIS is the NVScaler compute path rewritten per pixel (each fragment reads its own 6x6 luma window instead of a shared tile):
   the same arithmetic, more texture reads (36 colour reads + up to 20 coefficient reads per pixel).
+* **Tile GPUs**: on Vulkan, Metal and GLES, a pass whose rectangle is its whole target (no letterbox bars) clears the view instead of loading the target
+  (Vulkan `loadOp` CLEAR instead of LOAD: a tiler then reads nothing from memory); every pixel is overwritten without blending, so the image is the same.
+  With bars the pass still loads, so the bars survive. Direct3D keeps loading.
+* **GPU time**: `nue_upscale_get_stats` fills `gpu_ms` with bgfx's timer of the provider's views in the last frame bgfx reported; bgfx only measures
+  per-view times with `BGFX_DEBUG_PROFILER` (`bgfx::setDebug`), otherwise it stays 0.
 * **bgfx views**: `248` and `249` (FSR 1 uses both). Draw a native-resolution UI after the upscale in a view above 249. One dispatch per gfx per frame (two
   dispatches in one frame would share the views). To be confirmed with the gfx session (docs/GFX.md has no table of engine views yet).
 * **Lifetime**: GPU objects are created on the first dispatch (render thread). `destroy` from any thread parks them; the next dispatch frees them, and so does
@@ -116,7 +121,11 @@ Host values follow Qualcomm's Vulkan sample (adreno-gpu-vulkan-code-sample-frame
 * **SGSR 1** (`shaders/fs_sgsr1.sc`, spatial, one pass): Qualcomm's original `sgsr1_shader_mobile.frag`, operation mode RGBA, edge threshold 8/255, the
   correction limited to 23/255 as in Qualcomm's file. The HLSL header `sgsr1_mobile.h` of the same repository carries a different (edge-direction era)
   formula; ported first, it was worse than bilinear on a smooth scene, the GLSL original is better than bilinear (CPU reference, 64x48 -> 128x96, sine
-  periods 5 and 9 output pixels: 0.074 vs 0.106 and 0.040 vs 0.047). Qualcomm's `textureGather` becomes four texel reads with the same footprint.
+  periods 5 and 9 output pixels: 0.074 vs 0.106 and 0.040 vs 0.047). Qualcomm's `textureGather` stays a hardware gather on Direct3D, Vulkan and Metal
+  (an edge pixel reads 4 gathers + 1 bilinear tap) and becomes four texel reads on OpenGL 3.3 / GLES 3.0, which have no gather. Measured here
+  (2026-12-18, AMD Vega 8, 1920x864 -> 2400x1080, the Android port's size, edge-rich source, `gpu_ms`): 6.0-6.2 ms with four reads per gather, 5.4-5.7 ms
+  with the gather (D3D11 / D3D12 / Vulkan), same pixels (worst 0.50 / 0.67 per 255 against `reference.h` before and after). A phone (Mali) is measured
+  on the phone.
 * **SGSR 2** (`sgsr2.cpp`, `shaders/fs_sgsr2_convert.sc`, `shaders/fs_sgsr2_upscale.sc`): the 2-pass fragment variant (Qualcomm recommends it for mobile;
   the compute variants are not ported). Fragment shaders only, so it runs on every bgfx renderer including OpenGL / GLES. Inputs: colour (LDR; HDR is
   refused), depth (0 = near, or 1 = near with `NUE_UPSCALE_INVERTED_DEPTH`, read as 1 - d), motion vectors in render pixels (required; Qualcomm's fallback

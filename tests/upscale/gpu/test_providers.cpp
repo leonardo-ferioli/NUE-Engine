@@ -9,6 +9,7 @@
 
 #include <bgfx/bgfx.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -116,6 +117,58 @@ bool run_provider(nue_gfx g, nue_upscaler id, bgfx::TextureHandle src, int dw, i
     bgfx::destroy(target);
     present_frames(g, 2);
     return r == NUE_OK;
+}
+
+// SGSR 1 at the Android port's size (1920x864 -> 2400x1080, into an RGBA8 render target covering the whole target): the GPU time
+// nue_upscale_get_stats reports (gpu_ms: bgfx's per-view timer, needs BGFX_DEBUG_PROFILER), median of 32 frames. On this desktop GPU it only shows
+// whether a change saves work; the phone's number is measured on the phone. A busy edge-rich source (a checkerboard of 1-pixel stripes) so most pixels
+// take SGSR's edge path.
+float sgsr1_phone_gpu_ms(nue_gfx g) {
+    constexpr int sw = 1920, sh = 864, ow = 2400, oh = 1080;
+    nue_upscale_desc d;
+    NUE_STRUCT_INIT(&d);
+    d.upscaler = NUE_UPSCALER_SGSR1;
+    d.quality = NUE_UPSCALE_CUSTOM;
+    d.custom_scale = 1.25f;
+    d.output_width = ow;
+    d.output_height = oh;
+    d.sharpness = 1.0f;
+    nue_upscale up = nullptr;
+    if (NUE_FAILED(nue_upscale_create(g, &d, &up))) return -1.0f;
+    std::vector<uint8_t> px(size_t(sw) * sh * 4);
+    for (int y = 0; y < sh; ++y)
+        for (int x = 0; x < sw; ++x) {
+            uint8_t* p = &px[(size_t(y) * sw + x) * 4];
+            p[0] = p[1] = p[2] = uint8_t(((x / 3 + y / 2) & 1) ? 200 : 40);
+            p[3] = 255;
+        }
+    bgfx::TextureHandle src = bgfx::createTexture2D(sw, sh, false, 1, bgfx::TextureFormat::RGBA8, 0, bgfx::copy(px.data(), uint32_t(px.size())));
+    bgfx::TextureHandle target = bgfx::createTexture2D(ow, oh, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT);
+    bgfx::setDebug(BGFX_DEBUG_PROFILER);
+    present_frames(g, 2);
+    std::vector<float> ms;
+    for (int f = 0; f < 40; ++f) {
+        nue_upscale_inputs in;
+        NUE_STRUCT_INIT(&in);
+        in.color = src.idx;
+        in.depth = in.motion = in.exposure = in.reactive = NUE_UPSCALE_NO_TEXTURE;
+        in.output = target.idx;
+        in.color_width = sw;
+        in.color_height = sh;
+        nue_upscale_dispatch(up, &in);
+        present_frames(g, 1);
+        nue_upscale_stats st;
+        NUE_STRUCT_INIT(&st);
+        if (f >= 8 && NUE_SUCCEEDED(nue_upscale_get_stats(up, &st)) && st.gpu_ms > 0.0f) ms.push_back(st.gpu_ms);
+    }
+    bgfx::setDebug(BGFX_DEBUG_NONE);
+    nue_upscale_destroy(up);
+    bgfx::destroy(target);
+    bgfx::destroy(src);
+    present_frames(g, 2);
+    if (ms.empty()) return 0.0f;
+    std::sort(ms.begin(), ms.end());
+    return ms[ms.size() / 2];
 }
 
 void run_on(nue_renderer rend) {
@@ -267,6 +320,9 @@ void run_on(nue_renderer rend) {
     bgfx::destroy(cas_src);
     bgfx::destroy(src);
     present_frames(g, 2);
+    const float sgsr_ms = sgsr1_phone_gpu_ms(g);
+    std::printf("    SGSR 1 1920x864 -> 2400x1080: GPU time of its view (nue_upscale_get_stats gpu_ms, median of 32) %.3f ms\n", double(sgsr_ms));
+    CHECK(sgsr_ms >= 0.0f);   // 0 = bgfx reported no per-view time for this renderer
     nue_gfx_destroy(g);
 }
 

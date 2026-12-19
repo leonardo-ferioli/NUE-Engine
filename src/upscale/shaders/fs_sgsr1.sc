@@ -2,7 +2,7 @@ $input v_texcoord0
 
 // Qualcomm Snapdragon Game Super Resolution 1 (SGSR 1), the "mobile" one-pass upscaler, Qualcomm's original version: sgsr/v1/include/glsl/
 // sgsr1_shader_mobile.frag (snapdragon-gsr d926f074bcb9d714e179f1ce0fcb9ee2eeb5074e; the HLSL header sgsr1_mobile.h there is the other, edge-direction era
-// formula) in bgfx shader language for NUE, full precision, operation mode 1 (RGBA, green as luma), edge threshold 8/255. Changes: Qualcomm's textureGather (GatherGreen) is four texel reads with the same footprint and component order; the source position
+// formula) in bgfx shader language for NUE, full precision, operation mode 1 (RGBA, green as luma), edge threshold 8/255. Changes: Qualcomm's textureGather (GatherGreen) stays a gather on Direct3D / Vulkan / Metal and becomes four texel reads on OpenGL / GLES 3.0; the source position
 // is the exact integer destination pixel (upscale_common.sh source_pos) instead of the interpolated texture coordinate; EdgeSharpness comes from SHARP
 // (1 + nue_upscale_desc.sharpness: 1..2, Qualcomm's default 2). reference.h: sgsr1_pixel().
 //
@@ -41,9 +41,16 @@ $input v_texcoord0
 #define SGSR_EDGE_THRESHOLD (8.0 / 255.0)
 
 // textureGather(green) at the texel corner c (integer, in texels): x = (c.x-1, c.y), y = (c.x, c.y), z = (c.x, c.y-1), w = (c.x-1, c.y-1).
+// Direct3D, Vulkan (SPIR-V) and Metal: one hardware gather, as Qualcomm's shader does (an edge pixel reads 4 gathers + 1 bilinear tap instead of 16 + 1:
+// what matters on a phone). The sample point is the exact texel corner, half a texel away from where the gather's footprint changes, so it picks the same
+// four texels as the reads below. OpenGL 3.3 / GLES 3.0 have no gather: four texel reads (texel centres through the bilinear sampler).
 vec4 gather_green(vec2 c)
 {
+#if BGFX_SHADER_LANGUAGE_HLSL || BGFX_SHADER_LANGUAGE_SPIRV || BGFX_SHADER_LANGUAGE_METAL
+	return textureGather(s_color, c * SRC_RCP, 1);
+#else
 	return vec4(fetch_texel(c + vec2(-1.0, 0.0)).g, fetch_texel(c).g, fetch_texel(c + vec2(0.0, -1.0)).g, fetch_texel(c + vec2(-1.0, -1.0)).g);
+#endif
 }
 
 float fast_lanczos2(float x)
