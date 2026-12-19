@@ -59,6 +59,11 @@ struct Impl {
     nue_gfx_capture_fn capture_fn = nullptr;
     void* capture_ud = nullptr;
     std::vector<uint8_t> scratch;
+    // frame timing log (config gfx.stats_interval = frames per line, 0 = off): sums over the interval, read from bgfx::getStats after each bgfx::frame
+    uint32_t stats_interval = 0, stats_frames = 0;
+    double st_gpu_sum = 0, st_gpu_max = 0, st_render_sum = 0, st_render_max = 0, st_api_sum = 0, st_api_max = 0, st_wait_render_sum = 0, st_wait_submit_sum = 0;
+    uint64_t st_draws = 0, st_gpu_frames = 0;
+    uint64_t st_passes = 0, st_same = 0, st_cload = 0, st_cclear = 0, st_dload = 0, st_dstored = 0, st_kpix = 0;      // Vulkan render passes (bgfx patch), sums
 };
 
 Impl* impl_of(nue_gfx g) { return static_cast<Impl*>(g->impl); }
@@ -207,6 +212,7 @@ nue_result be_init(nue_gfx g, nue_renderer r, std::string& error) {
     impl->type = to_bgfx(r);
     impl->swap_flags = swap_chain_flags(g);
     impl->native_nwh = nwh;
+    impl->stats_interval = nue_config_has("gfx.stats_interval") ? uint32_t(std::max<int64_t>(0, nue_config_get_int("gfx.stats_interval", 0))) : 0;
 
     if (g->flags & NUE_GFX_SINGLE_THREADED) bgfx::renderFrame();      // before init: no render thread, the backend runs inside bgfx::frame (the calling thread must stay the same)
 
@@ -290,7 +296,40 @@ nue_result be_reset(nue_gfx g, bool surface_changed) {
     return NUE_OK;
 }
 
-uint32_t be_frame(nue_gfx) { return bgfx::frame(); }
+// With gfx.stats_interval = N the backend logs one line every N frames: average and worst GPU time of the frame (bgfx timestamp queries, 0 when the driver has none),
+// bgfx render thread CPU time (recording the frame into Vulkan / Direct3D), time between two bgfx::frame calls (what the game loop sees), and how long frame() waited
+// for the render thread and the render thread for the API thread. The figures lag the frame being submitted by a frame or two.
+uint32_t be_frame(nue_gfx g) {
+    const uint32_t n = bgfx::frame();
+    Impl* impl = impl_of(g);
+    if (impl && impl->stats_interval) {
+        if (const bgfx::Stats* st = bgfx::getStats()) {
+            const double cpu = st->cpuTimerFreq ? 1000.0 / double(st->cpuTimerFreq) : 0.0;
+            const double gpu = st->gpuTimerFreq ? 1000.0 * double(st->gpuTimeEnd - st->gpuTimeBegin) / double(st->gpuTimerFreq) : 0.0;
+            const double render = cpu * double(st->cpuTimeEnd - st->cpuTimeBegin);
+            const double api = cpu * double(st->cpuTimeFrame);
+            if (gpu > 0) { impl->st_gpu_sum += gpu; impl->st_gpu_max = std::max(impl->st_gpu_max, gpu); ++impl->st_gpu_frames; }
+            impl->st_render_sum += render; impl->st_render_max = std::max(impl->st_render_max, render);
+            impl->st_api_sum += api; impl->st_api_max = std::max(impl->st_api_max, api);
+            impl->st_wait_render_sum += cpu * double(st->waitRender);
+            impl->st_wait_submit_sum += cpu * double(st->waitSubmit);
+            impl->st_draws += st->numDraw;
+            bgfx::nue::PassStats ps;
+            if (bgfx::nue::getPassStats(&ps)) { impl->st_passes += ps.passes; impl->st_same += ps.sameTarget; impl->st_cload += ps.colorLoaded; impl->st_cclear += ps.colorCleared; impl->st_dload += ps.depthLoaded; impl->st_dstored += ps.depthStored; impl->st_kpix += ps.pixels; }
+        }
+        if (++impl->stats_frames >= impl->stats_interval) {
+            const double f = double(impl->stats_frames);
+            NUE_LOGI("gfx", "frame stats (%u frames): GPU %.2f ms avg / %.2f max (%llu samples), render thread %.2f avg / %.2f max, bgfx::frame interval %.2f avg / %.2f max, frame() waited %.2f for the render thread, render thread waited %.2f for the API thread, %.0f draws per frame",
+                     impl->stats_frames, impl->st_gpu_frames ? impl->st_gpu_sum / double(impl->st_gpu_frames) : 0.0, impl->st_gpu_max, (unsigned long long)impl->st_gpu_frames,
+                     impl->st_render_sum / f, impl->st_render_max, impl->st_api_sum / f, impl->st_api_max, impl->st_wait_render_sum / f, impl->st_wait_submit_sum / f, double(impl->st_draws) / f);
+            if (impl->st_passes) NUE_LOGI("gfx", "render passes per frame (Vulkan): %.1f begun, %.1f of them again on the same target as the pass before (rectangle change, blit, compute), colour loaded %.1f / cleared %.1f, depth loaded %.1f, depth written back %.1f, %.1f Mpixels of attachments", double(impl->st_passes) / f, double(impl->st_same) / f, double(impl->st_cload) / f, double(impl->st_cclear) / f, double(impl->st_dload) / f, double(impl->st_dstored) / f, double(impl->st_kpix) / f / 1000.0);
+            impl->stats_frames = 0; impl->st_gpu_sum = impl->st_gpu_max = impl->st_render_sum = impl->st_render_max = impl->st_api_sum = impl->st_api_max = 0;
+            impl->st_wait_render_sum = impl->st_wait_submit_sum = 0; impl->st_draws = 0; impl->st_gpu_frames = 0;
+            impl->st_passes = impl->st_same = impl->st_cload = impl->st_cclear = impl->st_dload = impl->st_dstored = impl->st_kpix = 0;
+        }
+    }
+    return n;
+}
 
 const char* adapter_name_for(uint16_t vendor, uint16_t device, char* buffer, size_t capacity) {
     buffer[0] = 0;

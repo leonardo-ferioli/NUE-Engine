@@ -17,6 +17,10 @@ namespace nue
 	/// Extra Vulkan extension names added with addVulkanExtension; returns how many were written (at most _capacity).
 	uint32_t extraVulkanExtensions(bool _deviceLevel, const char** _out, uint32_t _capacity);
 
+	/// Vulkan renderer: a render pass was begun / the frame was submitted (render thread).
+	void statsPassBegin(uint16_t _framebuffer, uint32_t _width, uint32_t _height, bool _hasColor, bool _colorClear, bool _hasDepth, bool _depthClear, bool _depthDiscard);
+	void statsFrameEnd();
+
 	/// True when a pass is due before the view at position `_nextOrder` (UINT32_MAX: end of the frame): lets a renderer close what it has open only when needed.
 	template<typename FrameT>
 	inline bool hasDuePass(const FrameT* _frame, uint32_t _nextOrder)
