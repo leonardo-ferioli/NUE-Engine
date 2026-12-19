@@ -125,7 +125,11 @@ Host values follow Qualcomm's Vulkan sample (adreno-gpu-vulkan-code-sample-frame
   (an edge pixel reads 4 gathers + 1 bilinear tap) and becomes four texel reads on OpenGL 3.3 / GLES 3.0, which have no gather. Measured here
   (2026-12-18, AMD Vega 8, 1920x864 -> 2400x1080, the Android port's size, edge-rich source, `gpu_ms`): 6.0-6.2 ms with four reads per gather, 5.4-5.7 ms
   with the gather (D3D11 / D3D12 / Vulkan), same pixels (worst 0.50 / 0.67 per 255 against `reference.h` before and after). A phone (Mali) is measured
-  on the phone.
+  on the phone. Precision (the user's decision, 2026-12-18, "Autorizo SGRS en fp16"): colours, weights and sums are `min16float` on Vulkan
+  (SPIR-V RelaxedPrecision: 247 decorations in the compiled shader; a Mali / Adreno GPU may run them in 16 bits, as Qualcomm's original GLSL does with
+  mediump), positions and texture coordinates stay 32-bit. Direct3D stays 32-bit; Metal and GLES ask for it too, but bgfx's shaderc writes their source
+  through SPIRV-Cross as `float` / `highp`, so they stay 32-bit. Some pixels may differ by about 1/255 where the GPU uses 16 bits; the desktop AMD driver
+  here keeps 32 bits (same pixels as before), so the 16-bit result is not measured here.
 * **SGSR 2** (`sgsr2.cpp`, `shaders/fs_sgsr2_convert.sc`, `shaders/fs_sgsr2_upscale.sc`): the 2-pass fragment variant (Qualcomm recommends it for mobile;
   the compute variants are not ported). Fragment shaders only, so it runs on every bgfx renderer including OpenGL / GLES. Inputs: colour (LDR; HDR is
   refused), depth (0 = near, or 1 = near with `NUE_UPSCALE_INVERTED_DEPTH`, read as 1 - d), motion vectors in render pixels (required; Qualcomm's fallback
