@@ -247,7 +247,8 @@ NUE_API int64_t NUE_CALL nue_time_unix_ms(void);                   /* wall clock
 
 typedef enum nue_sleep_mode {
     NUE_SLEEP_COARSE = 0,   /* OS sleep: cheapest; accuracy is the OS timer granularity (up to ~15 ms on Windows without timer resolution) */
-    NUE_SLEEP_PRECISE       /* OS sleep for most of the interval, then yield/spin: wakes within ~100 us; costs a little CPU in the last ~1 ms */
+    NUE_SLEEP_PRECISE       /* OS sleep for most of the interval, then a busy wait: never early, wakes within ~100 us; costs CPU in the last ~0.1-0.5 ms (up to 1.5 ms
+                             * where the OS wakes late). Windows: the thread runs at time-critical priority while it waits (environment NUE_SLEEP_BOOST=0: off) */
 } nue_sleep_mode;
 NUE_API void NUE_CALL nue_sleep_ns(int64_t ns, nue_sleep_mode mode);
 NUE_API void NUE_CALL nue_sleep_until_ns(int64_t deadline_ns, nue_sleep_mode mode);   /* deadline in nue_time_ns() domain */

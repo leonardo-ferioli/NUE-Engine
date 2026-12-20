@@ -21,6 +21,15 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
 * `nue_sleep_until_ns` / `nue_sleep_ns` on Windows no longer depend on a platform layer or on `nue_init`: the core waits on a per-thread (high resolution when the OS has it, Windows 10 1803+)
   waitable timer until 0.5 ms before the deadline, then yields until it (`NUE_SLEEP_PRECISE`); `NUE_SLEEP_COARSE` does one timer wait and returns. The old generic path (`sleep_for` + 1.5 ms)
   overshot ~1.8 ms per call. A platform layer's `sleep_until` still has priority. New test `precise_sleep_wakes_on_time_for_1_to_16_ms` prints mean/median/p99/max over 1000 sleeps.
+* Precise sleeps again (`nue_sleep_until_ns` / `nue_sleep_ns` with `NUE_SLEEP_PRECISE`, `nue_frame_limiter_wait`), no API change:
+  * Windows: the thread runs at `THREAD_PRIORITY_TIME_CRITICAL` from the timer wait until 15 us before the deadline (only raised, restored to what it was; waits under 0.1 ms and
+    `NUE_SLEEP_COARSE` are not touched; environment variable `NUE_SLEEP_BOOST=0` turns it off), and the last stretch is a busy wait (`YieldProcessor`) instead of yields. With every
+    core busy a normal-priority thread was run tens of ms after its timer fired and each yield gave its slice away. Standalone bench of the same algorithm on a 16-thread machine,
+    300 sleeps of 1..16 ms: idle, median overshoot 0.2 us before and after; with 32 busy threads, median ~50 ms before, 0.2 us after (mean 8-250 us: between two sleeps the
+    caller is an ordinary thread). The raise also wraps a platform layer's `sleep_until` on Windows.
+  * Other hosts without a platform layer's `sleep_until` (Android, iOS, macOS): the busy wait before the deadline follows how late the OS really wakes the thread (last peak,
+    decaying 1/8 per sleep; 50 us to 1.5 ms) instead of a fixed 1.5 ms of yields, and it is a CPU pause loop. Not measured on those hosts.
+  * New test `precise_sleep_holds_with_every_core_busy` (two busy threads per hardware thread; on Windows the median must stay under 1 ms); the first test's median limit is 1 ms again.
 * `nue_init` creates the upscale provider registry once (`nuei::upscale_registry_init`, after the diag subsystem, before any gfx can exist): `nue_upscale_builtin_providers()` of the upscale module runs then, so a builtin provider can register `nue_gfx_add_pre_device_hook` / `nue_gfx_add_vulkan_extension` (Streamline's slInit for DLSS, the instance/device extensions ANF asks for) before `nue_gfx_create` makes the device. Idempotent; the registry survives `nue_shutdown`. `nue_upscale_builtin_providers()` runs under the core's init lock and must not call `nue_init` / `nue_shutdown`. No public API change.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
 

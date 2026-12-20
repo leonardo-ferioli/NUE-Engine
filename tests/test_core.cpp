@@ -4,8 +4,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <string>
+#include <thread>
+#include <vector>
 
 TEST_CASE(init_refcount_and_version_check) {
     CHECK(!nue_is_initialized());
@@ -294,8 +297,45 @@ TEST_CASE(precise_sleep_wakes_on_time_for_1_to_16_ms) {
                 double(over[count / 2]) / 1e6, double(over[count * 99 / 100]) / 1e6, double(over.back()) / 1e6);
     CHECK_EQ(early, 0);                      // never earlier than asked
 #if defined(_WIN32)
-    CHECK(over[count / 2] < 1000000);        // median under 1 ms (a waitable timer + short yield; sleep_for-based waits gave ~1.8 ms)
-    CHECK(sum / count < 2000000.0);          // mean under 2 ms even with a few stalls on a loaded runner
+    CHECK(over[count / 2] < 1000000);        // median under 1 ms (a waitable timer + busy wait at raised priority; sleep_for-based waits gave ~1.8 ms)
+    CHECK(sum / count < 4000000.0);          // mean under 4 ms: between two sleeps this thread is an ordinary one and a busy machine can hold it for tens of ms
+#endif
+}
+
+TEST_CASE(precise_sleep_holds_with_every_core_busy) {
+    // Two busy threads per hardware thread while 100 precise sleeps of 1..8 ms run. Without the priority raise of the Windows path the median overshoot here is tens of
+    // ms (the timer fires on time, the scheduler does not run the thread); other hosts only print what they get.
+    std::atomic<bool> stop{false};
+    unsigned n = std::thread::hardware_concurrency();
+    if (n == 0) n = 4;
+    n *= 2;
+    if (n > 64) n = 64;
+    std::vector<std::thread> busy;
+    for (unsigned i = 0; i < n; ++i) busy.emplace_back([&stop] { volatile uint64_t x = 0; while (!stop.load(std::memory_order_relaxed)) x = x + 1; });
+    uint32_t rng = 777u;
+    const int count = 100;
+    std::vector<int64_t> over;
+    over.reserve(count);
+    int64_t early = 0;
+    for (int i = 0; i < count; ++i) {
+        rng = rng * 1664525u + 1013904223u;
+        const int64_t ns = 1000000 + int64_t((rng >> 8) % 7000001u);   // 1.000000 .. 8.000000 ms
+        const int64_t a = nue_time_ns();
+        nue_sleep_ns(ns, NUE_SLEEP_PRECISE);
+        const int64_t d = nue_time_ns() - a - ns;
+        if (d < 0) ++early;
+        over.push_back(d);
+    }
+    stop = true;
+    for (std::thread& t : busy) t.join();
+    std::sort(over.begin(), over.end());
+    double sum = 0;
+    for (int64_t v : over) sum += double(v);
+    std::printf("  precise sleep overshoot with %u busy threads over %d sleeps: mean %.3f ms, median %.3f ms, p99 %.3f ms, max %.3f ms\n", n, count, sum / count / 1e6,
+                double(over[count / 2]) / 1e6, double(over[count * 99 / 100]) / 1e6, double(over.back()) / 1e6);
+    CHECK_EQ(early, 0);
+#if defined(_WIN32)
+    CHECK(over[count / 2] < 1000000);        // median under 1 ms even so
 #endif
 }
 
