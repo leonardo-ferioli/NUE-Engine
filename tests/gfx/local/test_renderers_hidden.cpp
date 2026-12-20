@@ -6,6 +6,8 @@
 
 #include "../../../samples/hello_gfx/draw.hpp"
 
+#include <bgfx/nue_native.h>
+
 #include <cstdlib>
 #include <filesystem>
 #include <vector>
@@ -52,6 +54,40 @@ void frame(nue_gfx g, hello_gfx::Pipeline& pipe, Capture* cap) {
 bool wait_capture(nue_gfx g, hello_gfx::Pipeline& pipe, Capture& cap) {
     for (int i = 0; i < 10 && !cap.got; ++i) frame(g, pipe, nullptr);
     return cap.got;
+}
+
+// The same frame (drawn by `draw`) until its capture has arrived; `stats` gets the render pass counters of one of those frames (Vulkan; zero elsewhere).
+template <typename Draw>
+bool capture_of(nue_gfx g, const Draw& draw, Capture& cap, bgfx::nue::PassStats* stats) {
+    cap.got = false;
+    for (int i = 0; i < 16 && !cap.got; ++i) {
+        draw();
+        if (i == 2) nue_gfx_request_capture(g, on_capture, &cap);
+        uint32_t n = 0;
+        nue_gfx_present(g, &n);
+        if (i >= 3) bgfx::nue::getPassStats(stats);                           // the last frame the renderer finished: one of these
+    }
+    return cap.got;
+}
+
+// Pixel coordinates like Pipeline::set_view_2d, with everything of the view at one depth.
+void set_view_2d_at(bgfx::ViewId view, int w, int h, float depth) {
+    const float proj[16] = {2.0f / float(w), 0, 0, 0, 0, -2.0f / float(h), 0, 0, 0, 0, 1, 0, -1, 1, depth, 1};
+    const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    bgfx::setViewTransform(view, identity, proj);
+}
+
+// A quad that tests and writes the depth.
+void quad_depth(const hello_gfx::Pipeline& pipe, bgfx::ViewId view, float x, float y, float w, float h, uint32_t abgr) {
+    const hello_gfx::Vertex q[6] = {{x, y, 0, 0, abgr}, {x + w, y, 1, 0, abgr}, {x + w, y + h, 1, 1, abgr}, {x, y, 0, 0, abgr}, {x + w, y + h, 1, 1, abgr}, {x, y + h, 0, 1, abgr}};
+    if (bgfx::getAvailTransientVertexBuffer(6, pipe.layout) < 6) return;
+    bgfx::TransientVertexBuffer tvb;
+    bgfx::allocTransientVertexBuffer(&tvb, 6, pipe.layout);
+    std::memcpy(tvb.data, q, sizeof q);
+    bgfx::setVertexBuffer(0, &tvb);
+    bgfx::setTexture(0, pipe.sampler, pipe.white);
+    bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+    bgfx::submit(view, pipe.program);
 }
 
 }  // namespace
@@ -143,6 +179,80 @@ static void run_on(nue_renderer rend, bool required) {
         CHECK(near(at(cap, 4, 4), {0x40, 0x80, 0xc0}));                            // clear colour in the corner
         CHECK(near(at(cap, 160, 120), {0xff, 0x00, 0x00}));                        // red quad in the middle
         CHECK(near(at(cap, 316, 236), {0x40, 0x80, 0xc0}));
+    }
+
+    // The passes on the window itself (what a tile based GPU pays for; bgfx patch, counted on Vulkan). A present without a clear: two views that cover the window
+    // are one pass that loads nothing (the swap chain image has no picture to load) and writes no depth back.
+    {
+        nue_gfx_native nat;
+        NUE_STRUCT_INIT(&nat);
+        nue_gfx_get_native(g, &nat);
+        const int W = nat.pixel_width, H = nat.pixel_height;
+        const auto no_clear = [&] {
+            for (bgfx::ViewId v = 0; v < 2; ++v) {
+                bgfx::setViewFrameBuffer(v, BGFX_INVALID_HANDLE);
+                bgfx::setViewClear(v, BGFX_CLEAR_NONE);
+                bgfx::setViewRect(v, 0, 0, uint16_t(W), uint16_t(H));
+                hello_gfx::Pipeline::set_view_2d(v, W, H);
+            }
+            pipe.quad(0, 0, 0, float(W), float(H), 0xff00ff00u /* green */, pipe.white);
+            pipe.quad(1, W * 0.25f, H * 0.25f, W * 0.5f, H * 0.5f, 0xff0000ffu /* red */, pipe.white);
+        };
+        bgfx::nue::PassStats ps = {};
+        CHECK(capture_of(g, no_clear, cap, &ps));
+        if (cap.got) {
+            CHECK(near(at(cap, 4, 4), {0x00, 0xff, 0x00}));
+            CHECK(near(at(cap, cap.w / 2, cap.h / 2), {0xff, 0x00, 0x00}));
+            CHECK(near(at(cap, cap.w - 4, cap.h - 4), {0x00, 0xff, 0x00}));
+        }
+        if (rend == NUE_RENDERER_VULKAN) {
+            std::printf("  present without a clear: %u pass(es), colour loaded %u cleared %u, depth loaded %u written back %u\n", ps.passes, ps.colorLoaded, ps.colorCleared,
+                        ps.depthLoaded, ps.depthStored);
+            CHECK_EQ(ps.passes, 1u);
+            CHECK_EQ(ps.colorLoaded, 0u);
+            CHECK_EQ(ps.colorCleared, 0u);
+            CHECK_EQ(ps.depthLoaded, 0u);
+            CHECK_EQ(ps.depthStored, 0u);
+        }
+
+        // Two passes on the window in one frame with another target in between: the depth of the first is what the second tests against, so it is kept between
+        // them (written back by the first, loaded by the second) and only the last pass of the frame drops it.
+        const bgfx::FrameBufferHandle other = bgfx::createFrameBuffer(16, 16, bgfx::TextureFormat::RGBA8);
+        const auto two_passes = [&] {
+            bgfx::setViewFrameBuffer(0, BGFX_INVALID_HANDLE);
+            bgfx::setViewClear(0, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x000000ffu, 1.0f, 0);
+            bgfx::setViewRect(0, 0, 0, uint16_t(W), uint16_t(H));
+            set_view_2d_at(0, W, H, 0.25f);
+            quad_depth(pipe, 0, W * 0.25f, H * 0.25f, W * 0.5f, H * 0.5f, 0xff0000ffu /* red, written at depth 0.25 */);
+            bgfx::setViewFrameBuffer(1, other);
+            bgfx::setViewClear(1, BGFX_CLEAR_COLOR, 0x112233ffu, 1.0f, 0);
+            bgfx::setViewRect(1, 0, 0, 16, 16);
+            bgfx::touch(1);
+            bgfx::setViewFrameBuffer(2, BGFX_INVALID_HANDLE);
+            bgfx::setViewClear(2, BGFX_CLEAR_NONE);
+            bgfx::setViewRect(2, 0, 0, uint16_t(W), uint16_t(H));
+            set_view_2d_at(2, W, H, 0.5f);
+            quad_depth(pipe, 2, 0, 0, float(W), float(H), 0xff00ff00u /* green at depth 0.5: behind the red quad */);
+        };
+        ps = {};
+        CHECK(capture_of(g, two_passes, cap, &ps));
+        if (cap.got) {
+            CHECK(near(at(cap, 4, 4), {0x00, 0xff, 0x00}));
+            CHECK(near(at(cap, cap.w / 2, cap.h / 2), {0xff, 0x00, 0x00}));        // the red quad of the first pass is in front
+        }
+        if (rend == NUE_RENDERER_VULKAN) {
+            std::printf("  two passes on the window: %u passes, colour loaded %u cleared %u, depth loaded %u cleared %u written back %u\n", ps.passes, ps.colorLoaded,
+                        ps.colorCleared, ps.depthLoaded, ps.depthCleared, ps.depthStored);
+            CHECK_EQ(ps.passes, 3u);
+            CHECK_EQ(ps.colorLoaded, 1u);                                          // the second pass on the window
+            CHECK_EQ(ps.colorCleared, 2u);
+            CHECK_EQ(ps.depthCleared, 1u);
+            CHECK_EQ(ps.depthLoaded, 1u);
+            CHECK_EQ(ps.depthStored, 1u);                                          // by the first pass only
+        }
+        for (bgfx::ViewId v = 0; v < 3; ++v) bgfx::setViewFrameBuffer(v, BGFX_INVALID_HANDLE);
+        bgfx::destroy(other);
+        hello_gfx::Pipeline::set_view_2d(0, W, H);
     }
 
     // resize: the user drags the border (here: set_size on the hidden window); the window event makes the swap chain follow, applied at once on the render thread.

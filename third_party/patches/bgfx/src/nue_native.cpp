@@ -157,7 +157,7 @@ namespace nue
 		uint16_t  s_lastFramebuffer = UINT16_MAX - 1;
 	}
 
-	void statsPassBegin(uint16_t _framebuffer, uint32_t _width, uint32_t _height, bool _hasColor, bool _colorClear, bool _hasDepth, bool _depthClear, bool _depthDiscard)
+	void statsPassBegin(uint16_t _framebuffer, uint32_t _width, uint32_t _height, bool _hasColor, bool _hasDepth, bool _hasStencil, uint16_t _flags)
 	{
 		bx::MutexScope scope(s_statsMutex);
 		PassStats& s = s_statsCurrent;
@@ -167,13 +167,33 @@ namespace nue
 
 		if (_hasColor)
 		{
-			(_colorClear ? s.colorCleared : s.colorLoaded) += 1;
+			if (0 != (_flags & BGFX_CLEAR_COLOR) )
+			{
+				++s.colorCleared;
+			}
+			else if (0 == (_flags & kLoadDontCareColor) )
+			{
+				++s.colorLoaded;
+			}
 		}
+
+		const bool loadDepthStencil = 0 == (_flags & kLoadDontCareDepthStencil);
 
 		if (_hasDepth)
 		{
-			(_depthClear ? s.depthCleared : s.depthLoaded) += 1;
-			s.depthStored += _depthDiscard ? 0 : 1;
+			if (0 != (_flags & BGFX_CLEAR_DEPTH) )
+			{
+				++s.depthCleared;
+
+				// the depth is cleared and the stencil of the same buffer is not: the buffer is read all the same
+				s.stencilLoaded += (_hasStencil && loadDepthStencil && 0 == (_flags & BGFX_CLEAR_STENCIL) ) ? 1 : 0;
+			}
+			else if (loadDepthStencil)
+			{
+				++s.depthLoaded;
+			}
+
+			s.depthStored += 0 != (_flags & BGFX_CLEAR_DISCARD_DEPTH) ? 0 : 1;
 		}
 
 		s.pixels += (_width * _height) / 1000;

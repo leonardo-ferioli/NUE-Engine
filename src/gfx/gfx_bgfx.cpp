@@ -63,7 +63,7 @@ struct Impl {
     uint32_t stats_interval = 0, stats_frames = 0;
     double st_gpu_sum = 0, st_gpu_max = 0, st_render_sum = 0, st_render_max = 0, st_api_sum = 0, st_api_max = 0, st_wait_render_sum = 0, st_wait_submit_sum = 0;
     uint64_t st_draws = 0, st_gpu_frames = 0;
-    uint64_t st_passes = 0, st_same = 0, st_cload = 0, st_cclear = 0, st_dload = 0, st_dstored = 0, st_kpix = 0;      // Vulkan render passes (bgfx patch), sums
+    uint64_t st_passes = 0, st_same = 0, st_cload = 0, st_cclear = 0, st_dload = 0, st_dstored = 0, st_kpix = 0, st_sload = 0;      // Vulkan render passes (bgfx patch), sums
 };
 
 Impl* impl_of(nue_gfx g) { return static_cast<Impl*>(g->impl); }
@@ -315,17 +315,17 @@ uint32_t be_frame(nue_gfx g) {
             impl->st_wait_submit_sum += cpu * double(st->waitSubmit);
             impl->st_draws += st->numDraw;
             bgfx::nue::PassStats ps;
-            if (bgfx::nue::getPassStats(&ps)) { impl->st_passes += ps.passes; impl->st_same += ps.sameTarget; impl->st_cload += ps.colorLoaded; impl->st_cclear += ps.colorCleared; impl->st_dload += ps.depthLoaded; impl->st_dstored += ps.depthStored; impl->st_kpix += ps.pixels; }
+            if (bgfx::nue::getPassStats(&ps)) { impl->st_passes += ps.passes; impl->st_same += ps.sameTarget; impl->st_cload += ps.colorLoaded; impl->st_cclear += ps.colorCleared; impl->st_dload += ps.depthLoaded; impl->st_dstored += ps.depthStored; impl->st_kpix += ps.pixels; impl->st_sload += ps.stencilLoaded; }
         }
         if (++impl->stats_frames >= impl->stats_interval) {
             const double f = double(impl->stats_frames);
             NUE_LOGI("gfx", "frame stats (%u frames): GPU %.2f ms avg / %.2f max (%llu samples), render thread %.2f avg / %.2f max, bgfx::frame interval %.2f avg / %.2f max, frame() waited %.2f for the render thread, render thread waited %.2f for the API thread, %.0f draws per frame",
                      impl->stats_frames, impl->st_gpu_frames ? impl->st_gpu_sum / double(impl->st_gpu_frames) : 0.0, impl->st_gpu_max, (unsigned long long)impl->st_gpu_frames,
                      impl->st_render_sum / f, impl->st_render_max, impl->st_api_sum / f, impl->st_api_max, impl->st_wait_render_sum / f, impl->st_wait_submit_sum / f, double(impl->st_draws) / f);
-            if (impl->st_passes) NUE_LOGI("gfx", "render passes per frame (Vulkan): %.1f begun, %.1f of them again on the same target as the pass before (rectangle change, blit, compute), colour loaded %.1f / cleared %.1f, depth loaded %.1f, depth written back %.1f, %.1f Mpixels of attachments", double(impl->st_passes) / f, double(impl->st_same) / f, double(impl->st_cload) / f, double(impl->st_cclear) / f, double(impl->st_dload) / f, double(impl->st_dstored) / f, double(impl->st_kpix) / f / 1000.0);
+            if (impl->st_passes) NUE_LOGI("gfx", "render passes per frame (Vulkan): %.1f begun, %.1f of them again on the same target as the pass before (rectangle change, blit, compute), colour loaded %.1f / cleared %.1f, depth loaded %.1f, stencil loaded under a cleared depth %.1f, depth written back %.1f, %.1f Mpixels of attachments", double(impl->st_passes) / f, double(impl->st_same) / f, double(impl->st_cload) / f, double(impl->st_cclear) / f, double(impl->st_dload) / f, double(impl->st_sload) / f, double(impl->st_dstored) / f, double(impl->st_kpix) / f / 1000.0);
             impl->stats_frames = 0; impl->st_gpu_sum = impl->st_gpu_max = impl->st_render_sum = impl->st_render_max = impl->st_api_sum = impl->st_api_max = 0;
             impl->st_wait_render_sum = impl->st_wait_submit_sum = 0; impl->st_draws = 0; impl->st_gpu_frames = 0;
-            impl->st_passes = impl->st_same = impl->st_cload = impl->st_cclear = impl->st_dload = impl->st_dstored = impl->st_kpix = 0;
+            impl->st_passes = impl->st_same = impl->st_cload = impl->st_cclear = impl->st_dload = impl->st_dstored = impl->st_kpix = impl->st_sload = 0;
         }
     }
     return n;

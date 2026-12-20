@@ -17,8 +17,15 @@ namespace nue
 	/// Extra Vulkan extension names added with addVulkanExtension; returns how many were written (at most _capacity).
 	uint32_t extraVulkanExtensions(bool _deviceLevel, const char** _out, uint32_t _capacity);
 
-	/// Vulkan renderer: a render pass was begun / the frame was submitted (render thread).
-	void statsPassBegin(uint16_t _framebuffer, uint32_t _width, uint32_t _height, bool _hasColor, bool _colorClear, bool _hasDepth, bool _depthClear, bool _depthDiscard);
+	/// Vulkan renderer: render pass flags of the patch, in the bits BGFX_CLEAR_* leaves free. An attachment that is not cleared is not loaded either (its content is
+	/// undefined at the start of the pass). The renderer sets them itself, for the first pass of a frame on a swap chain; flags that come from a view are masked off.
+	constexpr uint16_t kLoadDontCareColor        = UINT16_C(0x2000);
+	constexpr uint16_t kLoadDontCareDepthStencil = UINT16_C(0x4000);
+	static_assert(0 == ( (kLoadDontCareColor | kLoadDontCareDepthStencil)
+		& (BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH | BGFX_CLEAR_STENCIL | BGFX_CLEAR_DISCARD_MASK | BGFX_CLEAR_COLOR_USE_PALETTE) ), "bgfx took the bits of the patch's render pass flags");
+
+	/// Vulkan renderer: a render pass was begun / the frame was submitted (render thread). `_flags`: what the render pass was made with (BGFX_CLEAR_* and the two above).
+	void statsPassBegin(uint16_t _framebuffer, uint32_t _width, uint32_t _height, bool _hasColor, bool _hasDepth, bool _hasStencil, uint16_t _flags);
 	void statsFrameEnd();
 
 	/// True when a pass is due before the view at position `_nextOrder` (UINT32_MAX: end of the frame): lets a renderer close what it has open only when needed.
