@@ -841,7 +841,10 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 				m_needToRecreateSwapchain = true;
 				break;]=] [=[#if BX_PLATFORM_ANDROID
 			case VK_SUBOPTIMAL_KHR: // NUE-PATCH:vk-suboptimal-present
-				m_needToRecreateSwapchain = s_nueTransformMatched; // pre-rotation: the rotation changed
+				if (s_nueTransformMatched)
+				{
+					m_needToRecreateSwapchain = true; // pre-rotation: the swap chain had the surface's transform, so the rotation changed
+				}
 				break;
 
 			case VK_ERROR_OUT_OF_DATE_KHR:
