@@ -123,6 +123,7 @@ Flag `NUE_GFX_CAPTURE`, then `nue_gfx_request_capture(fn, ud)` (one shot): `fn` 
 | `nue_gfx_test_lifecycle` (ctest) | `tests/gfx/test_lifecycle.cpp`: names, config overrides, adopted windows and handle mapping, state machine, listeners, cache dir, budget with eviction, NOOP presents | CI, with and without the module |
 | `nue_gfx_gpu_offscreen` (ctest) | `tests/gfx/gpu/test_offscreen.cpp`: the real renderers **without a window** (`NUE_GFX_OFFSCREEN`): Direct3D 11, Direct3D 12, Vulkan (a renderer that cannot start is skipped with a message): clear into a texture, blit, `bgfx::read` back, native passes (order, device / queue / command list, native texture and its state), resize, argument rules | CI and by hand (needs the module; skips where there is no GPU) |
 | `nue_gfx_local_renderers_hidden` (ctest label `gpu`) | `tests/gfx/local`: real renderers (D3D11 required; Vulkan, D3D12, OpenGL if present) on **hidden** windows (never shown, never fullscreen): caps, clear + draw + pixel read-back, the passes on the window (a present without a clear: one pass, nothing loaded, no depth written back; two passes with another target in between keep the depth between them), resize, suspend/resume, device reset, budget | only with `-DNUE_GFX_LOCAL_TESTS=ON`, by hand on a machine with a GPU |
+| `nue_gfx_local_prerotate_hidden` (ctest label `gpu`) | `tests/gfx/local`: Vulkan swap chain pre-rotation, simulated at 0, 90, 180 and 270 degrees on a **hidden** window: the captured image is the logical picture turned (corners, a partial clear, a scissor) | only with `-DNUE_GFX_LOCAL_TESTS=ON`, by hand on a machine with a GPU |
 
 ## 10. Offscreen contexts, native access, reserved views (API 0.1.9)
 
@@ -175,6 +176,29 @@ one frame (another target, a blit or a native pass in between) the depth is kept
 colour never did; a frame that depth-tests on the window clears the depth first. A depth texture shared with the swap chain (`SwapChain::depth`) is left alone. Run on the dev machine
 (`nue_gfx_local_renderers_hidden`, Vulkan, hidden window): the picture checks pass on every renderer, a present without a clear is 1 pass with 0 colour loads, 0 depth loads and 0 depth write-backs, and
 two passes on the window with a target in between keep the depth (1 write-back, 1 load). **Not measured on a phone** (the gain is bandwidth a desktop GPU does not pay); Metal and OpenGL ES are untouched.
+
+**Vulkan swap chain pre-rotation (off by default; config `gfx.vk_prerotate = 1`).** A phone's panel is a portrait one. A landscape game that creates its swap chain with the identity transform (bgfx's
+way) hands the system's compositor a picture it must rotate on every frame; where the display hardware cannot do that, the compositor rotates it on the GPU, which the game then shares, and the driver
+answers `VK_SUBOPTIMAL_KHR` to every frame. With the switch on (edits `vk-prerotate-*` of the patch, `bgfx::nue::setVulkanPrerotate`), a swap chain whose surface reports a rotation
+(`currentTransform` 90 / 180 / 270) is created in the panel's own orientation with that transform as `preTransform`, and the renderer rotates what is drawn on it, at no cost per frame:
+
+* view rectangles, scissors and clear rectangles of views on the swap chain are mapped into the image;
+* every vertex shader gets, when it is created, three more shader modules that turn `gl_Position` before the entry point returns (90, 180, 270; a small rewrite of the SPIR-V, whatever produced it:
+  bgfx's shaderc, the Direct3D 9 layer's translator), and the pipelines made for the swap chain use the one of its rotation. A shader whose position output is not found draws unrotated and is traced;
+* the app notices nothing: it keeps drawing in the logical size (the window's, `nue_gfx_get_native`), offscreen targets are untouched;
+* when the phone is turned over (90 <-> 270) the driver reports suboptimal once and the swap chain is created again with the new transform.
+
+Not rotated, by design: `gl_FragCoord` / `SV_Position` and explicit `dFdx` / `dFdy` in a FRAGMENT shader that draws directly on the window (they are the panel's: pass the position as a varying instead; texture filtering is unaffected), captures of the window
+(`nue_gfx_request_capture` returns the panel's image, turned), and `bgfx::blit` to or from the back buffer. Costs: three more shader modules per vertex shader (only with the switch on), one pipeline
+per rotation actually used.
+
+The rotation of the position and the rectangle formulas are the ones of Android's guide (https://developer.android.com/games/optimize/vulkan-prerotation: a rotation about Z by the surface's angle applied after the projection, the image at the identity size), which also reports what the compositor's rotation cost on the phone they measured (1 to 3 ms hits to frame times).
+
+Verified on the dev machine with a **simulation**, because a desktop surface is never rotated: config `gfx.vk_prerotate_simulate = 90 | 180 | 270` makes the renderer do all of the above while the swap
+chain keeps the identity transform (the backend then gives bgfx the window's size turned, as a rotated surface would), so a capture of the hidden window must show the logical picture turned clockwise by
+that angle. `nue_gfx_local_prerotate_hidden` checks the four corners, a strip cleared by a view with its own rectangle and a quad cut by a scissor, for 0, 90, 180 and 270 degrees. **Not verified: a
+real rotated surface** (that the driver takes the transform, that the direction of 90 vs 270 matches the panel, and that the compositor stops rotating): only a phone shows that, and whether it buys GPU
+time depends on whether that phone's compositor was rotating on the GPU (`dumpsys SurfaceFlinger`: CLIENT composition of the game's layer) or in the display hardware (DEVICE: nothing to gain).
 
 **Views reserved by the engine.** bgfx has 256 views and the draw order is the view id order. Applications and the Direct3D 9 layer (`next_view_++`) use ids **below 240**. Reserved:
 

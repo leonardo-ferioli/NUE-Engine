@@ -78,6 +78,19 @@ namespace nue
 	};
 	bool getPassStats(PassStats* _stats);
 
+	/// Vulkan swap chain pre-rotation (Android: a landscape picture on a portrait panel). Before bgfx::init.
+	/// With `_enable`, a swap chain whose surface is rotated (VkSurfaceCapabilitiesKHR::currentTransform 90 / 180 / 270) is created in the panel's own orientation with that
+	/// transform as preTransform, so the system's compositor has nothing to rotate, and everything drawn on the swap chain is rotated by the renderer instead: view
+	/// rectangles, scissors and clears are mapped, and vertex shaders get a variant that turns gl_Position (pipelines for the swap chain use it). The app keeps drawing in
+	/// the logical (rotated) size. What is NOT rotated: gl_FragCoord in fragment shaders that draw on the swap chain, screenshots (the panel's orientation), blits to it.
+	/// `_simulateDegrees` (90, 180, 270; 0 = off) is for tests on a surface that is never rotated: the renderer behaves as if the surface were rotated by that much and
+	/// creates the swap chain with the identity transform, so a capture shows the logical picture rotated clockwise by that angle. The size given to bgfx is the
+	/// logical one, as on a rotated surface (width and height of the window swapped for 90 and 270).
+	void setVulkanPrerotate(bool _enable, uint32_t _simulateDegrees = 0);
+
+	/// Degrees (0, 90, 180, 270) the last swap chain the Vulkan renderer created is pre-rotated by; 0 on other renderers and when pre-rotation is off.
+	uint32_t getVulkanRotation();
+
 } // namespace nue
 } // namespace bgfx
 
