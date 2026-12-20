@@ -64,6 +64,9 @@ struct Impl {
     double st_gpu_sum = 0, st_gpu_max = 0, st_render_sum = 0, st_render_max = 0, st_api_sum = 0, st_api_max = 0, st_wait_render_sum = 0, st_wait_submit_sum = 0;
     uint64_t st_draws = 0, st_gpu_frames = 0;
     uint64_t st_passes = 0, st_same = 0, st_cload = 0, st_cclear = 0, st_dload = 0, st_dstored = 0, st_kpix = 0, st_sload = 0;      // Vulkan render passes (bgfx patch), sums
+    bool prerotate = false;                                             // config gfx.vk_prerotate: Vulkan swap chain in the panel's orientation (bgfx patch)
+    uint32_t prerotate_sim = 0;                                         // config gfx.vk_prerotate_simulate (90, 180, 270): tests on a surface that is never rotated
+    uint32_t rotation_logged = 0;
 };
 
 Impl* impl_of(nue_gfx g) { return static_cast<Impl*>(g->impl); }
@@ -221,6 +224,15 @@ nue_result be_init(nue_gfx g, nue_renderer r, std::string& error) {
             for (const std::string& name : extra_vulkan_extensions(device_level)) bgfx::nue::addVulkanExtension(name.c_str(), device_level);
     }
 
+    // Vulkan swap chain pre-rotation (docs/GFX.md): the picture of a landscape game on a portrait panel is rotated by the renderer, not by the system's compositor
+    if (r == NUE_RENDERER_VULKAN && !offscreen) {
+        impl->prerotate = nue_config_get_bool("gfx.vk_prerotate", NUE_FALSE) != NUE_FALSE || nue_config_get_int("gfx.vk_prerotate", 0) != 0;
+        const int64_t sim = nue_config_get_int("gfx.vk_prerotate_simulate", 0);
+        impl->prerotate_sim = (sim == 90 || sim == 180 || sim == 270) ? uint32_t(sim) : 0;
+    }
+    bgfx::nue::setVulkanPrerotate(impl->prerotate, impl->prerotate_sim);
+    const bool turned = impl->prerotate_sim == 90 || impl->prerotate_sim == 270;   // simulation: bgfx gets the logical size, as it does on a rotated surface
+
     bgfx::Init init;
     init.type = impl->type;
     choose_adapter_ids(&init.vendorId, &init.deviceId);
@@ -230,8 +242,8 @@ nue_result be_init(nue_gfx g, nue_renderer r, std::string& error) {
     init.swapChain.nwh = reinterpret_cast<void*>(static_cast<uintptr_t>(nwh));
     init.swapChain.ndt = reinterpret_cast<void*>(static_cast<uintptr_t>(ndt));
     // bgfx's headless mode (no native window handle) wants a back buffer of 0x0: the size the context reports is only bookkeeping (nue_gfx_get_native)
-    init.swapChain.width = offscreen ? 0u : uint32_t(std::max(g->applied_width, 1));
-    init.swapChain.height = offscreen ? 0u : uint32_t(std::max(g->applied_height, 1));
+    init.swapChain.width = offscreen ? 0u : uint32_t(std::max(turned ? g->applied_height : g->applied_width, 1));
+    init.swapChain.height = offscreen ? 0u : uint32_t(std::max(turned ? g->applied_width : g->applied_height, 1));
     init.swapChain.flags = impl->swap_flags;
     init.platformData.type = nw.kind == NUE_NATIVE_WAYLAND_SURFACE ? bgfx::NativeWindowHandleType::Wayland : bgfx::NativeWindowHandleType::Default;
     init.reset = global_reset_flags(g);
@@ -289,8 +301,9 @@ nue_result be_reset(nue_gfx g, bool surface_changed) {
     }
     bgfx::SwapChain sc;
     const bool offscreen = (g->flags & NUE_GFX_OFFSCREEN) != 0;
-    sc.width = offscreen ? 0u : uint32_t(std::max(g->applied_width, 1));
-    sc.height = offscreen ? 0u : uint32_t(std::max(g->applied_height, 1));
+    const bool turned = impl->prerotate_sim == 90 || impl->prerotate_sim == 270;
+    sc.width = offscreen ? 0u : uint32_t(std::max(turned ? g->applied_height : g->applied_width, 1));
+    sc.height = offscreen ? 0u : uint32_t(std::max(turned ? g->applied_width : g->applied_height, 1));
     sc.flags = impl->swap_flags;
     bgfx::reset(global_reset_flags(g), &sc);
     return NUE_OK;
@@ -302,6 +315,13 @@ nue_result be_reset(nue_gfx g, bool surface_changed) {
 uint32_t be_frame(nue_gfx g) {
     const uint32_t n = bgfx::frame();
     Impl* impl = impl_of(g);
+    if (impl && (impl->prerotate || impl->prerotate_sim)) {
+        const uint32_t rotation = bgfx::nue::getVulkanRotation() + 1;       // +1: 0 means that nothing was logged yet
+        if (rotation != impl->rotation_logged) {
+            impl->rotation_logged = rotation;
+            NUE_LOGI("gfx", "Vulkan swap chain pre-rotation: %u degrees%s", rotation - 1, impl->prerotate_sim ? " (simulated)" : "");
+        }
+    }
     if (impl && impl->stats_interval) {
         if (const bgfx::Stats* st = bgfx::getStats()) {
             const double cpu = st->cpuTimerFreq ? 1000.0 / double(st->cpuTimerFreq) : 0.0;
