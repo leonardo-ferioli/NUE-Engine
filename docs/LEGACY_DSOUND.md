@@ -255,9 +255,24 @@ The mixed output is **bit for bit the same** before and after (same hashes in th
 of frame by frame, no gain ramp when the gains did not change, a whole block mixed straight into the caller's buffer, gains computed when they are set instead of per block, sources
 found by index, nothing mixed when nothing plays, and a watchdog that polls less while the output is alive.
 
-**Where the time goes now.** Whenever a buffer's rate differs from the output rate, `nue_resampler` is about 97 % of the cost (124 ns of the 127 ns per frame of the streaming case;
-about 100 ns per stereo voice and frame). The layer's own work is 3 to 4 ns per frame. A further gain therefore has to come from the resampler's inner loop, which belongs to the audio
-module: see the request in [REQUESTS_dsound.md](REQUESTS_dsound.md) (a bit-exact change measured at 2.0x for stereo and 3.5x for 5.1, and a non-bit-exact one at 4.9x).
+**Where the time goes.** Whenever a buffer's rate differs from the output rate, `nue_resampler` is nearly all of the cost; the layer's own work is 3 to 4 ns per frame. The audio
+module then changed the resampler's inner loop to advance all channels together (branch `audio`, commit `0ca6fe6`; same additions in the same order per channel). Old and new
+resampler compared with the same benchmark, alternating runs, thread CPU time, on a machine at about 90 % load (so every figure is roughly twice the quiet ones above; the ratio is
+what counts):
+
+| Scenario | Old resampler | New resampler | Gain |
+|---|---:|---:|---:|
+| `nue_resampler` alone, 44.1 kHz stereo to 48 kHz, MEDIUM | 244-260 ns | 147 ns | 1.7x |
+| 0.5 s ring 44.1 kHz stereo to 48 kHz stereo (a streaming game) | 239-260 ns | 163-206 ns | 1.2x to 1.6x |
+| ring 44.1 kHz 5.1 to 48 kHz stereo | 727-738 ns | 260-282 ns | 2.7x |
+| ring 44.1 kHz 5.1 to 48 kHz 5.1 | 770-814 ns | 315 ns | 2.5x |
+| 32 buffers 22.05 kHz stereo | 12500-13000 ns | 10450 ns | 1.2x |
+| 16 3D buffers 22.05 kHz mono | 4800 ns | 4900 ns | none (a mono kernel has one chain) |
+
+The hashes of the mixed output are identical with the old and the new resampler, and identical to the ones before any optimisation. Still open, in
+[REQUESTS_dsound.md](REQUESTS_dsound.md): one buffer at 22.05 kHz costs about 210 ns per frame but 32 of them cost about 370 ns each, and every resampler instance builds its own
+coefficient table (about 70 KB at MEDIUM); sharing the table between instances of the same design is the likely fix for many resampled buffers (a hypothesis, not measured). A faster
+mono kernel needs partial sums, which changes the last bits of the output.
 
 ## Tests
 

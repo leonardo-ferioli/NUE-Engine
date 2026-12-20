@@ -1,9 +1,9 @@
-// nue_dsound_bench: what the DirectSound layer costs. A tool (not in ctest: timings are not assertions). It renders one minute of audio for the
+// nue_dsound_bench: what the DirectSound layer costs (thread CPU time). A tool (not in ctest: timings are not assertions). It renders one minute of audio for the
 // scenarios a client produces, prints nanoseconds per output frame, the share of one core at real time and a hash of the mixed output (the hash must
 // not change when the mixer is optimised: the output is meant to stay bit-exact), then times the calls a streaming client makes on every poll.
 //   nue_dsound_bench [seconds of audio per scenario, default 60]
-#include <chrono>
 #include <cstdlib>
+#include <ctime>
 #include <functional>
 
 #include "nue/audio_dsp.h"
@@ -15,7 +15,24 @@ namespace dsx = nue::dsound;
 
 namespace {
 
-double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+// CPU time of this thread, so that other programs running on the machine do not count (a loaded machine still costs something: shared caches and cores).
+#if defined(_WIN32)
+extern "C" {
+__declspec(dllimport) void* __stdcall GetCurrentThread(void);
+__declspec(dllimport) int __stdcall GetThreadTimes(void*, void*, void*, void*, void*);
+}
+double now_s() {
+    uint64_t creation, exit, kernel, user;
+    if (!GetThreadTimes(GetCurrentThread(), &creation, &exit, &kernel, &user)) return 0;
+    return double(kernel + user) * 1e-7;
+}
+#else
+double now_s() {
+    timespec ts{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return double(ts.tv_sec) + double(ts.tv_nsec) * 1e-9;
+}
+#endif
 
 uint64_t fnv(const float* x, size_t n, uint64_t h) {
     for (size_t i = 0; i < n; ++i) {
@@ -159,6 +176,12 @@ int main(int argc, char** argv) {
         {"ring 48k stereo -> 48k stereo (same rate)", 2, [](Device& d) { d.play(ring(d, 0x18000, 48000, 2, 24000), 0, 1); }},
         {"ring 44.1k 5.1 -> 48k stereo (down-mix)", 2, [](Device& d) { d.play(ring(d, 0x18000, 44100, 6, 22048, 0x3F), 0, 1); }},
         {"ring 44.1k 5.1 -> 48k 5.1", 6, [](Device& d) { d.play(ring(d, 0x18000, 44100, 6, 22048, 0x3F), 0, 1); }},
+        {"1 buffer 22.05k stereo, volume+pan", 2, [](Device& d) {
+             const auto id = ring(d, dsx::buffer_flag::ctrl_volume | dsx::buffer_flag::ctrl_pan, 22050, 2, 11025);
+             d.set_volume(id, -1800);
+             d.set_pan(id, 300);
+             d.play(id, 0, 1);
+         }},
         {"32 buffers 22.05k stereo, volume+pan", 2, [](Device& d) {
              for (int i = 0; i < 32; ++i) {
                  const auto id = ring(d, dsx::buffer_flag::ctrl_volume | dsx::buffer_flag::ctrl_pan, 22050, 2, 11025 + uint32_t(i) * 16);

@@ -47,6 +47,10 @@ Sent as a message as well. Nothing is duplicated: the layer calls `nue_resampler
   2. **Not bit-exact (last-bit differences, 4.5e-8 measured):** blend the two phase rows first (`k[j] = r0[j] + (r1[j] - r0[j]) * mu`, one multiply per tap instead of two) and keep partial
      sums: **4.9x stereo**. It changes the pinned hashes of both modules, so it is your decision.
   Also seen in that function: `buf.insert` (can allocate) and `buf.erase` of the history every 4096 frames run on the audio thread; a ring of fixed capacity would remove both.
+  **State:** change 1 and the reserved history are done by the audio session (branch `audio`, `0ca6fe6`); verified here: identical hashes, 1.7x for the stereo resampler alone, 2.5x to
+  2.7x for 5.1 (A/B under load, thread CPU time). Change 2 is not done (it changes pinned hashes; the audio session offers it as an opt-in). New finding: 32 buffers at 22.05 kHz cost about
+  370 ns per buffer and frame against about 210 ns for one buffer alone; each `nue_resampler` builds its own coefficient table (about 70 KB at MEDIUM, 2.2 MB for 32 buffers), which
+  does not fit the L2 cache. Sharing one table between instances of the same quality and ratio class (a reference-counted cache) would be bit-exact; not measured, a hypothesis.
 * **EAX 1/2/3 environment tables** (`EAX_ENVIRONMENT_*` ids to parameters) are missing in `i3dl2.cpp`; the layer's `eax2_to_environment()` takes the *listener
   properties* an application sends, not an environment id. If the table appears, an `IKsPropertySet` facade can map ids too.
 * **Doppler convention:** the layer relies on `nue_spatial_evaluate` returning `(c + vl)/(c + vs)` with velocities projected on listener -> source (checked by a test
