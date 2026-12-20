@@ -410,7 +410,7 @@ LogCallback g_log_callback;
 
 bool BgfxGpuImpl::init(const BgfxOptions& options, std::string& error) {
     options_ = options;
-    if (std::getenv("NUE_NO_PASS_PLAN")) plan_passes_ = false;
+    plan_passes_ = options.plan_passes && !std::getenv("NUE_NO_PASS_PLAN");
     if (options.external_init) {   // bgfx belongs to the caller (nue_gfx MANAGED mode): use it as it is
         external_ = true;
         return finish_init();

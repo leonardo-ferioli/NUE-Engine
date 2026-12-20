@@ -79,6 +79,8 @@ using PresentHook = bool (*)(const PresentSource& source, void* user);
 struct GfxDeviceOptions {
     bool worker_thread = false;       // the device runs on a worker thread (see above)
     uint32_t worker_copy_mb = 256;    // worker mode: memory for the copies of buffers and texture levels the game locks again (served without waiting)
+    bool plan_passes = true;          // the adapter's frame plan for tiled GPUs (depth for depth-less views of a run, depth discards); same pictures.
+                                      // The layer's own switches for tiled GPUs are LayerOptions::defer_clears / skip_color_loads / clear_unused_stencil
 };
 
 class GfxDevice {

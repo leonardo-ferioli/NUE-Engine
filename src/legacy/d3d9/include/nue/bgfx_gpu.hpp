@@ -47,6 +47,7 @@ struct BgfxOptions {
     // (upscalers 240..249, the interface drawn over the picture 250..255). A frame that needs more drops its later passes, copies and read-backs
     // (BgfxStats::views_exhausted) instead of writing into someone else's view. Clamped to 3 .. 256.
     uint32_t view_limit = 240;
+    bool plan_passes = true;                 // the frame plan at Present (bgfx/pass_plan.hpp): depth for depth-less views of a run, depth discards; NUE_NO_PASS_PLAN=1 also turns it off
     PresentHook present_hook = nullptr;      // see PresentHook; also BgfxGpu::set_present_hook
     void* present_hook_user = nullptr;
 };

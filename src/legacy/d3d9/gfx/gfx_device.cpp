@@ -118,6 +118,7 @@ public:
     }
 
     bool init(const LayerOptions& layer_options, const GfxDeviceOptions& device_options, std::string& error) {
+        plan_passes_ = device_options.plan_passes;
         if (!device_options.worker_thread) return init_here(layer_options, error);
         // Worker mode: the worker takes the render thread from this one and makes everything there; from then on this thread only records.
         worker_ = std::make_unique<WorkerLayer>(uint64_t(device_options.worker_copy_mb) << 20, layer_options.log);
@@ -145,6 +146,7 @@ public:
         generation_ = native.generation;
         gpu::BgfxOptions options;
         options.external_init = true;
+        options.plan_passes = plan_passes_;
         options.submit_frame = &GfxDeviceImpl::submit_frame;
         options.submit_frame_user = this;
         options.window_width = uint32_t(native.pixel_width > 0 ? native.pixel_width : 1);
@@ -261,7 +263,8 @@ private:
 
     nue_gfx gfx_;
     Front front_;
-    std::unique_ptr<WorkerLayer> worker_;   // worker mode: records on the creating thread, runs front_ (and with it everything below) on the worker
+    std::unique_ptr<WorkerLayer> worker_;
+    bool plan_passes_ = true;   // worker mode: records on the creating thread, runs front_ (and with it everything below) on the worker
     std::unique_ptr<gpu::BgfxGpu> gpu_;
     std::unique_ptr<Layer> layer_;
     WindowSizeMailbox window_size_;

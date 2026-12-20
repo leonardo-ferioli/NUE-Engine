@@ -29,6 +29,11 @@ struct LayerOptions {
     // of a listed program exist, the program is made at once (the game creates its shaders while loading) instead of at its first draw, which may be in
     // the middle of a race; programs made at a draw are added to the file. Empty = no list.
     std::string program_list;
+    // Fewer loads and stores on a tiled GPU (docs/D3D9_BGFX.md "Passes on a tiled GPU"); the pictures are the same. On by default; the environment
+    // variables NUE_NO_DEFERRED_CLEAR / NUE_NO_LOAD_SKIP / NUE_NO_STENCIL_CLEAR=1 also turn them off (to compare).
+    bool defer_clears = true;          // a clear-only pass of the back buffer or a render target surface becomes the clear of the next pass on it
+    bool skip_color_loads = true;      // a pass whose first draw fills the target starts with a clear instead of loading the target
+    bool clear_unused_stencil = true;  // a depth-only clear also clears a stencil whose contents cannot matter
     bool debug_log_passes = false;     // log every pass and copy as it is opened   // keep a description of the last draws (Layer::recent_draws)
 };
 
