@@ -21,6 +21,8 @@ static int failures = 0;
 class RecordingGpu : public NullGpu {
 public:
     void draw(const gpu::DrawDesc& d) override { last = d; layout.assign(d.layout.begin(), d.layout.end()); last.layout = layout; NullGpu::draw(d); ++seen; }
+    void begin_pass(const gpu::PassDesc& p) override { last_pass = p; NullGpu::begin_pass(p); }
+    gpu::PassDesc last_pass;
     gpu::DrawDesc last;
     std::vector<gpu::VertexAttribute> layout;
     int seen = 0;
@@ -330,6 +332,42 @@ static void test_program_list_fixed_function() {
     std::remove(list.c_str());
 }
 
+// A pass whose first draw fills its target (a quad of exactly -1..1 through a vertex program that copies the position, no blending) starts with a
+// clear instead of loading the target; a quad a hair smaller, or blending, keep the load.
+static void test_fill_quad_skips_load() {
+    RecordingGpu g;
+    Scene s = make_scene(g);
+    auto& L = *s.layer;
+    const uint32_t vs_tokens[] = {0xFFFE0101u, 0x0000001Fu, 0x80000000u, 0x900F0000u, 0x00000001u, 0xC00F0000u, 0x90E40000u, 0x0000FFFFu};   // vs_1_1; dcl_position v0; mov oPos, v0
+    auto vs = L.create_vertex_shader(vs_tokens);
+    CHECK(bool(vs));
+    const uint8_t elements[] = {0, 0, 0, 0, 2, 0, 0, 0, 0xFF, 0, 0, 0, 17, 0, 0, 0};   // FLOAT3 POSITION at 0; D3DDECL_END
+    auto decl = L.create_vertex_declaration(elements);
+    CHECK(bool(decl));
+    const auto rt = L.create_render_target(64, 64, 21, 0, false).value;
+    auto draw_quad = [&](float edge) {
+        L.set_render_target(0, rt);
+        L.set_depth_stencil({});
+        L.set_vertex_shader(vs.value);
+        L.set_vertex_declaration(decl.value);
+        L.set_render_state(22, 1);   // cull none
+        const float q[4][3] = {{-edge, edge, 0.5f}, {edge, edge, 0.5f}, {edge, -edge, 0.5f}, {-edge, -edge, 0.5f}};
+        L.draw_up(6, 2, Bytes(reinterpret_cast<const std::byte*>(q), sizeof q), 12);
+        L.set_render_target(0, L.back_buffer(0, 0).value);   // ends the pass
+        L.clear({}, 1, 0, 1.0f, 0);
+    };
+    const uint64_t skipped = L.stats().color_loads_skipped;
+    draw_quad(1.0f);
+    CHECK(g.seen >= 1 && g.last.covers_target);
+    CHECK(L.stats().color_loads_skipped == skipped + 1);
+    draw_quad(0.999f);
+    CHECK(!g.last.covers_target && L.stats().color_loads_skipped == skipped + 1);
+    L.set_render_state(27, 1); L.set_render_state(19, 5); L.set_render_state(20, 6);   // alpha blending: reads the target
+    draw_quad(1.0f);
+    CHECK(!g.last.covers_target && L.stats().color_loads_skipped == skipped + 1);
+    L.set_render_state(27, 0);
+}
+
 int main() {
     test_formats();
     test_fixed_function_programs();
@@ -339,6 +377,7 @@ int main() {
     test_window_fit();
     test_texture_contents();
     test_program_list_fixed_function();
+    test_fill_quad_skips_load();
     test_gfx_provider();
     if (failures) { std::printf("%d check(s) failed\n", failures); return 1; }
     std::printf("PASS nue_d3d9 tests\n");

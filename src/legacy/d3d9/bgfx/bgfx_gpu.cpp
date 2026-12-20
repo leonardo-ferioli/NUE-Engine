@@ -869,8 +869,9 @@ Status BgfxGpuImpl::present(uint32_t) {
         const FitRect fit = visible_set_ ? fit_aspect(backbuffer_.width, backbuffer_.height, visible_[0], visible_[1], uint32_t(visible_[2]), uint32_t(visible_[3]))
                                          : fit_aspect(backbuffer_.width, backbuffer_.height, 0, 0, window_width_, window_height_);
         // the two highest views of the adapter's range: after every pass of the frame, below the engine's views
-        // The bars are cleared only when there are bars: a picture that covers the window is drawn over all of it (a full-window clear is one more
-        // pass over the window's pixels, which a shared-memory GPU pays in bandwidth every frame).
+        // The bars are cleared only when there are bars: a picture that covers the window is drawn over all of it. (On an immediate-mode GPU the
+        // clear is a fill of the whole window; on a tiled GPU a clear is free and the cost is loading the window, which nue-gfx's bgfx patch avoids
+        // for the first pass of a frame on the swap chain either way.)
         const bool covers = fit.x <= 0 && fit.y <= 0 && int64_t(fit.x) + int64_t(fit.width) >= int64_t(window_width_) && int64_t(fit.y) + int64_t(fit.height) >= int64_t(window_height_);
         const uint32_t clear_view = view_limit() - 2;
         if (!covers) {

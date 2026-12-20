@@ -136,6 +136,115 @@ gpu::Buffer LayerImpl::transient_copy(BufferObject& source, uint32_t byte_offset
     return r.value;
 }
 
+// ---- draws that fill their target ---------------------------------------------------------------------------------------------------------------
+
+namespace {
+// The vertex program writes the position only as a plain copy of its position input (mov oPos, vN, vN declared as position 0), with no flow control.
+bool copies_position(const shader::Program& p) {
+    if (p.major >= 3) return false;   // model 3 outputs are declared registers: not looked at
+    int input = -1, writes = 0;
+    bool plain = false;
+    for (const shader::Instruction& in : p.code) {
+        if (in.opcode == shader::op_dcl && in.has_dst && in.dst.type == shader::RegType::input && in.dcl_usage == 0 && in.dcl_index == 0) input = in.dst.index;
+        switch (in.opcode) {
+        case shader::op_if: case shader::op_ifc: case shader::op_loop: case shader::op_rep: case shader::op_call: case shader::op_callnz: case shader::op_label: case shader::op_breakc: case shader::op_breakp: return false;
+        default: break;
+        }
+    }
+    for (const shader::Instruction& in : p.code) {
+        if (!in.has_dst || in.opcode == shader::op_dcl || in.opcode == shader::op_def || in.dst.type != shader::RegType::rast_out || in.dst.index != 0) continue;
+        ++writes;
+        const shader::SrcParam& s = in.src[0];
+        plain = in.opcode == shader::op_mov && in.dst.mask == 0xF && !in.dst.modifiers && !in.dst.shift && !in.dst.relative && !in.predicated && !in.coissue &&
+                in.src_count == 1 && s.type == shader::RegType::input && int(s.index) == input && s.modifier == shader::SrcModifier::none && !s.relative &&
+                s.swizzle[0] == 0 && s.swizzle[1] == 1 && s.swizzle[2] == 2 && s.swizzle[3] == 3;
+    }
+    return input >= 0 && writes == 1 && plain;
+}
+// The pixel program may leave a pixel unwritten: texkill, or it writes depth (a depth test could then reject it).
+bool may_keep_pixels(const shader::Program& p) {
+    for (const shader::Instruction& in : p.code) if (in.opcode == shader::op_texkill || (in.has_dst && in.dst.type == shader::RegType::depth_out)) return true;
+    return false;
+}
+}  // namespace
+
+// A draw that writes every pixel of the viewport whatever was there: a quad of exactly (-1,-1)..(1,1), w = 1, depth within range, through a vertex
+// program that copies the position (the layer's half-pixel shift then puts its left and top edges on the pixel centres of the first column and row,
+// which the top-left rule of Direct3D 10+ and of the tiled GPUs covers, as Direct3D 9 did), not culled, solid, no scissor, no clip plane, no alpha
+// test, no blending that reads the target (or ONE / ZERO), a pixel program that cannot drop a pixel. The rest (viewport, write mask, depth / stencil,
+// sample count) is checked against the pass in ensure_pass. These are the effect passes of the game: one such quad per pass.
+bool LayerImpl::draw_fills_viewport(uint32_t primitive, uint32_t primitive_count, int32_t base_vertex, uint32_t start_index, const uint8_t* up_vertices, uint32_t up_bytes, uint32_t up_stride) {
+    const auto& rs = state_.rs;
+    if (primitive_count != 2 || (primitive != 4 && primitive != 5 && primitive != 6)) return false;
+    if (rs[rs_fillmode] != fill_solid || rs[rs_scissortestenable] || rs[rs_clipplaneenable] || rs[rs_alphatestenable]) return false;
+    if (rs[rs_alphablendenable]) {
+        const bool replaces = rs[rs_srcblend] == blend_one && rs[rs_destblend] == blend_zero && rs[rs_blendop] == blendop_add;
+        const bool alpha_replaces = !rs[rs_separatealphablendenable] || (rs[rs_srcblendalpha] == blend_one && rs[rs_destblendalpha] == blend_zero && rs[rs_blendopalpha] == blendop_add);
+        if (!replaces || !alpha_replaces) return false;
+    }
+    ShaderObject* vs = shaders_.get(state_.vertex_shader);
+    ShaderObject* ps = shaders_.get(state_.pixel_shader);
+    if (!vs || !vs->valid) return false;
+    if (vs->position_copy < 0) vs->position_copy = copies_position(vs->program) ? 1 : 0;
+    if (!vs->position_copy) return false;
+    if (ps) { if (ps->keeps_pixels < 0) ps->keeps_pixels = may_keep_pixels(ps->program) ? 1 : 0; if (ps->keeps_pixels) return false; }
+    // the position input of the vertices in draw order
+    const Declaration* decl = declarations_.get(state_.declaration);
+    if (!decl && state_.fvf) { auto it = fvf_declarations_.find(state_.fvf); if (it != fvf_declarations_.end()) decl = &it->second; }
+    if (!decl) return false;
+    const DeclElement* pos = nullptr;
+    for (const DeclElement& e : decl->elements) if (e.usage == du_position && e.usage_index == 0) pos = &e;
+    if (!pos || (pos->type != dt_float2 && pos->type != dt_float3 && pos->type != dt_float4)) return false;
+    const uint32_t floats = pos->type == dt_float4 ? 4 : pos->type == dt_float3 ? 3 : 2;
+    const uint32_t count = primitive == 4 ? 6 : 4;
+    float v[6][4];
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t* at = nullptr;
+        if (up_vertices) {
+            const size_t offset = size_t(i) * up_stride + pos->offset;
+            if (!up_stride || offset + floats * 4 > up_bytes) return false;
+            at = up_vertices + offset;
+        } else {
+            const BufferObject* ib = buffers_.get(state_.index_buffer);
+            const BufferObject* vb = buffers_.get(state_.streams[pos->stream].buffer);
+            if (!ib || !vb) return false;
+            const bool wide = ib->format_or_fvf == fmt_index32;
+            const size_t index_at = size_t(start_index + i) * (wide ? 4 : 2);
+            if (index_at + (wide ? 4 : 2) > ib->shadow.size()) return false;
+            uint32_t index = 0;
+            std::memcpy(&index, ib->shadow.data() + index_at, wide ? 4 : 2);
+            const int64_t vertex = int64_t(base_vertex) + index;
+            const uint32_t stride = state_.streams[pos->stream].stride;
+            const int64_t offset = int64_t(state_.streams[pos->stream].offset) + vertex * stride + pos->offset;
+            if (vertex < 0 || !stride || offset < 0 || uint64_t(offset) + floats * 4 > vb->shadow.size()) return false;
+            at = reinterpret_cast<const uint8_t*>(vb->shadow.data()) + offset;
+        }
+        v[i][0] = v[i][1] = v[i][2] = 0.0f; v[i][3] = 1.0f;
+        std::memcpy(v[i], at, floats * 4);
+        if ((v[i][0] != -1.0f && v[i][0] != 1.0f) || (v[i][1] != -1.0f && v[i][1] != 1.0f) || v[i][3] != 1.0f || !(v[i][2] >= 0.0f && v[i][2] <= 1.0f)) return false;
+    }
+    // the triangles, as the primitive type makes them, must not be culled and must make the whole square
+    uint32_t tri[2][3];
+    if (primitive == 6) { tri[0][0] = 0; tri[0][1] = 1; tri[0][2] = 2; tri[1][0] = 0; tri[1][1] = 2; tri[1][2] = 3; }
+    else if (primitive == 5) { tri[0][0] = 0; tri[0][1] = 1; tri[0][2] = 2; tri[1][0] = 1; tri[1][1] = 3; tri[1][2] = 2; }
+    else { for (uint32_t t = 0; t < 2; ++t) for (uint32_t k = 0; k < 3; ++k) tri[t][k] = t * 3 + k; }
+    int corner_hits[4] = {};   // (-1,-1) (1,-1) (1,1) (-1,1)
+    auto corner = [&](uint32_t i) { const bool x = v[i][0] > 0, y = v[i][1] > 0; return !y ? (x ? 1 : 0) : (x ? 2 : 3); };
+    for (uint32_t t = 0; t < 2; ++t) {
+        const float* a = v[tri[t][0]]; const float* b = v[tri[t][1]]; const float* c = v[tri[t][2]];
+        // in screen space (y down) a positive cross product is clockwise: Direct3D 9 culls counter-clockwise faces by default (D3DCULL_CCW)
+        const float cross = (b[0] - a[0]) * (a[1] - c[1]) - (a[1] - b[1]) * (c[0] - a[0]);
+        if (cross == 0.0f) return false;
+        if ((rs[rs_cullmode] == cull_ccw && cross < 0.0f) || (rs[rs_cullmode] == cull_cw && cross > 0.0f)) return false;
+        int seen = 0;
+        for (uint32_t k = 0; k < 3; ++k) { const int cn = corner(tri[t][k]); if (seen & (1 << cn)) return false; seen |= 1 << cn; ++corner_hits[cn]; }
+    }
+    // two triangles of three distinct corners each cover the square when they share a diagonal: two corners used twice, opposite each other
+    int twice = 0;
+    for (int cn = 0; cn < 4; ++cn) { if (corner_hits[cn] == 0) return false; if (corner_hits[cn] == 2) twice |= 1 << cn; }
+    return twice == 0x5 || twice == 0xA;
+}
+
 // ---- programs -------------------------------------------------------------------------------------------------------------------------------
 
 const shader::TranslateResult* LayerImpl::translate(ShaderObject& s, uint32_t, const shader::TranslateOptions& options, uint64_t options_key) {
@@ -407,7 +516,10 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
     const bool up = up_vertices != nullptr;
     if (!primitive_count || primitive < 1 || primitive > 6) return;
 
-    ensure_pass();
+    // the first draw of a pass that fills the target: the pass does not need what the target held (ensure_pass)
+    const bool first = !pass_open_ || !pass_submitted_ || !(PassKey{state_.render_targets, state_.depth_stencil, surface_generation_} == pass_key_);
+    const bool fills = first && draw_fills_viewport(primitive, primitive_count, base_vertex, start_index, up_vertices, up_bytes, up_stride);
+    ensure_pass(fills);
     if (!pass_open_) { ++stats_.draws_skipped; return; }
     uint64_t t_phase = clock_ns();
     const uint64_t t_begin = t_phase;
@@ -646,9 +758,11 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
 
     if (options_.profile) { const uint64_t n = clock_ns(); prof_[4] += n - t_phase; t_phase = n; }
     fill_states(d);
+    if (d.depth_stencil.stencil) if (SurfaceObject* z = surfaces_.get(state_.depth_stencil)) z->stencil_used = true;   // its contents matter from now on (clear())
     // D3DCMP_EQUAL redraws through the fixed-function path (the game redraws geometry with its own transform): the transform of the first pass cannot be
     // reproduced bit for bit, so the test becomes "less or equal" and the redraw is pulled a hair towards the camera.
     if (robust_equal) d.depth_stencil.depth_func = gpu::Compare::less_equal;
+    d.covers_target = fills && first_draw_covers_;
     if (frame_ == pass_report_frame_ && !pass_records_.empty() && pass_records_.back().first.empty()) {
         // the pass report: the first draw of each pass, and whether it overwrites every pixel of the target (what decides if loading the target is needed)
         char text[300];
@@ -672,6 +786,28 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
                       d.depth_stencil.depth_write ? 1 : 0, d.depth_stencil.stencil ? 1 : 0, state_.viewport.width, state_.viewport.height, state_.viewport.x, state_.viewport.y, state_.vertex_shader, state_.pixel_shader,
                       kill ? ", texkill" : "", rhw ? "" : ", positions after a vertex program");
         pass_records_.back().first = text;
+        // the input positions of a quad (up to 4 vertices) and the vertex program, for the effect passes (one quad each)
+        if (decl && !rhw && primitive_count <= 2) for (const DeclElement& e : decl->elements) if (e.usage == du_position && e.usage_index == 0) {
+            const uint8_t* base = nullptr; uint32_t stride = 0, count = 0;
+            if (up_vertices) { base = up_vertices; stride = up_stride; count = up_stride ? up_bytes / up_stride : 0; }
+            else if (const BufferObject* b = buffers_.get(state_.streams[e.stream].buffer)) {
+                stride = state_.streams[e.stream].stride; count = vertex_count;
+                const uint64_t at = uint64_t(state_.streams[e.stream].offset) + uint64_t(int64_t(base_vertex) + min_vertex) * stride;
+                if (stride && at + uint64_t(count) * stride <= b->shadow.size()) base = reinterpret_cast<const uint8_t*>(b->shadow.data()) + at;
+            }
+            const uint32_t floats = e.type == dt_float4 ? 4 : e.type == dt_float3 ? 3 : e.type == dt_float2 ? 2 : 0;
+            for (uint32_t v = 0; base && floats && v < std::min(count, 4u); ++v) {
+                float p[4] = {0, 0, 0, 1}; std::memcpy(p, base + size_t(v) * stride + e.offset, floats * 4);
+                std::snprintf(text, sizeof text, " | v%u %.4f %.4f %.4f %.4f", v, p[0], p[1], p[2], p[3]);
+                pass_records_.back().first += text;
+            }
+        }
+        static std::vector<uint32_t> shown;
+        if (const ShaderObject* v = shaders_.get(state_.vertex_shader); v && std::find(shown.begin(), shown.end(), state_.vertex_shader) == shown.end()) {
+            shown.push_back(state_.vertex_shader);
+            pass_records_.back().first += std::string(1, char(10)) + "VS " + std::to_string(state_.vertex_shader) + ":" + char(10) + shader::disassemble(v->program);
+            for (uint32_t i = 0; i < 4; ++i) { char c[120]; const Float4& f = state_.vs_constants[i]; std::snprintf(c, sizeof c, "  vs c%u = %g %g %g %g%c", i, f.x, f.y, f.z, f.w, char(10)); pass_records_.back().first += c; }
+        }
         if (rhw) { std::snprintf(text, sizeof text, ", rhw box %.1f,%.1f..%.1f,%.1f", box[0], box[1], box[2], box[3]); pass_records_.back().first += text; }
     }
     gpu_.draw(d);

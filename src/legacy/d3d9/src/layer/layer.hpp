@@ -51,6 +51,8 @@ struct ShaderObject {
     shader::Program program;
     uint64_t hash = 0;
     std::string error;
+    int8_t position_copy = -1;   // vertex: the position output is a plain copy of the position input (1), not (0), not looked at yet (-1)
+    int8_t keeps_pixels = -1;    // pixel: may leave a pixel unwritten (texkill, depth output) (1), never (0), not looked at yet (-1)
 };
 
 struct BufferObject {
@@ -90,6 +92,7 @@ struct SurfaceObject {
     uint32_t samples = 1;              // render targets and depth surfaces: the sample count of their texture
     gpu::Texture gpu;                  // own texture for render targets / depth surfaces
     bool alive = false;
+    bool stencil_used = false;         // depth surfaces: a draw used its stencil, or the game cleared it (its contents then matter)
 };
 
 struct Viewport { uint32_t x = 0, y = 0, width = 0, height = 0; float min_z = 0.0f, max_z = 1.0f; };
@@ -266,7 +269,7 @@ private:
     void init_state(DeviceState&);
 
     // surfaces and passes
-    struct Attachment { gpu::Texture color[4]; uint8_t layer[4] = {}, mip[4] = {}; gpu::Texture depth; uint32_t width = 0, height = 0; bool valid = false; bool surfaces_only = false; /* colour 0 is the back buffer or a render target surface (not a texture level: cannot be sampled), no other colour */ bool alpha = true; /* colour 0 has an alpha channel (Direct3D 9: X8R8G8B8 / R5G6B5 do not: it reads as 1) */ };
+    struct Attachment { gpu::Texture color[4]; uint8_t layer[4] = {}, mip[4] = {}; gpu::Texture depth; uint32_t width = 0, height = 0, samples = 1; bool valid = false; bool surfaces_only = false; /* colour 0 is the back buffer or a render target surface (not a texture level: cannot be sampled), no other colour */ bool alpha = true; /* colour 0 has an alpha channel (Direct3D 9: X8R8G8B8 / R5G6B5 do not: it reads as 1) */ };
     void init_opaque_target(gpu::Texture target);   // clears a target without an alpha channel to alpha 1 (it is never written afterwards)
     Attachment resolve_attachments();
     bool same_attachments(const gpu::PassDesc&, const Attachment&) const;
@@ -278,9 +281,13 @@ private:
     gpu::PassDesc deferred_clear_;
     Attachment deferred_attachments_;
     bool deferred_ = false;
-    bool defer_clears_ = true;   // NUE_NO_DEFERRED_CLEAR=1 turns it off (to compare)
+    bool defer_clears_ = true;
+    bool clear_whole_depth_ = true;   // NUE_NO_STENCIL_CLEAR=1 turns it off: see clear()
+    bool skip_color_loads_ = true;   // NUE_NO_LOAD_SKIP=1 turns it off (to compare): see ensure_pass
+    bool first_draw_covers_ = false;   // the pass's first draw fills its target (DrawDesc::covers_target)   // NUE_NO_DEFERRED_CLEAR=1 turns it off (to compare)
     void flush_deferred_clear();
-    void ensure_pass();
+    void ensure_pass(bool first_draw_fills = false);
+    bool draw_fills_viewport(uint32_t primitive, uint32_t primitive_count, int32_t base_vertex, uint32_t start_index, const uint8_t* up_vertices, uint32_t up_bytes, uint32_t up_stride);
     void recreate_auto_depth(uint32_t width, uint32_t height);
     uint32_t samples_for(uint32_t multisample_type, uint32_t quality) const;
     uint32_t surface_samples(uint32_t multisample_type) const;

@@ -14,6 +14,8 @@ LayerImpl::LayerImpl(gpu::Gpu& gpu, const LayerOptions& options) : gpu_(gpu), op
     init_state(state_); mark_missing_ = options.mark_missing_textures; load_program_list();
     if (const char* f = std::getenv("NUE_PASS_REPORT")) pass_report_frame_ = uint32_t(std::strtoul(f, nullptr, 10));
     if (std::getenv("NUE_NO_DEFERRED_CLEAR")) defer_clears_ = false;
+    if (std::getenv("NUE_NO_LOAD_SKIP")) skip_color_loads_ = false;
+    if (std::getenv("NUE_NO_STENCIL_CLEAR")) clear_whole_depth_ = false;
 }
 
 LayerImpl::~LayerImpl() {

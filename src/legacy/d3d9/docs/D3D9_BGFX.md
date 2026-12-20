@@ -312,8 +312,18 @@ effect passes, the last draws on the scene.
 * Identical pictures: `nue_replay <capture> --bench --bgfx content` hashes what every texture holds (clears, draws with what they sample, copies,
   uploads) and every presented picture: the same hash with and without the deferred clears on the loading, menu and garage captures. The frame
   plan is a unit test (`nue_bgfx_tests`: the game's frame shape, a mid-frame discard, the ban after a load, runs it must leave alone).
-* Not done: replacing the load of the one-draw effect passes with a clear. Their quads are placed by vertex programs: whether a draw covers every
-  pixel cannot be known exactly on the CPU, and a pixel it misses would change.
+* Effect passes start with a clear (layer, `draw_fills_viewport`): the game's ~20 one-draw effect passes a frame draw a quad of exactly
+  (-1,-1)..(1,1), w = 1, through a vertex program that is `mov oPos, v0`, with no blending, alpha test or texkill, over the whole target. Such a
+  first draw writes every pixel (the half-pixel shift puts the quad's left and top edges on the first column's and row's pixel centres, which the
+  top-left rule covers: Direct3D 10+ require it, tiled GPUs follow it, as Direct3D 9 did), so its pass clears instead of loading. Checked on the
+  CPU: the vertex program's only write to oPos is that copy, the vertices read from the buffers (or the user pointer, through the index buffer) are
+  the four corners and make two uncull'ed triangles over the square, solid fill, no scissor or clip plane, a full viewport, every channel written,
+  no depth or stencil test, one sample, one target. `LayerStats::color_loads_skipped`, `NUE_NO_LOAD_SKIP=1` turns it off; `DrawDesc::covers_target`
+  tells the Gpu (and the content check). Loading capture: 18.7 of 25 colour loads a frame replaced.
+* A depth clear clears the stencil too when its contents cannot matter (the game's format has no stencil, or the game never used it): a tiled GPU
+  then loads nothing for that pass. `LayerStats::stencil_clears_added` (7 a frame in the loading capture), `NUE_NO_STENCIL_CLEAR=1` turns it off.
+* The content check covers all of it: the same picture hash with every change and with none (`NUE_NO_DEFERRED_CLEAR=1 NUE_NO_LOAD_SKIP=1
+  NUE_NO_STENCIL_CLEAR=1`) on the loading, menu and garage captures.
 
 ## Multisampling
 

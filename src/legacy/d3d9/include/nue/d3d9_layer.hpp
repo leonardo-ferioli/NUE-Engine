@@ -44,6 +44,8 @@ struct LayerStats {
     uint64_t relocks_with_data = 0, relocks_without_discard = 0, texture_updates_after_use = 0, rt_sampled_stale = 0, missing_texture_draws = 0, texture_copy_bytes = 0, texture_update_calls = 0;
     uint64_t stretch_rects = 0, unsupported_calls = 0, bad_handles = 0;
     uint64_t state_block_applies = 0, state_block_program_changes = 0;   // StateBlock::Apply calls, and those that changed what selects the program
+    uint64_t stencil_clears_added = 0;   // depth clears that clear the stencil too (it cannot matter): a tiled GPU then loads nothing
+    uint64_t color_loads_skipped = 0;   // passes whose first draw fills the target: started with a clear instead of loading the target
     uint64_t clears_deferred = 0, clears_folded = 0;   // clear-only passes held back, and those the next pass on the same targets took (no store + load)
     uint64_t verify_mismatches = 0;          // NUE_VERIFY_DRAW_CACHE=1: draws whose cached program or constants differ from a fresh selection (must stay 0)
     uint64_t gpu_resets = 0, levels_restored = 0, levels_lost = 0;   // gpu_objects_lost: calls, texture levels uploaded again from their kept copy, levels that had none

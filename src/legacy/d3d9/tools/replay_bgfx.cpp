@@ -348,7 +348,8 @@ public:
             if (reads_depth) h = h64(h, content(pass_.depth_stencil, false));
             if (uses_stencil) h = h64(h, content(pass_.depth_stencil, true));
         }
-        for (int i = 0; i < 4; ++i) if (pass_.colors[i] && d.blend.write_mask) { const uint64_t k = key(pass_.colors[i], false); content_[k] = h64(content_[k], h); }
+        // a draw the layer says fills its target: what the target held does not matter (the same hash whether the pass loaded it or cleared it)
+        for (int i = 0; i < 4; ++i) if (pass_.colors[i] && d.blend.write_mask) { const uint64_t k = key(pass_.colors[i], false); content_[k] = d.covers_target ? h64(0xF111, h) : h64(content_[k], h); }
         if (pass_.depth_stencil && writes_depth) { const uint64_t k = key(pass_.depth_stencil, false); content_[k] = h64(content_[k], h); }
         if (pass_.depth_stencil && uses_stencil) { const uint64_t k = key(pass_.depth_stencil, true); content_[k] = h64(content_[k], h); }
     }
@@ -503,6 +504,8 @@ static int run_bench(int argc, char** argv) {
     const auto& s = layer->stats();
     std::printf("layer per frame (all loops): draws %.0f, transient copies %.0f, static uploads %.2f, constants %.1f KB\n", double(s.draws) / double(stats.frames), double(s.transient_copies) / double(stats.frames),
                 double(s.static_buffer_uploads) / double(stats.frames), double(s.constants_bytes) / double(stats.frames) / 1024.0);
+    std::printf("passes per frame %.1f; per frame: colour loads replaced by a clear %.1f, clear-only passes folded %.1f, stencil cleared with the depth %.1f\n", double(s.passes) / double(stats.frames),
+                double(s.color_loads_skipped) / double(stats.frames), double(s.clears_folded) / double(stats.frames), double(s.stencil_clears_added) / double(stats.frames));
     std::printf("state blocks applied per frame %.1f (%.1f changed what selects the program); texture uploads %.1f (%.0f KB)\n", double(s.state_block_applies) / double(stats.frames),
                 double(s.state_block_program_changes) / double(stats.frames), double(s.texture_uploads) / double(stats.frames), double(s.texture_upload_bytes) / double(stats.frames) / 1024.0);
     std::printf("%s", layer->profile_report().c_str());

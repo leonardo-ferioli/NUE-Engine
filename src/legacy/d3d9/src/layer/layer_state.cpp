@@ -310,6 +310,7 @@ LayerImpl::Attachment LayerImpl::resolve_attachments() {
         a.color[i] = tex;
         if (s->kind == SurfaceObject::Kind::texture_level) { a.layer[i] = uint8_t(s->face); a.mip[i] = uint8_t(s->level); }
         if (i == 0) a.surfaces_only = s->kind == SurfaceObject::Kind::backbuffer || s->kind == SurfaceObject::Kind::render_target;
+        if (i == 0) a.samples = s->kind == SurfaceObject::Kind::backbuffer ? backbuffer_samples_ : s->kind == SurfaceObject::Kind::render_target ? s->samples : 1;
         else a.surfaces_only = false;
         if (i == 0) {
             a.width = s->width; a.height = s->height;
@@ -389,7 +390,8 @@ void LayerImpl::open_pass(const Attachment& a) {
     pass_submitted_ = false;
 }
 
-void LayerImpl::ensure_pass() {
+void LayerImpl::ensure_pass(bool first_draw_fills) {
+    first_draw_covers_ = false;
     const PassKey key{state_.render_targets, state_.depth_stencil, surface_generation_};
     if (pass_open_ && key == pass_key_) {
         // same targets as the open pass: nothing to resolve
@@ -406,6 +408,18 @@ void LayerImpl::ensure_pass() {
     }
     if (!pass_submitted_) {
         if (options_.debug_log_passes && options_.log) { char t[200]; std::snprintf(t, sizeof t, "pass: rt surface %u (gpu %u) depth %u size %ux%u clear c%d z%d", state_.render_targets[0], pass_.colors[0].value, state_.depth_stencil, pass_attachments_.width, pass_attachments_.height, pass_.clear_color, pass_.clear_depth); log(t); }
+        // The pass's first draw writes every pixel of its target (see draw_fills_viewport) over the whole viewport, which is the whole target: what
+        // the target held does not matter, so the pass starts with a clear instead of loading it (a tiled GPU then reads nothing from memory).
+        if (first_draw_fills && !pass_.colors[1] && !pass_.rect[2] && pass_attachments_.samples == 1) {
+            const Viewport& v = state_.viewport;
+            const bool whole = v.x == 0 && v.y == 0 && ((v.width == pass_attachments_.width && v.height == pass_attachments_.height) || !v.width || !v.height);
+            const uint32_t need = pass_attachments_.alpha ? 0xF : 0x7;
+            const bool depth_ok = !pass_.depth_stencil || ((!state_.rs[rs_zenable] || state_.rs[rs_zfunc] == cmp_always) && !state_.rs[rs_stencilenable]);
+            if (whole && (state_.rs[rs_colorwriteenable] & need) == need && depth_ok) {
+                first_draw_covers_ = true;
+                if (skip_color_loads_ && !pass_.clear_color) { pass_.clear_color = true; pass_.clear_argb = 0; ++stats_.color_loads_skipped; }
+            }
+        }
         note_pass('P', pass_, pass_attachments_);
         gpu_.begin_pass(pass_); pass_submitted_ = true; ++stats_.passes;
     }
@@ -448,6 +462,14 @@ void LayerImpl::clear(std::span<const int32_t> rects, uint32_t flags, uint32_t a
     if (!a.valid) return;
     if (!a.depth) flags &= ~(clear_zbuffer | clear_stencil);
     if (!flags) return;
+    // A clear of the depth alone keeps the stencil, so a tiled GPU loads the whole depth buffer for it. When the stencil's contents cannot matter (the
+    // game's format has none, or the game never used it) it is cleared with the depth (nothing is loaded). The first real use of a stencil is a
+    // clear of it or a draw with stencil on; from then on the game's clears are kept as they are.
+    if (SurfaceObject* z = surfaces_.get(state_.depth_stencil)) {
+        if (flags & clear_stencil) z->stencil_used = true;
+        const bool has_stencil = z->format == 73 || z->format == 75 || z->format == 79 || z->format == 83;   // D15S1, D24S8, D24X4S4, D24FS8
+        if ((flags & clear_zbuffer) && !(flags & clear_stencil) && (!has_stencil || !z->stencil_used) && clear_whole_depth_) { flags |= clear_stencil; stencil = 0; ++stats_.stencil_clears_added; }
+    }
     const int32_t full[4] = {0, 0, int32_t(a.width), int32_t(a.height)};
     // Direct3D 9 clears the viewport when no rectangles are given.
     int32_t area[4] = {int32_t(state_.viewport.x), int32_t(state_.viewport.y), int32_t(state_.viewport.x + state_.viewport.width), int32_t(state_.viewport.y + state_.viewport.height)};

@@ -98,6 +98,7 @@ struct DrawDesc {
     uint32_t first_index = 0, index_count = 0, vertex_count = 0;
     int32_t scissor[4] = {};                                 // x, y, width, height
     bool scissor_enabled = false;
+    bool covers_target = false;   // the layer knows this draw writes every pixel of the pass's colour target, whatever it held (see LayerImpl::draw_fills_viewport)
 };
 
 struct PassDesc {
