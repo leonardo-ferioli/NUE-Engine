@@ -63,6 +63,21 @@ namespace nue
 	/// Before bgfx::init. The name is copied.
 	void addVulkanExtension(const char* _name, bool _deviceLevel);
 
+	/// Render pass statistics of the last frame the Vulkan renderer finished (all zero on other renderers): what a tile based GPU (Mali, Adreno, Apple) pays for.
+	struct PassStats
+	{
+		uint32_t passes;        //!< render passes begun
+		uint32_t sameTarget;    //!< of those, begun on the same framebuffer as the pass before (a break caused by a view rectangle change, a blit or compute)
+		uint32_t colorLoaded;   //!< colour attachments loaded from memory (not cleared; the first pass of a frame on a swap chain loads nothing): a full read of the attachment per pass
+		uint32_t colorCleared;
+		uint32_t depthLoaded;   //!< depth attachments loaded from memory
+		uint32_t depthCleared;
+		uint32_t depthStored;   //!< depth attachments written back to memory (not BGFX_CLEAR_DISCARD_DEPTH): bandwidth for a buffer nobody reads again
+		uint32_t pixels;        //!< sum of the render area of all passes, in kilopixels
+		uint32_t stencilLoaded; //!< depth-stencil attachments whose depth was cleared while the stencil was loaded (a clear of the depth alone): the buffer is read all the same
+	};
+	bool getPassStats(PassStats* _stats);
+
 } // namespace nue
 } // namespace bgfx
 
