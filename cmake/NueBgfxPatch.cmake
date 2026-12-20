@@ -6,6 +6,7 @@
 #   * existing files get single-line anchored insertions (every anchor must occur exactly once or configuring stops), each carrying a "NUE-PATCH:<id>" marker, so
 #     running it again changes nothing and a bgfx update that moves an anchor fails loudly instead of silently dropping the feature.
 # The submodule shows as modified in `git status`; that is expected. To remove the patch: git -C third_party/bgfx.cmake/bgfx checkout . && git clean -fd.
+# After a change of this script nothing has to be done by hand: the next configure puts the original files back and applies the new edits (see _nue_bgfx_pristine).
 
 function(_nue_bgfx_edit FILE ID MODE ANCHOR TEXT)
     file(READ "${FILE}" _content)
@@ -41,8 +42,49 @@ function(_nue_bgfx_edit FILE ID MODE ANCHOR TEXT)
     message(STATUS "bgfx patch: ${ID} applied to ${FILE}")
 endfunction()
 
+# A changed patch script must not meet sources patched by an older one (the markers would make every changed edit look applied). So the files the script edits
+# are kept pristine next to themselves (<file>.nue-orig, refreshed whenever the file is seen without markers: a fresh checkout, a bgfx update), the script's hash
+# is kept in src/nue_patch.stamp, and when the hash differs the pristine files come back before the edits are applied again.
+function(_nue_bgfx_pristine BGFX_DIR STALE)
+    foreach(_name IN LISTS ARGN)
+        set(_file "${BGFX_DIR}/src/${_name}")
+        set(_orig "${_file}.nue-orig")
+        file(READ "${_file}" _content)
+        string(FIND "${_content}" "NUE-PATCH:" _patched)
+        if(_patched EQUAL -1)
+            file(COPY_FILE "${_file}" "${_orig}" ONLY_IF_DIFFERENT)
+        elseif(STALE)
+            if(EXISTS "${_orig}")
+                file(COPY_FILE "${_orig}" "${_file}")
+            else()
+                # patched by a script from before the pristine copies: only git has the original
+                execute_process(COMMAND git -C "${BGFX_DIR}" checkout -- "src/${_name}" RESULT_VARIABLE _rc OUTPUT_QUIET ERROR_QUIET)
+                file(READ "${_file}" _content)
+                string(FIND "${_content}" "NUE-PATCH:" _patched)
+                if(NOT _rc EQUAL 0 OR NOT _patched EQUAL -1)
+                    message(FATAL_ERROR "bgfx patch: ${_file} carries an older version of the patch and its original could not be restored.\n"
+                                        "Restore the bgfx sources (git -C ${BGFX_DIR} checkout . && git -C ${BGFX_DIR} clean -fd) and configure again.")
+                endif()
+                file(COPY_FILE "${_file}" "${_orig}" ONLY_IF_DIFFERENT)
+            endif()
+            message(STATUS "bgfx patch: ${_name} restored (the patch changed)")
+        endif()
+    endforeach()
+endfunction()
+
 function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
     set(_src "${BGFX_DIR}/src")
+    file(SHA256 "${CMAKE_CURRENT_FUNCTION_LIST_FILE}" _want)
+    set(_have "")
+    if(EXISTS "${_src}/nue_patch.stamp")
+        file(READ "${_src}/nue_patch.stamp" _have)
+        string(STRIP "${_have}" _have)
+    endif()
+    set(_stale FALSE)
+    if(NOT _have STREQUAL _want)
+        set(_stale TRUE)
+    endif()
+    _nue_bgfx_pristine("${BGFX_DIR}" ${_stale} bgfx_p.h bgfx.cpp renderer_d3d12.cpp renderer_d3d11.cpp renderer_vk.cpp renderer_mtl.cpp)
     # ---- new files
     file(COPY "${PATCH_DIR}/include/bgfx/nue_native.h" DESTINATION "${BGFX_DIR}/include/bgfx")
     file(COPY "${PATCH_DIR}/src/nue_native_p.h" "${PATCH_DIR}/src/nue_native.cpp" DESTINATION "${_src}")
@@ -332,8 +374,15 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
     set(_f "${_src}/renderer_vk.cpp")
     _nue_bgfx_edit("${_f}" vk-stats-begin AFTER "							beginRenderPass = true;" [=[
 
-							nue::statsPassBegin(uint16_t(fbh.idx), rpbi.renderArea.extent.width, rpbi.renderArea.extent.height, 0 != numMrt, 0 != (clr.m_flags & BGFX_CLEAR_COLOR) // NUE-PATCH:vk-stats-begin
-								, NULL == fb.m_nwh ? isValid(fb.m_depth) : 0 != fb.m_swapChain.m_depthStencilAspect, 0 != (clr.m_flags & BGFX_CLEAR_DEPTH), 0 != (clr.m_flags & BGFX_CLEAR_DISCARD_DEPTH) );]=])
+
+							{ // NUE-PATCH:vk-stats-begin
+								const VkImageAspectFlags nueAspect = NULL == fb.m_nwh
+									? (isValid(fb.m_depth) ? m_textures[fb.m_depth.idx].m_aspectFlags : 0)
+									: fb.m_swapChain.m_depthStencilAspect
+									;
+								nue::statsPassBegin(uint16_t(fbh.idx), rpbi.renderArea.extent.width, rpbi.renderArea.extent.height, 0 != numMrt
+									, 0 != (nueAspect & VK_IMAGE_ASPECT_DEPTH_BIT), 0 != (nueAspect & VK_IMAGE_ASPECT_STENCIL_BIT), nuePassFlags);
+							}]=])
     _nue_bgfx_edit("${_f}" vk-stats-end BEFORE "			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);" [=[
 			nue::statsFrameEnd(); // NUE-PATCH:vk-stats-end
 
@@ -343,12 +392,18 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
     # same pass applies to the whole pass (the depth is not written back). Nothing is dropped from the picture: loads, clears and stores keep their meaning.
     _nue_bgfx_edit("${_f}" vk-rect-merge-break REPLACE "					|| !renderView->m_rect.isEqual(viewState.m_rect)" [=[					|| false // NUE-PATCH:vk-rect-merge-break: a view rectangle change continues the pass]=])
     _nue_bgfx_edit("${_f}" vk-pass-merge BEFORE "							rpbi.clearValueCount = mrt;" [=[
-							bool nuePartialClear = false;
+							bool     nuePartialClear = false;
+							uint16_t nuePassFlags    = clr.m_flags;
 
 							{ // NUE-PATCH:vk-pass-merge
-								uint16_t nueFlags = clr.m_flags;
+								uint16_t nueFlags = clr.m_flags & ~(nue::kLoadDontCareColor | nue::kLoadDontCareDepthStencil);
 
-								// depth the pass does not need to keep: a later view of the same pass (same framebuffer, no blit, compute or native pass in between) says so
+								// The views after this one that stay in this pass (same framebuffer; no blit, compute or native pass in between; with the profiler on every view
+								// is a pass of its own): depth that one of them says the pass does not need to keep is not written back. For a swap chain the search goes on
+								// to the end of the frame: is there another pass on it?
+								const bool nueSwapChain = NULL != fb.m_nwh;
+								bool nueRun   = !profiler.m_enabled;
+								bool nueLater = false;
 								SortKey nueKey;
 
 								for (int32_t jj = item; jj < numItems; ++jj)
@@ -362,16 +417,57 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 									}
 
 									const View& nueViewData = _render->view(nueView);
+									const bool nueSameFb = nueViewData.m_fbh.idx == renderView->m_fbh.idx;
 
-									if (nueCompute
-									||  nueViewData.m_fbh.idx != renderView->m_fbh.idx
-									||  bs.hasItem(nueView)
-									||  nue::hasDuePass(_render, _render->m_viewOrder[nueView]) )
+									if (nueRun)
+									{
+										if (!nueCompute
+										&&  nueSameFb
+										&&  !bs.hasItem(nueView)
+										&&  !nue::hasDuePass(_render, _render->m_viewOrder[nueView]) )
+										{
+											nueFlags |= nueViewData.m_clear.m_flags & (BGFX_CLEAR_DISCARD_DEPTH | BGFX_CLEAR_DISCARD_STENCIL);
+											continue;
+										}
+
+										nueRun = false;
+									}
+
+									if (!nueSwapChain)
 									{
 										break;
 									}
 
-									nueFlags |= nueViewData.m_clear.m_flags & (BGFX_CLEAR_DISCARD_DEPTH | BGFX_CLEAR_DISCARD_STENCIL);
+									if (!nueCompute
+									&&  nueSameFb)
+									{
+										nueLater = true;
+										break;
+									}
+								}
+
+								// A swap chain (the window): its image comes back from the present in an undefined layout, so there is no picture to load in the first pass of
+								// the frame, and nothing can read the depth the swap chain owns after the last pass of the frame. The first pass loads nothing it does not
+								// clear, the last one does not write the depth back: on a tile based GPU each of those is a full read or write of the window's pixels.
+								// Between two passes of one frame the depth is kept as before.
+								uint16_t nueLoad = 0;
+
+								if (nueSwapChain)
+								{
+									const bool nueOwnDepth = !isValid(fb.m_swapChain.m_desc.depth);
+									const uint32_t nueIdx  = isValid(fbh) ? fbh.idx : BGFX_CONFIG_MAX_FRAME_BUFFERS;
+
+									if (!nueSwapChainSeen[nueIdx])
+									{
+										nueSwapChainSeen[nueIdx] = true;
+										nueLoad = nue::kLoadDontCareColor | (nueOwnDepth ? nue::kLoadDontCareDepthStencil : 0);
+									}
+
+									if (!nueLater
+									&&  nueOwnDepth)
+									{
+										nueFlags |= BGFX_CLEAR_DISCARD_DEPTH | BGFX_CLEAR_DISCARD_STENCIL;
+									}
 								}
 
 								const bool nueCovers = true
@@ -392,19 +488,38 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 								&&  0 != (clr.m_flags & nueClearMask) )
 								{
 									// a clear of a part of the target: load, then clear the rectangle with a quad (the pass covers the whole target)
-									rpbi.renderPass = fb.getRenderPass(nueFlags & ~nueClearMask);
+									nuePassFlags    = (nueFlags & ~nueClearMask) | nueLoad;
 									nuePartialClear = true;
 								}
-								else if (nueFlags != clr.m_flags)
+								else
 								{
-									rpbi.renderPass = fb.getRenderPass(partialColorClear
-										? nueFlags & ~BGFX_CLEAR_COLOR
-										: nueFlags
-										);
+									nuePassFlags = (partialColorClear ? nueFlags & ~BGFX_CLEAR_COLOR : nueFlags) | nueLoad;
 								}
+
+								rpbi.renderPass = fb.getRenderPass(nuePassFlags);
 							}
 
 ]=])
+    _nue_bgfx_edit("${_f}" vk-swapchain-seen AFTER "		bool beginRenderPass = false;" [=[
+
+		bool nueSwapChainSeen[BGFX_CONFIG_MAX_FRAME_BUFFERS + 1] = {}; // NUE-PATCH:vk-swapchain-seen: the swap chains (index: framebuffer, last = the main window) a pass of this frame was begun on]=])
+    # render pass flags of the patch next to BGFX_CLEAR_* (nue_native_p.h): what is not cleared is not loaded either
+    _nue_bgfx_edit("${_f}" vk-load-dontcare-color AFTER "					ad[numColorAr].loadOp = 0 != (_clearFlags & BGFX_CLEAR_COLOR) ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;" [=[
+
+
+					if (0 == (_clearFlags & BGFX_CLEAR_COLOR)
+					&&  0 != (_clearFlags & nue::kLoadDontCareColor) ) // NUE-PATCH:vk-load-dontcare-color
+					{
+						ad[numColorAr].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+					}]=])
+    _nue_bgfx_edit("${_f}" vk-load-dontcare-depth AFTER "					ad[ii].stencilStoreOp = 0 != (_clearFlags & BGFX_CLEAR_DISCARD_STENCIL) ? VK_ATTACHMENT_STORE_OP_DONT_CARE : VK_ATTACHMENT_STORE_OP_STORE;" [=[
+
+
+					if (0 != (_clearFlags & nue::kLoadDontCareDepthStencil) ) // NUE-PATCH:vk-load-dontcare-depth
+					{
+						ad[ii].loadOp        = VK_ATTACHMENT_LOAD_OP_LOAD == ad[ii].loadOp        ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : ad[ii].loadOp;
+						ad[ii].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_LOAD == ad[ii].stencilLoadOp ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : ad[ii].stencilLoadOp;
+					}]=])
     _nue_bgfx_edit("${_f}" vk-pass-merge-clear AFTER "							beginRenderPass = true;" [=[
 
 							if (nuePartialClear) // NUE-PATCH:vk-pass-merge-clear
@@ -502,4 +617,5 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 #endif // BX_PLATFORM_ANDROID
 				m_needToRecreateSwapchain = true;
 				break;]=])
+    file(WRITE "${_src}/nue_patch.stamp" "${_want}\n")
 endfunction()
