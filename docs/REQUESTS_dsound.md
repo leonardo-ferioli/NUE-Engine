@@ -38,6 +38,15 @@ close if the layer should ever use `nue_mixer` directly.
 
 Sent as a message as well. Nothing is duplicated: the layer calls `nue_resampler`, `nue_chanmix`, `nue_spatial_*` and `nue_reverb_*`. Open items:
 
+* **Resampler inner loop (measured; this is where the DirectSound layer's time goes).** With the layer's own cost down to 3-4 ns per frame, `nue_resampler_process` is about 97 % of
+  every resampled buffer: 124 ns per output frame for 44.1 kHz stereo to 48 kHz at MEDIUM (68 taps), about 100 ns per stereo voice in general; 32 resampled stereo buffers take 31 % of a
+  core. The loop in `src/audio/dsp/resampler.cpp` runs one channel after another with two scalar sums (`a += r0[j] * x; b += r1[j] * x`), so each channel waits on its own chain of 68
+  additions. Two changes, both prototyped outside the tree and measured (68 taps, x64, clang -O2):
+  1. **Bit-exact:** advance the chains of all channels together (loop interchange with a fixed channel count: `for j { for c { a[c] += k0 * x[c]; b[c] += k1 * x[c]; } }`, or for stereo
+     one SSE2 register `[aL, aR, bL, bR]`). Every channel still adds in the same order, so the output does not change by one bit: 1.0x mono, **2.0x stereo**, **3.5x 5.1**.
+  2. **Not bit-exact (last-bit differences, 4.5e-8 measured):** blend the two phase rows first (`k[j] = r0[j] + (r1[j] - r0[j]) * mu`, one multiply per tap instead of two) and keep partial
+     sums: **4.9x stereo**. It changes the pinned hashes of both modules, so it is your decision.
+  Also seen in that function: `buf.insert` (can allocate) and `buf.erase` of the history every 4096 frames run on the audio thread; a ring of fixed capacity would remove both.
 * **EAX 1/2/3 environment tables** (`EAX_ENVIRONMENT_*` ids to parameters) are missing in `i3dl2.cpp`; the layer's `eax2_to_environment()` takes the *listener
   properties* an application sends, not an environment id. If the table appears, an `IKsPropertySet` facade can map ids too.
 * **Doppler convention:** the layer relies on `nue_spatial_evaluate` returning `(c + vl)/(c + vs)` with velocities projected on listener -> source (checked by a test

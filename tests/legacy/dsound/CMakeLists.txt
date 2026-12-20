@@ -53,3 +53,8 @@ nue_dsound_test(sink ds_sink_tests.cpp)
 
 # Level A trace: record, replay, divergence, comparison of two clients by the PCM they write.
 nue_dsound_test(trace ds_trace_tests.cpp)
+
+# What the layer costs: ns per output frame per scenario, per-poll call cost, and a hash of the mixed output (a tool, not in ctest).
+add_executable(nue_dsound_bench ds_bench.cpp)
+target_link_libraries(nue_dsound_bench PRIVATE nue::legacy_dsound nue_internal)
+target_include_directories(nue_dsound_bench PRIVATE "${CMAKE_CURRENT_LIST_DIR}")

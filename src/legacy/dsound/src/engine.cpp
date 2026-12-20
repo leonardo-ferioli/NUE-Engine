@@ -64,7 +64,9 @@ void Engine::watchdog() {
     int64_t anchor = 0;       // wall time up to which the watchdog has rendered
     double owed = 0;          // fractional frames carried between ticks
     while (!stop_watchdog_.load()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        // Polls gently while the sink is alive (a fraction of watchdog_ms) and every 10 ms while it stands in for it.
+        const uint32_t idle_ms = std::clamp<uint32_t>(cfg_.watchdog_ms / 4, 10, 50);
+        std::this_thread::sleep_for(std::chrono::milliseconds(covering ? 10 : idle_ms));
         if (!started_.load()) { covering = false; continue; }
         const int64_t now = now_ns();
         const int64_t silent = now - last_callback_ns_.load(std::memory_order_relaxed);

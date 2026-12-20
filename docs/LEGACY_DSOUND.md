@@ -235,6 +235,30 @@ from data files. What the layer needs and offers for each alternative of the por
   the output (done: identical hashes). **What cannot**: that B sounds like A (needs a recorded session of A, so one run of the original game), and any real device other than the
   stereo endpoint tested here.
 
+## What it costs
+
+`nue_dsound_bench` (tool, `tests/legacy/dsound/ds_bench.cpp`) renders a minute of audio per scenario and prints nanoseconds per output frame, the share of one core at
+real time (48 kHz output) and a hash of the mixed output. Measured on the development PC (x64, clang, Release; other builds were running, so read the numbers as +-10 %):
+
+| Scenario | Before | Now | Share of one core now |
+|---|---:|---:|---:|
+| nothing playing | 3.6 ns | 2.9 ns | 0.014 % |
+| 0.5 s ring 44.1 kHz stereo to 48 kHz stereo (a streaming game) | 139 ns | 127 ns | 0.61 % |
+| ring at the output rate (48 kHz stereo) | 13.3 ns | 3.9 ns | 0.019 % |
+| ring 44.1 kHz 5.1 to 48 kHz stereo | 380 ns | 372 ns | 1.8 % |
+| 32 buffers 48 kHz mono at the output rate | 312 ns | 67 ns | 0.32 % |
+| 32 buffers 22.05 kHz stereo with volume and pan | 6200 ns | 6400 ns | 31 % |
+| 16 3D buffers 22.05 kHz mono | 1500 ns | 1800 ns | 8.6 % |
+| one 10 ms poll of a client (`GetStatus`, `GetCurrentPosition`, `Lock` + `Unlock` of 10 ms) | 100 ns | 97 ns | - |
+
+The mixed output is **bit for bit the same** before and after (same hashes in the tool, same pinned hashes in the tests). What changed in the layer: sample conversion in runs instead
+of frame by frame, no gain ramp when the gains did not change, a whole block mixed straight into the caller's buffer, gains computed when they are set instead of per block, sources
+found by index, nothing mixed when nothing plays, and a watchdog that polls less while the output is alive.
+
+**Where the time goes now.** Whenever a buffer's rate differs from the output rate, `nue_resampler` is about 97 % of the cost (124 ns of the 127 ns per frame of the streaming case;
+about 100 ns per stereo voice and frame). The layer's own work is 3 to 4 ns per frame. A further gain therefore has to come from the resampler's inner loop, which belongs to the audio
+module: see the request in [REQUESTS_dsound.md](REQUESTS_dsound.md) (a bit-exact change measured at 2.0x for stereo and 3.5x for 5.1, and a non-bit-exact one at 4.9x).
+
 ## Tests
 
 All headless and deterministic unless marked. Presets: `windows-x64`, `windows-x86` (the 32-bit game's bitness). The ctest names are `nue_dsound_*`.

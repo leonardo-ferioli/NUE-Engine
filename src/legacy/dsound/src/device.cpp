@@ -65,6 +65,7 @@ struct Voice {
     double start = 0, consumed = 0;   // position at Play and source frames mixed since (output frames x source rate / output rate): the heard position is start + consumed - latency
     double last_step = 1.0;
     int32_t volume = 0, pan = 0;
+    float amp = 1.0f, pan_l = 1.0f, pan_r = 1.0f;   // millibels_to_amplitude(volume) and pan_gains(pan), kept so that the mixer calls no pow()
     uint32_t frequency = 0;
     std::vector<Notify> notifies;
     double notify_from = 0;        // heard position (unwrapped, frames) up to which notifications were already checked
@@ -387,6 +388,7 @@ public:
         if (mb < volume_min || mb > volume_max) return hr::invalid_param;   // measured: the range is checked before the control flag
         if (!(v->flags & buffer_flag::ctrl_volume)) return hr::control_unavailable;
         v->volume = mb;
+        v->amp = millibels_to_amplitude(mb);
         return hr::ok;
     }
     Hr get_volume(BufferId id, int32_t& out) const override {
@@ -404,6 +406,7 @@ public:
         if (mb < pan_left || mb > pan_right) return hr::invalid_param;
         if (!(v->flags & buffer_flag::ctrl_pan)) return hr::control_unavailable;
         v->pan = mb;
+        pan_gains(mb, v->pan_l, v->pan_r);
         return hr::ok;
     }
     Hr get_pan(BufferId id, int32_t& out) const override {
@@ -536,8 +539,14 @@ public:
             std::lock_guard lock(mutex_);
             const uint32_t channels = out_.channels;
             while (frames) {
+                if (fifo_count_ == 0 && frames >= cfg_.block_frames) {   // a whole block fits: mix it where it goes, no copy through the queue
+                    mix_block(out);
+                    out += size_t(cfg_.block_frames) * channels;
+                    frames -= cfg_.block_frames;
+                    continue;
+                }
                 if (fifo_count_ == 0) {
-                    mix_block();
+                    mix_block(fifo_.data());
                     fifo_pos_ = 0;
                     fifo_count_ = cfg_.block_frames;
                 }
@@ -679,31 +688,32 @@ private:
     }
 
     // ---- the mixer
-    static void convert_frame(const Voice& v, int64_t frame, float* out) {
-        const uint32_t ch = v.format.channels;
-        const uint8_t* p = v.data.data() + size_t(frame) * v.frame_bytes;
+    // `count` consecutive frames of the buffer starting at `frame`, as float32 (one tight loop per sample format).
+    static void convert_run(const Voice& v, size_t frame, size_t count, float* out) {
+        const size_t ch = count * v.format.channels;
+        const uint8_t* p = v.data.data() + frame * v.frame_bytes;
         switch (v.format.bits) {
             case 8:
-                for (uint32_t c = 0; c < ch; ++c) out[c] = (float(p[c]) - 128.0f) * (1.0f / 128.0f);
+                for (size_t c = 0; c < ch; ++c) out[c] = (float(p[c]) - 128.0f) * (1.0f / 128.0f);
                 break;
             case 16:
-                for (uint32_t c = 0; c < ch; ++c) {
+                for (size_t c = 0; c < ch; ++c) {
                     int16_t s;
                     std::memcpy(&s, p + c * 2, 2);
                     out[c] = float(s) * (1.0f / 32768.0f);
                 }
                 break;
             case 24:
-                for (uint32_t c = 0; c < ch; ++c) {
+                for (size_t c = 0; c < ch; ++c) {
                     int32_t s = int32_t(uint32_t(p[c * 3]) << 8 | uint32_t(p[c * 3 + 1]) << 16 | uint32_t(p[c * 3 + 2]) << 24) >> 8;
                     out[c] = float(s) * (1.0f / 8388608.0f);
                 }
                 break;
             default:   // 32
                 if (v.format.type == SampleType::ieee_float) {
-                    for (uint32_t c = 0; c < ch; ++c) std::memcpy(&out[c], p + c * 4, 4);
+                    std::memcpy(out, p, ch * 4);
                 } else {
-                    for (uint32_t c = 0; c < ch; ++c) {
+                    for (size_t c = 0; c < ch; ++c) {
                         int32_t s;
                         std::memcpy(&s, p + c * 4, 4);
                         out[c] = float(double(s) * (1.0 / 2147483648.0));
@@ -711,25 +721,44 @@ private:
                 }
         }
     }
-    // A source frame by index with the buffer's loop rules; outside a non-looping buffer it is silence.
-    static void fetch(const Voice& v, int64_t index, float* out) {
+    // `count` source frames from `index` on with the buffer's loop rules (a looping buffer wraps; outside a non-looping buffer it is silence).
+    static void fetch_run(const Voice& v, int64_t index, uint32_t count, float* out) {
         const int64_t n = int64_t(v.frames);
+        const size_t ch = v.format.channels;
         if (v.looping) {
             index %= n;
             if (index < 0) index += n;
-        } else if (index < 0 || index >= n) {
-            for (uint32_t c = 0; c < v.format.channels; ++c) out[c] = 0.0f;
+            while (count) {
+                const uint32_t run = uint32_t(std::min<int64_t>(count, n - index));
+                convert_run(v, size_t(index), run, out);
+                out += run * ch;
+                count -= run;
+                index = 0;
+            }
             return;
         }
-        convert_frame(v, index, out);
+        while (count) {
+            if (index < 0 || index >= n) {
+                const uint32_t run = index < 0 ? uint32_t(std::min<int64_t>(count, -index)) : count;
+                std::fill(out, out + run * ch, 0.0f);
+                out += run * ch;
+                count -= run;
+                index += run;
+            } else {
+                const uint32_t run = uint32_t(std::min<int64_t>(count, n - index));
+                convert_run(v, size_t(index), run, out);
+                out += run * ch;
+                count -= run;
+                index += run;
+            }
+        }
     }
 
     // Feeds `count` source frames starting at `first` through the voice's resampler into `dst` (capacity `cap` output frames).
     // Returns the source frames consumed; *produced is the number of output frames written.
     uint32_t resample_chunk(Voice& v, int64_t first, uint32_t count, float* dst, uint32_t cap, uint32_t* produced) {
-        const uint32_t ch = v.format.channels;
         count = std::min(count, stage_frames);
-        for (uint32_t i = 0; i < count; ++i) fetch(v, first + int64_t(i), stage_.data() + size_t(i) * ch);
+        fetch_run(v, first, count, stage_.data());
         uint32_t used = 0;
         nue_resampler_process(v.rs.h, stage_.data(), count, &used, dst, cap, produced);
         return used;
@@ -773,21 +802,15 @@ private:
                 v.pos = std::floor(std::min(next, double(v.frames)));
                 v.rs_active = false;
             }
-            double pos = v.pos;
-            for (uint32_t i = 0; i < frames; ++i) {
-                float* o = v.block.data() + size_t(i) * ch;
-                if (!v.looping && pos >= double(v.frames)) {
-                    ended = true;
-                    for (uint32_t c = 0; c < ch; ++c) o[c] = 0.0f;
-                    continue;
-                }
-                fetch(v, int64_t(pos), o);
-                pos += 1.0;
-                if (v.looping && pos >= double(v.frames)) pos -= double(v.frames);
-            }
+            const int64_t pos = int64_t(v.pos), n = int64_t(v.frames);
+            fetch_run(v, pos, frames, v.block.data());   // a non-looping buffer gives silence past its end
             v.consumed += double(frames);
-            v.pos = ended ? 0.0 : pos;
-            if (!ended && !v.looping && pos >= double(v.frames)) ended = true;
+            if (v.looping) {
+                v.pos = double((pos + int64_t(frames)) % n);
+            } else {
+                ended = pos + int64_t(frames) >= n;
+                v.pos = ended ? 0.0 : double(pos + int64_t(frames));
+            }
             return !ended;
         }
         if (!v.rs.h) {
@@ -828,13 +851,12 @@ private:
         return !ended;
     }
 
-    void mix_block() {
+    void mix_block(float* out) {
         const uint32_t frames = cfg_.block_frames;
         const uint32_t out_ch = out_.channels;
-        float* out = fifo_.data();
         std::fill(out, out + size_t(frames) * out_ch, 0.0f);
         inputs_.clear();
-        const float master = voices_[0].used && (voices_[0].flags & buffer_flag::ctrl_volume) ? millibels_to_amplitude(voices_[0].volume) : 1.0f;
+        const float master = voices_[0].used && (voices_[0].flags & buffer_flag::ctrl_volume) ? voices_[0].amp : 1.0f;
         for (size_t slot = 1; slot < voices_.size(); ++slot) {
             Voice& v = voices_[slot];
             if (!v.used || !v.playing || v.frames == 0) continue;
@@ -849,16 +871,14 @@ private:
             b.channels = v.format.channels;
             b.mask = v.format.effective_mask();
             b.send = v.send;
-            const float volume = millibels_to_amplitude(v.volume) * master;
+            const float volume = v.amp * master;
             if (object3d) {
                 b.kind = detail::SourceKind::object;
                 b.gain[0] = volume;
             } else if (v.format.channels <= 2) {
                 b.kind = detail::SourceKind::stereo2d;
-                float l, r;
-                pan_gains(v.pan, l, r);
-                b.gain[0] = volume * l;
-                b.gain[1] = volume * r;
+                b.gain[0] = volume * v.pan_l;
+                b.gain[1] = volume * v.pan_r;
             } else {
                 b.kind = detail::SourceKind::bed;
                 b.gain[0] = volume;
@@ -872,6 +892,11 @@ private:
                 v.rs_active = false;
                 fire_stop(v, id);
             }
+        }
+        if (inputs_.empty() && !env_.enabled) {   // nothing plays and no reverb tail can be ringing: the block is silence
+            stats_.peak = 0;
+            ++stats_.blocks_mixed;
+            return;
         }
         placement_.render(std::span<const detail::SourceBlock>(inputs_.data(), inputs_.size()), out, frames);
         float peak = 0;

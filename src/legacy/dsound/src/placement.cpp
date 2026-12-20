@@ -80,22 +80,19 @@ struct Placement::Impl {
         return -1;
     }
 
+    // The Device's ids carry its slot number in their low 12 bits (unique among live buffers, at most max_sources): the entry is found by index.
+    // An entry left by an id that was never removed is replaced.
     Entry* find(uint32_t id, bool create) {
         if (!id) return nullptr;
-        Entry* free_slot = nullptr;
-        for (Entry& e : entries) {
-            if (e.used && e.id == id) return &e;
-            if (!e.used && !free_slot) free_slot = &e;
-        }
-        if (create && free_slot) {
-            if (free_slot->src) nue_spatial_source_destroy(free_slot->src);
-            *free_slot = Entry{};
-            free_slot->used = true;
-            free_slot->id = id;
-            nue_spatial_source_params_default(&free_slot->sp);
-            return free_slot;
-        }
-        return nullptr;
+        Entry& e = entries[(id & 0xfffu) % entries.size()];
+        if (e.used && e.id == id) return &e;
+        if (!create) return nullptr;
+        if (e.src) nue_spatial_source_destroy(e.src);
+        e = Entry{};
+        e.used = true;
+        e.id = id;
+        nue_spatial_source_params_default(&e.sp);
+        return &e;
     }
 
     nue_chanmix mixer_for(uint32_t src_mask, uint32_t dst_mask) {
@@ -168,6 +165,15 @@ struct Placement::Impl {
                 target[right] = gain * (lat < 0 ? far_gain : 1.0f);
             }
             if (!e.primed) std::memcpy(e.prev, target, sizeof(target));
+            if (std::memcmp(e.prev, target, sizeof(target)) == 0) {   // the source did not move: no ramp, the same sums
+                const size_t oc = out.channels;
+                const float gl = target[left], gr = target[right];
+                for (uint32_t f = 0; f < frames; ++f) out_buf[f * oc + size_t(left)] += mono_block[f] * gl;
+                if (right != left)
+                    for (uint32_t f = 0; f < frames; ++f) out_buf[f * oc + size_t(right)] += mono_block[f] * gr;
+                e.primed = true;
+                return;
+            }
             for (uint32_t f = 0; f < frames; ++f) {
                 const float t = float(f + 1) / float(frames);
                 const float x = mono_block[f];
@@ -191,6 +197,34 @@ struct Placement::Impl {
         if (right >= 0) target[right] = in.gain[1];
         const float send_gain = 0.5f * (in.gain[0] + in.gain[1]) * in.send.send_gain;
         if (!e.primed) std::memcpy(e.prev, target, sizeof(target));
+        if (std::memcmp(e.prev, target, sizeof(target)) == 0) {
+            // The gains did not change since the last block (almost always): no ramp. The same sums as the loop below with prev == target, so the
+            // output is bit for bit the same.
+            const float gl = target[left], gr = target[right];
+            const size_t ic = in.channels, oc = out.channels;
+            const float* d = in.data;
+            if (left == right) {
+                if (gr != 0.0f)
+                    for (uint32_t f = 0; f < frames; ++f) out_buf[f * oc + size_t(left)] += d[f * ic] * gr;
+            } else if (ic == 2 && oc == 2 && left == 0 && right == 1 && gl != 0.0f && gr != 0.0f) {
+                for (uint32_t f = 0; f < frames; ++f) {
+                    out_buf[2 * size_t(f)] += d[2 * size_t(f)] * gl;
+                    out_buf[2 * size_t(f) + 1] += d[2 * size_t(f) + 1] * gr;
+                }
+            } else {
+                const size_t rs = ic > 1 ? 1 : 0;
+                if (gl != 0.0f)
+                    for (uint32_t f = 0; f < frames; ++f) out_buf[f * oc + size_t(left)] += d[f * ic] * gl;
+                if (gr != 0.0f)
+                    for (uint32_t f = 0; f < frames; ++f) out_buf[f * oc + size_t(right)] += d[f * ic + rs] * gr;
+            }
+            if (reverb_on) {
+                const size_t rs = ic > 1 ? 1 : 0;
+                for (uint32_t f = 0; f < frames; ++f) send[f] += 0.5f * (d[f * ic] + d[f * ic + rs]) * send_gain;
+            }
+            e.primed = true;
+            return;
+        }
         for (uint32_t f = 0; f < frames; ++f) {
             const float t = float(f + 1) / float(frames);
             const float sl = in.data[size_t(f) * in.channels];
@@ -214,6 +248,13 @@ struct Placement::Impl {
         nue_chanmix_process(m, in.data, frames, bed_tmp.data());
         const float g0 = e.primed ? e.prev[0] : in.gain[0], g1 = in.gain[0];
         const uint32_t n = nue_chanmix_dst_channels(m);
+        if (g0 == g1 && n == out.channels) {   // steady volume and the same layout: one pass over the block, the same sums
+            const size_t total = size_t(frames) * n;
+            for (size_t i = 0; i < total; ++i) out_buf[i] += bed_tmp[i] * g1;
+            e.prev[0] = g1;
+            e.primed = true;
+            return;
+        }
         for (uint32_t f = 0; f < frames; ++f) {
             const float g = g0 + (g1 - g0) * (float(f + 1) / float(frames));
             for (uint32_t c = 0; c < n && c < out.channels; ++c) out_buf[size_t(f) * out.channels + c] += bed_tmp[size_t(f) * n + c] * g;
@@ -234,7 +275,7 @@ void Placement::configure(const OutputLayout& output, uint32_t max_block_frames,
     if (!s.out.channel_mask) s.out.channel_mask = speaker::default_mask(s.out.channels);
     s.options = options;
     s.max_block = std::max<uint32_t>(max_block_frames, 1);
-    s.entries.assign(std::max<uint32_t>(max_sources, 1), Entry{});
+    s.entries.assign(size_t(max_sources) + 2, Entry{});   // indexed by the id's slot number, 1 .. max_sources
     s.mono.assign(s.max_block, 0.0f);
     s.send.assign(s.max_block, 0.0f);
     s.mono_pool.assign(size_t(s.entries.size()) * s.max_block, 0.0f);
