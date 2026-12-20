@@ -541,6 +541,41 @@ TEST_CASE(reverb_surround_stereo_image_and_determinism) {
     CHECK(hash_f32(a) != hash_f32(std::vector<float>(a.size(), 0.0f)));
 }
 
+TEST_CASE(resampler_channels_are_independent_and_bit_identical_to_mono) {
+    // every channel of an interleaved run must equal, bit for bit, a mono run of the same samples (1, 2, 4, 6, 8 channels use the unrolled kernels, 3 and 5 the generic one)
+    const uint32_t counts[] = {2, 3, 4, 5, 6, 8};
+    const double rates[][2] = {{44100, 48000}, {22050, 48000}, {48000, 44100}, {48000, 16000}};
+    for (const auto& rt : rates) {
+        for (uint32_t ch : counts) {
+            const uint32_t frames = 6000;
+            std::vector<std::vector<float>> mono(ch, std::vector<float>(frames));
+            uint32_t seed = 77 + ch;
+            for (uint32_t c = 0; c < ch; ++c) for (float& v : mono[c]) { seed = seed * 1664525u + 1013904223u; v = float(int32_t(seed)) * (1.0f / 2147483648.0f); }
+            std::vector<float> inter(size_t(frames) * ch);
+            for (uint32_t i = 0; i < frames; ++i) for (uint32_t c = 0; c < ch; ++c) inter[size_t(i) * ch + c] = mono[c][i];
+            auto run = [&](uint32_t channels, const std::vector<float>& in, std::vector<float>& out) {
+                nue_resampler r = nullptr;
+                CHECK_EQ(nue_resampler_create(channels, rt[0], rt[1], NUE_RESAMPLE_MEDIUM, &r), NUE_OK);
+                out.assign(size_t(frames) * 4 * channels, 0.0f);
+                uint32_t used = 0, made = 0;
+                nue_resampler_process(r, in.data(), frames, &used, out.data(), frames * 4, &made);
+                out.resize(size_t(made) * channels);
+                nue_resampler_destroy(r);
+            };
+            std::vector<float> multi;
+            run(ch, inter, multi);
+            for (uint32_t c = 0; c < ch; ++c) {
+                std::vector<float> one;
+                run(1, mono[c], one);
+                CHECK_EQ(one.size() * ch, multi.size());
+                bool same = one.size() * ch == multi.size();
+                for (size_t i = 0; same && i < one.size(); ++i) same = std::memcmp(&one[i], &multi[i * ch + c], sizeof(float)) == 0;
+                CHECK(same);
+            }
+        }
+    }
+}
+
 TEST_CASE(efx_presets_are_in_range_and_drive_the_reverb) {
     CHECK_STR(nue_efx_preset_name(0), "GENERIC");
     CHECK(nue_efx_preset_name(NUE_EFX_PRESET_COUNT) == nullptr);
@@ -748,6 +783,7 @@ TEST_MAIN_BEGIN
     RUN(reverb_surround_stereo_image_and_determinism);
     RUN(i3dl2_presets_and_unit_conversions);
     RUN(efx_presets_are_in_range_and_drive_the_reverb);
+    RUN(resampler_channels_are_independent_and_bit_identical_to_mono);
     RUN(reverb_runs_as_a_mixer_bus_effect_deterministically);
     RUN(convolver_matches_direct_convolution);
 TEST_MAIN_END
