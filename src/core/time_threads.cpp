@@ -49,8 +49,58 @@ bool timer_wait_ns(int64_t wait_ns) {
     WaitForSingleObject(t.handle, INFINITE);
     return true;
 }
+
+// A thread in a precise wait runs at time-critical priority from the kernel wait to just before the deadline. With every core busy a normal-priority thread gets a CPU
+// again tens of ms after its timer fires, whatever the margin (16 cores, 32 busy threads: median overshoot ~50 ms; ~0.2 us with the raise). Only raises, never lowers;
+// the environment variable NUE_SLEEP_BOOST=0 turns it off.
+bool sleep_boost_enabled() {
+    static const bool on = [] { char v[4]; const DWORD n = GetEnvironmentVariableA("NUE_SLEEP_BOOST", v, sizeof(v)); return !(n == 1 && v[0] == '0'); }();
+    return on;
+}
+struct PriorityRaise {
+    int old = THREAD_PRIORITY_ERROR_RETURN;
+    explicit PriorityRaise(bool wanted) {
+        if (!wanted || !sleep_boost_enabled()) return;
+        const int cur = GetThreadPriority(GetCurrentThread());
+        if (cur == THREAD_PRIORITY_ERROR_RETURN || cur >= THREAD_PRIORITY_TIME_CRITICAL) return;
+        if (SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL)) old = cur;
+    }
+    void restore() { if (old != THREAD_PRIORITY_ERROR_RETURN) { SetThreadPriority(GetCurrentThread(), old); old = THREAD_PRIORITY_ERROR_RETURN; } }
+    ~PriorityRaise() { restore(); }
+    PriorityRaise(const PriorityRaise&) = delete;
+    PriorityRaise& operator=(const PriorityRaise&) = delete;
+};
+const int64_t kRaiseFromNs = 100000;   // shorter waits are a plain spin: the two priority calls cost ~10 us
 }  // namespace
 #endif
+
+namespace {
+// Busy-wait hint: no system call, the thread keeps its time slice (a yield hands the rest of it to another ready thread, which on a busy machine is paid in ms).
+inline void cpu_relax() {
+#if defined(_WIN32)
+    YieldProcessor();
+#elif defined(__i386__) || defined(__x86_64__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__)
+    __asm__ __volatile__("yield");
+#endif
+}
+
+// How long before the deadline the OS wait of a precise sleep must end: what the OS has been late by on this thread lately (the last peak, decaying 1/8 per sleep) plus a
+// quarter, instead of a fixed window. The rest is a busy wait, so a short margin is CPU saved and a margin that covers the lateness is a deadline met.
+struct WakeMargin {
+    int64_t late_ns = 300000;
+    int64_t get(int64_t max_ns) const {
+        const int64_t m = late_ns + late_ns / 4 + 30000;
+        return m < 50000 ? 50000 : (m > max_ns ? max_ns : m);
+    }
+    void woke(int64_t late, int64_t max_ns) {   // late > 0: woken later than asked
+        if (late > late_ns) late_ns = late < max_ns ? late : max_ns;
+        else late_ns -= (late_ns - (late > 0 ? late : 0)) / 8;
+    }
+};
+thread_local WakeMargin t_wake;
+}  // namespace
 
 int64_t now_ns() {
     const nue_backend* b = backend();
@@ -220,35 +270,63 @@ NUE_API void NUE_CALL nue_sleep_until_ns(int64_t deadline_ns, nue_sleep_mode mod
         return;
     }
     const nue_platform_ops* p = nuei::platform();
-    if (p && p->sleep_until && NUE_SUCCEEDED(p->sleep_until(deadline_ns))) return;
+    if (p && p->sleep_until) {
+#if defined(_WIN32)
+        nuei::PriorityRaise raise(mode == NUE_SLEEP_PRECISE && deadline_ns - nuei::now_ns() > nuei::kRaiseFromNs);
+#endif
+        if (NUE_SUCCEEDED(p->sleep_until(deadline_ns))) return;
+    }
 #if defined(_WIN32)
     {
-        // Own the wait on Windows even without a platform layer (or before nue_init): a waitable timer until 0.5 ms before the deadline,
-        // then yield until it. std::this_thread::sleep_for would round to the timer period and the old 1.5 ms spin window overshot ~1.8 ms.
-        const int64_t spin = (mode == NUE_SLEEP_PRECISE) ? 500000 : 0;
+        // Own the wait on Windows even without a platform layer (or before nue_init): a per-thread waitable timer (it fires on a 0.5 ms grid when it is a high resolution
+        // one) until the margin before the deadline, then a busy wait. std::this_thread::sleep_for would round to the timer period.
+        const int64_t margin_max = 1000000;
+        const int64_t lead = 15000;             // the priority goes back this long before the deadline (the call takes ~7 us): paid inside the wait, not after it
         int64_t remaining = deadline_ns - nuei::now_ns();
         if (remaining <= 0) return;
-        if (remaining > spin && nuei::timer_wait_ns(remaining - spin)) {
-            if (mode == NUE_SLEEP_COARSE) return;   // one OS wait is the contract
-            while (nuei::now_ns() < deadline_ns) std::this_thread::yield();
-            return;
+        if (mode == NUE_SLEEP_COARSE) {
+            if (nuei::timer_wait_ns(remaining)) return;   // one OS wait is the contract
+        } else {
+            nuei::PriorityRaise raise(remaining > nuei::kRaiseFromNs);
+            bool timer = true;
+            for (;;) {
+                remaining = deadline_ns - nuei::now_ns();
+                const int64_t margin = nuei::t_wake.get(margin_max);
+                if (remaining <= margin + 50000) break;   // not worth a kernel wait
+                if (!nuei::timer_wait_ns(remaining - margin)) { timer = false; break; }
+                const int64_t late = nuei::now_ns() - (deadline_ns - margin);
+                nuei::t_wake.woke(late, margin_max);
+                if (late >= 0) break;
+            }
+            if (timer) {
+                while (nuei::now_ns() < deadline_ns - lead) nuei::cpu_relax();
+                raise.restore();
+                while (nuei::now_ns() < deadline_ns) nuei::cpu_relax();
+                return;
+            }
         }
     }
 #endif
-    const int64_t spin_window = (mode == NUE_SLEEP_PRECISE) ? 1500000 : 0;   // 1.5 ms
-    for (;;) {
-        int64_t remaining = deadline_ns - nuei::now_ns();
-        if (remaining <= 0) return;
-        if (remaining > spin_window) {
-            std::this_thread::sleep_for(std::chrono::nanoseconds(remaining - spin_window));
-            if (mode == NUE_SLEEP_COARSE) {
-                // coarse mode: one OS sleep is the contract, do not loop until the deadline
-                return;
-            }
-        } else {
-            std::this_thread::yield();
-        }
+    if (mode == NUE_SLEEP_COARSE) {
+        // coarse mode: one OS sleep is the contract, do not loop until the deadline
+        const int64_t remaining = deadline_ns - nuei::now_ns();
+        if (remaining > 0) std::this_thread::sleep_for(std::chrono::nanoseconds(remaining));
+        return;
     }
+    // Generic precise wait (hosts without a platform layer's sleep_until: Android, iOS, macOS): an OS sleep until the margin before the deadline, then a busy wait. The old
+    // window was a fixed 1.5 ms of yields; now ~0.1 ms where the kernel wakes within 50 us, up to 1.5 ms where it does not.
+    const int64_t margin_max = 1500000;
+    for (;;) {
+        const int64_t remaining = deadline_ns - nuei::now_ns();
+        if (remaining <= 0) return;
+        const int64_t margin = nuei::t_wake.get(margin_max);
+        if (remaining <= margin + 50000) break;   // not worth an OS sleep
+        std::this_thread::sleep_for(std::chrono::nanoseconds(remaining - margin));
+        const int64_t late = nuei::now_ns() - (deadline_ns - margin);
+        nuei::t_wake.woke(late, margin_max);
+        if (late >= 0) break;                     // woken early (a signal): sleep again
+    }
+    while (nuei::now_ns() < deadline_ns) nuei::cpu_relax();
 }
 
 NUE_API void NUE_CALL nue_sleep_ns(int64_t ns, nue_sleep_mode mode) {
