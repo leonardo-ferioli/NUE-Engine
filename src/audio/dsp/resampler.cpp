@@ -89,6 +89,8 @@ struct nue_resampler_s {
         step = uint64_t(s * 4294967296.0 + 0.5);
     }
     void reset_state() {
+        // the buffer holds at most: the 4096 frames that are dropped in one go + the longest history + one input chunk + the step of one output (a few frames)
+        buf.reserve((size_t(4096) + 2048 + 2 * size_t(keep_half) + size_t(step >> 32) + 8) * ch);
         buf.assign(size_t(half - 1) * ch, 0.0f);          // zero history: the first output (time 0) sees silence before the signal
         buf_frames = half - 1;
         pos = uint64_t(half - 1) << 32;
@@ -103,6 +105,29 @@ static void ensure_history(nue_resampler_s* r) {
     r->buf.insert(r->buf.begin(), size_t(extra) * r->ch, 0.0f);
     r->buf_frames += extra;
     r->pos += extra << 32;
+}
+
+// One output frame: for every channel the two phase rows are summed tap by tap (a from row r0, b from row r1) and blended with mu. All channels advance together
+// (a fixed channel count lets the compiler keep the 2 * CH chains in registers and overlap them); each channel still adds in the same order as before, so the result
+// is bit-identical to the one-channel-at-a-time loop.
+template <uint32_t CH>
+static inline void kernel_frame(const float* r0, const float* r1, const float* x, uint32_t taps, float mu, float* out) {
+    float a[CH], b[CH];
+    for (uint32_t c = 0; c < CH; ++c) a[c] = b[c] = 0.0f;
+    for (uint32_t j = 0; j < taps; ++j, x += CH) {
+        const float k0 = r0[j], k1 = r1[j];
+        for (uint32_t c = 0; c < CH; ++c) { a[c] += k0 * x[c]; b[c] += k1 * x[c]; }
+    }
+    for (uint32_t c = 0; c < CH; ++c) out[c] = a[c] + (b[c] - a[c]) * mu;
+}
+
+static inline void kernel_frame_any(const float* r0, const float* r1, const float* x, uint32_t taps, uint32_t ch, float mu, float* out) {
+    for (uint32_t c = 0; c < ch; ++c) {
+        float a = 0, b = 0;
+        const float* xp = x + c;
+        for (uint32_t j = 0; j < taps; ++j, xp += ch) { a += r0[j] * *xp; b += r1[j] * *xp; }
+        out[c] = a + (b - a) * mu;
+    }
 }
 
 extern "C" {
@@ -143,7 +168,7 @@ NUE_API uint64_t NUE_CALL nue_resampler_memory_bytes(uint32_t channels, double i
     taps += taps & 1;
     uint64_t ph = d.phases;
     while ((ph + 1) * taps * sizeof(float) > uint64_t(24) * 1024 * 1024 && ph > 32) ph /= 2;
-    return (ph + 1) * taps * sizeof(float) + (taps + 4096) * channels * sizeof(float) + sizeof(nue_resampler_s);
+    return (ph + 1) * taps * sizeof(float) + (2 * taps + 4096 + 2048 + 1032) * channels * sizeof(float) + sizeof(nue_resampler_s);
 }
 
 NUE_API nue_result NUE_CALL nue_resampler_set_rates(nue_resampler r, double in_rate, double out_rate) {
@@ -180,11 +205,14 @@ NUE_API nue_result NUE_CALL nue_resampler_process(nue_resampler r, const float* 
         const float* r0 = &r->table[size_t(p0) * taps];
         const float* r1 = r0 + taps;
         const float* x = &r->buf[size_t(idx - (half - 1)) * ch];
-        for (uint32_t c = 0; c < ch; ++c) {
-            float a = 0, b = 0;
-            const float* xp = x + c;
-            for (uint32_t j = 0; j < taps; ++j, xp += ch) { a += r0[j] * *xp; b += r1[j] * *xp; }
-            out[size_t(made) * ch + c] = a + (b - a) * mu;
+        float* o = out + size_t(made) * ch;
+        switch (ch) {
+            case 1: kernel_frame<1>(r0, r1, x, taps, mu, o); break;
+            case 2: kernel_frame<2>(r0, r1, x, taps, mu, o); break;
+            case 4: kernel_frame<4>(r0, r1, x, taps, mu, o); break;
+            case 6: kernel_frame<6>(r0, r1, x, taps, mu, o); break;
+            case 8: kernel_frame<8>(r0, r1, x, taps, mu, o); break;
+            default: kernel_frame_any(r0, r1, x, taps, ch, mu, o); break;
         }
         ++made;
         r->pos += r->step;
