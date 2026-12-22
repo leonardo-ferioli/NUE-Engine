@@ -85,6 +85,9 @@ python -I src/legacy/x360/tests/instructions/run.py --xenia <xenia checkout>
 With the tests of `xenia-project/xenia` (2026-12-21): 1476 of 1478 pass. The two failures are `vupkd3d128` with the most negative input
 (short 0x8000, 10-bit 0x200): the console gives a NaN, we give a number just below 3.0.
 
+With the larger set of `xenia-canary` (`1f42b6c`, 170,464 tests): 142,292 pass, 28,170 fail, 2 are unimplemented. The 167,636 generated ones give the
+same totals as ReXenon published (139,525 pass). Most failures involve NaN inputs or only the CR bits, see its README.
+
 ## Changes from ReXenon so far
 
 - `ppc_half_to_float` exists. ReXenon emits calls to it for 16-bit float unpacks and leaves the definition to each port.
