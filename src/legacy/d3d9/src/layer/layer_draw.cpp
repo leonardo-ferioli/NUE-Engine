@@ -787,6 +787,7 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
     for (uint32_t i = 0; i < 16; ++i) {
         if (!(program.pixel->sampler_mask & (1u << i))) continue;
         TextureObject* t = textures_.get(state_.textures[i]);
+        if (t && t->deferred) resolve_texture(*t);   // sampled before the game filled it all: made now with what there is
         const bool cube_expected = false;
         const bool no_data = t && (!t->gpu || (!t->render_target && !(t->uploaded_levels & 1u)));
         bool stale = false;

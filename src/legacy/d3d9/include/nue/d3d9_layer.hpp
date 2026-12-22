@@ -9,6 +9,19 @@
 
 namespace nue::d3d9 {
 
+// Ready GPU data by content (ASTC 4x4 blocks prepared ahead for the game's textures; the host's packages): see LayerOptions::ready_texture_hook.
+struct ReadyLevel { const void* data = nullptr; uint32_t bytes = 0; };
+struct ReadyTextureQuery {
+    uint32_t d3d_format = 0, width = 0, height = 0, levels = 0;   // the game's texture: DXT1 / DXT3 / DXT5 or A8R8G8B8; width / height of level 0
+    const uint32_t* level_crc32 = nullptr;     // per level (largest first): CRC-32 (IEEE, zlib's) of the level's bytes
+    const void* const* level_bytes = nullptr;  // per level: the bytes as the game wrote them (its own layout: rows of blocks / pixels, no padding)
+    const uint32_t* level_size = nullptr;      // per level: their size (DXT: blocks across x block bytes x blocks down, at least one block; A8R8G8B8: w * h * 4)
+};
+// Fills out[0 .. levels-1] with each level's ASTC 4x4 UNORM blocks (16 bytes a block, rows of blocks without padding) and returns true when every
+// level is found; false: the texture is made as without the hook. The pointers must stay valid as long as the layer lives (a mapped store does).
+// Called on the layer's thread (the worker in worker mode), at most once per texture; it must not block.
+using ReadyTextureHook = bool (*)(void* user, const ReadyTextureQuery& query, ReadyLevel* out);
+
 struct LayerOptions {
     // Dynamic buffer policy: a buffer that is rewritten after it was drawn from is served through transient copies of the ranges draws read.
     bool log_unsupported = true;
@@ -34,6 +47,13 @@ struct LayerOptions {
     bool defer_clears = true;          // a clear-only pass of the back buffer or a render target surface becomes the clear of the next pass on it
     bool skip_color_loads = true;      // a pass whose first draw fills the target starts with a clear instead of loading the target
     bool clear_unused_stencil = true;  // a depth-only clear also clears a stencil whose contents cannot matter
+    // Textures by content: with a hook and a GPU that takes ASTC 4x4, a DXT texture the GPU cannot sample as DXT (a phone without BC) and, with
+    // ready_argb8, an A8R8G8B8 one, is made on the GPU only once the game has filled it (or at its first use): from the hook's ASTC levels on a hit,
+    // else as before (DXT decoded to RGBA8). A later write to an ASTC texture makes it RGBA8 again from the game's data (LayerStats::ready_demoted).
+    ReadyTextureHook ready_texture_hook = nullptr;
+    void* ready_texture_user = nullptr;
+    bool ready_textures = true;        // use the hook when there is one
+    bool ready_argb8 = true;           // A8R8G8B8 textures too (4x smaller as ASTC); X8R8G8B8 never (the store does not key it)
     bool debug_log_passes = false;     // log every pass and copy as it is opened   // keep a description of the last draws (Layer::recent_draws)
 };
 
@@ -49,6 +69,7 @@ struct LayerStats {
     uint64_t relocks_with_data = 0, relocks_without_discard = 0, texture_updates_after_use = 0, rt_sampled_stale = 0, missing_texture_draws = 0, texture_copy_bytes = 0, texture_update_calls = 0;
     uint64_t stretch_rects = 0, unsupported_calls = 0, bad_handles = 0;
     uint64_t state_block_applies = 0, state_block_program_changes = 0;   // StateBlock::Apply calls, and those that changed what selects the program
+    uint64_t ready_textures = 0, ready_missed = 0, ready_demoted = 0, ready_levels = 0, ready_bytes = 0;   // textures made from the hook's ASTC levels, made as before after a miss, made RGBA8 again after a write; their levels and bytes
     uint64_t stencil_clears_added = 0;   // depth clears that clear the stencil too (it cannot matter): a tiled GPU then loads nothing
     uint64_t color_loads_skipped = 0;   // passes whose first draw fills the target: started with a clear instead of loading the target
     uint64_t clears_deferred = 0, clears_folded = 0;   // clear-only passes held back, and those the next pass on the same targets took (no store + load)

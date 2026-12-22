@@ -1,6 +1,7 @@
 // Unit tests of nue_d3d9: formats, generated fixed-function programs, the layer on a null Gpu (no window, no GPU, no game data).
 #include "nue/d3d9_gfx_provider.hpp"
 #include <thread>
+#include "layer/crc32.hpp"
 #include "layer/fixed_function.hpp"
 #include "layer/formats.hpp"
 #include "nue/d3d9_layer.hpp"
@@ -22,7 +23,11 @@ class RecordingGpu : public NullGpu {
 public:
     void draw(const gpu::DrawDesc& d) override { last = d; layout.assign(d.layout.begin(), d.layout.end()); last.layout = layout; NullGpu::draw(d); ++seen; }
     void begin_pass(const gpu::PassDesc& p) override { last_pass = p; NullGpu::begin_pass(p); }
+    Result<gpu::Texture> create_texture(uint32_t w, uint32_t h, uint32_t levels, gpu::Format f, bool rt, bool cube, uint32_t samples) override { last_format = f; return NullGpu::create_texture(w, h, levels, f, rt, cube, samples); }
+    void update_texture_static(gpu::Texture t, uint32_t level, Bytes data) override { ++static_levels; static_bytes += data.size(); NullGpu::update_texture(t, level, 0, nullptr, data, 0); }
     gpu::PassDesc last_pass;
+    gpu::Format last_format = gpu::Format::count;
+    uint32_t static_levels = 0; uint64_t static_bytes = 0;
     gpu::DrawDesc last;
     std::vector<gpu::VertexAttribute> layout;
     int seen = 0;
@@ -411,6 +416,89 @@ static void test_exact_copy_marked() {
     CHECK(g.last.covers_target && !g.last.copy_source);
 }
 
+// Textures by content: a DXT1 texture on a GPU without BC waits until the game has filled it, the hook gets each level's CRC-32 and bytes, a hit makes
+// it ASTC 4x4 from the hook's levels; a later write makes it RGBA8 again; a miss and a texture sampled before it is full go the usual way.
+struct FakeStore {
+    int calls = 0;
+    bool hit = true;
+    d3d9::ReadyTextureQuery last{};
+    std::vector<uint32_t> crcs;
+    std::vector<uint8_t> blocks = std::vector<uint8_t>(4096, 0x5A);
+};
+static bool fake_hook(void* user, const d3d9::ReadyTextureQuery& q, d3d9::ReadyLevel* out) {
+    auto* s = static_cast<FakeStore*>(user);
+    ++s->calls; s->last = q;
+    s->crcs.assign(q.level_crc32, q.level_crc32 + q.levels);
+    for (uint32_t l = 0; l < q.levels; ++l) {   // the CRC the layer gave is that of the bytes it gave
+        if (d3d9::crc32_ieee(q.level_bytes[l], q.level_size[l]) != q.level_crc32[l]) return false;
+        const uint32_t w = std::max(1u, q.width >> l), h = std::max(1u, q.height >> l);
+        out[l].data = s->blocks.data(); out[l].bytes = ((w + 3) / 4) * ((h + 3) / 4) * 16;
+    }
+    return s->hit;
+}
+
+static void test_ready_textures() {
+    CHECK(d3d9::crc32_ieee("123456789", 9) == 0xCBF43926u);
+    std::vector<uint8_t> big(1000);
+    for (size_t i = 0; i < big.size(); ++i) big[i] = uint8_t(i * 7 + 3);
+    uint32_t slow = 0xFFFFFFFFu;   // the bytewise definition against the eight-at-a-time one
+    for (uint8_t b : big) { slow ^= b; for (int k = 0; k < 8; ++k) slow = (slow & 1) ? 0xEDB88320u ^ (slow >> 1) : slow >> 1; }
+    CHECK(d3d9::crc32_ieee(big.data(), big.size()) == (slow ^ 0xFFFFFFFFu));
+
+    RecordingGpu g;
+    g.capabilities.texture_format[size_t(gpu::Format::bc1)] = g.capabilities.texture_format[size_t(gpu::Format::bc2)] = g.capabilities.texture_format[size_t(gpu::Format::bc3)] = false;
+    g.capabilities.texture_format[size_t(gpu::Format::astc4x4)] = true;
+    FakeStore store;
+    d3d9::LayerOptions lo;
+    lo.ready_texture_hook = &fake_hook; lo.ready_texture_user = &store;
+    Scene s;
+    s.layer = d3d9::create_layer(g, lo);
+    auto& L = *s.layer;
+    d3d9::DeviceParams p;
+    p.back_width = 64; p.back_height = 64; p.back_format = 22; p.depth_format = 75;
+    L.reset(p);
+    const uint32_t dxt1 = 0x31545844u;
+    auto fill = [&](d3d9::TextureId t, uint32_t level, uint8_t value, uint32_t bytes) {
+        auto lock = L.lock_texture(t, level, 0, nullptr, 0);
+        if (lock) std::memset(lock.value.data, value, bytes);
+        L.unlock_texture(t, level, 0);
+    };
+    // a hit
+    const uint64_t created = g.textures_created;
+    const auto hit = L.create_texture(8, 8, 2, 0, dxt1, 1).value;
+    CHECK(g.textures_created == created);   // nothing on the GPU yet
+    fill(hit, 0, 0x11, 32);
+    CHECK(store.calls == 0);
+    fill(hit, 1, 0x22, 8);
+    CHECK(store.calls == 1 && store.last.levels == 2 && store.last.width == 8 && store.last.d3d_format == dxt1);
+    CHECK(store.last.level_size[0] == 32 && store.last.level_size[1] == 8);
+    CHECK(L.stats().ready_textures == 1 && L.stats().ready_levels == 2 && g.last_format == gpu::Format::astc4x4 && g.static_levels == 2 && g.static_bytes == 64 + 16);
+    // its Lock still shows what the game wrote
+    auto again = L.lock_texture(hit, 1, 0, nullptr, 0x10);
+    CHECK(bool(again) && again.value.data[0] == std::byte{0x22});
+    L.unlock_texture(hit, 1, 0);
+    // a write: RGBA8 again from the game's data
+    fill(hit, 0, 0x33, 32);
+    CHECK(L.stats().ready_demoted == 1 && g.last_format == gpu::Format::rgba8 && store.calls == 1);
+    // a miss
+    store.hit = false;
+    const auto miss = L.create_texture(4, 4, 1, 0, dxt1, 1).value;
+    fill(miss, 0, 0x44, 8);
+    CHECK(store.calls == 2 && L.stats().ready_missed == 1 && g.last_format == gpu::Format::rgba8);
+    store.hit = true;
+    // sampled before the game filled every level: made then with what there is, the hook is not asked
+    const auto half = L.create_texture(8, 8, 2, 0, dxt1, 1).value;
+    fill(half, 0, 0x55, 32);
+    L.set_texture(0, half);
+    draw_triangle(s, false);
+    CHECK(store.calls == 2 && g.last_format == gpu::Format::rgba8);
+    // an A8R8G8B8 texture goes to the hook too
+    const auto argb = L.create_texture(4, 4, 1, 0, 21, 1).value;
+    fill(argb, 0, 0x66, 64);
+    CHECK(store.calls == 3 && store.last.d3d_format == 21 && store.last.level_size[0] == 64 && g.last_format == gpu::Format::astc4x4);
+    (void)miss; (void)argb;
+}
+
 int main() {
     test_formats();
     test_fixed_function_programs();
@@ -422,6 +510,7 @@ int main() {
     test_program_list_fixed_function();
     test_fill_quad_skips_load();
     test_exact_copy_marked();
+    test_ready_textures();
     test_gfx_provider();
     if (failures) { std::printf("%d check(s) failed\n", failures); return 1; }
     std::printf("PASS nue_d3d9 tests\n");

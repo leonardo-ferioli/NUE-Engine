@@ -328,6 +328,20 @@ effect passes, the last draws on the scene.
 * The content check covers all of it: the same picture hash with every change and with none (`NUE_NO_DEFERRED_CLEAR=1 NUE_NO_LOAD_SKIP=1
   NUE_NO_STENCIL_CLEAR=1`) on the loading, menu and garage captures.
 
+### Textures by content (ASTC 4x4 from the host's store)
+
+`LayerOptions::ready_texture_hook` (with `ready_textures`, `ready_argb8`): on a GPU that takes ASTC 4x4, a DXT1-5 texture the GPU cannot sample as
+DXT (a phone without BC) and an A8R8G8B8 one get no GPU texture at CreateTexture. The game's levels wait in the texture's kept copy; when it has
+written every level (it fills them one after the other, no draw in between), or at the texture's first use (a draw, StretchRect, UpdateTexture),
+the layer computes each level's CRC-32 (IEEE / zlib's, `layer/crc32.hpp`: arm64 CRC instructions where the compiler targets them, tables
+elsewhere) and asks the hook with the levels' CRCs, bytes and sizes (the game's own layout). A hit makes the texture ASTC 4x4 and uploads the
+hook's blocks by reference (`Gpu::update_texture_static`: `bgfx::makeRef`, no copy; the store is mapped for the layer's life); a miss, a texture
+used before it is full, or no hook: the texture is made as before (DXT decoded to RGBA8 once, at the resolve). A later write to an ASTC texture
+(Lock, UpdateTexture) makes it RGBA8 again from the game's data. A device re-creation uploads the hook's levels again. Cube maps, render targets,
+automatic mipmaps and X8R8G8B8 are never deferred. `LayerStats::ready_textures / ready_missed / ready_demoted / ready_levels / ready_bytes`. Test:
+`nue_tests` test_ready_textures (a fake store: a hit with the exact query, a Lock that still reads the game's bytes, a demotion, a miss, a texture
+sampled half-filled, A8R8G8B8). Not pixel-identical by nature: ASTC is the store's encoding of the game's texels (the store reports 58-64 dB for DXT1).
+
 ## Multisampling
 
 The game asks for a multisampled back buffer (`D3DMULTISAMPLE_NONMASKABLE` with a quality level, as the recorder's reference images say). Without it cars and

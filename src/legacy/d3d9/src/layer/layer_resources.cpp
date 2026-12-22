@@ -1,5 +1,6 @@
 // Layer: device lifecycle, resource creation and destruction, locks and unlocks.
 #include "layer/layer.hpp"
+#include "layer/crc32.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -79,7 +80,7 @@ std::string LayerImpl::build_texture_report() {
         const uint32_t all = t->levels >= 32 ? ~0u : ((1u << t->levels) - 1u);
         const uint32_t up = t->uploaded_levels & all;
         const bool empty = !t->render_target && !(up & 1u);
-        if (!t->gpu) ++sysmem; else if (empty) ++no_data;
+        if (!t->gpu && !t->deferred) ++sysmem; else if (empty) ++no_data;
         if (!t->render_target && t->zero0 && (up & 1u)) ++zero;
         if (u.stale) ++stale;
         if (!t->render_target && up && up != all) ++partial;
@@ -115,7 +116,7 @@ std::string LayerImpl::audit() const {
     for (const TextureObject& t : textures_.items) {
         if (!t.alive) continue;
         ++alive;
-        if (!t.gpu) { ++sysmem; continue; }
+        if (!t.gpu) { if (!t.deferred) ++sysmem; continue; }
         ++in_gpu;
         if (t.cube) ++cubes;
         if (t.render_target) { ++rts; continue; }
@@ -244,7 +245,13 @@ void LayerImpl::gpu_objects_lost() {
     dummy_2d_ = dummy_cube_ = checker_2d_ = checker_cube_ = gpu::Texture{};
     for (auto& b : buffers_.items) if (b.alive) { b.gpu = gpu::Buffer{}; b.gpu_version = 0; }   // made again from the shadow by their next draw
     for (auto& t : textures_.items) {
-        if (!t.alive || !t.gpu) continue;   // system-memory textures have no Gpu object
+        if (!t.alive || !t.gpu) continue;   // system-memory textures have no Gpu object (nor do textures still waiting to be resolved)
+        if (!t.ready.empty()) {   // made again from the hook's levels (still valid)
+            auto r = gpu_.create_texture(t.width, t.height, t.levels, gpu::Format::astc4x4, false, false);
+            t.gpu = r ? r.value : gpu::Texture{};
+            if (r) for (uint32_t level = 0; level < t.levels; ++level) { gpu_.update_texture_static(t.gpu, level, Bytes(static_cast<const std::byte*>(t.ready[level].data), t.ready[level].bytes)); ++stats_.levels_restored; }
+            continue;
+        }
         const uint32_t faces = t.cube ? 6u : 1u;
         auto r = gpu_.create_texture(t.width, t.height, t.render_target ? 1 : t.levels, t.gpu_format, t.render_target, t.cube);
         t.gpu = r ? r.value : gpu::Texture{};
@@ -365,6 +372,12 @@ Result<TextureId> LayerImpl::create_texture(uint32_t width, uint32_t height, uin
         return {Status::ok, TextureId{textures_.add(std::move(t))}};
     }
     t.gpu_format = t.render_target ? render_target_format(info) : gpu_format_for(info, gpu_.caps());
+    if (defers_to_ready(info, format, usage, pool)) {   // made on the GPU once the game has filled it (resolve_texture)
+        t.deferred = true;
+        t.locks.resize(t.levels);
+        t.contents.resize(t.locks.size());
+        return {Status::ok, TextureId{textures_.add(std::move(t))}};
+    }
     auto r = gpu_.create_texture(width, height, t.render_target ? 1 : t.levels, t.gpu_format, t.render_target, false);
     if (!r) { ++stats_.texture_create_failures; note_create_failure("texture", width, height, t.levels, format); return {r.status, {}}; }
     ++stats_.textures_created;
@@ -373,6 +386,93 @@ Result<TextureId> LayerImpl::create_texture(uint32_t width, uint32_t height, uin
     t.locks.resize(t.levels);
     t.contents.resize(t.locks.size());
     return {Status::ok, TextureId{textures_.add(std::move(t))}};
+}
+
+// ---- textures by content (LayerOptions::ready_texture_hook) -----------------------------------------------------------------------------------
+
+bool LayerImpl::defers_to_ready(const FormatInfo& info, uint32_t format, uint32_t usage, uint32_t pool) const {
+    if (!options_.ready_texture_hook || !options_.ready_textures) return false;
+    if (!const_cast<LayerImpl*>(this)->gpu_.caps().texture_format[static_cast<size_t>(gpu::Format::astc4x4)]) return false;
+    if (usage & (usage_rendertarget | usage_depthstencil | usage_autogenmipmap)) return false;
+    if (pool != pool_managed && pool != pool_default) return false;
+    const bool dxt = format == 0x31545844u || format == 0x32545844u || format == 0x33545844u || format == 0x34545844u || format == 0x35545844u;   // DXT1..DXT5
+    if (dxt) return gpu_format_for(info, const_cast<LayerImpl*>(this)->gpu_.caps()) != info.native;   // only where the GPU cannot sample DXT itself
+    return format == 21 && options_.ready_argb8;   // A8R8G8B8
+}
+
+// The texture's GPU object, made once: the hook's ASTC levels when it has every level of this content, else the usual format with the game's levels
+// (DXT decoded as before). A level the game never wrote stays empty, as before.
+void LayerImpl::resolve_texture(TextureObject& t) {
+    if (!t.deferred) return;
+    t.deferred = false;
+    const FormatInfo& info = *t.info;
+    const uint32_t all = t.levels >= 32 ? ~0u : ((1u << t.levels) - 1u);
+    if (options_.ready_texture_hook && (t.uploaded_levels & all) == all) {
+        std::vector<uint32_t> crc(t.levels), size(t.levels);
+        std::vector<const void*> bytes(t.levels);
+        bool complete = true;
+        for (uint32_t level = 0; level < t.levels && complete; ++level) {
+            const ByteBuffer& c = t.contents[level];
+            const size_t full = level_bytes(info, mip_dimension(t.width, level), mip_dimension(t.height, level));
+            if (c.size() != full) { complete = false; break; }
+            crc[level] = crc32_ieee(c.data(), c.size()); size[level] = uint32_t(c.size()); bytes[level] = c.data();
+        }
+        if (complete) {
+            ReadyTextureQuery q;
+            q.d3d_format = t.format; q.width = t.width; q.height = t.height; q.levels = t.levels;
+            q.level_crc32 = crc.data(); q.level_bytes = bytes.data(); q.level_size = size.data();
+            std::vector<ReadyLevel> out(t.levels);
+            if (options_.ready_texture_hook(options_.ready_texture_user, q, out.data())) {
+                auto r = gpu_.create_texture(t.width, t.height, t.levels, gpu::Format::astc4x4, false, false);
+                if (r) {
+                    t.gpu = r.value; t.gpu_format = gpu::Format::astc4x4;
+                    for (uint32_t level = 0; level < t.levels; ++level) {
+                        gpu_.update_texture_static(t.gpu, level, Bytes(static_cast<const std::byte*>(out[level].data), out[level].bytes));
+                        ++stats_.ready_levels; stats_.ready_bytes += out[level].bytes;
+                    }
+                    t.ready = std::move(out);
+                    ++stats_.ready_textures; ++stats_.textures_created;
+                    for (const auto& c : t.contents) copy_bytes_ += c.size();   // the game's levels stay for its Locks, counted from now on
+                    stats_.texture_copy_bytes = copy_bytes_;
+                    return;
+                }
+                ++stats_.texture_create_failures;
+            }
+            ++stats_.ready_missed;
+        }
+    }
+    // as without the hook
+    t.gpu_format = gpu_format_for(info, gpu_.caps());
+    auto r = gpu_.create_texture(t.width, t.height, t.levels, t.gpu_format, false, false);
+    if (!r) { ++stats_.texture_create_failures; note_create_failure("texture", t.width, t.height, t.levels, t.format); return; }
+    ++stats_.textures_created;
+    t.gpu = r.value;
+    const uint32_t filled = t.uploaded_levels;
+    t.uploaded_levels = 0;
+    for (uint32_t level = 0; level < t.levels; ++level) {
+        const ByteBuffer& c = t.contents[level];
+        if (c.empty() || !(level < 32 && (filled & (1u << level)))) continue;
+        const uint32_t lw = mip_dimension(t.width, level), lh = mip_dimension(t.height, level);
+        const uint32_t rect[4] = {0, 0, lw, lh};
+        upload_level_region(t, level, 0, rect, true, c.data(), c.size(), level_pitch(info, lw), lw, lh);
+        copy_bytes_ += c.size();
+    }
+    stats_.texture_copy_bytes = copy_bytes_;
+}
+
+void LayerImpl::demote_texture(TextureObject& t) {
+    if (t.ready.empty()) return;
+    t.ready.clear();
+    if (t.gpu) pending_destroy_textures_.push_back(t.gpu);
+    t.gpu = gpu::Texture{};
+    for (const auto& c : t.contents) copy_bytes_ -= std::min<uint64_t>(copy_bytes_, c.size());
+    t.deferred = true;
+    ++stats_.ready_demoted;
+    // made again from the game's levels without asking the hook (the content changed): resolve_texture's second half
+    const ReadyTextureHook hook = options_.ready_texture_hook;
+    options_.ready_texture_hook = nullptr;
+    resolve_texture(t);
+    options_.ready_texture_hook = hook;
 }
 
 Result<TextureId> LayerImpl::create_cube_texture(uint32_t edge, uint32_t levels, uint32_t usage, uint32_t format, uint32_t pool) {
@@ -634,10 +734,21 @@ Status LayerImpl::unlock_texture(TextureId id, uint32_t level, uint32_t face) {
     const uint32_t rect[4] = {lock.rect[0], lock.rect[1], w, h};
     static const bool zero_cubes = std::getenv("NUE_DEBUG_ZERO_CUBES") != nullptr;   // debugging aid: what the picture looks like when the cube maps are empty
     if (zero_cubes && t->cube) std::fill(lock.staging.begin(), lock.staging.end(), std::byte{0});
+    if (!t->ready.empty()) {   // the game writes to a texture made from the hook's levels: RGBA8 from its data, this write included
+        t->uploaded_levels |= level < 32 ? (1u << level) : 0u;
+        retain_copy(*t, uint32_t(index), level, rect, whole, lock.staging, lock.pitch);
+        lock.staging.clear(); lock.staging.shrink_to_fit();
+        demote_texture(*t);
+        return Status::ok;
+    }
     if (t->gpu) upload_level_region(*t, level, face, rect, whole, lock.staging.data(), lock.staging.size(), lock.pitch, w, h);
     else { t->uploaded_levels |= level < 32 ? (1u << level) : 0u; ++t->uploads; t->last_upload_frame = frame_; }
     retain_copy(*t, uint32_t(index), level, rect, whole, lock.staging, lock.pitch);
     lock.staging.clear(); lock.staging.shrink_to_fit();
+    if (t->deferred) {   // the game fills a texture's levels one after the other, no draw in between: the last one makes it
+        const uint32_t all = t->levels >= 32 ? ~0u : ((1u << t->levels) - 1u);
+        if ((t->uploaded_levels & all) == all) resolve_texture(*t);
+    }
     return Status::ok;
 }
 
@@ -646,6 +757,8 @@ Status LayerImpl::update_texture(TextureId source, TextureId destination) {
     ++stats_.texture_update_calls;
     TextureObject* s = textures_.get(source.value);
     TextureObject* d = textures_.get(destination.value);
+    if (d && d->deferred) resolve_texture(*d);   // its levels so far go first; UpdateTexture then writes over them
+    if (d && !d->ready.empty()) demote_texture(*d);
     if (!s || !d || !d->gpu || d->render_target || s->cube != d->cube || s->format != d->format) { bad_handle("update_texture"); return Status::invalid_argument; }
     uint32_t skip = 0;   // levels of the source above the destination's top level
     while (skip < s->levels && (mip_dimension(s->width, skip) != d->width || mip_dimension(s->height, skip) != d->height)) ++skip;
@@ -741,7 +854,7 @@ Status LayerImpl::stretch_rect(SurfaceId from, const int32_t* fr, SurfaceId to, 
         switch (surface->kind) {
         case SurfaceObject::Kind::backbuffer: return gpu::backbuffer;
         case SurfaceObject::Kind::render_target: return surface->gpu;
-        case SurfaceObject::Kind::texture_level: { if (surface->level != 0) return {}; auto* t = textures_.get(surface->texture); return t ? t->gpu : gpu::Texture{}; }
+        case SurfaceObject::Kind::texture_level: { if (surface->level != 0) return {}; auto* t = textures_.get(surface->texture); if (t && t->deferred) resolve_texture(*t); return t ? t->gpu : gpu::Texture{}; }
         default: return {};
         }
     };

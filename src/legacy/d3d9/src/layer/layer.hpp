@@ -75,6 +75,8 @@ struct TextureObject {
     const FormatInfo* info = nullptr;
     gpu::Format gpu_format = gpu::Format::rgba8;
     gpu::Texture gpu;
+    bool deferred = false;             // ready textures: no GPU texture yet; the game's levels wait in `contents` until resolve_texture
+    std::vector<ReadyLevel> ready;     // made from the hook's ASTC levels (pointers valid for the layer's life): what a device re-creation uploads again
     struct Lock { bool active = false; ByteBuffer staging; uint32_t pitch = 0, rect[4] = {}, flags = 0; };
     std::vector<Lock> locks;           // levels * faces
     std::vector<ByteBuffer> contents;   // kept copy per face*levels+level (the whole level, in the game's format): what a Lock reads back; system-memory textures live only here
@@ -289,6 +291,9 @@ private:
     void ensure_pass(bool first_draw_fills = false);
     bool fetch_draw_vertices(const DeclElement& e, uint32_t count, int32_t base_vertex, uint32_t start_index, const uint8_t* up_vertices, uint32_t up_bytes, uint32_t up_stride, float out[6][4]);
     gpu::Texture exact_copy_source(uint32_t primitive, int32_t base_vertex, uint32_t start_index, const uint8_t* up_vertices, uint32_t up_bytes, uint32_t up_stride, const gpu::DrawDesc& d);
+    bool defers_to_ready(const FormatInfo& info, uint32_t format, uint32_t usage, uint32_t pool) const;
+    void resolve_texture(TextureObject& t);   // a deferred texture gets its GPU texture: ASTC from the hook, or as before
+    void demote_texture(TextureObject& t);    // an ASTC texture the game writes to again: RGBA8 (or its usual format) from the kept levels
     bool draw_fills_viewport(uint32_t primitive, uint32_t primitive_count, int32_t base_vertex, uint32_t start_index, const uint8_t* up_vertices, uint32_t up_bytes, uint32_t up_stride);
     void recreate_auto_depth(uint32_t width, uint32_t height);
     uint32_t samples_for(uint32_t multisample_type, uint32_t quality) const;

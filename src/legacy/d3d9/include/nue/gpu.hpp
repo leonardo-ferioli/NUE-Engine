@@ -133,6 +133,8 @@ public:
     // `samples` > 1 makes a multisampled render target (colour or depth): it resolves when it is sampled or copied to a texture.
     virtual Result<Texture> create_texture(uint32_t width, uint32_t height, uint32_t levels, Format, bool render_target, bool cube, uint32_t samples = 1) = 0;
     virtual void            update_texture(Texture, uint32_t level, uint32_t face, const uint32_t* rect4, Bytes data, uint32_t row_pitch) = 0;
+    // A whole level from memory that stays valid while the Gpu lives (a mapped file): the backend may use it without a copy.
+    virtual void            update_texture_static(Texture t, uint32_t level, Bytes data) { update_texture(t, level, 0, nullptr, data, 0); }
     virtual Result<Program> create_program(const ProgramDesc&) = 0;
     // Copies (and, when the sizes differ, stretches) a rectangle {x, y, w, h} of `src` into `dst`; null rectangles are the whole texture.
     virtual void copy_texture(Texture dst, const int32_t* dst_rect4, Texture src, const int32_t* src_rect4, bool linear) = 0;

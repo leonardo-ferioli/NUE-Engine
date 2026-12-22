@@ -186,6 +186,7 @@ public:
     void set_backbuffer_samples(uint32_t samples) override { backbuffer_samples_ = std::max(samples, 1u); }
     void set_visible_area(int32_t x, int32_t y, uint32_t width, uint32_t height) override { visible_[0] = x; visible_[1] = y; visible_[2] = int32_t(width); visible_[3] = int32_t(height); visible_set_ = width && height; }
     void update_texture(Texture, uint32_t level, uint32_t face, const uint32_t* rect4, Bytes data, uint32_t row_pitch) override;
+    void update_texture_static(Texture, uint32_t level, Bytes data) override;
     Result<Program> create_program(const ProgramDesc&) override;
     bool finish_init();                 // after bgfx::init (or with external_init): caps, uniforms, the blit program
     void release_own_objects();         // external_init: the adapter's bgfx objects, freed without shutting bgfx down
@@ -641,6 +642,14 @@ void BgfxGpuImpl::update_texture(Texture id, uint32_t level, uint32_t face, cons
     (void)row_pitch;
     if (t->cube) bgfx::updateTextureCube(t->handle, 0, uint8_t(face), uint8_t(level), uint16_t(x), uint16_t(y), uint16_t(w), uint16_t(h), mem);
     else bgfx::updateTexture2D(t->handle, 0, uint8_t(level), uint16_t(x), uint16_t(y), uint16_t(w), uint16_t(h), mem);
+}
+
+// a whole level from memory that outlives the adapter (the host's mapped store): bgfx reads it in place, no copy
+void BgfxGpuImpl::update_texture_static(Texture id, uint32_t level, Bytes data) {
+    TextureEntry* t = textures_.get(id.value);
+    if (!t || !bgfx::isValid(t->handle) || t->cube) return;
+    const uint32_t lw = std::max(1u, t->width >> level), lh = std::max(1u, t->height >> level);
+    bgfx::updateTexture2D(t->handle, 0, uint8_t(level), 0, 0, uint16_t(lw), uint16_t(lh), bgfx::makeRef(data.data(), uint32_t(data.size())));
 }
 
 void BgfxGpuImpl::destroy(Texture id) {
