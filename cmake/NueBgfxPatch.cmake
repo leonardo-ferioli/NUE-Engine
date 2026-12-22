@@ -810,6 +810,62 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 					vkDestroy(nueModule);
 				}
 			}]=])
+    # ---- Android: the swap chain and the window that Android takes away (docs/GFX.md "Android: the window goes away").
+    # bgfx keeps the ANativeWindow as a bare pointer and creates the Vulkan surface again on it when a surface was lost or a present asked for it. When the app leaves the
+    # foreground Android destroys the window; the only reference left is the one of the VkSurfaceKHR, which bgfx releases right before it creates the new surface: the
+    # loader then takes a reference on an object that no longer exists (SIGSEGV in android::RefBase::incStrong under vkCreateAndroidSurfaceKHR, seen on a phone).
+    # Two edits: the swap chain holds a reference of its own on its window for as long as it points to it (a surface on a window Android abandoned fails with an error
+    # instead), and a suspended renderer (BGFX_RESET_SUSPEND, what nue_gfx_suspend sets) does not touch the swap chain at all: what is pending is done when it resumes.
+    _nue_bgfx_edit("${_f}" vk-android-window-include AFTER "#	include \"video_vk.h\"" [=[
+
+
+#	if BX_PLATFORM_ANDROID
+#		include <android/native_window.h> // NUE-PATCH:vk-android-window-include
+#	endif // BX_PLATFORM_ANDROID]=])
+    _nue_bgfx_edit("${_f}" vk-android-window BEFORE "	static const PresentMode s_presentMode[] =" [=[
+	// NUE-PATCH:vk-android-window: a swap chain's own reference on its ANativeWindow (nothing on other platforms)
+	inline void nueHoldWindow(void* _old, void* _new)
+	{
+#if BX_PLATFORM_ANDROID
+		if (_old == _new)
+		{
+			return;
+		}
+
+		if (NULL != _new)
+		{
+			ANativeWindow_acquire( (ANativeWindow*)_new);
+		}
+
+		if (NULL != _old)
+		{
+			ANativeWindow_release( (ANativeWindow*)_old);
+		}
+#else
+		BX_UNUSED(_old, _new);
+#endif // BX_PLATFORM_ANDROID
+	}
+
+]=])
+    _nue_bgfx_edit_all("${_f}" vk-android-window-hold 2 "		m_nwh   = _nwh;" [=[		nueHoldWindow(m_nwh, _nwh); // NUE-PATCH:vk-android-window-hold
+		m_nwh   = _nwh;]=])
+    _nue_bgfx_edit("${_f}" vk-android-window-release REPLACE [=[			s_renderVK->kick(true);
+		}
+
+		m_nwh = NULL;]=] [=[			s_renderVK->kick(true);
+		}
+
+		nueHoldWindow(m_nwh, NULL); // NUE-PATCH:vk-android-window-release
+		m_nwh = NULL;]=])
+    _nue_bgfx_edit("${_f}" vk-suspended-swapchain BEFORE "			uint32_t maskFlags = ~(0" [=[
+			if (suspended) // NUE-PATCH:vk-suspended-swapchain
+			{
+				// The window may be gone (Android destroys the surface of an app that leaves the foreground): a suspended renderer leaves the swap chain alone.
+				// What changed meanwhile (size, flags, a surface or swap chain to create again) is still pending when it resumes.
+				return true;
+			}
+
+]=])
     # Android: the swap chain is made with the identity transform, so on a phone held in landscape (a portrait panel) the driver answers VK_SUBOPTIMAL_KHR
     # to every acquire and present (the compositor rotates the picture). bgfx then recreated the swap chain on every frame: new buffers allocated through
     # the system's allocator, the GPU drained, the game thread waiting in bgfx::frame (a phone at 22 fps with the game thread 54% busy and the render thread
