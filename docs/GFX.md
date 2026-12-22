@@ -177,6 +177,16 @@ colour never did; a frame that depth-tests on the window clears the depth first.
 (`nue_gfx_local_renderers_hidden`, Vulkan, hidden window): the picture checks pass on every renderer, a present without a clear is 1 pass with 0 colour loads, 0 depth loads and 0 depth write-backs, and
 two passes on the window with a target in between keep the depth (1 write-back, 1 load). **Not measured on a phone** (the gain is bandwidth a desktop GPU does not pay); Metal and OpenGL ES are untouched.
 
+**Android: the window goes away (Vulkan).** Edits `vk-android-window*` and `vk-suspended-swapchain` of the patch. bgfx keeps the `ANativeWindow` as a bare pointer and creates the Vulkan surface
+again on it whenever a surface was lost or a swap chain has to be made again. When the app leaves the foreground Android destroys the window; the last reference to it is then the one inside the
+`VkSurfaceKHR`, which bgfx releases right before it creates the new surface, so the loader takes a reference on an object that no longer exists. Seen on a phone as a SIGSEGV when the app goes to
+the background: `android::RefBase::incStrong` (fault address 4: the reference block of a destroyed object) under `vkCreateAndroidSurfaceKHR`, on the thread that runs the renderer. Two changes:
+(1) a swap chain holds its own reference on its window (`ANativeWindow_acquire` / `_release`) for as long as it points to it, so the pointer is never dangling and a surface on a window that
+Android abandoned fails with an error bgfx already handles ("Surface lost"); (2) a suspended renderer (`BGFX_RESET_SUSPEND`, what `nue_gfx_suspend` sets) returns before it looks at the swap
+chain: nothing is released or created while the app is away, and a size change, a lost surface or a swap chain to make again are still pending when it resumes (on every platform; run on the
+dev machine: `nue_gfx_local_renderers_hidden` resizes the window while suspended and gets the new size after the resume). **The Android part is compiled by CI only** (`android-arm64-gfx`; it is
+inside `#if BX_PLATFORM_ANDROID`) and was not run by this session: the cause is read from the crash record and bgfx's code, the phone has to confirm that the crash is gone.
+
 **Vulkan swap chain pre-rotation (off by default; config `gfx.vk_prerotate = 1`).** A phone's panel is a portrait one. A landscape game that creates its swap chain with the identity transform (bgfx's
 way) hands the system's compositor a picture it must rotate on every frame; where the display hardware cannot do that, the compositor rotates it on the GPU, which the game then shares, and the driver
 answers `VK_SUBOPTIMAL_KHR` to every frame. With the switch on (edits `vk-prerotate-*` of the patch, `bgfx::nue::setVulkanPrerotate`), a swap chain whose surface reports a rotation
