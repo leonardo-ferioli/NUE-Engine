@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -67,6 +69,12 @@ struct Impl {
     bool prerotate = false;                                             // config gfx.vk_prerotate: Vulkan swap chain in the panel's orientation (bgfx patch)
     uint32_t prerotate_sim = 0;                                         // config gfx.vk_prerotate_simulate (90, 180, 270): tests on a surface that is never rotated
     uint32_t rotation_logged = 0;
+    // config gfx.pass_times = K: with gfx.stats_interval, the K render passes that cost the most GPU time (Vulkan timestamps around every pass, bgfx patch)
+    struct PassSum { uint64_t ns = 0, max_ns = 0; uint32_t frames = 0; bgfx::nue::PassTime last = {}; };
+    uint32_t pass_times = 0, pass_serial = 0, pass_frames = 0, swap_chains_logged = 0, images_logged = 0, rt_images_logged = 0;
+    uint64_t image_pixels_logged = 0;
+    uint64_t pass_span_ns = 0, pass_sum_ns = 0;
+    std::vector<PassSum> pass_sums;
 };
 
 Impl* impl_of(nue_gfx g) { return static_cast<Impl*>(g->impl); }
@@ -216,6 +224,27 @@ nue_result be_init(nue_gfx g, nue_renderer r, std::string& error) {
     impl->swap_flags = swap_chain_flags(g);
     impl->native_nwh = nwh;
     impl->stats_interval = nue_config_has("gfx.stats_interval") ? uint32_t(std::max<int64_t>(0, nue_config_get_int("gfx.stats_interval", 0))) : 0;
+    impl->pass_times = impl->stats_interval && r == NUE_RENDERER_VULKAN ? uint32_t(std::min<int64_t>(64, std::max<int64_t>(0, nue_config_get_int("gfx.pass_times", 0)))) : 0;
+    bgfx::nue::setPassTimes(impl->pass_times != 0);
+    // config gfx.vk_application_name / gfx.vk_engine_name: what VkApplicationInfo carries instead of bgfx's "bgfx" (drivers and vendor services key per-application
+    // behaviour on them: a Mali platform service logs the application name with its decision about image compression for every image created)
+    if (r == NUE_RENDERER_VULKAN) {
+        char app[128] = "", engine[128] = "";
+        size_t need = 0;
+        nue_config_get_string("gfx.vk_application_name", "", app, sizeof app, &need);
+        nue_config_get_string("gfx.vk_engine_name", "", engine, sizeof engine, &need);
+        bgfx::nue::setVulkanApplicationInfo(app, engine);
+        if (app[0] || engine[0]) NUE_LOGI("gfx", "Vulkan application name '%s', engine name '%s' (config)", app[0] ? app : "bgfx", engine[0] ? engine : "bgfx");
+    }
+    // config gfx.vk_swapchain_attachment_only = 1: the window's images are colour attachments only (no read back of the window: refused together with NUE_GFX_CAPTURE)
+    {
+        const bool only = r == NUE_RENDERER_VULKAN && !(g->flags & NUE_GFX_CAPTURE) &&
+                          (nue_config_get_bool("gfx.vk_swapchain_attachment_only", NUE_FALSE) != NUE_FALSE || nue_config_get_int("gfx.vk_swapchain_attachment_only", 0) != 0);
+        bgfx::nue::setVulkanSwapChainAttachmentOnly(only);
+        if (only) NUE_LOGI("gfx", "Vulkan swap chain images: colour attachment only (config)");
+    }
+    // config gfx.vk_max_anisotropy = N: with NUE_GFX_MAXANISOTROPY, anisotropic samplers get at most N instead of the device's limit (16); it changes the picture, so the app decides
+    bgfx::nue::setMaxAnisotropy(r == NUE_RENDERER_VULKAN ? float(std::max<int64_t>(0, nue_config_get_int("gfx.vk_max_anisotropy", 0))) : 0.0f);
 
     if (g->flags & NUE_GFX_SINGLE_THREADED) bgfx::renderFrame();      // before init: no render thread, the backend runs inside bgfx::frame (the calling thread must stay the same)
 
@@ -309,6 +338,61 @@ nue_result be_reset(nue_gfx g, bool surface_changed) {
     return NUE_OK;
 }
 
+// A short name for the formats a render target has (the number for the rest).
+std::string format_name(uint8_t format) {
+    switch (bgfx::TextureFormat::Enum(format)) {
+        case bgfx::TextureFormat::RGBA8: return "RGBA8";
+        case bgfx::TextureFormat::BGRA8: return "BGRA8";
+        case bgfx::TextureFormat::RGB10A2: return "RGB10A2";
+        case bgfx::TextureFormat::RGBA16F: return "RGBA16F";
+        case bgfx::TextureFormat::RGBA16: return "RGBA16";
+        case bgfx::TextureFormat::RGBA32F: return "RGBA32F";
+        case bgfx::TextureFormat::RG11B10F: return "RG11B10F";
+        case bgfx::TextureFormat::R5G6B5: return "R5G6B5";
+        case bgfx::TextureFormat::R8: return "R8";
+        case bgfx::TextureFormat::RG8: return "RG8";
+        case bgfx::TextureFormat::R16F: return "R16F";
+        case bgfx::TextureFormat::RG16F: return "RG16F";
+        case bgfx::TextureFormat::R32F: return "R32F";
+        case bgfx::TextureFormat::D16: return "D16";
+        case bgfx::TextureFormat::D24: return "D24";
+        case bgfx::TextureFormat::D24S8: return "D24S8";
+        case bgfx::TextureFormat::D32: return "D32";
+        case bgfx::TextureFormat::D32F: return "D32F";
+        case bgfx::TextureFormat::D0S8: return "S8";
+        default: return "format " + std::to_string(unsigned(format));
+    }
+}
+
+// gfx.pass_times = K: the K render passes with the largest average GPU time of the interval, one line each. A pass is named by its position in the frame and its first
+// view; the positions are stable while the frame keeps its structure (a pass that only some frames have shifts the ones after it: "in N of M frames" shows it).
+void log_pass_times(Impl* impl) {
+    const double frames = double(impl->pass_frames);
+    const double sum_ms = double(impl->pass_sum_ns) / frames / 1e6, span_ms = double(impl->pass_span_ns) / frames / 1e6;
+    std::vector<uint32_t> order(impl->pass_sums.size());
+    for (uint32_t i = 0; i < order.size(); ++i) order[i] = i;
+    const auto avg = [&](uint32_t i) { const Impl::PassSum& s = impl->pass_sums[i]; return s.frames ? double(s.ns) / frames : 0.0; };   // over all frames: a pass in half of them costs half
+    std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return avg(a) > avg(b); });
+    NUE_LOGI("gfx", "GPU time per render pass (Vulkan timestamps, %u frames): %.2f ms in %zu passes, %.2f ms from the begin of the first pass to the end of the last (the rest: blits, compute, native passes, waiting); the %u most expensive:",
+             impl->pass_frames, sum_ms, impl->pass_sums.size(), span_ms, std::min<uint32_t>(impl->pass_times, uint32_t(order.size())));
+    for (uint32_t k = 0; k < order.size() && k < impl->pass_times; ++k) {
+        const Impl::PassSum& s = impl->pass_sums[order[k]];
+        const bgfx::nue::PassTime& t = s.last;
+        const bool window = t.framebuffer == UINT16_MAX;
+        std::string target = window ? std::string("the window") : "framebuffer " + std::to_string(unsigned(t.framebuffer));
+        std::string formats = t.numColor ? format_name(t.colorFormat) : std::string("no colour");
+        if (t.numColor > 1) formats += " x" + std::to_string(unsigned(t.numColor));
+        if (t.depthFormat != uint8_t(bgfx::TextureFormat::Count)) formats += " + " + format_name(t.depthFormat); else if (window) formats += " + the window's depth";
+        const char* colour = !t.numColor ? "" : (t.flags & BGFX_CLEAR_COLOR) ? "colour cleared" : (t.flags & 0x2000) ? "colour not loaded" : "colour LOADED";
+        const bool has_depth = window || t.depthFormat != uint8_t(bgfx::TextureFormat::Count);
+        const char* depth = !has_depth ? "" : (t.flags & BGFX_CLEAR_DEPTH) ? ", depth cleared" : (t.flags & 0x4000) ? ", depth not loaded" : ", depth LOADED";
+        const char* store = !has_depth ? "" : (t.flags & BGFX_CLEAR_DISCARD_DEPTH) ? ", depth not written back" : ", depth WRITTEN BACK";
+        NUE_LOGI("gfx", "  pass %u (first view %u): %.2f ms avg, %.2f max, in %u of %u frames; %s %ux%u %s; %u draws, %u anisotropic texture bindings; %s%s%s; starts %.2f ms into the frame",
+                 order[k], unsigned(t.view), avg(order[k]) / 1e6, double(s.max_ns) / 1e6, s.frames, impl->pass_frames, target.c_str(), unsigned(t.width), unsigned(t.height), formats.c_str(),
+                 unsigned(t.draws), unsigned(t.anisoBinds), colour, depth, store, double(t.startNs) / 1e6);
+    }
+}
+
 // With gfx.stats_interval = N the backend logs one line every N frames: average and worst GPU time of the frame (bgfx timestamp queries, 0 when the driver has none),
 // bgfx render thread CPU time (recording the frame into Vulkan / Direct3D), time between two bgfx::frame calls (what the game loop sees), and how long frame() waited
 // for the render thread and the render thread for the API thread. The figures lag the frame being submitted by a frame or two.
@@ -337,12 +421,44 @@ uint32_t be_frame(nue_gfx g) {
             bgfx::nue::PassStats ps;
             if (bgfx::nue::getPassStats(&ps)) { impl->st_passes += ps.passes; impl->st_same += ps.sameTarget; impl->st_cload += ps.colorLoaded; impl->st_cclear += ps.colorCleared; impl->st_dload += ps.depthLoaded; impl->st_dstored += ps.depthStored; impl->st_kpix += ps.pixels; impl->st_sload += ps.stencilLoaded; }
         }
+        if (impl->pass_times) {                                             // one frame of pass times, if a new one came back
+            bgfx::nue::PassTime times[96];
+            uint32_t serial = 0;
+            uint64_t span = 0;
+            const uint32_t count = std::min<uint32_t>(96, bgfx::nue::getPassTimes(times, 96, &serial, &span));
+            if (count && serial != impl->pass_serial) {
+                impl->pass_serial = serial;
+                if (impl->pass_sums.size() < count) impl->pass_sums.resize(count);
+                for (uint32_t i = 0; i < count; ++i) {
+                    Impl::PassSum& sum = impl->pass_sums[i];
+                    sum.ns += times[i].gpuNs; sum.max_ns = std::max(sum.max_ns, times[i].gpuNs); ++sum.frames; sum.last = times[i];
+                    impl->pass_sum_ns += times[i].gpuNs;
+                }
+                impl->pass_span_ns += span;
+                ++impl->pass_frames;
+            }
+        }
         if (++impl->stats_frames >= impl->stats_interval) {
             const double f = double(impl->stats_frames);
             NUE_LOGI("gfx", "frame stats (%u frames): GPU %.2f ms avg / %.2f max (%llu samples), render thread %.2f avg / %.2f max, bgfx::frame interval %.2f avg / %.2f max, frame() waited %.2f for the render thread, render thread waited %.2f for the API thread, %.0f draws per frame",
                      impl->stats_frames, impl->st_gpu_frames ? impl->st_gpu_sum / double(impl->st_gpu_frames) : 0.0, impl->st_gpu_max, (unsigned long long)impl->st_gpu_frames,
                      impl->st_render_sum / f, impl->st_render_max, impl->st_api_sum / f, impl->st_api_max, impl->st_wait_render_sum / f, impl->st_wait_submit_sum / f, double(impl->st_draws) / f);
             if (impl->st_passes) NUE_LOGI("gfx", "render passes per frame (Vulkan): %.1f begun, %.1f of them again on the same target as the pass before (rectangle change, blit, compute), colour loaded %.1f / cleared %.1f, depth loaded %.1f, stencil loaded under a cleared depth %.1f, depth written back %.1f, %.1f Mpixels of attachments", double(impl->st_passes) / f, double(impl->st_same) / f, double(impl->st_cload) / f, double(impl->st_cclear) / f, double(impl->st_dload) / f, double(impl->st_sload) / f, double(impl->st_dstored) / f, double(impl->st_kpix) / f / 1000.0);
+            if (g->renderer == NUE_RENDERER_VULKAN) {
+                bgfx::nue::SwapChainInfo sc = {};
+                bgfx::nue::getSwapChainInfo(&sc);
+                static const char* const kPresentMode[] = {"immediate", "mailbox", "FIFO", "FIFO relaxed"};
+                NUE_LOGI("gfx", "swap chains created in this interval (Vulkan): %u (%u since the device was created); the current one: %ux%u, %u images, present mode %s, pre-rotated %u degrees, image usage 0x%x",
+                         sc.creations - impl->swap_chains_logged, sc.creations, sc.width, sc.height, sc.images, sc.presentMode < 4 ? kPresentMode[sc.presentMode] : "other", sc.rotation, sc.usage);
+                impl->swap_chains_logged = sc.creations;
+                bgfx::nue::ImageCreations ic = {};
+                bgfx::nue::getImageCreations(&ic);
+                NUE_LOGI("gfx", "Vulkan images created in this interval: %u (%u of them render targets), %.2f Mpixels; %u since the device was created", ic.images - impl->images_logged,
+                         ic.renderTargets - impl->rt_images_logged, double(ic.pixels - impl->image_pixels_logged) / 1e6, ic.images);
+                impl->images_logged = ic.images; impl->rt_images_logged = ic.renderTargets; impl->image_pixels_logged = ic.pixels;
+            }
+            if (impl->pass_times && impl->pass_frames) log_pass_times(impl);
+            impl->pass_sums.clear(); impl->pass_frames = 0; impl->pass_span_ns = impl->pass_sum_ns = 0;
             impl->stats_frames = 0; impl->st_gpu_sum = impl->st_gpu_max = impl->st_render_sum = impl->st_render_max = impl->st_api_sum = impl->st_api_max = 0;
             impl->st_wait_render_sum = impl->st_wait_submit_sum = 0; impl->st_draws = 0; impl->st_gpu_frames = 0;
             impl->st_passes = impl->st_same = impl->st_cload = impl->st_cclear = impl->st_dload = impl->st_dstored = impl->st_kpix = impl->st_sload = 0;
