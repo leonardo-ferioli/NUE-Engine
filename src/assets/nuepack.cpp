@@ -251,6 +251,33 @@ namespace {
 
 nue_pack_builder_s* bld(nue_pack_builder b) { return reinterpret_cast<nue_pack_builder_s*>(b); }
 
+// true when every texel of `src` whose alpha is 0 or 255 has exactly that alpha in `astc` too, at every mip level (the punch-through alpha of DXT1 is read by
+// the games' alpha test and must not be smeared by the ASTC encoder)
+bool binary_alpha_preserved(nue_tex_image src, nue_tex_image astc) {
+    nue_tex_image_desc d;
+    NUE_STRUCT_INIT(&d);
+    if (nue_tex_image_get_desc(src, &d) < 0) return false;
+    std::vector<uint8_t> a, b;
+    for (uint32_t l = 0; l < d.mip_levels; ++l) {
+        nue_tex_level_view va, vb;
+        NUE_STRUCT_INIT(&va);
+        NUE_STRUCT_INIT(&vb);
+        if (nue_tex_image_get_level(src, l, 0, 0, &va) < 0 || nue_tex_image_get_level(astc, l, 0, 0, &vb) < 0) return false;
+        const size_t n = size_t(va.width) * va.height * 4;
+        a.resize(n);
+        b.resize(n);
+        nue_tex_image_desc da, db;
+        NUE_STRUCT_INIT(&da);
+        NUE_STRUCT_INIT(&db);
+        nue_tex_image_get_desc(src, &da);
+        nue_tex_image_get_desc(astc, &db);
+        if (nue_tex_decode_level(da.format, va.width, va.height, va.data, size_t(va.size), NUE_TEX_RGBA8_UNORM, a.data(), n, nullptr) < 0) return false;
+        if (nue_tex_decode_level(db.format, vb.width, vb.height, vb.data, size_t(vb.size), NUE_TEX_RGBA8_UNORM, b.data(), n, nullptr) < 0) return false;
+        for (size_t i = 3; i < n; i += 4) if ((a[i] == 0 || a[i] == 255) && b[i] != a[i]) return false;
+    }
+    return true;
+}
+
 // Convert for one variant. *same = true when the variant is exactly the source (nothing to store twice).
 nue_result make_variant(nue_tex_image src, nue_pack_variant variant, const nue_pack_convert_options& o, nue_tex_image* out, bool* same, bool* lossy) {
     *out = nullptr; *same = false; *lossy = false;
@@ -260,7 +287,13 @@ nue_result make_variant(nue_tex_image src, nue_pack_variant variant, const nue_p
     if (r < 0) return r;
     nue_tex_format target = NUE_TEX_RGBA8_UNORM;
     uint32_t skip = 0;
-    if (variant != NUE_PACK_VARIANT_RGBA8) {
+    // NUE_PACK_CONVERT_ASTC_4X4: the ASTC variant is ASTC 4x4 (linear) for every texture, whatever the planner would pick, and every mip level of the source is
+    // converted on its own (no dropped levels: a game that looks up one level at a time must find each of them)
+    const bool force_astc44 = variant == NUE_PACK_VARIANT_ASTC && (o.flags & NUE_PACK_CONVERT_ASTC_4X4) != 0;
+    if (force_astc44) {
+        target = NUE_TEX_ASTC_4x4_UNORM;
+        *lossy = true;
+    } else if (variant != NUE_PACK_VARIANT_RGBA8) {
         nue_tex_caps caps;
         NUE_STRUCT_INIT(&caps);
         r = nue_tex_caps_for_class(class_for_variant(variant), &caps);
@@ -304,6 +337,20 @@ nue_result make_variant(nue_tex_image src, nue_pack_variant variant, const nue_p
         nue_tex_mip_params_default(&mp);
         r = nue_tex_image_convert(src, target, d.mip_levels, &ep, &mp, &cur);
         if (r < 0) return r;
+        if (force_astc44 && d.format == NUE_TEX_BC1_UNORM && !binary_alpha_preserved(src, cur)) {
+            // DXT1 punch-through alpha must come out as exactly 0 or 255: once more with the encoder asked for it, else this texture does not get an ASTC variant
+            nue_tex_image_destroy(cur);
+            cur = nullptr;
+            ep.flags |= NUE_TEX_ENC_PUNCHTHROUGH | NUE_TEX_ENC_ALPHA_WEIGHT;
+            ep.quality = NUE_TEX_QUALITY_BEST;
+            r = nue_tex_image_convert(src, target, d.mip_levels, &ep, &mp, &cur);
+            if (r < 0) return r;
+                if (!binary_alpha_preserved(src, cur)) {
+                nue_tex_image_destroy(cur);
+                nue_set_last_error("nuepack: the ASTC encoder cannot keep the punch-through alpha of a DXT1 texture exact");
+                return NUE_ERR_UNSUPPORTED;
+            }
+        }
     }
     if (skip) {
         nue_tex_image dropped = nullptr;
@@ -1076,7 +1123,10 @@ NUE_ASSETS_API uint32_t NUE_CALL nue_pack_entry_sibling(nue_pack pack, uint32_t 
     auto it = std::lower_bound(p->by_hash.begin(), p->by_hash.end(), std::make_pair(e.name_hash, uint32_t(0)));
     for (; it != p->by_hash.end() && it->first == e.name_hash; ++it) {
         const PEntry& o = p->entries[it->second];
-        if (o.variant == uint32_t(variant) && o.kind == e.kind && std::strcmp(p->str(o.name_off), name) == 0) return it->second;
+        if (o.variant != uint32_t(variant) || o.kind != e.kind || std::strcmp(p->str(o.name_off), name) != 0) continue;
+        // names of game resources are not unique (the games' own names are cut short): the position in the container tells which one is meant
+        if (e.tree_node != kNoEntry && (o.tree_node != e.tree_node || o.sub_index != e.sub_index || o.res_hash != e.res_hash)) continue;
+        return it->second;
     }
     return NUE_ASSET_NO_NODE;
 }
@@ -1086,6 +1136,8 @@ NUE_ASSETS_API uint32_t NUE_CALL nue_pack_entry_find_by_content(nue_pack pack, c
     if (!p) return NUE_ASSET_NO_NODE;
     const uint32_t e = entry_with_content(p, sha256, crc32, raw_size);
     if (e == NUE_ASSET_NO_NODE) return NUE_ASSET_NO_NODE;
+    const uint32_t same = nue_pack_entry_sibling(pack, e, preferred);                 // the exact resource, even when its name is shared with another one
+    if (same != NUE_ASSET_NO_NODE) return same;
     return nue_pack_entry_find(pack, p->str(p->entries[e].name_off), preferred);
 }
 

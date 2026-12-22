@@ -136,6 +136,9 @@ Known and left aside: `windows-x86` (the `ptr32` ABI reference of `audio` is sta
 
 ## assets module (include/nue/assets.h, own version NUE_ASSETS_API_VERSION)
 
+* 4: level index: `nue_level_index_*` (build over a folder of packages, map, find / find_many / confirm, resolver and bind for the package bytes), `nue_level_key`, `nue_level_hit`,
+  `NUE_D3DFMT_DXT1/3/5`, `NUE_PACK_CONVERT_ASTC_4X4` (ASTC variant = ASTC 4x4 UNORM for every texture, exact DXT1 punch-through alpha). New file `.nuepackindex` (docs/NUEPACK.md).
+  Additive only; `tests/abi/reference/ptr64.txt` refreshed (`ptr32.txt` not: 32-bit is not built any more).
 * 3: `nue_asset_container_write_range`, `nue_asset_sink_discards` / `nue_asset_sink_skip`, `nue_pack_entry_find_by_content`, `nue_pack_entry_sibling`, `nue_pack_catalog_*`,
   `NUE_PACK_BUILD_VERSION_1_0`; `.nuepack` version 1.1 (tree entries carry the original file offset; 1.0 packs still read). Additive only.
 * 2: texture pack / mesh / model export layer. New: mesh resources (`NUE_ASSET_RES_MESH`, `nue_asset_mesh`, `nue_asset_resource_get_mesh`, `nue_asset_format.get_mesh` appended at the end of the

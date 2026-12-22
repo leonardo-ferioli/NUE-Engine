@@ -48,7 +48,7 @@ extern "C" {
 #  define NUE_ASSETS_API
 #endif
 
-#define NUE_ASSETS_API_VERSION 3u
+#define NUE_ASSETS_API_VERSION 4u
 #define NUE_ASSET_NO_NODE      0xFFFFFFFFu
 
 NUE_DEFINE_HANDLE(nue_assets_context);
@@ -491,7 +491,10 @@ typedef struct nue_pack_convert_options {
 } nue_pack_convert_options;
 enum {
     NUE_PACK_CONVERT_NO_COMPRESS = 1u << 0, /* store the chunks raw (default: JDLZ for blobs larger than 256 bytes when it makes them smaller) */
-    NUE_PACK_CONVERT_KEEP_TREE   = 1u << 1  /* default on for NFS containers: keep the node tree so the pack can be exported back (set automatically) */
+    NUE_PACK_CONVERT_KEEP_TREE   = 1u << 1, /* default on for NFS containers: keep the node tree so the pack can be exported back (set automatically) */
+    NUE_PACK_CONVERT_ASTC_4X4    = 1u << 2  /* the ASTC variant is ASTC 4x4 UNORM (linear) for every texture, every mip level of the source converted on its own, no planner and no
+                                             * dropped levels: what a level index (nue_level_index_build) needs. DXT1 punch-through alpha is verified to come out as exactly 0 or 255
+                                             * (re-encoded with the encoder asked to keep it; a texture that still fails gets an RGBA8 variant and the conversion returns NUE_OK_PARTIAL) */
 };
 
 /* Add everything of an opened container: the node tree (opaque blobs, padding as markers), and every texture in the SOURCE variant plus the
@@ -615,6 +618,97 @@ NUE_ASSETS_API nue_result NUE_CALL nue_pack_file_read_at(nue_pack_file file, uin
 /* Asynchronous read: same contract as nue_io_read_async (include/nue/storage.h); the returned request is polled/waited/released with the nue_io_* functions.
  * For entries kept in memory the read is done before the call returns: the callback has already run and *out_request is 0. */
 NUE_ASSETS_API nue_result NUE_CALL nue_pack_file_read_async(nue_pack_file file, uint64_t offset, void* buffer, size_t size, nue_io_callback callback, void* userdata, nue_io_request* out_request);
+
+/* ============================================================================================== level index (content -> ready GPU data) */
+
+/* A game that only sees the bytes it uploads (a Direct3D 9 layer sees CreateTexture and the bytes of each locked level, never a file name) can still use the
+ * GPU data a package holds: the level index maps the content of ONE mip level, as the game uploaded it, to the same level in the ASTC 4x4 variant.
+ *
+ *   key    = CRC-32 (the usual zlib one) of the level's DXT bytes, width and height of the level, Direct3D format code ('DXT1', 'DXT3', 'DXT5')
+ *   value  = the level's ASTC 4x4 blocks inside the package file (offset, size) + the level's own DXT bytes in the same package (for a byte compare)
+ *
+ * It is built once, offline, over all the packages of a folder (nue_level_index_build; packages made with NUE_PACK_CONVERT_ASTC_4X4), and stored as one file
+ * that is mapped at run time: opening it reads a header; a lookup is a hash probe (no allocation, no lock on the fast path, any thread). The packages are not
+ * opened: the host gives the bytes of each package (mapped from an OBB or a folder) the first time a hit needs it. File layout: docs/NUEPACK.md. */
+NUE_DEFINE_HANDLE(nue_level_index);
+
+#define NUE_D3DFMT_DXT1 0x31545844u         /* 'DXT1' */
+#define NUE_D3DFMT_DXT3 0x33545844u         /* 'DXT3' */
+#define NUE_D3DFMT_DXT5 0x35545844u         /* 'DXT5' */
+
+typedef struct nue_level_key {
+    uint32_t crc32;                         /* of the level's bytes, as the game uploaded them (the blocks of that level only) */
+    uint32_t width, height;                 /* of the level */
+    uint32_t d3d_format;                    /* NUE_D3DFMT_* */
+} nue_level_key;
+
+typedef struct nue_level_hit {
+    uint32_t struct_size;
+    const void* data;                       /* the level's ASTC 4x4 blocks, inside the package bytes the host gave */
+    uint32_t size;
+    const void* source;                     /* the level's DXT bytes in the same package (NULL if the package was not bound yet) */
+    uint32_t source_size;
+    uint32_t pack;                          /* index of the package in the index */
+    uint64_t sha64;                         /* first 8 bytes of the SHA-256 of the level's DXT bytes (for nue_level_index_confirm) */
+} nue_level_hit;
+
+typedef struct nue_level_index_build_desc {
+    uint32_t struct_size;
+    uint32_t flags;
+    const char* pack_root;                  /* folder searched recursively for *.nuepack (VFS or native path) */
+    const char* output_path;                /* the index file to write */
+    uint32_t reserved[4];
+} nue_level_index_build_desc;
+
+typedef struct nue_level_index_build_stats {
+    uint32_t struct_size;
+    uint32_t packs;                         /* packages read */
+    uint32_t textures;                      /* DXT1/3/5 textures found in their SOURCE variant */
+    uint32_t textures_indexed;              /* with an ASTC 4x4 variant of the same size and levels */
+    uint32_t textures_without_astc4x4;      /* no ASTC variant, or another format (the planner's choice), or other dimensions: not indexed */
+    uint64_t levels;                        /* levels of the indexed textures */
+    uint64_t levels_stored;                 /* records in the index (identical level content in several textures or packages is stored once) */
+    uint64_t key_collisions;                /* records with the same key and different content (kept: a lookup with confirmation tells them apart) */
+    uint64_t bytes_written;
+} nue_level_index_build_stats;
+
+/* Builds the index over every package under pack_root. Packages are visited in the byte order of their relative paths, textures in entry order: the file is
+ * deterministic. NUE_OK_PARTIAL when some textures could not be indexed (see the stats). */
+NUE_ASSETS_API nue_result NUE_CALL nue_level_index_build(nue_assets_context ctx, const nue_level_index_build_desc* desc, nue_level_index_build_stats* out_stats);
+
+/* The host's way to give the bytes of a package (called at most once per package from the first lookup that needs it, then remembered; it may be called from any
+ * thread that does a lookup, one call at a time). Return a pointer to the WHOLE package file mapped or loaded, and its size in *out_size; the memory must stay valid
+ * as long as the index is used. NULL = this package is not available (its levels then miss). The library checks the bytes against the index (size, header and
+ * table checksums of the package) and refuses a package that is not the one indexed. */
+typedef const void* (NUE_CALL *nue_level_pack_resolver)(void* userdata, uint32_t pack, const char* relative_path, uint64_t* out_size);
+
+enum { NUE_LEVEL_INDEX_VERIFY = 1u << 0 /* check the checksum of the whole index file while opening (reads all of it) */,
+       NUE_LEVEL_INDEX_MAP    = 1u << 1 /* open_file: map the file (default: read it) */ };
+
+/* The memory must stay valid while the index is open (a mapped file of an OBB). open_file with NUE_LEVEL_INDEX_MAP maps the file with nue_file_map. */
+NUE_ASSETS_API nue_result NUE_CALL nue_level_index_open_memory(nue_assets_context ctx, const void* data, size_t size, uint32_t flags, nue_level_index* out);
+NUE_ASSETS_API nue_result NUE_CALL nue_level_index_open_file(nue_assets_context ctx, const char* path, uint32_t flags, nue_level_index* out);
+NUE_ASSETS_API void NUE_CALL nue_level_index_close(nue_level_index index);
+
+NUE_ASSETS_API uint32_t NUE_CALL nue_level_index_pack_count(nue_level_index index);
+NUE_ASSETS_API const char* NUE_CALL nue_level_index_pack_path(nue_level_index index, uint32_t pack);     /* relative path as indexed ("TRACKS/STREAML4RA.BUN.nuepack") */
+NUE_ASSETS_API uint64_t NUE_CALL nue_level_index_pack_size(nue_level_index index, uint32_t pack);
+NUE_ASSETS_API uint64_t NUE_CALL nue_level_index_record_count(nue_level_index index);
+
+/* Set the resolver, or bind packages one by one with bind_pack (same checks; NUE_ERR_CORRUPT when the bytes are not the package that was indexed). */
+NUE_ASSETS_API nue_result NUE_CALL nue_level_index_set_resolver(nue_level_index index, nue_level_pack_resolver resolver, void* userdata);
+NUE_ASSETS_API nue_result NUE_CALL nue_level_index_bind_pack(nue_level_index index, uint32_t pack, const void* bytes, uint64_t size);
+/* A resolver that maps "<base_dir>/<relative path>" with nue_file_map the first time a package is needed (the mappings live until the index is closed). */
+NUE_ASSETS_API nue_result NUE_CALL nue_level_index_map_packs_from(nue_level_index index, const char* base_dir);
+
+/* Lookup. Thread: [any]; no allocation, no lock once the package of the hit was resolved (the first hit of a package may call the resolver). Returns NUE_TRUE
+ * and fills *out when the key is in the index and its package is available; with `confirm_bytes` non-NULL the level's bytes must also have this SHA-256 prefix
+ * (and, when the package is bound, equal the package's DXT bytes), which tells apart two different levels with the same CRC. */
+NUE_ASSETS_API nue_bool NUE_CALL nue_level_index_find(nue_level_index index, const nue_level_key* key, const void* confirm_bytes, size_t confirm_size, nue_level_hit* out);
+/* Several levels (a whole texture) in one call: out[i] is filled when keys[i] hits (out[i].data == NULL otherwise); returns how many hit. */
+NUE_ASSETS_API uint32_t NUE_CALL nue_level_index_find_many(nue_level_index index, const nue_level_key* keys, uint32_t count, nue_level_hit* out);
+/* The stronger confirmation after a find without confirm_bytes: SHA-256 prefix of `bytes` equals hit->sha64 and, when hit->source is set, the bytes are equal. */
+NUE_ASSETS_API nue_bool NUE_CALL nue_level_index_confirm(const nue_level_hit* hit, const void* bytes, size_t size);
 
 /* ============================================================================================== formats shipped with the module */
 

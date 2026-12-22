@@ -1,11 +1,14 @@
 # NUE public C ABI reference for layout 'ptr64'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
-version assets 3
+version assets 4
 version audio 7
 version core 8193
 version texture 2
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
+assets define NUE_D3DFMT_DXT1 827611204
+assets define NUE_D3DFMT_DXT3 861165636
+assets define NUE_D3DFMT_DXT5 894720068
 assets define NUE_PACK_MAGIC 1346721102
 assets define NUE_PACK_VERSION_MAJOR 1
 assets define NUE_PACK_VERSION_MINOR 1
@@ -44,7 +47,10 @@ assets enum NUE_ASSET_WRITE_NO_CODEC 2
 assets enum NUE_ASSET_WRITE_REBUILD 1
 assets enum NUE_ASSET_WRITE_RECOMPRESS 8
 assets enum NUE_ASSET_WRITE_REGENERATE 16
+assets enum NUE_LEVEL_INDEX_MAP 2
+assets enum NUE_LEVEL_INDEX_VERIFY 1
 assets enum NUE_PACK_BUILD_VERSION_1_0 1
+assets enum NUE_PACK_CONVERT_ASTC_4X4 4
 assets enum NUE_PACK_CONVERT_KEEP_TREE 2
 assets enum NUE_PACK_CONVERT_NO_COMPRESS 1
 assets enum NUE_PACK_ENTRY_PALETTED 1
@@ -205,6 +211,31 @@ assets field nue_assets_context_desc.budget_policy off=16 size=48
 assets field nue_assets_context_desc.flags off=4 size=4
 assets field nue_assets_context_desc.reserved off=64 size=16
 assets field nue_assets_context_desc.struct_size off=0 size=4
+assets field nue_level_hit.data off=8 size=8
+assets field nue_level_hit.pack off=36 size=4
+assets field nue_level_hit.sha64 off=40 size=8
+assets field nue_level_hit.size off=16 size=4
+assets field nue_level_hit.source off=24 size=8
+assets field nue_level_hit.source_size off=32 size=4
+assets field nue_level_hit.struct_size off=0 size=4
+assets field nue_level_index_build_desc.flags off=4 size=4
+assets field nue_level_index_build_desc.output_path off=16 size=8
+assets field nue_level_index_build_desc.pack_root off=8 size=8
+assets field nue_level_index_build_desc.reserved off=24 size=16
+assets field nue_level_index_build_desc.struct_size off=0 size=4
+assets field nue_level_index_build_stats.bytes_written off=48 size=8
+assets field nue_level_index_build_stats.key_collisions off=40 size=8
+assets field nue_level_index_build_stats.levels off=24 size=8
+assets field nue_level_index_build_stats.levels_stored off=32 size=8
+assets field nue_level_index_build_stats.packs off=4 size=4
+assets field nue_level_index_build_stats.struct_size off=0 size=4
+assets field nue_level_index_build_stats.textures off=8 size=4
+assets field nue_level_index_build_stats.textures_indexed off=12 size=4
+assets field nue_level_index_build_stats.textures_without_astc4x4 off=16 size=4
+assets field nue_level_key.crc32 off=0 size=4
+assets field nue_level_key.d3d_format off=12 size=4
+assets field nue_level_key.height off=8 size=4
+assets field nue_level_key.width off=4 size=4
 assets field nue_pack_builder_desc.flags off=4 size=4
 assets field nue_pack_builder_desc.reserved off=16 size=16
 assets field nue_pack_builder_desc.source_name off=8 size=8
@@ -304,6 +335,20 @@ assets function nue_jdlz_compress
 assets function nue_jdlz_compress_bound
 assets function nue_jdlz_decompress
 assets function nue_jdlz_identify
+assets function nue_level_index_bind_pack
+assets function nue_level_index_build
+assets function nue_level_index_close
+assets function nue_level_index_confirm
+assets function nue_level_index_find
+assets function nue_level_index_find_many
+assets function nue_level_index_map_packs_from
+assets function nue_level_index_open_file
+assets function nue_level_index_open_memory
+assets function nue_level_index_pack_count
+assets function nue_level_index_pack_path
+assets function nue_level_index_pack_size
+assets function nue_level_index_record_count
+assets function nue_level_index_set_resolver
 assets function nue_pack_builder_add_blob
 assets function nue_pack_builder_add_container
 assets function nue_pack_builder_add_image
@@ -364,6 +409,10 @@ assets struct nue_asset_resource_info size=88 align=8
 assets struct nue_asset_resource_ops size=16 align=8
 assets struct nue_asset_write_desc size=64 align=8
 assets struct nue_assets_context_desc size=80 align=8
+assets struct nue_level_hit size=48 align=8
+assets struct nue_level_index_build_desc size=40 align=8
+assets struct nue_level_index_build_stats size=56 align=8
+assets struct nue_level_key size=16 align=4
 assets struct nue_pack_builder_desc size=32 align=8
 assets struct nue_pack_catalog_hit size=24 align=4
 assets struct nue_pack_convert_options size=48 align=8

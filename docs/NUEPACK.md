@@ -116,6 +116,54 @@ uncompressed source (BGRA8, RGBA8 images) is compressed for every platform varia
   (SHA-256, CRC-32, size, name hash, variant); `find` answers like `find_by_content` and tells which pack; `save` / `load` write the catalog as a `.nuecat` file
   (magic `NUEC`, version 1.0, pack paths, 64 byte records, CRC-32 of the file) that is checked on load.
 
+## Level index (`.nuepackindex`)
+
+A game that only sees the bytes it uploads (a Direct3D 9 layer sees `CreateTexture` and the bytes of each locked mip level, never a file name) can still use the
+GPU data a package holds. The level index maps the content of ONE mip level to the same level in the package's ASTC 4x4 variant:
+
+* key: CRC-32 (zlib) of the level's DXT bytes exactly as the game uploads them (the blocks of that level, tightly packed, no padding), width and height of the
+  level, Direct3D format code (`'DXT1'`, `'DXT3'`, `'DXT5'` = `NUE_D3DFMT_*`). It is per level, not per chain, so a texture created with fewer levels (the game
+  skips the top ones) still hits.
+* value: the level's ASTC 4x4 blocks inside the package file (absolute offset, size) and the level's own DXT bytes inside the same package (the SOURCE variant:
+  the byte compare that tells two levels with the same CRC apart), plus the first 8 bytes of the level's SHA-256.
+
+Build it once, offline, over the packages of a folder: `nue_pack levelindex PACK_ROOT -o FILE.nuepackindex` (`nue_level_index_build`). The packages must have been
+made with `NUE_PACK_CONVERT_ASTC_4X4` (`nue_pack convert ... --target astc --astc-4x4`), which makes the ASTC variant ASTC 4x4 UNORM (linear) for every texture, every
+mip level of the source converted on its own, and keeps DXT1 punch-through alpha exact: the ASTC level is decoded and every texel whose source alpha is 0 or 255
+must have exactly that alpha; if not, the texture is encoded again with `NUE_TEX_ENC_PUNCHTHROUGH | NUE_TEX_ENC_ALPHA_WEIGHT` at the best quality, and if it
+still fails the variant of that texture is RGBA8 (not indexed: the host decodes the DXT itself, exactly) and the conversion reports `NUE_OK_PARTIAL`. Textures of
+a package that have no ASTC 4x4 variant of their own size and levels are counted by the writer (`textures_without_astc4x4`) and left out. The file is deterministic
+(packages in the byte order of their relative paths, textures in entry order, levels top down; the same level content in several textures is stored once).
+
+At run time the file is mapped (a file in an OBB, read by offset or mapped) and opened with `nue_level_index_open_memory` / `_open_file` (`NUE_LEVEL_INDEX_MAP`):
+only the header and a bounds check of the tables are read (`NUE_LEVEL_INDEX_VERIFY` also checks the CRC-32 of the whole file). Packages are NOT opened: the host
+gives the bytes of a package (a mapped file) with `nue_level_index_set_resolver` (called at most once per package, from the first lookup that needs it, then cached)
+or `nue_level_index_bind_pack`; `nue_level_index_map_packs_from(index, dir)` is a resolver that maps `<dir>/<relative path>`. The bytes are checked against the index
+(size and the header / table checksums of the package) and a package that is not the indexed one is refused. A hit points INTO those bytes (`hit.data` is the
+level's ASTC blocks): the pointers are valid as long as the host keeps the package mapped, and the index must not be closed first. `nue_level_index_find` is a hash probe:
+no allocation, no lock once the package was resolved, any thread, a few hundred nanoseconds at most (printed by the test and by `nue_pack levelcheck`).
+Passing `confirm_bytes` also compares the SHA-256 prefix and the DXT bytes with the package's copy; `nue_level_index_confirm(hit, bytes, size)` does the same after the fact.
+
+File layout (little endian, 8-byte aligned tables):
+
+| offset | size | field |
+|---|---|---|
+| 0 | 4 | magic `NUXI` (0x4958554E) |
+| 4 | 2+2 | version major (1), minor (0) |
+| 8 | 4 | header size (96) |
+| 16 | 8 | file size |
+| 24 | 4+4 | pack count, record count |
+| 32 | 8 | pack table offset (32-byte entries) |
+| 40 | 8 | string table offset; 48: 4 string table size; 52: 4 hash slot count (power of two, at least twice the records) |
+| 56 | 8 | record table offset (48-byte records); 64: 8 hash table offset (u32 record index per slot, 0xFFFFFFFF empty, linear probing) |
+| 72 | 4 | `nue_tex_format` of the ASTC variant (ASTC 4x4 UNORM) |
+| 88 | 4 | CRC-32 of the whole file with this field as zero |
+
+Pack entry (32 bytes): u32 name offset into the string table (relative path, `/` separators, NUL terminated), u32 name length, u64 package file size, u32 package
+header CRC (the one stored at offset 120 of the package), u32 package table CRC (offset 124). Record (48 bytes): u32 CRC-32, u16 width, u16 height, u32 D3D format, u32
+pack index, u64 offset of the ASTC level in the package, u64 offset of the DXT level in the package, u32 ASTC size, u32 DXT size, u64 SHA-256 prefix. Slot of a key:
+`mix(crc, width, height, format) & (slots - 1)`, with the `mix` function of `src/assets/levelindex.cpp`.
+
 ## Mount (storage source)
 
 `nue_pack_mount_create(ctx, path, preferred_variant)` makes a read-only named source: `nue_pack_file_open(mount, "PACK/TEXTURE")`, `nue_pack_file_read_at`,

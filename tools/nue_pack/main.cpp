@@ -15,6 +15,11 @@
 //   nue_pack verify <file>                            .BUN/.LZC: open, rebuild and compare, every texture decodes; .nuepack: every hash
 //   nue_pack jdlz c|d IN OUT [--level N]              the JDLZ codec on its own
 //
+//   nue_pack levelindex PACK_ROOT -o FILE.nuepackindex
+//                                                     index of every mip level of every DXT texture of the packages under PACK_ROOT (made with convert --astc-4x4)
+//                                                     -> the level's ASTC 4x4 blocks inside its package; one mappable file for a game that only sees the bytes it uploads
+//   nue_pack levelcheck FILE.nuepackindex PACK_ROOT [--lookups N]
+//                                                     map the packages, look every record up by its key, confirm it, time the lookups
 //   --max-memory MB (any command)                   limit the module's engine memory budget; by default there is no limit
 //
 // Names: NAME is a texture name ("TEX" or "PACK/TEX", case-insensitive) or 0xHASH. Nothing here sends data anywhere; game files stay where they are.
@@ -44,7 +49,7 @@ struct Args {
     const char* get(const char* n) const { auto it = opt.find(n); return it == opt.end() || it->second.empty() ? nullptr : it->second.back().c_str(); }
 };
 
-bool is_flag_only(const std::string& a) { return a == "--best-lod" || a == "--keep-z-up" || a == "--no-textures" || a == "--meshes" || a == "--model" || a == "--nodes" || a == "--textures" || a == "--raw" || a == "--no-compress" || a == "--help" || a == "-h" || a == "--all"; }
+bool is_flag_only(const std::string& a) { return a == "--astc-4x4" || a == "--best-lod" || a == "--keep-z-up" || a == "--no-textures" || a == "--meshes" || a == "--model" || a == "--nodes" || a == "--textures" || a == "--raw" || a == "--no-compress" || a == "--help" || a == "-h" || a == "--all"; }
 
 Args parse(int argc, char** argv, int first) {
     Args a;
@@ -437,6 +442,7 @@ int cmd_convert(Args& a) {
     o.quality = parse_quality(a.get("--quality"));
     o.max_dimension = a.get("--max-dim") ? uint32_t(std::atoi(a.get("--max-dim"))) : 0;
     if (a.flag("--no-compress")) o.flags |= NUE_PACK_CONVERT_NO_COMPRESS;
+    if (a.flag("--astc-4x4")) o.flags |= NUE_PACK_CONVERT_ASTC_4X4;
     nue_tex_executor ex = nullptr;
     nue_tex_executor_desc ed;
     NUE_STRUCT_INIT(&ed);
@@ -688,6 +694,95 @@ int cmd_jdlz(Args& a) {
     return 0;
 }
 
+int cmd_levelindex(Args& a) {
+    if (a.pos.empty() || !a.get("-o")) return 2;
+    Session s;
+    if (!s.engine.ok) return fail("engine init", NUE_ERR_FAILED);
+    nue_level_index_build_desc d;
+    NUE_STRUCT_INIT(&d);
+    d.pack_root = a.pos[0].c_str();
+    d.output_path = a.get("-o");
+    nue_level_index_build_stats st;
+    NUE_STRUCT_INIT(&st);
+    const auto t0 = std::chrono::steady_clock::now();
+    nue_result r = nue_level_index_build(s.ctx, &d, &st);
+    if (r < 0) return fail("cannot build the index", r);
+    std::printf("%s: %u packages, %u DXT textures, %u indexed (%u without an ASTC 4x4 variant of their own size), %llu levels -> %llu records (%llu key collisions), %llu bytes, %.1f s\n",
+                d.output_path, st.packs, st.textures, st.textures_indexed, st.textures_without_astc4x4, (unsigned long long)st.levels, (unsigned long long)st.levels_stored,
+                (unsigned long long)st.key_collisions, (unsigned long long)st.bytes_written, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    if (st.textures_without_astc4x4) std::fprintf(stderr, "warning: %u textures are not in the index: build the packages with `convert --target astc --astc-4x4`\n", st.textures_without_astc4x4);
+    return 0;
+}
+
+int cmd_levelcheck(Args& a) {
+    if (a.pos.size() < 2) return 2;
+    Session s;
+    if (!s.engine.ok) return fail("engine init", NUE_ERR_FAILED);
+    nue_level_index idx = nullptr;
+    nue_result r = nue_level_index_open_file(s.ctx, a.pos[0].c_str(), NUE_LEVEL_INDEX_MAP | NUE_LEVEL_INDEX_VERIFY, &idx);
+    if (r < 0) return fail("cannot open the index", r);
+    r = nue_level_index_map_packs_from(idx, a.pos[1].c_str());
+    if (r < 0) return fail("cannot set up the packages", r);
+    // every package that holds records must resolve; every record's DXT bytes must hash to its key
+    const uint32_t packs = nue_level_index_pack_count(idx);
+    uint64_t checked = 0, bad = 0, unavailable = 0, not_astc = 0;
+    std::vector<nue_level_key> keys;
+    std::vector<const void*> sources;
+    std::vector<uint32_t> sizes;
+    for (uint32_t p = 0; p < packs; ++p) {
+        nue_pack pack = nullptr;
+        const std::string path = a.pos[1] + "/" + nue_level_index_pack_path(idx, p);
+        if (nue_pack_open_file(s.ctx, path.c_str(), 0, &pack) < 0) { ++unavailable; continue; }
+        for (uint32_t i = 0; i < nue_pack_entry_count(pack); ++i) {
+            nue_pack_entry_info e;
+            NUE_STRUCT_INIT(&e);
+            nue_pack_entry_get(pack, i, &e);
+            if (e.kind != NUE_ASSET_RES_TEXTURE || e.variant != NUE_PACK_VARIANT_SOURCE || (e.flags & NUE_PACK_ENTRY_PALETTED)) continue;
+            uint32_t code = e.tex_format == NUE_TEX_BC1_UNORM ? NUE_D3DFMT_DXT1 : e.tex_format == NUE_TEX_BC2_UNORM ? NUE_D3DFMT_DXT3 : e.tex_format == NUE_TEX_BC3_UNORM ? NUE_D3DFMT_DXT5 : 0;
+            if (!code) continue;
+            const uint32_t ai = nue_pack_entry_sibling(pack, i, NUE_PACK_VARIANT_ASTC);
+            nue_pack_entry_info a;
+            NUE_STRUCT_INIT(&a);
+            if (ai == NUE_ASSET_NO_NODE || nue_pack_entry_get(pack, ai, &a) < 0 || a.tex_format != uint32_t(NUE_TEX_ASTC_4x4_UNORM) || a.width != e.width || a.height != e.height || a.mip_levels != e.mip_levels) { ++not_astc; continue; }
+            const void* data = nullptr; size_t size = 0; nue_bool owned = NUE_FALSE;
+            if (nue_pack_entry_data(pack, i, &data, &size, &owned) < 0) continue;
+            uint64_t off = 0;
+            for (uint32_t l = 0; l < e.mip_levels; ++l) {
+                const uint32_t lw = nue_tex_mip_extent(e.width, l), lh = nue_tex_mip_extent(e.height, l);
+                const uint64_t ls = nue_tex_level_size(nue_tex_format(e.tex_format), lw, lh, 1);
+                nue_level_key k;
+                k.crc32 = nue_crc32(0, static_cast<const uint8_t*>(data) + off, size_t(ls)); k.width = lw; k.height = lh; k.d3d_format = code;
+                nue_level_hit hit;
+                NUE_STRUCT_INIT(&hit);
+                if (!nue_level_index_find(idx, &k, static_cast<const uint8_t*>(data) + off, size_t(ls), &hit)) ++bad;
+                else if (!nue_level_index_confirm(&hit, static_cast<const uint8_t*>(data) + off, size_t(ls))) ++bad;
+                else { keys.push_back(k); sources.push_back(static_cast<const uint8_t*>(data) + off); sizes.push_back(uint32_t(ls)); }
+                ++checked;
+                off += ls;
+            }
+            if (owned) nue_free(const_cast<void*>(data));
+            if (keys.size() > 2000000) keys.resize(2000000);
+        }
+        nue_pack_close(pack);
+    }
+    // timing: random keys, one by one
+    uint64_t hits = 0;
+    const uint32_t n = a.get("--lookups") ? uint32_t(std::atoi(a.get("--lookups"))) : 1000000;
+    double ns_per = 0;
+    if (!keys.empty()) {
+        std::vector<nue_level_key> pool(keys);
+        uint32_t x = 12345;
+        nue_level_hit hit;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (uint32_t i = 0; i < n; ++i) { x = x * 1664525u + 1013904223u; hits += nue_level_index_find(idx, &pool[(x >> 8) % pool.size()], nullptr, 0, &hit) ? 1 : 0; }
+        ns_per = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() * 1e9 / n;
+    }
+    std::printf("%llu levels checked (%llu failed, %llu packages not found, %llu textures skipped: no ASTC 4x4 variant), %llu records; %u lookups: %.0f ns each, %llu hits\n", (unsigned long long)checked, (unsigned long long)bad,
+                (unsigned long long)unavailable, (unsigned long long)not_astc, (unsigned long long)nue_level_index_record_count(idx), n, ns_per, (unsigned long long)hits);
+    nue_level_index_close(idx);
+    return bad || unavailable ? 1 : 0;
+}
+
 void usage() {
     std::fprintf(stderr,
         "nue_pack - game resource files and .nuepack packages\n\n"
@@ -700,6 +795,8 @@ void usage() {
         "  nue_pack export <in.nuepack> -o OUT.bun|OUT.lzc [--level N]\n"
         "  nue_pack repack <in.bun|in.lzc> -o OUT --replace NAME=FILE [...] [--replace-dir DIR] [--level N]\n"
         "  nue_pack verify <file...>\n"
+        "  nue_pack levelindex PACK_ROOT -o FILE.nuepackindex\n"
+        "  nue_pack levelcheck FILE.nuepackindex PACK_ROOT [--lookups N]\n"
         "  nue_pack jdlz c|d IN OUT [--level N]\n");
 }
 
@@ -719,6 +816,8 @@ int main(int argc, char** argv) {
     else if (cmd == "export") rc = cmd_export(a);
     else if (cmd == "repack") rc = cmd_repack(a);
     else if (cmd == "verify") rc = cmd_verify(a);
+    else if (cmd == "levelindex") rc = cmd_levelindex(a);
+    else if (cmd == "levelcheck") rc = cmd_levelcheck(a);
     else if (cmd == "jdlz") rc = cmd_jdlz(a);
     else { usage(); return 2; }
     if (rc == 2) usage();
