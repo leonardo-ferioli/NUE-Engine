@@ -3,17 +3,17 @@
 
 int main(int argc, char* argv[])
 {
-#ifndef XENON_RECOMP_CONFIG_FILE_PATH
+#ifndef NUE_X360_RECOMP_CONFIG_FILE_PATH
     if (argc < 3)
     {
-        printf("Usage: XenonRecomp [input TOML file path] [PPC context header file path]");
+        printf("Usage: nue_x360_recomp [input TOML file path] [PPC context header file path]");
         return EXIT_SUCCESS;
     }
 #endif
 
     const char* path = 
-    #ifdef XENON_RECOMP_CONFIG_FILE_PATH
-        XENON_RECOMP_CONFIG_FILE_PATH
+    #ifdef NUE_X360_RECOMP_CONFIG_FILE_PATH
+        NUE_X360_RECOMP_CONFIG_FILE_PATH
     #else
         argv[1]
     #endif
@@ -34,8 +34,8 @@ int main(int argc, char* argv[])
         }
 
         const char* headerFilePath =
-#ifdef XENON_RECOMP_HEADER_FILE_PATH
-            XENON_RECOMP_HEADER_FILE_PATH
+#ifdef NUE_X360_RECOMP_HEADER_FILE_PATH
+            NUE_X360_RECOMP_HEADER_FILE_PATH
 #else
             argv[2]
 #endif

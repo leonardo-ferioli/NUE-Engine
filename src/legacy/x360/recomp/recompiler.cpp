@@ -22,6 +22,11 @@ bool Recompiler::LoadConfig(const std::string_view& configFilePath)
     if (file.empty())
     {
         file = LoadFile((config.directoryPath + config.filePath).c_str());
+        if (file.size() < 4)
+        {
+            fmt::println("ERROR: Unable to load the executable {}{}", config.directoryPath, config.filePath);
+            return false;
+        }
 
         if (!config.patchFilePath.empty())
         {
@@ -91,6 +96,11 @@ bool Recompiler::LoadConfig(const std::string_view& configFilePath)
     }
 
     image = Image::ParseImage(file.data(), file.size());
+    if (image.data == nullptr || image.Find(".pdata") == nullptr)
+    {
+        fmt::println("ERROR: {}{} is not an XEX or ELF executable with a .pdata section", config.directoryPath, config.filePath);
+        return false;
+    }
 
     if (config.autoSwitchTables)
     {
@@ -418,7 +428,7 @@ void Recompiler::EmitAnalysis()
         std::ofstream stream(functionsPath, std::ios::binary);
         if (!stream)
             fail(fmt::format("can't write {}", functionsPath.string()));
-        stream << "# Written by ReXenon (emit_analysis_path): every function that has no .pdata entry, or whose\n";
+        stream << "# Written by nue_x360_recomp (emit_analysis_path): every function that has no .pdata entry, or whose\n";
         stream << "# size differs from it (split at a stranded branch target), as the analysis sized it (bl\n";
         stream << "# targets, the linear scan, data pointers, merges, splits, and config entries). Review it; to\n";
         stream << "# freeze it, put this list in [main] of the port's config, replacing any functions list there\n";
@@ -452,7 +462,7 @@ void Recompiler::EmitAnalysis()
         std::ofstream stream(switchPath, std::ios::binary);
         if (!stream)
             fail(fmt::format("can't write {}", switchPath.string()));
-        stream << "# Written by ReXenon (emit_analysis_path): every switch table this run used, from the switch\n";
+        stream << "# Written by nue_x360_recomp (emit_analysis_path): every switch table this run used, from the switch\n";
         stream << "# table file and found automatically. Usable as switch_table_file_path.\n";
         std::vector<uint32_t> bases;
         for (const auto& [tableBase, table] : config.switchTables)
@@ -4213,7 +4223,7 @@ bool Recompiler::Recompile(const Function& fn)
         name = fmt::format("sub_{}", fn.base);
     }
 
-#ifdef XENON_RECOMP_USE_ALIAS
+#ifdef NUE_X360_RECOMP_USE_ALIAS
     println("__attribute__((alias(\"__imp__{}\"))) PPC_WEAK_FUNC({});", name, name);
 #endif
 
@@ -4345,7 +4355,7 @@ bool Recompiler::Recompile(const Function& fn)
 
     println("}}\n");
 
-#ifndef XENON_RECOMP_USE_ALIAS
+#ifndef NUE_X360_RECOMP_USE_ALIAS
     println("PPC_WEAK_FUNC({}) {{", name);
     println("\t__imp__{}(ctx, base);", name);
     println("}}\n");

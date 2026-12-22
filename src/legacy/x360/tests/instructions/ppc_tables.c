@@ -1,6 +1,6 @@
 /* A private copy of the disassembler's opcode and operand tables, for the test assembler.
    The insert functions in ppc-dis.c are static, so the file is included here with its global
-   names renamed; the copy linked into XenonUtils (the real disassembler) is untouched. */
+   names renamed; the copy linked into loader (the real disassembler) is untouched. */
 #define powerpc_opcodes rxt_powerpc_opcodes
 #define powerpc_num_opcodes rxt_powerpc_num_opcodes
 #define powerpc_operands rxt_powerpc_operands
@@ -13,7 +13,7 @@
 #define print_insn_little_powerpc rxt_print_insn_little_powerpc
 #define print_insn_rs6000 rxt_print_insn_rs6000
 
-#include "../thirdparty/disasm/ppc-dis.c"
+#include "../../disasm/ppc-dis.c"
 
 #include "ppc_tables.h"
 
@@ -32,7 +32,7 @@ void rxt_operand_info(int index, struct rxt_operand* out)
     out->flags = o->flags;
 }
 
-/* The same dialect XenonUtils' disassembler uses ("cell 64"). */
+/* The same dialect loader' disassembler uses ("cell 64"). */
 int rxt_dialect(void)
 {
     disassemble_info info;

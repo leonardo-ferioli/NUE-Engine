@@ -1,12 +1,13 @@
-"""ReXenon instruction test bench.
+"""Instruction tests of the Xbox 360 recompiler.
 
-Builds the test driver, assembles Xenia's PPC instruction tests and recompiles them with ReXenon's
-emitter, compiles the generated C++ with clang-cl, runs every test and writes results.txt.
+Assembles Xenia's PowerPC instruction tests, recompiles them with our emitter, compiles the C++ with
+clang-cl, runs every test and writes a summary. Windows only (clang-cl and Visual C++ build tools).
 
-    py -I D:\\ReXenon\\ReXenonTests\\run.py [--filter instr_vadd] [--jobs 6] [--no-build]
+    cmake --build --preset windows-x64 --target nue_x360_instruction_driver
+    python -I src/legacy/x360/tests/instructions/run.py --xenia <xenia checkout> [--filter instr_vadd]
 
-Outputs (next to this script): results.txt (summary and failures by instruction) and
-results_all.tsv (one line per test). Work files go to D:\\ReXenon\\build-tests\\rxt.
+Everything it writes goes to --out (build/x360-instructions by default): results.txt (summary and
+failures by instruction) and results_all.tsv (one line per test).
 """
 import argparse
 import collections
@@ -19,19 +20,14 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-BUILD = os.path.join(ROOT, "build-tests")
-WORK = os.path.join(BUILD, "rxt")
-GEN = os.path.join(WORK, "gen")
-OBJ = os.path.join(WORK, "obj")
-RESULTS = ""  # suffix for results.txt / results_all.tsv when run with --options or --cflag
-TESTS = r"D:\xenia-src\src\xenia\cpu\ppc\testing"
-VCENV = r"D:\fm2-port\tools\vcenv.cmd"
-DRIVER = os.path.join(BUILD, "ReXenonTests", "ReXenonTestDriver.exe")
+ROOT = os.path.dirname(os.path.dirname(HERE))          # src/legacy/x360
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(ROOT)))
+WORK = GEN = OBJ = TESTS = DRIVER = ""                 # set from the command line in main()
+RESULTS = ""  # suffix for the results files when run with --options or --cflag
 
 CXXFLAGS = ["/nologo", "/c", "/O2", "/DNDEBUG", "/std:c++20", "/MT", "-msse4.1", "-fno-strict-aliasing",
-            "-Wno-everything", "/I" + os.path.join(HERE, "runtime"), "/I" + os.path.join(ROOT, "XenonUtils"),
-            "/I" + os.path.join(ROOT, "thirdparty", "simde")]
+            "-Wno-everything", "/I" + os.path.join(HERE, "runtime"), "/I" + os.path.join(ROOT, "include", "nue_legacy", "x360"),
+            "/I" + os.path.join(ROOT, "third_party", "simde")]
 
 
 def log(msg):
@@ -39,14 +35,22 @@ def log(msg):
 
 
 def vc_environment():
-    out = subprocess.run(["cmd", "/c", VCENV, "set"], capture_output=True, text=True, errors="replace").stdout
+    if "INCLUDE" in os.environ and "LIB" in os.environ:
+        return dict(os.environ)
+    vswhere = os.path.join(os.environ["ProgramFiles(x86)"], "Microsoft Visual Studio", "Installer", "vswhere.exe")
+    vs = subprocess.run([vswhere, "-latest", "-products", "*", "-property", "installationPath"],
+                        capture_output=True, text=True).stdout.strip()
+    bat = os.path.join(vs, "VC", "Auxiliary", "Build", "vcvars64.bat")
+    if not vs or not os.path.exists(bat):
+        sys.exit("Visual C++ build tools not found")
+    out = subprocess.run('cmd /s /c ""%s" >nul && set"' % bat, capture_output=True, text=True, errors="replace").stdout
     env = {}
     for line in out.splitlines():
         if "=" in line and not line.startswith("="):
             k, v = line.split("=", 1)
             env[k] = v
     if "INCLUDE" not in env:
-        sys.exit("vcenv.cmd didn't set up the compiler environment")
+        sys.exit("vcvars64.bat didn't set up the compiler environment")
     return env
 
 
@@ -55,17 +59,6 @@ def run(cmd, env, **kw):
     exe = shutil.which(cmd[0], path=env.get("PATH") or env.get("Path"))
     cmd = [exe or cmd[0]] + list(cmd[1:])
     return subprocess.run(cmd, env=env, capture_output=True, text=True, errors="replace", **kw)
-
-
-def build_driver(env):
-    log("configuring and building ReXenonTestDriver ...")
-    r = run(["cmake", "-S", ROOT, "-B", BUILD, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
-             "-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl", "-DREXENON_TESTS=ON"], env)
-    if r.returncode != 0:
-        sys.exit("cmake failed:\n" + r.stdout + r.stderr)
-    r = run(["ninja", "-C", BUILD, "ReXenonTestDriver"], env)
-    if r.returncode != 0:
-        sys.exit("building the driver failed:\n" + r.stdout[-6000:] + r.stderr[-2000:])
 
 
 def newer(target, *sources):
@@ -196,13 +189,23 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--filter", default="", help="only suites whose file name contains this")
     ap.add_argument("--jobs", type=int, default=6)
-    ap.add_argument("--no-build", action="store_true", help="don't rebuild the driver")
+    ap.add_argument("--xenia", required=True, help="Xenia checkout (only src/xenia/cpu/ppc/testing is used)")
+    ap.add_argument("--driver", default=os.path.join(REPO, "build", "windows-x64", "src", "legacy", "x360", "nue_x360_instruction_driver.exe"))
+    ap.add_argument("--out", default=os.path.join(REPO, "build", "x360-instructions"))
     ap.add_argument("--options", default="", help="recompiler options for this run, comma-separated "
                     "(exact_estimates, fused_madd, elide_return_lr); work files and results get their own names")
     ap.add_argument("--cflag", action="append", default=[], help="extra compiler flag, e.g. -mfma (repeatable)")
     args = ap.parse_args()
 
-    global WORK, GEN, OBJ, CXXFLAGS, RESULTS
+    global WORK, GEN, OBJ, CXXFLAGS, RESULTS, TESTS, DRIVER
+    DRIVER = os.path.abspath(args.driver)
+    TESTS = os.path.join(os.path.abspath(args.xenia), "src", "xenia", "cpu", "ppc", "testing")
+    WORK = os.path.abspath(args.out)
+    GEN = os.path.join(WORK, "gen")
+    OBJ = os.path.join(WORK, "obj")
+    for path in (DRIVER, TESTS):
+        if not os.path.exists(path):
+            sys.exit("not found: " + path)
     if args.options or args.cflag:
         tag = "-".join([o for o in args.options.split(",") if o] + [c.lstrip("-/") for c in args.cflag])
         WORK = WORK + "-" + tag
@@ -213,11 +216,9 @@ def main():
 
     t0 = time.time()
     env = vc_environment()
-    env["REXENON_TEST_OPTIONS"] = args.options
+    env["NUE_X360_TEST_OPTIONS"] = args.options
     os.makedirs(GEN, exist_ok=True)
     os.makedirs(OBJ, exist_ok=True)
-    if not args.no_build:
-        build_driver(env)
 
     log("assembling and recompiling the tests ...")
     for f in ("manifest.tsv", "suites.txt"):
@@ -234,7 +235,7 @@ def main():
 
     # compile the harness once
     harness_cpp = os.path.join(HERE, "runtime", "harness.cpp")
-    runtime_deps = [os.path.join(HERE, "runtime", "rxt_runtime.h"), os.path.join(ROOT, "XenonUtils", "ppc_context.h")]
+    runtime_deps = [os.path.join(HERE, "runtime", "rxt_runtime.h"), os.path.join(ROOT, "include", "nue_legacy", "x360", "ppc_context.h")]
     harness_obj = os.path.join(OBJ, "harness.obj")
     if not newer(harness_obj, harness_cpp, *runtime_deps):
         r = run(["clang-cl"] + CXXFLAGS + [harness_cpp, "/Fo" + harness_obj], env)
@@ -325,13 +326,13 @@ def main():
             k, v = line.split()
             stats[k] = int(v)
 
-    with open(os.path.join(HERE, "results_all%s.tsv" % RESULTS), "w") as f:
+    with open(os.path.join(WORK, "results_all%s.tsv" % RESULTS), "w") as f:
         f.write("suite\ttest\tstatus\tinstructions\tdetail\n")
         for suite, test, status, detail, mnems in final:
             f.write("%s\t%s\t%s\t%s\t%s\n" % (suite, test, status, mnems, detail))
 
     write_results(final, counts, stats, compiled, time.time() - t0)
-    log("\n\n".join(open(os.path.join(HERE, "results%s.txt" % RESULTS)).read().split("\n\n")[:3]))
+    log("\n\n".join(open(os.path.join(WORK, "results%s.txt" % RESULTS)).read().split("\n\n")[:3]))
 
 
 def failure_key(status, detail):
@@ -395,8 +396,8 @@ def write_results(final, counts, stats, compiled, elapsed):
     hand = [r for r in final if "__gen_" not in r[0]]
 
     out = []
-    out.append("ReXenon instruction tests (Xenia's src/xenia/cpu/ppc/testing, instr_*.s)")
-    out.append("Generated %s in %.0f s. Rerun: py -I %s" % (time.strftime("%Y-%m-%d %H:%M"), elapsed, os.path.join(HERE, "run.py")))
+    out.append("NUE x360 instruction tests (Xenia's src/xenia/cpu/ppc/testing, instr_*.s)")
+    out.append("Generated %s in %.0f s. Runner: %s" % (time.strftime("%Y-%m-%d %H:%M"), elapsed, os.path.join(HERE, "run.py")))
     out.append("")
     out.append("%-16s %8s %10s %10s" % ("status", "all", "hand", "_GEN"))
     for k in order:
@@ -466,7 +467,7 @@ def write_results(final, counts, stats, compiled, elapsed):
             if len(items) > limit:
                 out.append("      ... %d more" % (len(items) - limit))
 
-    with open(os.path.join(HERE, "results%s.txt" % RESULTS), "w") as f:
+    with open(os.path.join(WORK, "results%s.txt" % RESULTS), "w") as f:
         f.write("\n".join(out) + "\n")
 
 

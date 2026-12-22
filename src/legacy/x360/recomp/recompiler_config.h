@@ -69,7 +69,7 @@ struct RecompilerConfig
     uint32_t functionTableAddress = 0;
     // sync/lwsync/eieio become real fences (PPC_CONFIG_HARDWARE_FENCES) instead of compiler barriers.
     bool hardwareFences = false;
-    // Find switch jump tables with XenonAnalyse's patterns at load time. Entries in
+    // Find switch jump tables with nue_x360_analyse's patterns at load time. Entries in
     // switch_table_file_path win over detected ones, so a file only needs the tables the patterns miss.
     bool autoSwitchTables = false;
     // frsqrte and vrsqrtefp use the console's estimate tables (ported from Xenia) instead of an

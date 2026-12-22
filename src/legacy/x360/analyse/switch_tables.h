@@ -8,7 +8,7 @@ struct Image;
 
 // Jump tables the compiler emitted for switch statements, found by their code patterns
 // (lis/addi table address, a scaled load, mtctr, bctr) and sized from the bounds check
-// (cmplwi + bgt/ble) just before. Shared by XenonAnalyse (which writes them to a TOML file) and
+// (cmplwi + bgt/ble) just before. Shared by nue_x360_analyse (which writes them to a TOML file) and
 // the recompiler (auto_switch_tables).
 enum SwitchTableType
 {

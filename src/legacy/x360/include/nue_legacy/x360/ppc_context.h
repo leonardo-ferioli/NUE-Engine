@@ -888,6 +888,18 @@ inline uint16_t ppc_float_to_xenos_half(float f)
     return sign | uint16_t((a - 0x38000000) >> 13);
 }
 
+// Xenos half -> float (vupkd3d128 types 3 and 5), the inverse of the above: exponent 31 is an ordinary
+// exponent and a denormal half reads as a signed zero, as in Xenia. Added by NUE: ReXenon emits calls to
+// this function but leaves it to each port to define.
+inline float ppc_half_to_float(uint16_t half)
+{
+    uint32_t bits = uint32_t(half & 0x8000) << 16;
+    if ((half & 0x7C00) != 0) bits |= (uint32_t(half & 0x7FFF) << 13) + 0x38000000;
+    float f;
+    __builtin_memcpy(&f, &bits, 4);
+    return f;
+}
+
 #if defined(__aarch64__) || defined(_M_ARM64)
 inline uint64_t __rdtsc()
 {
