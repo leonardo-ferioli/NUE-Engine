@@ -94,7 +94,10 @@ public:
     virtual ~GfxDevice() = default;
     // Level A for the game's facade. Its test_cooperative_level, present and reset follow nue_gfx's state (see above); everything else is the layer's.
     virtual Device& device() = 0;
-    virtual GfxDeviceStats stats() const = 0;   // worker mode: waits until the worker has run everything recorded (for logs every few seconds, not every frame)
+    virtual GfxDeviceStats stats() const = 0;   // worker mode: waits until the worker has run everything recorded (for logs every few seconds, not every frame);
+                                                // on the thread that runs the device (the present hook's, in worker mode the worker) it reads them at once
+    virtual GfxDeviceStats last_frame_stats() const = 0;   // a copy taken at the end of every Present: any thread, any time (the present hook
+                                                           // included), never waits; as of the last Present that finished
     virtual Layer& layer() = 0;   // statistics, reports and debug aids of the layer (LayerStats, audit())
     // Null = the layer's own blit. Takes effect at the next present; may be changed between frames (upscaler switched on or off).
     virtual void set_present_hook(PresentHook hook, void* user) = 0;

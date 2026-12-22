@@ -6,6 +6,8 @@
 #include "nue/d3d9_layer.hpp"
 #include "nue/d3d9_worker.hpp"
 #include <atomic>
+#include <mutex>
+#include <thread>
 
 namespace nue::d3d9 {
 namespace {
@@ -168,9 +170,10 @@ public:
 
     Device& device() override { return worker_ ? static_cast<Device&>(*worker_) : static_cast<Device&>(front_); }
     GfxDeviceStats stats() const override {
-        if (worker_) { GfxDeviceStats s; worker_->sync([&] { s = stats_here(); }); return s; }
-        return stats_here();
+        if (worker_ && runner_.load(std::memory_order_relaxed) != std::this_thread::get_id()) { GfxDeviceStats s; worker_->sync([&] { s = stats_here(); }); return s; }
+        return stats_here();   // here, or on the worker itself (the present hook): waiting for the worker there would wait on itself
     }
+    GfxDeviceStats last_frame_stats() const override { std::lock_guard<std::mutex> lock(snapshot_mutex_); return snapshot_; }
     GfxDeviceStats stats_here() const {
         GfxDeviceStats s = stats_;
         s.generation = generation_;
@@ -199,6 +202,14 @@ public:
     bool lost() const { return lost_; }
     Status test_cooperative_level() { const Status s = state(); lost_ = s != Status::ok; return s; }
     Status present() {
+        runner_.store(std::this_thread::get_id(), std::memory_order_relaxed);
+        const Status r = present_here();
+        const GfxDeviceStats s = stats_here();
+        std::lock_guard<std::mutex> lock(snapshot_mutex_);
+        snapshot_ = s;
+        return r;
+    }
+    Status present_here() {
         const Status s = test_cooperative_level();
         if (s != Status::ok) { ++stats_.lost_presents; return Status::device_lost; }   // Direct3D 9: Present of a lost device fails with D3DERR_DEVICELOST, nothing is drawn
         uint32_t w = 0, h = 0;
@@ -274,6 +285,9 @@ private:
     uint32_t generation_ = 0;
     bool game_must_reset_ = false, lost_ = false;
     GfxDeviceStats stats_;
+    std::atomic<std::thread::id> runner_{};   // the thread that runs the device (set at each Present)
+    mutable std::mutex snapshot_mutex_;
+    GfxDeviceStats snapshot_;   // last_frame_stats()
 };
 
 Layer& Front::l() const { return o_.layer_ref(); }

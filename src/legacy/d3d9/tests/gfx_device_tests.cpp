@@ -28,8 +28,13 @@ void draw_frame(Device& d, TextureId texture) {
     d.draw_up(kTriangleList, 1, {reinterpret_cast<const std::byte*>(v), sizeof v}, sizeof(V));
     d.end_scene();
 }
-struct HookSeen { int calls = 0; bool draw = true; PresentSource last; };
-bool test_hook(const PresentSource& s, void* user) { auto* h = static_cast<HookSeen*>(user); ++h->calls; h->last = s; return h->draw; }
+struct HookSeen { int calls = 0; bool draw = true; PresentSource last; GfxDevice* device = nullptr; uint64_t snapshot_presents = 0, stats_resets = ~0ull; };
+// reads the device's statistics from inside the hook, as a launcher's log does (in worker mode on the worker thread: stats() must not wait on itself)
+bool test_hook(const PresentSource& s, void* user) {
+    auto* h = static_cast<HookSeen*>(user); ++h->calls; h->last = s;
+    if (h->device) { h->snapshot_presents = h->device->last_frame_stats().presents_by_hook; h->stats_resets = h->device->stats().device_resets; }
+    return h->draw;
+}
 }  // namespace
 
 // The game's glows: A copied exactly to B (a full-target quad, tex t0 * c0 = 1), draws on B, StretchRect B back to A, every frame. After 30 such
@@ -129,11 +134,14 @@ static void exercise(nue_gfx gfx, bool worker) {
 
         // a present hook (an upscaler) gets the back buffer and the letterbox rectangle; false = the layer blits it itself
         HookSeen seen;
+        seen.device = dev.get();
         dev->set_present_hook(&test_hook, &seen);
         draw_frame(d, tex.value);
         check(d.present() == Status::ok, "present with a hook");
         drain();
         check(seen.calls == 1 && dev->stats().presents_by_hook == 1, "the present hook draws the frame");
+        check(seen.stats_resets == dev->stats().device_resets && seen.snapshot_presents == 0, "stats() and last_frame_stats() from inside the hook (no wait on itself)");
+        check(dev->last_frame_stats().presents_by_hook == 1, "last_frame_stats: as of the last Present");
         check(seen.last.texture_idx != 0xFFFF && seen.last.width == 640 && seen.last.height == 480 && seen.last.samples == 1, "the hook gets the back buffer");
         check(seen.last.x == 0 && seen.last.y == 0 && seen.last.w == 800 && seen.last.h == 600 && seen.last.window_width == 800 && seen.last.window_height == 600,
               "the hook gets the letterbox rectangle in the window");
