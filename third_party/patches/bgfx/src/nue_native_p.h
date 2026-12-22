@@ -30,6 +30,17 @@ namespace nue
 	void statsPassBegin(uint16_t _framebuffer, uint32_t _width, uint32_t _height, bool _hasColor, bool _hasDepth, bool _hasStencil, uint16_t _flags);
 	void statsFrameEnd();
 
+	/// Pass times (setPassTimes): the renderer asks, and hands over the frame it read back (`_times` in frame order, gpuNs and startNs filled).
+	const uint32_t kMaxPassTimes = 96;
+	bool passTimesEnabled();
+	void passTimesPublish(const PassTime* _times, uint32_t _num, uint64_t _spanNs);
+	void swapChainCreated(uint32_t _width, uint32_t _height, uint32_t _images, uint32_t _presentMode, uint32_t _rotation, uint32_t _usage);
+	bool swapChainAttachmentOnly();
+	void statsImageCreated(bool _renderTarget, uint32_t _width, uint32_t _height);
+	float clampAnisotropy(float _deviceLimit);
+	const char* vulkanApplicationName();
+	const char* vulkanEngineName();
+
 	/// Swap chain pre-rotation (setVulkanPrerotate). A rotation is an index: 0 none, 1 = 90, 2 = 180, 3 = 270 degrees clockwise (VK_SURFACE_TRANSFORM_ROTATE_*_BIT_KHR).
 	bool     prerotateEnabled();
 	uint32_t prerotateSimulated();
