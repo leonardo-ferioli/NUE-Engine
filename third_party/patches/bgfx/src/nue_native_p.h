@@ -7,6 +7,8 @@
 #include "bgfx_p.h"
 #include <bgfx/nue_native.h>
 
+#include <vector>
+
 namespace bgfx
 {
 namespace nue
@@ -27,6 +29,61 @@ namespace nue
 	/// Vulkan renderer: a render pass was begun / the frame was submitted (render thread). `_flags`: what the render pass was made with (BGFX_CLEAR_* and the two above).
 	void statsPassBegin(uint16_t _framebuffer, uint32_t _width, uint32_t _height, bool _hasColor, bool _hasDepth, bool _hasStencil, uint16_t _flags);
 	void statsFrameEnd();
+
+	/// Pass times (setPassTimes): the renderer asks, and hands over the frame it read back (`_times` in frame order, gpuNs and startNs filled).
+	const uint32_t kMaxPassTimes = 96;
+	bool passTimesEnabled();
+	void passTimesPublish(const PassTime* _times, uint32_t _num, uint64_t _spanNs);
+	void swapChainCreated(uint32_t _width, uint32_t _height, uint32_t _images, uint32_t _presentMode, uint32_t _rotation, uint32_t _usage);
+	bool swapChainAttachmentOnly();
+	void statsImageCreated(bool _renderTarget, uint32_t _width, uint32_t _height);
+	float clampAnisotropy(float _deviceLimit);
+	const char* vulkanApplicationName();
+	const char* vulkanEngineName();
+
+	/// Swap chain pre-rotation (setVulkanPrerotate). A rotation is an index: 0 none, 1 = 90, 2 = 180, 3 = 270 degrees clockwise (VK_SURFACE_TRANSFORM_ROTATE_*_BIT_KHR).
+	bool     prerotateEnabled();
+	uint32_t prerotateSimulated();
+	void     prerotateReport(uint32_t _rot); //!< the renderer created a swap chain with this rotation
+
+	/// A copy of a SPIR-V vertex shader whose entry point turns gl_Position before it returns, in bgfx's clip space (y up; the renderer flips the viewport):
+	/// 90: (x, y) -> (y, -x), 180: (-x, -y), 270: (-y, x). False when the module has no vertex entry point or no Position output (the caller keeps the original).
+	bool spirvRotatePosition(const uint32_t* _code, uint32_t _numWords, uint32_t _rot, std::vector<uint32_t>& _out);
+
+	/// A rectangle of the logical picture (origin top left) in the swap chain image of `_physWidth` x `_physHeight` that is pre-rotated by `_rot`.
+	template<typename Ty>
+	inline void rotateRect(uint32_t _rot, Ty _physWidth, Ty _physHeight, Ty& _x, Ty& _y, Ty& _width, Ty& _height)
+	{
+		const Ty x = _x;
+		const Ty y = _y;
+		const Ty width  = _width;
+		const Ty height = _height;
+
+		switch (_rot)
+		{
+		case 1:
+			_x = _physWidth - (y + height);
+			_y = x;
+			_width  = height;
+			_height = width;
+			break;
+
+		case 2:
+			_x = _physWidth  - (x + width);
+			_y = _physHeight - (y + height);
+			break;
+
+		case 3:
+			_x = y;
+			_y = _physHeight - (x + width);
+			_width  = height;
+			_height = width;
+			break;
+
+		default:
+			break;
+		}
+	}
 
 	/// True when a pass is due before the view at position `_nextOrder` (UINT32_MAX: end of the frame): lets a renderer close what it has open only when needed.
 	template<typename FrameT>

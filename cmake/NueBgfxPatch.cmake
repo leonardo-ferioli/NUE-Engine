@@ -10,8 +10,8 @@
 
 function(_nue_bgfx_edit FILE ID MODE ANCHOR TEXT)
     file(READ "${FILE}" _content)
-    string(FIND "${_content}" "NUE-PATCH:${ID}" _done)
-    if(NOT _done EQUAL -1)
+    string(REGEX MATCH "NUE-PATCH:${ID}([^A-Za-z0-9-]|$)" _done "${_content}")     # the whole id: "vk-x" is not applied because "vk-x-y" is
+    if(NOT _done STREQUAL "")
         return()
     endif()
     string(FIND "${_content}" "${ANCHOR}" _pos)
@@ -40,6 +40,26 @@ function(_nue_bgfx_edit FILE ID MODE ANCHOR TEXT)
     endif()
     file(WRITE "${FILE}" "${_new}")
     message(STATUS "bgfx patch: ${ID} applied to ${FILE}")
+endfunction()
+
+# Every occurrence of ANCHOR (there must be exactly COUNT of them) is replaced by TEXT, which carries the marker.
+function(_nue_bgfx_edit_all FILE ID COUNT ANCHOR TEXT)
+    file(READ "${FILE}" _content)
+    string(REGEX MATCH "NUE-PATCH:${ID}([^A-Za-z0-9-]|$)" _done "${_content}")     # the whole id: "vk-x" is not applied because "vk-x-y" is
+    if(NOT _done STREQUAL "")
+        return()
+    endif()
+    string(REPLACE "${ANCHOR}" "" _without "${_content}")
+    string(LENGTH "${_content}" _len_all)
+    string(LENGTH "${_without}" _len_without)
+    string(LENGTH "${ANCHOR}" _len_anchor)
+    math(EXPR _count "(${_len_all} - ${_len_without}) / ${_len_anchor}")
+    if(NOT _count EQUAL ${COUNT})
+        message(FATAL_ERROR "bgfx patch '${ID}': the anchor occurs ${_count} times in ${FILE}, ${COUNT} expected: ${ANCHOR}\n(bgfx was updated? adapt cmake/NueBgfxPatch.cmake)")
+    endif()
+    string(REPLACE "${ANCHOR}" "${TEXT}" _new "${_content}")
+    file(WRITE "${FILE}" "${_new}")
+    message(STATUS "bgfx patch: ${ID} applied to ${FILE} (${COUNT} places)")
 endfunction()
 
 # A changed patch script must not meet sources patched by an older one (the markers would make every changed edit look applied). So the files the script edits
@@ -473,8 +493,8 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 								const bool nueCovers = true
 									&& 0 == renderArea.m_x
 									&& 0 == renderArea.m_y
-									&& renderArea.m_width  == fb.m_width
-									&& renderArea.m_height == fb.m_height
+									&& renderArea.m_width  == nueFbWidth
+									&& renderArea.m_height == nueFbHeight
 									;
 
 								rpbi.renderArea.offset.x      = 0;
@@ -584,6 +604,530 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 				nueAddExtraExtensions(m_physicalDevice, true, enabledExtension, numEnabledExtensions, Extension::Count + 3 + 16); // NUE-PATCH:vk-ext-device
 
 ]=])
+    # ---- Vulkan swap chain pre-rotation (bgfx/nue_native.h: setVulkanPrerotate; off unless asked for). On a phone held in landscape the panel is a portrait one: a swap
+    # chain made with the identity transform is rotated by the system's compositor on every frame. With pre-rotation the swap chain is created in the panel's orientation with
+    # the surface's transform, and the renderer rotates what is drawn on it: view rectangles, scissors and clear rectangles are mapped, and vertex shaders have a variant
+    # that turns gl_Position (the pipelines for the swap chain use it). Offscreen targets are untouched.
+    _nue_bgfx_edit("${_f}" vk-prerotate-helpers BEFORE "	static const PresentMode s_presentMode[] =" [=[
+	// NUE-PATCH:vk-prerotate-helpers
+	static VkShaderModule s_nueRotModule[BGFX_CONFIG_MAX_SHADERS][3]; // per shader: the vertex shader that turns gl_Position by 90, 180, 270 degrees
+	static bool s_nueTransformMatched = false; // the last swap chain took the surface's own transform: "suboptimal" then means that the rotation changed
+
+	// 0: not rotated, 1 = 90, 2 = 180, 3 = 270 degrees clockwise
+	inline uint32_t nueRotationOf(const SwapChainVK& _swapChain)
+	{
+		const uint32_t simulated = nue::prerotateSimulated();
+
+		if (0 != simulated)
+		{
+			return simulated;
+		}
+
+		switch (_swapChain.m_sci.preTransform)
+		{
+		case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR:  return 1;
+		case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR: return 2;
+		case VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR: return 3;
+		default:                                      break;
+		}
+
+		return 0;
+	}
+
+	inline uint32_t nueRotationOf(const FrameBufferVK& _frameBuffer)
+	{
+		return NULL != _frameBuffer.m_nwh
+			? nueRotationOf(_frameBuffer.m_swapChain)
+			: 0
+			;
+	}
+
+	// a rectangle of the logical picture -> the rectangle of the swap chain image (m_width x m_height of a swap chain framebuffer is the image)
+	inline void nueRotate(const FrameBufferVK& _frameBuffer, VkRect2D& _rc)
+	{
+		const uint32_t rot = nueRotationOf(_frameBuffer);
+
+		if (0 == rot)
+		{
+			return;
+		}
+
+		const int32_t imageWidth  = int32_t(_frameBuffer.m_width);
+		const int32_t imageHeight = int32_t(_frameBuffer.m_height);
+		int32_t xx = _rc.offset.x;
+		int32_t yy = _rc.offset.y;
+		int32_t ww = int32_t(_rc.extent.width);
+		int32_t hh = int32_t(_rc.extent.height);
+		nue::rotateRect<int32_t>(rot, imageWidth, imageHeight, xx, yy, ww, hh);
+
+		if (xx < 0)
+		{
+			ww += xx;
+			xx  = 0;
+		}
+
+		if (yy < 0)
+		{
+			hh += yy;
+			yy  = 0;
+		}
+
+		ww = bx::max<int32_t>(0, bx::min<int32_t>(ww, imageWidth  - xx) );
+		hh = bx::max<int32_t>(0, bx::min<int32_t>(hh, imageHeight - yy) );
+
+		_rc.offset.x      = xx;
+		_rc.offset.y      = yy;
+		_rc.extent.width  = uint32_t(ww);
+		_rc.extent.height = uint32_t(hh);
+	}
+
+	// bgfx's viewport is flipped (y = bottom edge, height negative); it stays flipped in the image
+	inline void nueRotate(const FrameBufferVK& _frameBuffer, VkViewport& _vp)
+	{
+		const uint32_t rot = nueRotationOf(_frameBuffer);
+
+		if (0 == rot)
+		{
+			return;
+		}
+
+		float ww = _vp.width;
+		float hh = -_vp.height;
+		float xx = _vp.x;
+		float yy = _vp.y - hh;
+		nue::rotateRect<float>(rot, float(_frameBuffer.m_width), float(_frameBuffer.m_height), xx, yy, ww, hh);
+
+		_vp.x      = xx;
+		_vp.y      = yy + hh;
+		_vp.width  = ww;
+		_vp.height = -hh;
+	}
+
+]=])
+    _nue_bgfx_edit("${_f}" vk-prerotate-swapchain AFTER "		m_sci.imageExtent.height = height;" [=[
+
+
+		{ // NUE-PATCH:vk-prerotate-swapchain
+			const VkSurfaceTransformFlagsKHR nueRotated = 0
+				| VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR
+				| VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR
+				| VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR
+				;
+			const bool nueReal = nue::prerotateEnabled() && 0 == nue::prerotateSimulated();
+
+			if (!BX_ENABLED(BX_PLATFORM_NX) )
+			{
+				m_sci.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+
+				if (nueReal
+				&&  0 != (surfaceCapabilities.currentTransform & nueRotated)
+				&&  0 != (surfaceCapabilities.supportedTransforms & surfaceCapabilities.currentTransform) )
+				{
+					m_sci.preTransform = surfaceCapabilities.currentTransform;
+				}
+			}
+
+			s_nueTransformMatched = nueReal && m_sci.preTransform == surfaceCapabilities.currentTransform;
+
+			const uint32_t nueRot = nueRotationOf(*this);
+
+			if (0 != (nueRot & 1) )
+			{
+				// the image has the panel's orientation: the size the app asked for (the logical one), turned
+				m_sci.imageExtent.width  = bx::clamp<uint32_t>(m_desc.height, surfaceCapabilities.minImageExtent.width,  surfaceCapabilities.maxImageExtent.width);
+				m_sci.imageExtent.height = bx::clamp<uint32_t>(m_desc.width,  surfaceCapabilities.minImageExtent.height, surfaceCapabilities.maxImageExtent.height);
+			}
+
+			nue::prerotateReport(nueRot);
+			BX_TRACE("NUE: swap chain pre-rotation %d degrees (surface transform 0x%x, image %dx%d).", nueRot * 90, surfaceCapabilities.currentTransform, m_sci.imageExtent.width, m_sci.imageExtent.height);
+		}]=])
+    _nue_bgfx_edit("${_f}" vk-prerotate-view BEFORE "						const Rect framebufferRect(" [=[
+						// NUE-PATCH:vk-prerotate-view: the size the app draws in (a pre-rotated swap chain image is that size turned)
+						const uint32_t nueFbWidth  = 0 != (nueRotationOf(fb) & 1) ? fb.m_height : fb.m_width;
+						const uint32_t nueFbHeight = 0 != (nueRotationOf(fb) & 1) ? fb.m_width  : fb.m_height;
+
+]=])
+    _nue_bgfx_edit("${_f}" vk-prerotate-view-width REPLACE "bx::narrowCast<uint16_t>(fb.m_width)" [=[bx::narrowCast<uint16_t>(nueFbWidth) // NUE-PATCH:vk-prerotate-view-width]=])
+    _nue_bgfx_edit("${_f}" vk-prerotate-view-height REPLACE "bx::narrowCast<uint16_t>(fb.m_height)" [=[bx::narrowCast<uint16_t>(nueFbHeight) // NUE-PATCH:vk-prerotate-view-height]=])
+    _nue_bgfx_edit("${_f}" vk-prerotate-viewport BEFORE "						vkCmdSetViewport(m_commandBuffer, 0, 1, &vp);" [=[
+						nueRotate(fb, vp); // NUE-PATCH:vk-prerotate-viewport
+]=])
+    _nue_bgfx_edit_all("${_f}" vk-prerotate-scissor 3 "						vkCmdSetScissor(m_commandBuffer, 0, 1, &rc);" [=[						nueRotate(getFrameBuffer(m_fbh), rc), vkCmdSetScissor(m_commandBuffer, 0, 1, &rc); // NUE-PATCH:vk-prerotate-scissor]=])
+    _nue_bgfx_edit("${_f}" vk-prerotate-clear AFTER "			rect[0].rect.extent.height = clearRect.m_height;" [=[
+
+			nueRotate(getFrameBuffer(m_fbh), rect[0].rect); // NUE-PATCH:vk-prerotate-clear]=])
+    _nue_bgfx_edit("${_f}" vk-prerotate-pipeline-hash AFTER "			murmur.add(frameBuffer.m_renderPassHashKey);" [=[
+
+			murmur.add(nueRotationOf(frameBuffer) ); // NUE-PATCH:vk-prerotate-pipeline-hash]=])
+    _nue_bgfx_edit("${_f}" vk-prerotate-pipeline REPLACE "			shaderStages[0].module = program.m_vsh->m_module;" [=[			shaderStages[0].module = program.m_vsh->m_module;
+
+			{ // NUE-PATCH:vk-prerotate-pipeline
+				const uint32_t nueRot = nueRotationOf(frameBuffer);
+
+				if (0 != nueRot
+				&&  VK_NULL_HANDLE != s_nueRotModule[m_shaders.indexOf(*program.m_vsh)][nueRot - 1])
+				{
+					shaderStages[0].module = s_nueRotModule[m_shaders.indexOf(*program.m_vsh)][nueRot - 1];
+				}
+			}]=])
+    _nue_bgfx_edit("${_f}" vk-prerotate-shader BEFORE "		release(shaderCode);" [=[
+		{ // NUE-PATCH:vk-prerotate-shader
+			VkShaderModule* nueModules = s_nueRotModule[s_renderVK->m_shaders.indexOf(*this)];
+			nueModules[0] = nueModules[1] = nueModules[2] = VK_NULL_HANDLE;
+
+			if (VK_SHADER_STAGE_VERTEX_BIT == shaderStage
+			&& (nue::prerotateEnabled() || 0 != nue::prerotateSimulated() ) )
+			{
+				for (uint32_t rot = 1; rot <= 3; ++rot)
+				{
+					std::vector<uint32_t> nueCode;
+
+					if (nue::spirvRotatePosition( (const uint32_t*)shaderCode->data, shaderCode->size / 4, rot, nueCode) )
+					{
+						VkShaderModuleCreateInfo nueSmci = smci;
+						nueSmci.codeSize = nueCode.size() * sizeof(uint32_t);
+						nueSmci.pCode    = nueCode.data();
+						VK_CHECK(vkCreateShaderModule(s_renderVK->m_device, &nueSmci, s_renderVK->m_allocatorCb, &nueModules[rot - 1]) );
+					}
+					else
+					{
+						BX_TRACE("NUE: vertex shader without a position the pre-rotation can turn: it draws unrotated on the swap chain.");
+					}
+				}
+			}
+		}
+
+]=])
+    _nue_bgfx_edit("${_f}" vk-prerotate-shader-destroy AFTER "			vkDestroy(m_module);" [=[
+
+
+			for (uint32_t rot = 0; rot < 3; ++rot) // NUE-PATCH:vk-prerotate-shader-destroy
+			{
+				VkShaderModule& nueModule = s_nueRotModule[s_renderVK->m_shaders.indexOf(*this)][rot];
+
+				if (VK_NULL_HANDLE != nueModule)
+				{
+					vkDestroy(nueModule);
+				}
+			}]=])
+    # ---- GPU time per render pass (bgfx/nue_native.h: setPassTimes / getPassTimes; a diagnostic, off unless asked for) and the count of swap chain creations.
+    # A timestamp before every render pass of the frame loop begins and one after it ends, in a query pool of the patch's own (bgfx's per-view timers need its profiler, which
+    # ends the render pass at every view and so changes what is measured). The results are copied into a mapped buffer at the end of the frame and read a few frames later.
+    _nue_bgfx_edit("${_f}" vk-pass-times-decl BEFORE "	static const PresentMode s_presentMode[] =" [=[
+	// NUE-PATCH:vk-pass-times-decl (defined after s_renderVK)
+	static void nuePassTimeBegin(VkCommandBuffer _commandBuffer, const nue::PassTime& _info, uint32_t _drawsSoFar);
+	static void nuePassTimeEnd(VkCommandBuffer _commandBuffer);
+	static void nuePassTimeFrameEnd(VkCommandBuffer _commandBuffer, uint32_t _draws);
+	static void nuePassTimeShutdown();
+	static uint32_t s_nueAnisoBinds = 0; // texture bindings set up with an anisotropic sampler, since the frame began
+
+]=])
+    _nue_bgfx_edit("${_f}" vk-pass-times AFTER "	static RendererContextVK* s_renderVK;" [=[
+
+
+	// NUE-PATCH:vk-pass-times
+	struct NuePassTimer
+	{
+		enum { Slots = 8 }; // frames whose results can be waiting
+
+		VkQueryPool  pool;
+		VkBuffer     readback;
+		DeviceMemoryAllocationVK memory;
+		uint64_t*    result;
+		bool         created;
+		bool         failed;
+		bool         frameStarted;
+		bool         open;
+		uint32_t     frame;
+		uint32_t     count;                           // passes of the frame being recorded
+		uint32_t     numPasses[Slots];
+		uint64_t     completed[Slots];                // command buffers submitted when the slot's results are final
+		uint32_t     drawsAtBegin[Slots][nue::kMaxPassTimes + 1]; // one more: the frame's total closes the last pass
+		uint32_t     anisoAtBegin[Slots][nue::kMaxPassTimes + 1];
+		nue::PassTime info[Slots][nue::kMaxPassTimes];
+	};
+
+	static NuePassTimer s_nuePassTimer = {};
+
+	static bool nuePassTimeCreate()
+	{
+		NuePassTimer& pt = s_nuePassTimer;
+
+		if (pt.created
+		||  pt.failed)
+		{
+			return pt.created;
+		}
+
+		pt.failed = true; // until everything below worked
+
+		if (!s_renderVK->m_timerQuerySupport)
+		{
+			return false;
+		}
+
+		const uint32_t count = NuePassTimer::Slots * nue::kMaxPassTimes * 2;
+
+		VkQueryPoolCreateInfo qpci;
+		qpci.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+		qpci.pNext = NULL;
+		qpci.flags = 0;
+		qpci.queryType  = VK_QUERY_TYPE_TIMESTAMP;
+		qpci.queryCount = count;
+		qpci.pipelineStatistics = 0;
+
+		if (VK_SUCCESS != vkCreateQueryPool(s_renderVK->m_device, &qpci, s_renderVK->m_allocatorCb, &pt.pool) )
+		{
+			return false;
+		}
+
+		if (VK_SUCCESS != s_renderVK->createReadbackBuffer(count * sizeof(uint64_t), &pt.readback, &pt.memory)
+		||  VK_SUCCESS != vkMapMemory(s_renderVK->m_device, pt.memory.mem, pt.memory.offset, VK_WHOLE_SIZE, 0, (void**)&pt.result) )
+		{
+			return false;
+		}
+
+		pt.failed  = false;
+		pt.created = true;
+		return true;
+	}
+
+	// the frame that used this slot before: its results are in the mapped buffer once its command buffer went through the queue
+	static void nuePassTimeHarvest(uint32_t _slot)
+	{
+		NuePassTimer& pt = s_nuePassTimer;
+		const uint32_t num = pt.numPasses[_slot];
+		pt.numPasses[_slot] = 0;
+
+		if (0 == num
+		||  pt.completed[_slot] > s_renderVK->m_cmd.m_submitted)
+		{
+			return;
+		}
+
+		const uint64_t* ticks  = pt.result + _slot * nue::kMaxPassTimes * 2;
+		const double    period = double(s_renderVK->m_deviceProperties.limits.timestampPeriod); // nanoseconds per tick
+		const uint64_t  first  = ticks[0];
+		uint64_t        last   = first;
+
+		for (uint32_t ii = 0; ii < num; ++ii)
+		{
+			const uint64_t begin = ticks[ii*2 + 0];
+			const uint64_t end   = ticks[ii*2 + 1];
+			nue::PassTime& time  = pt.info[_slot][ii];
+			time.gpuNs   = end   > begin ? uint64_t(double(end - begin) * period)   : 0;
+			time.startNs = begin > first ? uint64_t(double(begin - first) * period) : 0;
+			time.draws   = uint16_t(bx::min<uint32_t>(UINT16_MAX, pt.drawsAtBegin[_slot][ii + 1] - pt.drawsAtBegin[_slot][ii]) );
+			time.anisoBinds = uint16_t(bx::min<uint32_t>(UINT16_MAX, pt.anisoAtBegin[_slot][ii + 1] - pt.anisoAtBegin[_slot][ii]) );
+			last = bx::max(last, end);
+		}
+
+		nue::passTimesPublish(pt.info[_slot], num, uint64_t(double(last - first) * period) );
+	}
+
+	static void nuePassTimeBegin(VkCommandBuffer _commandBuffer, const nue::PassTime& _info, uint32_t _drawsSoFar)
+	{
+		NuePassTimer& pt = s_nuePassTimer;
+
+		if (!nue::passTimesEnabled()
+		||  !nuePassTimeCreate() )
+		{
+			return;
+		}
+
+		const uint32_t slot = pt.frame % NuePassTimer::Slots;
+		const uint32_t base = slot * nue::kMaxPassTimes * 2;
+
+		if (!pt.frameStarted)
+		{
+			nuePassTimeHarvest(slot);
+			vkCmdResetQueryPool(_commandBuffer, pt.pool, base, nue::kMaxPassTimes * 2);
+			pt.frameStarted = true;
+			pt.count = 0;
+			s_nueAnisoBinds = 0;
+		}
+
+		if (pt.count < nue::kMaxPassTimes
+		&&  !pt.open)
+		{
+			pt.info[slot][pt.count]         = _info;
+			pt.drawsAtBegin[slot][pt.count] = _drawsSoFar;
+			pt.anisoAtBegin[slot][pt.count] = s_nueAnisoBinds;
+			vkCmdWriteTimestamp(_commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pt.pool, base + pt.count*2);
+			pt.open = true;
+		}
+	}
+
+	static void nuePassTimeEnd(VkCommandBuffer _commandBuffer)
+	{
+		NuePassTimer& pt = s_nuePassTimer;
+
+		if (pt.open)
+		{
+			const uint32_t base = (pt.frame % NuePassTimer::Slots) * nue::kMaxPassTimes * 2;
+			vkCmdWriteTimestamp(_commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pt.pool, base + pt.count*2 + 1);
+			pt.open = false;
+			++pt.count;
+		}
+	}
+
+	static void nuePassTimeFrameEnd(VkCommandBuffer _commandBuffer, uint32_t _draws)
+	{
+		NuePassTimer& pt = s_nuePassTimer;
+
+		if (!pt.frameStarted)
+		{
+			return;
+		}
+
+		const uint32_t slot = pt.frame % NuePassTimer::Slots;
+
+		if (0 != pt.count)
+		{
+			const uint32_t base = slot * nue::kMaxPassTimes * 2;
+			pt.drawsAtBegin[slot][pt.count] = _draws;
+			pt.anisoAtBegin[slot][pt.count] = s_nueAnisoBinds;
+
+			vkCmdCopyQueryPoolResults(
+				  _commandBuffer
+				, pt.pool
+				, base
+				, pt.count * 2
+				, pt.readback
+				, base * sizeof(uint64_t)
+				, sizeof(uint64_t)
+				, VK_QUERY_RESULT_WAIT_BIT | VK_QUERY_RESULT_64_BIT
+				);
+			setMemoryBarrier(_commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT);
+		}
+
+		pt.numPasses[slot] = pt.count;
+		pt.completed[slot] = s_renderVK->m_cmd.m_submitted + s_renderVK->m_maxFrameLatency + 1;
+		pt.frameStarted    = false;
+		pt.count           = 0;
+		++pt.frame;
+	}
+
+	static void nuePassTimeShutdown()
+	{
+		NuePassTimer& pt = s_nuePassTimer;
+
+		if (VK_NULL_HANDLE != pt.pool)
+		{
+			vkDestroy(pt.pool);
+		}
+
+		if (VK_NULL_HANDLE != pt.readback)
+		{
+			vkDestroy(pt.readback);
+
+			if (NULL != pt.result)
+			{
+				vkUnmapMemory(s_renderVK->m_device, pt.memory.mem);
+			}
+
+			s_renderVK->recycleMemory(pt.memory);
+		}
+
+		pt = {};
+	}]=])
+    _nue_bgfx_edit("${_f}" vk-pass-times-begin BEFORE "							vkCmdBeginRenderPass(m_commandBuffer, &rpbi, VK_SUBPASS_CONTENTS_INLINE);" [=[
+							if (nue::passTimesEnabled() ) // NUE-PATCH:vk-pass-times-begin
+							{
+								nue::PassTime nueTime = {};
+								nueTime.view        = view;
+								nueTime.framebuffer = uint16_t(fbh.idx);
+								nueTime.width       = uint16_t(nueFbWidth);
+								nueTime.height      = uint16_t(nueFbHeight);
+								nueTime.flags       = nuePassFlags;
+								nueTime.numColor    = uint8_t(numMrt);
+								nueTime.colorFormat = uint8_t(0 != numMrt ? mrtFormat[0] : bgfx::TextureFormat::Count);
+								nueTime.depthFormat = uint8_t(NULL == fb.m_nwh && isValid(fb.m_depth)
+									? m_textures[fb.m_depth.idx].m_requestedFormat
+									: bgfx::TextureFormat::Count
+									);
+								nuePassTimeBegin(m_commandBuffer, nueTime, statsKeyType[0] - 1); // - 1: the draw that begins this pass is already counted
+							}
+
+]=])
+    _nue_bgfx_edit_all("${_f}" vk-pass-times-end 7 "vkCmdEndRenderPass(m_commandBuffer);" [=[vkCmdEndRenderPass(m_commandBuffer), nuePassTimeEnd(m_commandBuffer); /* NUE-PATCH:vk-pass-times-end */]=])
+    _nue_bgfx_edit("${_f}" vk-pass-times-frame AFTER "			nue::statsFrameEnd(); // NUE-PATCH:vk-stats-end" [=[
+
+			nuePassTimeFrameEnd(m_commandBuffer, statsKeyType[0]); // NUE-PATCH:vk-pass-times-frame]=])
+    _nue_bgfx_edit("${_f}" vk-pass-times-shutdown BEFORE "			m_occlusionQuery.shutdown();" [=[
+			nuePassTimeShutdown(); // NUE-PATCH:vk-pass-times-shutdown
+]=])
+    _nue_bgfx_edit("${_f}" vk-aniso-binds BEFORE "							VkSampler sampler = getSampler(samplerFlags, texture.m_format, _palette, bind.m_lod.min, bind.m_lod.max);" [=[
+							s_nueAnisoBinds += (m_maxAnisotropy > 1.0f && 0 != (samplerFlags & (BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC) ) ) ? 1 : 0; // NUE-PATCH:vk-aniso-binds
+]=])
+    _nue_bgfx_edit("${_f}" vk-aniso-cap REPLACE "				maxAnisotropy = m_deviceProperties.limits.maxSamplerAnisotropy;" [=[				maxAnisotropy = nue::clampAnisotropy(m_deviceProperties.limits.maxSamplerAnisotropy); // NUE-PATCH:vk-aniso-cap]=])
+    _nue_bgfx_edit("${_f}" vk-image-created BEFORE "			result = vkCreateImage(device, &ici, allocatorCb, &m_textureImage);" [=[
+			nue::statsImageCreated(0 != (m_flags & BGFX_TEXTURE_RT_MASK), m_width, m_height); // NUE-PATCH:vk-image-created
+]=])
+    _nue_bgfx_edit("${_f}" vk-swapchain-created AFTER "		BX_TRACE(\"Successfully created swapchain (%dx%d) with %d images.\", width, height, m_numSwapChainImages);" [=[
+
+		nue::swapChainCreated(m_sci.imageExtent.width, m_sci.imageExtent.height, m_numSwapChainImages, uint32_t(m_sci.presentMode), nueRotationOf(*this) * 90, uint32_t(m_sci.imageUsage) ); // NUE-PATCH:vk-swapchain-created]=])
+    _nue_bgfx_edit("${_f}" vk-swapchain-usage REPLACE "		const VkImageUsageFlags imageUsage = surfaceCapabilities.supportedUsageFlags & imageUsageMask;" [=[		const VkImageUsageFlags imageUsage = surfaceCapabilities.supportedUsageFlags // NUE-PATCH:vk-swapchain-usage
+			& (nue::swapChainAttachmentOnly() ? VkImageUsageFlags(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) : imageUsageMask)
+			;]=])
+    _nue_bgfx_edit("${_f}" vk-app-name REPLACE "				appInfo.pApplicationName   = \"bgfx\";" [=[				appInfo.pApplicationName   = nue::vulkanApplicationName(); // NUE-PATCH:vk-app-name ("bgfx" unless setVulkanApplicationInfo)]=])
+    _nue_bgfx_edit("${_f}" vk-engine-name REPLACE "				appInfo.pEngineName        = \"bgfx\";" [=[				appInfo.pEngineName        = nue::vulkanEngineName(); // NUE-PATCH:vk-engine-name]=])
+    # ---- Android: the swap chain and the window that Android takes away (docs/GFX.md "Android: the window goes away").
+    # bgfx keeps the ANativeWindow as a bare pointer and creates the Vulkan surface again on it when a surface was lost or a present asked for it. When the app leaves the
+    # foreground Android destroys the window; the only reference left is the one of the VkSurfaceKHR, which bgfx releases right before it creates the new surface: the
+    # loader then takes a reference on an object that no longer exists (SIGSEGV in android::RefBase::incStrong under vkCreateAndroidSurfaceKHR, seen on a phone).
+    # Two edits: the swap chain holds a reference of its own on its window for as long as it points to it (a surface on a window Android abandoned fails with an error
+    # instead), and a suspended renderer (BGFX_RESET_SUSPEND, what nue_gfx_suspend sets) does not touch the swap chain at all: what is pending is done when it resumes.
+    _nue_bgfx_edit("${_f}" vk-android-window-include AFTER "#	include \"video_vk.h\"" [=[
+
+
+#	if BX_PLATFORM_ANDROID
+#		include <android/native_window.h> // NUE-PATCH:vk-android-window-include
+#	endif // BX_PLATFORM_ANDROID]=])
+    _nue_bgfx_edit("${_f}" vk-android-window BEFORE "	static const PresentMode s_presentMode[] =" [=[
+	// NUE-PATCH:vk-android-window: a swap chain's own reference on its ANativeWindow (nothing on other platforms)
+	inline void nueHoldWindow(void* _old, void* _new)
+	{
+#if BX_PLATFORM_ANDROID
+		if (_old == _new)
+		{
+			return;
+		}
+
+		if (NULL != _new)
+		{
+			ANativeWindow_acquire( (ANativeWindow*)_new);
+		}
+
+		if (NULL != _old)
+		{
+			ANativeWindow_release( (ANativeWindow*)_old);
+		}
+#else
+		BX_UNUSED(_old, _new);
+#endif // BX_PLATFORM_ANDROID
+	}
+
+]=])
+    _nue_bgfx_edit_all("${_f}" vk-android-window-hold 2 "		m_nwh   = _nwh;" [=[		nueHoldWindow(m_nwh, _nwh); // NUE-PATCH:vk-android-window-hold
+		m_nwh   = _nwh;]=])
+    _nue_bgfx_edit("${_f}" vk-android-window-release REPLACE [=[			s_renderVK->kick(true);
+		}
+
+		m_nwh = NULL;]=] [=[			s_renderVK->kick(true);
+		}
+
+		nueHoldWindow(m_nwh, NULL); // NUE-PATCH:vk-android-window-release
+		m_nwh = NULL;]=])
+    _nue_bgfx_edit("${_f}" vk-suspended-swapchain BEFORE "			uint32_t maskFlags = ~(0" [=[
+			if (suspended) // NUE-PATCH:vk-suspended-swapchain
+			{
+				// The window may be gone (Android destroys the surface of an app that leaves the foreground): a suspended renderer leaves the swap chain alone.
+				// What changed meanwhile (size, flags, a surface or swap chain to create again) is still pending when it resumes.
+				return true;
+			}
+
+]=])
     # Android: the swap chain is made with the identity transform, so on a phone held in landscape (a portrait panel) the driver answers VK_SUBOPTIMAL_KHR
     # to every acquire and present (the compositor rotates the picture). bgfx then recreated the swap chain on every frame: new buffers allocated through
     # the system's allocator, the GPU drained, the game thread waiting in bgfx::frame (a phone at 22 fps with the game thread 54% busy and the render thread
@@ -594,7 +1138,14 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 				m_needToRecreateSwapchain = true;
 				return false;]=] [=[#if BX_PLATFORM_ANDROID
 			case VK_SUBOPTIMAL_KHR: // NUE-PATCH:vk-suboptimal-acquire
-				break;
+				if (!s_nueTransformMatched)
+				{
+					break;
+				}
+
+				// pre-rotation: the swap chain had the surface's transform, so the rotation changed (the phone was turned over)
+				m_needToRecreateSwapchain = true;
+				return false;
 
 			case VK_ERROR_OUT_OF_DATE_KHR:
 #else
@@ -608,6 +1159,10 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 				m_needToRecreateSwapchain = true;
 				break;]=] [=[#if BX_PLATFORM_ANDROID
 			case VK_SUBOPTIMAL_KHR: // NUE-PATCH:vk-suboptimal-present
+				if (s_nueTransformMatched)
+				{
+					m_needToRecreateSwapchain = true; // pre-rotation: the swap chain had the surface's transform, so the rotation changed
+				}
 				break;
 
 			case VK_ERROR_OUT_OF_DATE_KHR:
