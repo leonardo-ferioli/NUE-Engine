@@ -56,6 +56,9 @@ struct GfxDeviceStats {
     uint64_t transient_vb_frame = 0, transient_ib_frame = 0, transient_vb_peak = 0, transient_ib_peak = 0;
     uint64_t transient_vb_failures = 0, transient_ib_failures = 0;
     int64_t bgfx_transient_vb_peak = 0, bgfx_transient_ib_peak = 0;
+    // the adapter's frame plan for tiled GPUs (GfxDeviceOptions::plan_passes), since the device was made: views given their run's depth, depth
+    // buffers not stored at a pass's end, views whose unused depth was taken away (their pass neither loads nor stores it)
+    uint64_t depth_attached = 0, depth_discards = 0, depth_detached = 0;
 };
 
 // bgfx views: the layer uses 0..239 only; its present clears the black bars on 238 (only when the picture does not cover the window) and blits on 239. 240..255 are the engine's (upscalers 240..249, the

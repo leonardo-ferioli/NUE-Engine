@@ -351,7 +351,7 @@ void BgfxGpuImpl::plan_frame_views() {
             const ViewClear& vc = frame_clears_[i];
             if (plan.depth[i] != frame_views_[i].depth) {
                 const bgfx::FrameBufferHandle fb = framebuffer_for(vc.color, bgfx::TextureHandle{plan.depth[i]}, vc.layer, vc.mip);
-                if (bgfx::isValid(fb)) { bgfx::setViewFrameBuffer(vc.view, fb); ++stats_.depth_attached; }
+                if (bgfx::isValid(fb)) { bgfx::setViewFrameBuffer(vc.view, fb); if (plan.depth[i] == ViewUse::none) ++stats_.depth_detached; else ++stats_.depth_attached; }
             }
             if (plan.discard[i]) { bgfx::setViewClear(vc.view, uint16_t(vc.flags | BGFX_CLEAR_DISCARD_DEPTH | BGFX_CLEAR_DISCARD_STENCIL), vc.rgba, vc.z, vc.stencil); ++stats_.depth_discards; }
         }

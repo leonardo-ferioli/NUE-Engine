@@ -188,6 +188,15 @@ static void test_pass_plan() {
     CHECK(plan.attached == 0);
     plan = gpu::plan_frame({pass(bb, depth), pass(bb, none), pass(bb, small_depth)}, history, 30);
     CHECK(plan.attached == 0);
+    // depth bound but not used (the HUD over the scene keeps the scene's depth): taken away, and the depth's last real use is the scene's pass
+    gpu::DepthHistory fresh;
+    const std::vector<ViewUse> hud = {pass(bb, depth, true), copy(rt2, bb), pass(bb, none), pass(bb, depth, false, false)};
+    for (int f = 0; f < 31; ++f) plan = gpu::plan_frame(hud, fresh, 30);
+    CHECK(plan.depth[3] == none && plan.detached == 1 && plan.attached == 0);
+    CHECK(plan.discard[0]);   // nothing uses the depth after the scene's pass any more
+    // a view that clears its depth keeps it even without draws that use it
+    plan = gpu::plan_frame({pass(bb, depth, true, false)}, fresh, 30);
+    CHECK(plan.depth[0] == depth && plan.detached == 0);
 }
 
 int main() {

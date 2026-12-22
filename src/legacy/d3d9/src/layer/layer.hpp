@@ -365,7 +365,8 @@ private:
     Attachment pass_attachments_;
     // NUE_PASS_REPORT=<frame>: the passes and copies of that frame are logged at its Present (the GPU work a tiled GPU pays per pass: what is loaded
     // and stored), see note_pass / report_passes
-    struct PassRecord { char kind; uint32_t color, depth, width, height, format; bool clear_color, clear_depth; uint64_t first_draw; uint32_t copy_source; std::string first; };
+    struct PassRecord { char kind; uint32_t color, depth, width, height, format; bool clear_color, clear_depth; uint64_t first_draw; uint32_t copy_source; std::string first;
+                        uint32_t depth_format = 0; bool clear_stencil = false, covers = false; uint32_t blended = 0, depth_tested = 0; std::string pixel; std::map<std::string, uint32_t> samples; };
     std::vector<PassRecord> pass_records_;
     uint32_t pass_report_frame_ = ~0u;
     void note_pass(char kind, const gpu::PassDesc& p, const Attachment& a, uint32_t copy_source = 0);

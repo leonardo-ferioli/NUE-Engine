@@ -177,6 +177,7 @@ public:
         s.transient_vb_peak = b.transient_vb_peak; s.transient_ib_peak = b.transient_ib_peak;
         s.transient_vb_failures = b.transient_vb_failures; s.transient_ib_failures = b.transient_ib_failures;
         s.bgfx_transient_vb_peak = b.bgfx_transient_vb_peak; s.bgfx_transient_ib_peak = b.bgfx_transient_ib_peak;
+        s.depth_attached = b.depth_attached; s.depth_discards = b.depth_discards; s.depth_detached = b.depth_detached;
         return s;
     }
     void reset_transient_peaks() override { if (worker_) worker_->post([this] { gpu_->reset_transient_peaks(); }); else gpu_->reset_transient_peaks(); }

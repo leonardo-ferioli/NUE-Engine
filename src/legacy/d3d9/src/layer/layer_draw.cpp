@@ -763,6 +763,29 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
     // reproduced bit for bit, so the test becomes "less or equal" and the redraw is pulled a hair towards the camera.
     if (robust_equal) d.depth_stencil.depth_func = gpu::Compare::less_equal;
     d.covers_target = fills && first_draw_covers_;
+    if (frame_ == pass_report_frame_ && !pass_records_.empty()) {   // the pass table: what every draw of the pass samples, blends, tests
+        PassRecord& r = pass_records_.back();
+        if (d.blend.enable) ++r.blended;
+        if (d.depth_stencil.depth_test || d.depth_stencil.depth_write || d.depth_stencil.stencil) ++r.depth_tested;
+        for (uint32_t i = 0; i < 16; ++i) {
+            if (!d.textures[i]) continue;
+            const TextureObject* t = textures_.get(state_.textures[i]);
+            const gpu::SamplerDesc& sd = d.samplers[i];
+            static const char* filters[] = {"point", "linear", "aniso"};
+            char what[200];
+            std::snprintf(what, sizeof what, "s%u %ux%u%s fmt %u levels %u: min %s mag %s mip %s%s, aniso %u", i, t ? t->width : 0, t ? t->height : 0, t && t->cube ? " cube" : "", t ? t->format : 0, t ? t->levels : 0,
+                          filters[std::min<uint32_t>(sd.min, 2)], filters[std::min<uint32_t>(sd.mag, 2)], filters[std::min<uint32_t>(sd.mip, 2)], sd.use_mips ? "" : " (top level only)", sd.max_aniso);
+            ++r.samples[what];
+        }
+        if (r.pixel.empty()) {
+            r.covers = d.covers_target;
+            if (const ShaderObject* p = shaders_.get(state_.pixel_shader)) {
+                uint32_t n = 0;
+                for (const auto& in : p->program.code) if (in.opcode != shader::op_dcl && in.opcode != shader::op_def && in.opcode != shader::op_defi && in.opcode != shader::op_defb && in.opcode != shader::op_comment && in.opcode != shader::op_end && !in.coissue) ++n;
+                r.pixel = "ps_" + std::to_string(p->program.major) + "_" + std::to_string(p->program.minor) + " " + std::to_string(n) + " instructions";
+            } else r.pixel = "fixed function";
+        }
+    }
     if (frame_ == pass_report_frame_ && !pass_records_.empty() && pass_records_.back().first.empty()) {
         // the pass report: the first draw of each pass, and whether it overwrites every pixel of the target (what decides if loading the target is needed)
         char text[300];

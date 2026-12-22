@@ -303,6 +303,9 @@ effect passes, the last draws on the scene.
   the next pass with the same attachments starts with that clear instead of loading what it wrote (the scene no longer loads its colour and depth).
   Anything else that uses one of its attachments, a copy, a read-back, Reset and Present submit it first. `LayerStats::clears_deferred / folded`,
   `NUE_NO_DEFERRED_CLEAR=1` turns it off.
+* The frame plan also takes the depth buffer away from a view whose draws neither test, write nor stencil and that does not clear it (the
+  game's HUD keeps the scene's depth bound and its pass loaded it at full resolution): `BgfxStats::depth_detached`. A per-pass table of the
+  game's frame (targets, formats, samplers, shaders, loads) is in the shared notes of the Android 60 fps work (`gpu-pass-table.md`).
 * The frame plan (adapter, `bgfx/pass_plan.hpp`, at Present before the frame is submitted): a depth-less view in a run of views on one colour target
   that has one depth buffer gets that depth (its draws do not touch it), so the run is one render pass; the depth of a run is discarded at the run's
   end when its next use in the frame clears it, or, at the frame's last use, when the game cleared it at its first use in each of the last 30 frames

@@ -427,9 +427,15 @@ void LayerImpl::ensure_pass(bool first_draw_fills) {
 
 void LayerImpl::note_pass(char kind, const gpu::PassDesc& p, const Attachment& a, uint32_t copy_source) {
     if (frame_ != pass_report_frame_) return;
-    uint32_t format = 0;
-    if (SurfaceObject* s = surfaces_.get(state_.render_targets[0])) format = s->format;
-    pass_records_.push_back(PassRecord{kind, p.colors[0].value, p.depth_stencil.value, a.width, a.height, format, p.clear_color, p.clear_depth, stats_.draws, copy_source});
+    uint32_t format = 0, depth_format = 0;
+    if (SurfaceObject* s = surfaces_.get(state_.render_targets[0])) {
+        format = s->kind == SurfaceObject::Kind::backbuffer ? params_.back_format : s->format;
+        if (s->kind == SurfaceObject::Kind::texture_level) if (const TextureObject* t = textures_.get(s->texture)) format = t->format;
+    }
+    if (SurfaceObject* z = surfaces_.get(state_.depth_stencil)) depth_format = z->format;
+    PassRecord r{kind, p.colors[0].value, p.depth_stencil.value, a.width, a.height, format, p.clear_color, p.clear_depth, stats_.draws, copy_source};
+    r.depth_format = p.depth_stencil ? depth_format : 0; r.clear_stencil = p.clear_stencil;
+    pass_records_.push_back(std::move(r));
 }
 
 // One line per pass or copy of the reported frame: kind (P pass with draws, C clear only, S copy), colour and depth (gpu ids), size, clears, draws,
@@ -451,6 +457,12 @@ void LayerImpl::report_passes() {
                            i, r.kind, r.color, r.width, r.height, r.format, again ? " again" : "", r.depth, r.depth ? (depth_later ? (depth_cleared_next ? " (next use clears it)" : " (used later)") : " (last use)") : "",
                            r.clear_color ? " colour" : "", r.clear_depth ? " depth" : "", (unsigned long long)draws, !r.clear_color ? " [colour loaded]" : "", r.depth && !r.clear_depth ? " [depth loaded]" : "");
         log(line);
+        if (r.kind != 'S') {
+            std::snprintf(line, sizeof line, "       table: depth fmt %u, clear stencil %d, first draw fills %d, blended draws %u, depth-tested draws %u, pixel %s",
+                          r.depth_format, r.clear_stencil ? 1 : 0, r.covers ? 1 : 0, r.blended, r.depth_tested, r.pixel.c_str());
+            log(line);
+            for (const auto& [what, n] : r.samples) { std::snprintf(line, sizeof line, "       samples %s (%u draws)", what.c_str(), n); log(line); }
+        }
         if (!r.first.empty()) log("       " + r.first);
     }
     pass_records_.clear();

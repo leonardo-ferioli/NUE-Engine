@@ -1,6 +1,8 @@
 // What the bgfx adapter changes in a recorded frame before it is submitted, so that a tiled GPU (a phone's Mali, Adreno, Apple) loads and stores
 // less: every view of a frame is known at Present, and a view's frame buffer and clear flags may still be changed then. The picture stays the same.
 //
+// 0. Depth nobody uses. A view whose draws neither test, write nor stencil and that does not clear its depth buffer gets none: its pass then
+//    neither loads nor stores it (the game's HUD over the scene keeps the scene's depth bound and loaded it at full resolution for nothing).
 // 1. Depth for depth-less views. A view without a depth buffer between views that draw into the same colour target with one depth buffer gets that
 //    depth attached: its draws do not test, write or stencil (the layer turns those off without a depth buffer), so they cannot change it, and the
 //    run of views on that target becomes one render pass (bgfx's Vulkan backend ends a pass when the frame buffer changes: each end stores the
@@ -31,7 +33,7 @@ struct ViewUse {
 struct FramePlan {
     std::vector<uint16_t> depth;     // per view: the depth buffer it gets (ViewUse::none: none)
     std::vector<bool> discard;       // per view: add the discard flags to its clear
-    uint32_t attached = 0, discarded = 0;
+    uint32_t attached = 0, discarded = 0, detached = 0;
     bool loaded_after_discard = false;   // a depth buffer was loaded at the start of this frame after frames that let it be discarded (the picture may differ: logged)
 };
 
@@ -51,7 +53,14 @@ inline FramePlan plan_frame(const std::vector<ViewUse>& v, DepthHistory& history
     const size_t n = v.size();
     plan.depth.resize(n);
     plan.discard.assign(n, false);
-    for (size_t i = 0; i < n; ++i) plan.depth[i] = v[i].depth;
+    // a view that really uses its depth buffer: a draw tests, writes or stencils, or it clears it
+    auto uses = [&](size_t k) { return v[k].pass && v[k].depth != ViewUse::none && (v[k].draws_use_depth || v[k].clear_depth || v[k].clear_stencil); };
+    std::vector<uint16_t> depth(n);   // after step 0
+    for (size_t i = 0; i < n; ++i) {
+        depth[i] = v[i].depth;
+        if (v[i].pass && v[i].depth != ViewUse::none && !uses(i)) { depth[i] = ViewUse::none; ++plan.detached; }
+        plan.depth[i] = depth[i];
+    }
     auto same_color = [&](size_t a, size_t b) { return v[a].pass && v[b].pass && v[a].color == v[b].color && v[a].layer == v[b].layer && v[a].mip == v[b].mip; };
     auto clears = [&](size_t i) { return v[i].clear_depth && (!v[i].stencil_format || v[i].clear_stencil); };
 
@@ -60,15 +69,15 @@ inline FramePlan plan_frame(const std::vector<ViewUse>& v, DepthHistory& history
         size_t j = i;
         while (j + 1 < n && same_color(i, j + 1)) ++j;
         if (v[i].pass) {
-            uint16_t depth = ViewUse::none;
             bool one = true, some_without = false, usable = true;
+            uint16_t run_depth = ViewUse::none;
             for (size_t k = i; k <= j; ++k) {
-                if (v[k].depth == ViewUse::none) { some_without = true; if (v[k].draws_use_depth) usable = false; continue; }
-                if (depth == ViewUse::none) depth = v[k].depth;
-                else if (depth != v[k].depth) one = false;
+                if (depth[k] == ViewUse::none) { some_without = true; if (v[k].draws_use_depth) usable = false; continue; }
+                if (run_depth == ViewUse::none) run_depth = depth[k];
+                else if (run_depth != depth[k]) one = false;
             }
-            if (depth != ViewUse::none && one && some_without && usable)
-                for (size_t k = i; k <= j; ++k) if (v[k].depth == ViewUse::none) { plan.depth[k] = depth; ++plan.attached; }
+            if (run_depth != ViewUse::none && one && some_without && usable)
+                for (size_t k = i; k <= j; ++k) if (depth[k] == ViewUse::none) { if (v[k].depth == ViewUse::none) ++plan.attached; else --plan.detached; plan.depth[k] = run_depth; }
         }
         i = j + 1;
     }
@@ -77,14 +86,14 @@ inline FramePlan plan_frame(const std::vector<ViewUse>& v, DepthHistory& history
     for (size_t i = 0; i < n;) {
         size_t j = i;
         while (j + 1 < n && same_color(i, j + 1) && plan.depth[j + 1] == plan.depth[i]) ++j;
-        const uint16_t depth = plan.depth[i];
-        if (v[i].pass && depth != ViewUse::none) {
-            // the next view that really uses it: one that had it before step 1 (the views given it only carry it along), or a copy that reads it
+        const uint16_t run_depth = plan.depth[i];
+        if (v[i].pass && run_depth != ViewUse::none) {
+            // the next view that really uses it (the views given it in step 1 only carry it along), or a copy that reads it
             size_t next = n;
-            for (size_t k = j + 1; k < n && next == n; ++k) if ((v[k].pass && v[k].depth == depth) || (!v[k].pass && (v[k].source == depth || v[k].color == depth))) next = k;
+            for (size_t k = j + 1; k < n && next == n; ++k) if ((uses(k) && v[k].depth == run_depth) || (!v[k].pass && (v[k].source == run_depth || v[k].color == run_depth))) next = k;
             bool dead;
             if (next < n) dead = v[next].pass && clears(next);
-            else { const DepthHistory::Entry* e = history.find(depth); dead = e && !e->loaded && e->clears >= frames_needed; }
+            else { const DepthHistory::Entry* e = history.find(run_depth); dead = e && !e->loaded && e->clears >= frames_needed; }
             if (dead) { plan.discard[j] = true; ++plan.discarded; }
         }
         i = j + 1;
@@ -93,7 +102,7 @@ inline FramePlan plan_frame(const std::vector<ViewUse>& v, DepthHistory& history
     // the first real use of each depth buffer in this frame: a clear (the next frame will most likely clear it too) or a load
     std::vector<uint16_t> seen;
     for (size_t i = 0; i < n; ++i) {
-        if (!v[i].pass || v[i].depth == ViewUse::none) continue;
+        if (!uses(i)) continue;
         bool first = true;
         for (uint16_t s : seen) if (s == v[i].depth) first = false;
         if (!first) continue;
