@@ -99,6 +99,42 @@ jobs:
       - name: Test
         run: ctest --preset windows-x64-gfx --output-on-failure
 
+  # Xbox 360 module (owner: legacy-x360): builds the recompiler, recompiles a guest the test writes itself, and runs it. No game data, no SDL.
+  x360:
+    name: ${{ matrix.preset }}-x360
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, preset: windows-x64 }
+          - { os: ubuntu-latest,  preset: linux-x64 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the clang of Visual Studio (see the desktop job)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
+          if (-not $vs) { throw "No Visual Studio with the VC.Llvm.Clang component on this runner" }
+          $bin = Join-Path $vs 'VC\Tools\Llvm\x64\bin'
+          if (-not (Test-Path (Join-Path $bin 'clang++.exe'))) { throw "No clang++.exe in $bin" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          & (Join-Path $bin 'clang++.exe') --version
+      - name: Linux dependencies (the module and its generated code need clang)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DNUE_WITH_LEGACY_X360=ON -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} --target nue_x360_recomp nue_x360_analyse nue_x360_instruction_driver nue_test_legacy_x360
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} -R nue_test_legacy_x360 --no-tests=error --output-on-failure
+
   gfx-android:
     name: android-arm64-gfx
     runs-on: ubuntu-latest
