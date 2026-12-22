@@ -70,7 +70,7 @@ platforms NUE runs on, stays the same.
   <img alt="The legacy layer changes with the source platform while the native ABI and the platform layers stay the same" src="assets/legacy-layers.gif" width="860">
 </p>
 
-Every platform below is in scope, one by one, and each one gets its own legacy layer. Only the Direct3D 9 layer exists today. All
+Every platform below is in scope, one by one, and each one gets its own legacy layer. The Direct3D 9 layer exists and Xbox 360 has its recompiler. All
 the others are planned and are written when a recompilation project needs them.
 
 | Maker | Platform | Year | Kind | Layer | State |
@@ -80,7 +80,7 @@ the others are planned and are written when a recompilation project needs them.
 | Microsoft | Windows, DirectSound | - | PC | `legacy_dsound` | Planned |
 | Microsoft | Windows, DirectInput | - | PC | `legacy_dinput` | Planned |
 | Microsoft | Xbox | 2001 | Console | `legacy_xbox` | Planned |
-| Microsoft | Xbox 360 | 2005 | Console | `legacy_x360` | Planned |
+| Microsoft | Xbox 360 | 2005 | Console | `legacy_x360` | Started: static recompiler |
 | Microsoft | Xbox One | 2013 | Console | `legacy_xone` | Planned |
 | Sony | PlayStation | 1994 | Console | `legacy_ps1` | Planned |
 | Sony | PlayStation 2 | 2000 | Console | `legacy_ps2` | Planned |

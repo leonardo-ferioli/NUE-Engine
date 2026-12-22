@@ -29,12 +29,12 @@ describes what a layer is made of and how to build one.
 
 Every platform is listed one by one in the [console catalogue](#console-catalogue) below. What a layer has to answer is the same list
 for each of them: a graphics API or command stream, audio, input, system services and a memory map. Nothing in the catalogue is
-started except the Direct3D 9 layer.
+started except the Direct3D 9 layer and the Xbox 360 recompiler ([LEGACY_X360.md](LEGACY_X360.md)).
 
 ## Console catalogue
 
 Every platform below is in scope, listed one by one, and each one needs its own legacy layer. Layer names follow `legacy_<code>`.
-All are **planned** except the Direct3D 9 layer: none of the others is started, and a layer is only written when a recompilation
+All are **planned** except the Direct3D 9 layer and the Xbox 360 recompiler: none of the others is started, and a layer is only written when a recompilation
 project needs it.
 
 | Maker | Platform | Year | Kind | Layer | State |
@@ -44,7 +44,7 @@ project needs it.
 | Microsoft | Windows, DirectSound | - | PC | `legacy_dsound` | Planned |
 | Microsoft | Windows, DirectInput | - | PC | `legacy_dinput` | Planned |
 | Microsoft | Xbox | 2001 | Console | `legacy_xbox` | Planned |
-| Microsoft | Xbox 360 | 2005 | Console | `legacy_x360` | Planned |
+| Microsoft | Xbox 360 | 2005 | Console | `legacy_x360` | Started: static recompiler |
 | Microsoft | Xbox One | 2013 | Console | `legacy_xone` | Planned |
 | Sony | PlayStation | 1994 | Console | `legacy_ps1` | Planned |
 | Sony | PlayStation 2 | 2000 | Console | `legacy_ps2` | Planned |

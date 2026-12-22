@@ -1,0 +1,89 @@
+// Runs the recompiled test guest (make_guest.cpp) in an ArenaMemory: big-endian loads and stores, a loop, a guest call through a function pointer, VMX.
+#include "ppc_recomp_shared.h"
+
+#include "nue_legacy/x360/guest.hpp"
+
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace x360 = nue::legacy::x360;
+static int failures = 0;
+#define CHECK(c) ((c) ? void() : (std::printf("FAILED %s:%d: %s\n", __FILE__, __LINE__, #c), void(++failures)))
+
+int main(int argc, char** argv) {
+    if (argc != 3) return 2;
+    std::ifstream file(argv[1], std::ios::binary);
+    const std::vector<char> image((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const std::string test = argv[2];
+
+    nue_result error = NUE_OK;
+    auto memory = nue::legacy::ArenaMemory::create(x360::arena_config(), &error);
+    if (!memory) return std::printf("no arena: %d\n", int(error)), 1;
+    const x360::ImageLayout layout = NUE_X360_IMAGE_LAYOUT();
+    CHECK(x360::load(*memory, layout, image.data(), image.size(), PPCFuncMappings) == NUE_OK);
+
+    uint8_t* base = memory->base();
+    const uint32_t stack = memory->alloc(65536), data = memory->alloc(256);
+    CHECK(stack >= 0x40000000u && data >= 0x40000000u && data < 0x7F000000u);
+    PPCContext ctx{};
+    ctx.fpscr.loadFromHost();
+    ctx.r1.u64 = stack + 65536 - 256;
+    // the functions in the order make_guest writes them: add, fold, vadd
+    const uint32_t add = 0x82001000u, fold = add + 8, vadd = fold + 24 * 4;
+
+    if (test == "scalar") {
+        const uint32_t values[] = { 1, 0x100, 0x12340000, 0xFFFFFFFF, 41 };
+        uint32_t expected = 0, i = 0;
+        for (uint32_t v : values) { expected += v; CHECK(x360::store_be(*memory, data + 4 * i++, v)); }
+        CHECK(base[data + 7] == 0 && base[data + 6] == 1);   // 0x100, big-endian in guest memory
+        ctx.r3.u64 = data; ctx.r4.u64 = i; ctx.r5.u64 = add;
+        ctx.r31.u64 = 0x1122334455667788ull;
+        const uint64_t sp = ctx.r1.u64;
+        PPC_CALL_INDIRECT_FUNC(fold);
+        uint32_t stored = 0;
+        CHECK(x360::load_be(*memory, data + 4 * i, &stored));
+        CHECK(ctx.r3.u32 == expected);
+        CHECK(stored == expected);
+        CHECK(ctx.r1.u64 == sp && ctx.r31.u64 == 0x1122334455667788ull);   // the callee restored them from the guest stack
+    } else if (test == "vector") {
+        for (uint32_t i = 0; i < 4; ++i) {
+            CHECK(x360::store_be(*memory, data + 4 * i, 1.5f + float(i)));
+            CHECK(x360::store_be(*memory, data + 16 + 4 * i, 10.0f * float(i)));
+        }
+        ctx.r3.u64 = data; ctx.r4.u64 = data + 16; ctx.r5.u64 = data + 32;
+        PPC_CALL_INDIRECT_FUNC(vadd);
+        for (uint32_t i = 0; i < 4; ++i) {
+            float v = 0;
+            CHECK(x360::load_be(*memory, data + 32 + 4 * i, &v));
+            CHECK(v == 1.5f + 11.0f * float(i));
+        }
+    } else if (test == "half_float") {
+        CHECK(ppc_half_to_float(0x3C00) == 1.0f && ppc_half_to_float(0xC100) == -2.5f);
+        CHECK(ppc_half_to_float(0x7FFF) == 131008.0f);                                   // no inf or NaN on the console
+        CHECK(ppc_half_to_float(0x03FF) == 0.0f && ppc_half_to_float(0x0400) == 0x1p-14f);   // denormals flush
+        for (uint32_t h = 0; h < 0x10000; ++h) {
+            const uint16_t expected = (h & 0x7C00) ? uint16_t(h) : uint16_t(h & 0x8000);
+            if (ppc_float_to_xenos_half(ppc_half_to_float(uint16_t(h))) != expected) { CHECK(!"round trip"); break; }
+        }
+    } else if (test == "layout") {
+        x360::ImageLayout bad = layout;
+        bad.function_table = bad.image_base;   // over the image
+        CHECK(x360::load(*memory, bad, image.data(), image.size(), PPCFuncMappings) == NUE_ERR_INVALID_ARGUMENT);
+        bad = layout;
+        bad.function_table = 0xFFFFFFF0ull;    // past 4 GiB
+        CHECK(x360::load(*memory, bad, image.data(), image.size(), PPCFuncMappings) == NUE_ERR_INVALID_ARGUMENT);
+        CHECK(x360::load(*memory, layout, image.data(), size_t(layout.image_size) + 1, PPCFuncMappings) == NUE_ERR_INVALID_ARGUMENT);
+        CHECK((PPC_LOOKUP_FUNC(base, add + 4)) == nullptr);   // not a function start
+        uint32_t v = 0;
+        CHECK(!x360::load_be(*memory, 0x10000000u, &v));    // not mapped
+    } else {
+        return 2;
+    }
+    std::printf("%s: %s\n", test.c_str(), failures ? "FAILED" : "ok");
+    return failures ? 1 : 0;
+}
