@@ -283,6 +283,27 @@ static void run_on(nue_renderer rend, bool required) {
     frame(g, pipe, &cap);
     CHECK(wait_capture(g, pipe, cap));
 
+    // a size change while suspended: a suspended renderer leaves its swap chain alone (on Android the window may be gone), and the change is applied when it resumes
+    CHECK_EQ(nue_gfx_suspend(g), NUE_OK);
+    CHECK(NUE_SUCCEEDED(nue_window_set_size(w, 300, 200)));
+    for (int i = 0; i < 50; ++i) {
+        nue_pump_events();
+        nue_gfx_native now;
+        NUE_STRUCT_INIT(&now);
+        nue_gfx_get_native(g, &now);
+        if (now.pixel_width == 300 && now.pixel_height == 200) break;
+        nue_sleep_ns(10000000, NUE_SLEEP_COARSE);
+    }
+    for (int i = 0; i < 3; ++i) { n = 0; CHECK_EQ(nue_gfx_present(g, &n), NUE_OK_NOOP); }
+    CHECK_EQ(nue_gfx_resume(g), NUE_OK);
+    for (int i = 0; i < 6; ++i) frame(g, pipe, nullptr);
+    frame(g, pipe, &cap);
+    CHECK(wait_capture(g, pipe, cap));
+    if (cap.got) { const Rgb c = at(cap, cap.w / 2, cap.h / 2); std::printf("  resized while suspended: %dx%d centre %02x%02x%02x\n", cap.w, cap.h, c.r, c.g, c.b); }
+    CHECK_EQ(cap.w, 300);
+    CHECK_EQ(cap.h, 200);
+    if (cap.got && cap.w == 300 && cap.h == 200) CHECK(near(at(cap, 150, 100), {0xff, 0x00, 0x00}));
+
     // device reset: GPU objects are gone, the generation moves, drawing works again after recreating them
     nue_gfx_native nat;
     NUE_STRUCT_INIT(&nat);
