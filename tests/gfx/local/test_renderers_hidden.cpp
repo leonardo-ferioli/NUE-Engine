@@ -9,6 +9,7 @@
 #include <bgfx/nue_native.h>
 
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <vector>
 
@@ -90,6 +91,19 @@ void quad_depth(const hello_gfx::Pipeline& pipe, bgfx::ViewId view, float x, flo
     bgfx::submit(view, pipe.program);
 }
 
+// The statistics lines of the gfx log (gfx.stats_interval, gfx.pass_times): the first of each kind per renderer is printed, all are counted.
+struct StatLines { int timing = 0, passes = 0, swap_chain = 0, images = 0, pass_times = 0, pass_rows = 0; };
+StatLines g_lines;
+
+void NUE_CALL on_log(void*, const nue_log_record* rec) {
+    if (!rec || !rec->tag || !rec->message || std::strcmp(rec->tag, "gfx") != 0) return;
+    const char* m = rec->message;
+    int* count = std::strstr(m, "frame stats") ? &g_lines.timing : std::strstr(m, "render passes per frame") ? &g_lines.passes : std::strstr(m, "swap chains created") ? &g_lines.swap_chain
+               : std::strstr(m, "images created") ? &g_lines.images : std::strstr(m, "GPU time per render pass") ? &g_lines.pass_times : std::strncmp(m, "  pass ", 7) == 0 ? &g_lines.pass_rows : nullptr;
+    if (!count) return;
+    if ((*count)++ == 0 || (count == &g_lines.pass_rows && *count <= 3)) std::printf("  [gfx] %s\n", m);
+}
+
 }  // namespace
 
 static std::string g_root;
@@ -112,7 +126,14 @@ static bool start_engine() {
     static std::string root_keep;
     root_keep = root;
     d.game_data_path = root_keep.c_str();
-    return NUE_SUCCEEDED(nue_init(&d));
+    if (NUE_FAILED(nue_init(&d))) return false;
+    nue_log_sink_desc sink;
+    NUE_STRUCT_INIT(&sink);
+    sink.kind = NUE_LOG_SINK_CALLBACK;
+    sink.min_level = NUE_LOG_INFO;
+    sink.callback = on_log;
+    nue_log_sink_id id = 0;
+    return NUE_SUCCEEDED(nue_log_add_sink(&sink, &id));
 }
 
 // One renderer, one hidden window, the whole sequence. `required` = a failure to create it is a test failure (otherwise it is reported and skipped).
@@ -139,6 +160,7 @@ static void run_on(nue_renderer rend, bool required) {
     if (!g) { std::printf("  %s: not available here (skipped)\n", nue_renderer_name(rend)); nue_window_destroy(w); if (required) CHECK(NUE_SUCCEEDED(r)); return; }
     CHECK_EQ(nue_gfx_get_renderer(g), rend);
     CHECK(!nue_window_is_visible(w));
+    g_lines = StatLines();
 
     // live capabilities
     nue_gfx_caps caps;
@@ -336,6 +358,16 @@ static void run_on(nue_renderer rend, bool required) {
     nue_budget_get_state(id, &st);
     CHECK_EQ(st.used_bytes, uint64_t(0));
 
+    // the statistics lines were logged: the timing on every renderer; the render passes, the swap chain, the images and the pass times on Vulkan
+    CHECK(g_lines.timing > 0);
+    if (rend == NUE_RENDERER_VULKAN) {
+        CHECK(g_lines.passes > 0);
+        CHECK(g_lines.swap_chain > 0);
+        CHECK(g_lines.images > 0);
+        CHECK(g_lines.pass_times > 0);
+        CHECK(g_lines.pass_rows > 0);
+    }
+
     CHECK(!nue_window_is_visible(w));                                              // it never appeared
     nue_gfx_destroy(g);
     nue_window_destroy(w);
@@ -343,6 +375,8 @@ static void run_on(nue_renderer rend, bool required) {
 
 TEST_CASE(all_renderers_on_hidden_windows) {
     CHECK(start_engine());
+    nue_config_set_int("gfx.stats_interval", 16);      // the frame statistics lines of the log (printed by on_log): timing, and on Vulkan the render passes,
+    nue_config_set_int("gfx.pass_times", 3);           // the swap chain, the images created and the three most expensive passes
     run_on(NUE_RENDERER_D3D11, true);      // the reference renderer of the engine on Windows
     run_on(NUE_RENDERER_VULKAN, false);
     run_on(NUE_RENDERER_D3D12, false);

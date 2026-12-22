@@ -220,6 +220,153 @@ namespace nue
 		return true;
 	}
 
+	// ---- GPU time per render pass, swap chain creations ---------------------------------------------------------------------------------------
+
+	namespace
+	{
+		bool     s_passTimes = false;
+		PassTime s_passTimesLast[kMaxPassTimes];
+		uint32_t s_passTimesNum    = 0;
+		uint32_t s_passTimesSerial = 0;
+		uint64_t s_passTimesSpan   = 0;
+		SwapChainInfo  s_swapChain = {};
+		ImageCreations s_imageCreations = {};
+		float          s_maxAnisotropy = 0.0f;
+		std::string    s_vulkanApplicationName;
+		std::string    s_vulkanEngineName;
+	}
+
+	void setVulkanApplicationInfo(const char* _applicationName, const char* _engineName)
+	{
+		s_vulkanApplicationName = NULL != _applicationName ? _applicationName : "";
+		s_vulkanEngineName      = NULL != _engineName      ? _engineName      : "";
+	}
+
+	const char* vulkanApplicationName()
+	{
+		return s_vulkanApplicationName.empty() ? "bgfx" : s_vulkanApplicationName.c_str();
+	}
+
+	const char* vulkanEngineName()
+	{
+		return s_vulkanEngineName.empty() ? "bgfx" : s_vulkanEngineName.c_str();
+	}
+
+	void setPassTimes(bool _enable)
+	{
+		bx::MutexScope scope(s_statsMutex);
+		s_passTimes = _enable;
+	}
+
+	bool passTimesEnabled()
+	{
+		return s_passTimes;
+	}
+
+	void passTimesPublish(const PassTime* _times, uint32_t _num, uint64_t _spanNs)
+	{
+		bx::MutexScope scope(s_statsMutex);
+		s_passTimesNum = bx::min<uint32_t>(_num, kMaxPassTimes);
+		bx::memCopy(s_passTimesLast, _times, s_passTimesNum * sizeof(PassTime) );
+		s_passTimesSpan = _spanNs;
+		++s_passTimesSerial;
+	}
+
+	uint32_t getPassTimes(PassTime* _out, uint32_t _max, uint32_t* _serial, uint64_t* _spanNs)
+	{
+		bx::MutexScope scope(s_statsMutex);
+
+		if (NULL != _serial)
+		{
+			*_serial = s_passTimesSerial;
+		}
+
+		if (NULL != _spanNs)
+		{
+			*_spanNs = s_passTimesSpan;
+		}
+
+		if (NULL != _out)
+		{
+			bx::memCopy(_out, s_passTimesLast, bx::min<uint32_t>(_max, s_passTimesNum) * sizeof(PassTime) );
+		}
+
+		return s_passTimesNum;
+	}
+
+	namespace
+	{
+		bool s_swapChainAttachmentOnly = false;
+	}
+
+	void setVulkanSwapChainAttachmentOnly(bool _attachmentOnly)
+	{
+		s_swapChainAttachmentOnly = _attachmentOnly;
+	}
+
+	bool swapChainAttachmentOnly()
+	{
+		return s_swapChainAttachmentOnly;
+	}
+
+	void swapChainCreated(uint32_t _width, uint32_t _height, uint32_t _images, uint32_t _presentMode, uint32_t _rotation, uint32_t _usage)
+	{
+		bx::MutexScope scope(s_statsMutex);
+		++s_swapChain.creations;
+		s_swapChain.width       = _width;
+		s_swapChain.height      = _height;
+		s_swapChain.images      = _images;
+		s_swapChain.presentMode = _presentMode;
+		s_swapChain.rotation    = _rotation;
+		s_swapChain.usage       = _usage;
+	}
+
+	uint32_t getSwapChainCreations()
+	{
+		bx::MutexScope scope(s_statsMutex);
+		return s_swapChain.creations;
+	}
+
+	void getSwapChainInfo(SwapChainInfo* _info)
+	{
+		bx::MutexScope scope(s_statsMutex);
+
+		if (NULL != _info)
+		{
+			*_info = s_swapChain;
+		}
+	}
+
+	void statsImageCreated(bool _renderTarget, uint32_t _width, uint32_t _height)
+	{
+		bx::MutexScope scope(s_statsMutex);
+		++s_imageCreations.images;
+		s_imageCreations.renderTargets += _renderTarget ? 1 : 0;
+		s_imageCreations.pixels += uint64_t(_width) * _height;
+	}
+
+	void getImageCreations(ImageCreations* _out)
+	{
+		bx::MutexScope scope(s_statsMutex);
+
+		if (NULL != _out)
+		{
+			*_out = s_imageCreations;
+		}
+	}
+
+	void setMaxAnisotropy(float _cap)
+	{
+		bx::MutexScope scope(s_statsMutex);
+		s_maxAnisotropy = _cap;
+	}
+
+	float clampAnisotropy(float _deviceLimit)
+	{
+		const float cap = s_maxAnisotropy;
+		return cap >= 1.0f ? bx::min(cap, _deviceLimit) : _deviceLimit;
+	}
+
 	// ---- swap chain pre-rotation -------------------------------------------------------------------------------------------------------------
 
 	namespace
