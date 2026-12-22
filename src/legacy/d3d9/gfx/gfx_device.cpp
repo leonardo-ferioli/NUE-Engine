@@ -119,6 +119,7 @@ public:
 
     bool init(const LayerOptions& layer_options, const GfxDeviceOptions& device_options, std::string& error) {
         plan_passes_ = device_options.plan_passes;
+        rename_copies_ = device_options.rename_copies;
         if (!device_options.worker_thread) return init_here(layer_options, error);
         // Worker mode: the worker takes the render thread from this one and makes everything there; from then on this thread only records.
         worker_ = std::make_unique<WorkerLayer>(uint64_t(device_options.worker_copy_mb) << 20, layer_options.log);
@@ -147,6 +148,7 @@ public:
         gpu::BgfxOptions options;
         options.external_init = true;
         options.plan_passes = plan_passes_;
+        options.rename_copies = rename_copies_;
         options.submit_frame = &GfxDeviceImpl::submit_frame;
         options.submit_frame_user = this;
         options.window_width = uint32_t(native.pixel_width > 0 ? native.pixel_width : 1);
@@ -177,7 +179,7 @@ public:
         s.transient_vb_peak = b.transient_vb_peak; s.transient_ib_peak = b.transient_ib_peak;
         s.transient_vb_failures = b.transient_vb_failures; s.transient_ib_failures = b.transient_ib_failures;
         s.bgfx_transient_vb_peak = b.bgfx_transient_vb_peak; s.bgfx_transient_ib_peak = b.bgfx_transient_ib_peak;
-        s.depth_attached = b.depth_attached; s.depth_discards = b.depth_discards; s.depth_detached = b.depth_detached;
+        s.depth_attached = b.depth_attached; s.depth_discards = b.depth_discards; s.depth_detached = b.depth_detached; s.renamed_copies = b.renamed_copies; s.rename_failures = b.rename_failures;
         return s;
     }
     void reset_transient_peaks() override { if (worker_) worker_->post([this] { gpu_->reset_transient_peaks(); }); else gpu_->reset_transient_peaks(); }
@@ -265,7 +267,7 @@ private:
     nue_gfx gfx_;
     Front front_;
     std::unique_ptr<WorkerLayer> worker_;
-    bool plan_passes_ = true;   // worker mode: records on the creating thread, runs front_ (and with it everything below) on the worker
+    bool plan_passes_ = true, rename_copies_ = true;   // worker mode: records on the creating thread, runs front_ (and with it everything below) on the worker
     std::unique_ptr<gpu::BgfxGpu> gpu_;
     std::unique_ptr<Layer> layer_;
     WindowSizeMailbox window_size_;

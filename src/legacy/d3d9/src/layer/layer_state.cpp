@@ -372,6 +372,7 @@ void LayerImpl::open_pass(const Attachment& a) {
             pass_.rect[0] = pass_.rect[1] = pass_.rect[2] = pass_.rect[3] = 0;
             deferred_ = false;
             ++stats_.clears_folded;
+            pass_key_ = PassKey{state_.render_targets, state_.depth_stencil, surface_generation_};
             pass_attachments_ = a;
             pass_open_ = true;
             pass_submitted_ = false;
@@ -383,6 +384,8 @@ void LayerImpl::open_pass(const Attachment& a) {
         if (shares) flush_deferred_clear();
     }
     pass_ = gpu::PassDesc{};
+    // the open pass belongs to the bound targets: a clear opens one too, and a later draw on other targets must not take it for theirs
+    pass_key_ = PassKey{state_.render_targets, state_.depth_stencil, surface_generation_};
     for (int i = 0; i < 4; ++i) { pass_.colors[i] = a.color[i]; pass_.color_layer[i] = a.layer[i]; pass_.color_mip[i] = a.mip[i]; }
     pass_.depth_stencil = a.depth;
     pass_attachments_ = a;
@@ -426,7 +429,7 @@ void LayerImpl::ensure_pass(bool first_draw_fills) {
 }
 
 void LayerImpl::note_pass(char kind, const gpu::PassDesc& p, const Attachment& a, uint32_t copy_source) {
-    if (frame_ != pass_report_frame_) return;
+    if (!reporting()) return;
     uint32_t format = 0, depth_format = 0;
     if (SurfaceObject* s = surfaces_.get(state_.render_targets[0])) {
         format = s->kind == SurfaceObject::Kind::backbuffer ? params_.back_format : s->format;

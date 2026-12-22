@@ -28,6 +28,13 @@ struct ViewUse {
     bool stencil_format = false;     // the depth buffer has a stencil part
     bool clear_depth = false, clear_stencil = false;
     bool draws_use_depth = false;    // a draw of the view tests or writes depth, or uses stencil
+    // for the renaming (plan_renames)
+    bool blit = false, blit_full = false;   // a blit (a StretchRect of the same size): blit_full when it copies the whole texture
+    bool clear_color = false;        // the view starts with a colour clear
+    uint32_t draws = 0;
+    uint16_t copy_source = none;     // the view's first draw copies this texture onto its target texel for texel (DrawDesc::copy_source)
+    std::vector<uint16_t> samples;   // the textures its draws sample
+    bool samples_any(uint16_t t) const { for (uint16_t s : samples) if (s == t) return true; return false; }
 };
 
 struct FramePlan {
@@ -47,6 +54,94 @@ public:
 private:
     std::unordered_map<uint16_t, Entry> entries_;
 };
+
+// 3. Renaming a copy that goes there and back (the game's glows: copy A to B, draw on B, StretchRect B back to A): the draws can go to A directly.
+//    View X's only draw copies A onto B exactly (DrawDesc::copy_source) and is the frame's first use of B; the views until a blit of B onto A (whole
+//    texture, same size) draw on B without clearing it and without reading or writing A or B otherwise; after the blit nothing in the frame reads B
+//    before overwriting it. Then X draws into a 1x1 scratch target instead, the views in between draw on A, and the blit is dropped: A ends the same
+//    and B is not read again. B must then also be overwritten before any read in the next frame: the plan is used only after `frames_needed` frames
+//    in a row that began B with such a copy AND had the same structure around it (the signature: the views from X to the blit, and every view of
+//    the frame that touches A or B, in order); a frame with another structure (a pause, a menu over the scene) keeps its copy. The one exposure
+//    left: the first frame after a renamed one reads B before writing it (its structure changed): that frame shows the stale B, is counted
+//    (`failures`, BgfxStats::rename_failures) and logged, and B is never renamed again.
+struct RenamePlan {
+    std::vector<size_t> silenced, dropped;              // view indices
+    std::vector<std::pair<size_t, uint16_t>> retarget;   // view index, its new colour target
+    uint32_t renamed = 0;
+    bool read_after_rename = false;
+    uint32_t failures = 0;                               // textures read before being written in this frame after renamed frames
+};
+class RenameHistory {
+public:
+    struct Entry { uint32_t frames = 0; uint64_t signature = 0; bool banned = false; };
+    void forget(uint16_t t) { entries_.erase(t); }
+    void clear() { entries_.clear(); }
+    Entry& at(uint16_t t) { return entries_[t]; }
+    template <class F> void each(F f) { for (auto& [t, e] : entries_) f(t, e); }
+private:
+    std::unordered_map<uint16_t, Entry> entries_;
+};
+
+// Applies the renames to `v` too (the views drawing on A then target A; X no longer counts as a pass), so that plan_frame sees the frame as drawn.
+inline RenamePlan plan_renames(std::vector<ViewUse>& v, RenameHistory& history, uint32_t frames_needed) {
+    RenamePlan plan;
+    const size_t n = v.size();
+    auto touches = [&](size_t k, uint16_t t) { return (v[k].pass && v[k].color == t) || v[k].samples_any(t) || (!v[k].pass && (v[k].color == t || v[k].source == t)); };
+    // what the frame does first with each texture a run of the plan used: a read after a renamed frame breaks the plan for it
+    history.each([&](uint16_t t, RenameHistory::Entry& e) {
+        for (size_t k = 0; k < n; ++k) {
+            if (!touches(k, t)) continue;
+            const bool overwrites = v[k].pass && v[k].color == t && !v[k].samples_any(t) && (v[k].clear_color || (v[k].copy_source != ViewUse::none && v[k].draws >= 1));
+            if (!overwrites) { if (e.frames > frames_needed && !e.banned) { e.banned = true; plan.read_after_rename = true; ++plan.failures; } e.frames = 0; }
+            break;
+        }
+    });
+    for (size_t x = 0; x < n; ++x) {
+        // the copy's view goes to the scratch target: a depth buffer bound to it is fine as long as it does not use or clear it
+        if (!v[x].pass || v[x].draws != 1 || v[x].copy_source == ViewUse::none || v[x].layer || v[x].mip) continue;
+        if (v[x].depth != ViewUse::none && (v[x].draws_use_depth || v[x].clear_depth || v[x].clear_stencil)) continue;
+        const uint16_t a = v[x].copy_source, b = v[x].color;
+        if (a == b) continue;
+        bool first = true;
+        for (size_t k = 0; k < x && first; ++k) if (touches(k, b)) first = false;
+        if (!first) continue;
+        size_t j = n;
+        std::vector<size_t> between;
+        bool ok = true;
+        for (size_t k = x + 1; k < n && ok && j == n; ++k) {
+            if (!v[k].pass && v[k].blit && v[k].blit_full && v[k].source == b && v[k].color == a) { j = k; break; }
+            if (v[k].samples_any(a) || v[k].samples_any(b) || (!v[k].pass && (touches(k, a) || touches(k, b))) || (v[k].pass && v[k].color == a)) ok = false;
+            else if (v[k].pass && v[k].color == b) { if (v[k].clear_color || v[k].layer || v[k].mip) ok = false; else between.push_back(k); }
+        }
+        if (!ok || j == n) continue;
+        for (size_t k = j + 1; k < n && ok; ++k) {
+            if (!touches(k, b)) continue;
+            const bool overwrites = v[k].pass && v[k].color == b && !v[k].samples_any(b) && (v[k].clear_color || v[k].copy_source != ViewUse::none);
+            if (!overwrites) ok = false;
+            break;
+        }
+        if (!ok) continue;
+        // the structure around the pattern: views X .. blit, and every view touching A or B
+        uint64_t sig = 0xcbf29ce484222325ull;
+        auto mix = [&](uint64_t value) { sig = (sig ^ value) * 0x100000001b3ull; sig ^= sig >> 29; };
+        auto mix_view = [&](size_t k) { mix(uint64_t(v[k].pass) | uint64_t(v[k].blit) << 1 | uint64_t(v[k].color) << 8 | uint64_t(v[k].source) << 24 | uint64_t(v[k].depth != ViewUse::none) << 40 | uint64_t(v[k].copy_source != ViewUse::none) << 41); };
+        for (size_t k = x; k <= j; ++k) mix_view(k);
+        mix(0xFEEDu);
+        for (size_t k = 0; k < n; ++k) if (touches(k, a) || touches(k, b)) mix_view(k);
+        RenameHistory::Entry& e = history.at(b);
+        if (e.signature != sig) { e.signature = sig; e.frames = 0; }
+        const bool use = e.frames >= frames_needed && !e.banned;
+        ++e.frames;
+        if (!use) continue;
+        plan.silenced.push_back(x);
+        plan.dropped.push_back(j);
+        for (size_t k : between) { plan.retarget.emplace_back(k, a); v[k].color = a; }
+        v[x].pass = false;   // its draw goes to the scratch target
+        v[j].blit = false; v[j].color = ViewUse::none; v[j].source = ViewUse::none;
+        ++plan.renamed;
+    }
+    return plan;
+}
 
 inline FramePlan plan_frame(const std::vector<ViewUse>& v, DepthHistory& history, uint32_t frames_needed) {
     FramePlan plan;

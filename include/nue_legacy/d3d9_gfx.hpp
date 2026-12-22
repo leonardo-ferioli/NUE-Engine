@@ -59,6 +59,8 @@ struct GfxDeviceStats {
     // the adapter's frame plan for tiled GPUs (GfxDeviceOptions::plan_passes), since the device was made: views given their run's depth, depth
     // buffers not stored at a pass's end, views whose unused depth was taken away (their pass neither loads nor stores it)
     uint64_t depth_attached = 0, depth_discards = 0, depth_detached = 0;
+    uint64_t renamed_copies = 0;   // copies there and back the plan renamed (the game's glows on a copy of a target: a full-size draw and a blit saved each)
+    uint64_t rename_failures = 0;  // frames that read such a target before writing it after a renamed frame: that frame showed stale contents (logged)
 };
 
 // bgfx views: the layer uses 0..239 only; its present clears the black bars on 238 (only when the picture does not cover the window) and blits on 239. 240..255 are the engine's (upscalers 240..249, the
@@ -82,6 +84,7 @@ using PresentHook = bool (*)(const PresentSource& source, void* user);
 struct GfxDeviceOptions {
     bool worker_thread = false;       // the device runs on a worker thread (see above)
     uint32_t worker_copy_mb = 256;    // worker mode: memory for the copies of buffers and texture levels the game locks again (served without waiting)
+    bool rename_copies = true;        // the plan's rename of copies there and back (BgfxStats::renamed_copies; one possible wrong frame: see pass_plan.hpp)
     bool plan_passes = true;          // the adapter's frame plan for tiled GPUs (depth for depth-less views of a run, depth discards); same pictures.
                                       // The layer's own switches for tiled GPUs are LayerOptions::defer_clears / skip_color_loads / clear_unused_stencil
 };

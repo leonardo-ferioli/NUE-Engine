@@ -195,32 +195,10 @@ bool LayerImpl::draw_fills_viewport(uint32_t primitive, uint32_t primitive_count
     const DeclElement* pos = nullptr;
     for (const DeclElement& e : decl->elements) if (e.usage == du_position && e.usage_index == 0) pos = &e;
     if (!pos || (pos->type != dt_float2 && pos->type != dt_float3 && pos->type != dt_float4)) return false;
-    const uint32_t floats = pos->type == dt_float4 ? 4 : pos->type == dt_float3 ? 3 : 2;
     const uint32_t count = primitive == 4 ? 6 : 4;
     float v[6][4];
+    if (!fetch_draw_vertices(*pos, count, base_vertex, start_index, up_vertices, up_bytes, up_stride, v)) return false;
     for (uint32_t i = 0; i < count; ++i) {
-        const uint8_t* at = nullptr;
-        if (up_vertices) {
-            const size_t offset = size_t(i) * up_stride + pos->offset;
-            if (!up_stride || offset + floats * 4 > up_bytes) return false;
-            at = up_vertices + offset;
-        } else {
-            const BufferObject* ib = buffers_.get(state_.index_buffer);
-            const BufferObject* vb = buffers_.get(state_.streams[pos->stream].buffer);
-            if (!ib || !vb) return false;
-            const bool wide = ib->format_or_fvf == fmt_index32;
-            const size_t index_at = size_t(start_index + i) * (wide ? 4 : 2);
-            if (index_at + (wide ? 4 : 2) > ib->shadow.size()) return false;
-            uint32_t index = 0;
-            std::memcpy(&index, ib->shadow.data() + index_at, wide ? 4 : 2);
-            const int64_t vertex = int64_t(base_vertex) + index;
-            const uint32_t stride = state_.streams[pos->stream].stride;
-            const int64_t offset = int64_t(state_.streams[pos->stream].offset) + vertex * stride + pos->offset;
-            if (vertex < 0 || !stride || offset < 0 || uint64_t(offset) + floats * 4 > vb->shadow.size()) return false;
-            at = reinterpret_cast<const uint8_t*>(vb->shadow.data()) + offset;
-        }
-        v[i][0] = v[i][1] = v[i][2] = 0.0f; v[i][3] = 1.0f;
-        std::memcpy(v[i], at, floats * 4);
         if ((v[i][0] != -1.0f && v[i][0] != 1.0f) || (v[i][1] != -1.0f && v[i][1] != 1.0f) || v[i][3] != 1.0f || !(v[i][2] >= 0.0f && v[i][2] <= 1.0f)) return false;
     }
     // the triangles, as the primitive type makes them, must not be culled and must make the whole square
@@ -243,6 +221,115 @@ bool LayerImpl::draw_fills_viewport(uint32_t primitive, uint32_t primitive_count
     int twice = 0;
     for (int cn = 0; cn < 4; ++cn) { if (corner_hits[cn] == 0) return false; if (corner_hits[cn] == 2) twice |= 1 << cn; }
     return twice == 0x5 || twice == 0xA;
+}
+
+// The values of one element (float2 .. float4; missing components 0, w 1) of the first `count` vertices in draw order: from the user pointer, or
+// through the index buffer from the vertex buffer's shadow.
+bool LayerImpl::fetch_draw_vertices(const DeclElement& e, uint32_t count, int32_t base_vertex, uint32_t start_index, const uint8_t* up_vertices, uint32_t up_bytes, uint32_t up_stride, float out[6][4]) {
+    if (e.type != dt_float2 && e.type != dt_float3 && e.type != dt_float4) return false;
+    const uint32_t floats = e.type == dt_float4 ? 4 : e.type == dt_float3 ? 3 : 2;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t* at = nullptr;
+        if (up_vertices) {
+            const size_t offset = size_t(i) * up_stride + e.offset;
+            if (!up_stride || offset + floats * 4 > up_bytes) return false;
+            at = up_vertices + offset;
+        } else {
+            const BufferObject* ib = buffers_.get(state_.index_buffer);
+            const BufferObject* vb = buffers_.get(state_.streams[e.stream].buffer);
+            if (!ib || !vb) return false;
+            const bool wide = ib->format_or_fvf == fmt_index32;
+            const size_t index_at = size_t(start_index + i) * (wide ? 4 : 2);
+            if (index_at + (wide ? 4 : 2) > ib->shadow.size()) return false;
+            uint32_t index = 0;
+            std::memcpy(&index, ib->shadow.data() + index_at, wide ? 4 : 2);
+            const int64_t vertex = int64_t(base_vertex) + index;
+            const uint32_t stride = state_.streams[e.stream].stride;
+            const int64_t offset = int64_t(state_.streams[e.stream].offset) + vertex * stride + e.offset;
+            if (vertex < 0 || !stride || offset < 0 || uint64_t(offset) + floats * 4 > vb->shadow.size()) return false;
+            at = reinterpret_cast<const uint8_t*>(vb->shadow.data()) + offset;
+        }
+        out[i][0] = out[i][1] = out[i][2] = 0.0f; out[i][3] = 1.0f;
+        std::memcpy(out[i], at, floats * 4);
+    }
+    return true;
+}
+
+namespace {
+// ps_1_x "tex t0" then "mov r0, t0" or "mul r0, t0, c0" (all components, no modifier): the colour of stage 0's texture, times c0 for the second form.
+// Returns 0 (not this shape), 1 (mov) or 2 (mul by c0).
+int texture_copy_shape(const shader::Program& p) {
+    if (p.major != 1) return 0;
+    std::vector<const shader::Instruction*> code;
+    for (const shader::Instruction& in : p.code) if (in.opcode != shader::op_dcl && in.opcode != shader::op_comment && in.opcode != shader::op_end && in.opcode != shader::op_nop) code.push_back(&in);
+    if (code.size() != 2) return 0;
+    const shader::Instruction& t = *code[0];
+    const shader::Instruction& m = *code[1];
+    auto plain_dst = [](const shader::DstParam& d) { return d.mask == 0xF && !d.modifiers && !d.shift && !d.relative; };
+    auto plain_src = [](const shader::SrcParam& s) { return s.modifier == shader::SrcModifier::none && !s.relative && s.swizzle[0] == 0 && s.swizzle[1] == 1 && s.swizzle[2] == 2 && s.swizzle[3] == 3; };
+    if (t.opcode != shader::op_tex || !t.has_dst || t.dst.type != shader::RegType::addr_texture || t.dst.index != 0 || !plain_dst(t.dst) || t.coissue || t.predicated) return 0;
+    if (!m.has_dst || m.dst.type != shader::RegType::temp || m.dst.index != 0 || !plain_dst(m.dst) || m.coissue || m.predicated) return 0;
+    auto is_t0 = [&](const shader::SrcParam& s) { return s.type == shader::RegType::addr_texture && s.index == 0 && plain_src(s); };
+    if (m.opcode == shader::op_mov && m.src_count == 1 && is_t0(m.src[0])) return 1;
+    if (m.opcode == shader::op_mul && m.src_count == 2 && is_t0(m.src[0]) && m.src[1].type == shader::RegType::const_float && m.src[1].index == 0 && plain_src(m.src[1])) return 2;
+    return 0;
+}
+// vs_1_x / 2_x: oT0 is written once, as a copy of the texture coordinate 0 input with at least x and y.
+bool copies_texcoord0(const shader::Program& p) {
+    if (p.major >= 3) return false;
+    int input = -1, writes = 0;
+    bool plain = false;
+    for (const shader::Instruction& in : p.code) if (in.opcode == shader::op_dcl && in.has_dst && in.dst.type == shader::RegType::input && in.dcl_usage == 5 && in.dcl_index == 0) input = in.dst.index;
+    for (const shader::Instruction& in : p.code) {
+        if (!in.has_dst || in.opcode == shader::op_dcl || in.opcode == shader::op_def || in.dst.type != shader::RegType::texcoord_out || in.dst.index != 0) continue;
+        ++writes;
+        const shader::SrcParam& s = in.src[0];
+        plain = in.opcode == shader::op_mov && (in.dst.mask & 0x3) == 0x3 && !in.dst.modifiers && !in.dst.shift && !in.predicated && in.src_count == 1 && s.type == shader::RegType::input &&
+                int(s.index) == input && s.modifier == shader::SrcModifier::none && !s.relative && s.swizzle[0] == 0 && s.swizzle[1] == 1;
+    }
+    return input >= 0 && writes == 1 && plain;
+}
+}  // namespace
+
+// A draw that fills its target (draw_fills_viewport, ensure_pass) and copies stage 0's texture onto it texel for texel: the pixel program is that
+// texture's colour (times c0 = (1,1,1,1) exactly), the vertex program passes texture coordinate 0 through, the four corners' coordinates put every
+// pixel centre on its texel's centre (within 1/512 texel: the filter then takes that texel alone, point or linear), the texture has the target's size and
+// Direct3D format, one level sampled, no texture transform. The game's effect chain copies a target this way (passes 12 and 33 of the pass table).
+// The adapter may then rename (bgfx_gpu.cpp, pass_plan.hpp). Returns the copied texture, or none.
+gpu::Texture LayerImpl::exact_copy_source(uint32_t primitive, int32_t base_vertex, uint32_t start_index, const uint8_t* up_vertices, uint32_t up_bytes, uint32_t up_stride, const gpu::DrawDesc& d) {
+    ShaderObject* vs = shaders_.get(state_.vertex_shader);
+    ShaderObject* ps = shaders_.get(state_.pixel_shader);
+    if (!vs || !ps || !vs->valid || !ps->valid) return {};
+    const int shape = texture_copy_shape(ps->program);
+    if (!shape || !copies_texcoord0(vs->program)) return {};
+    if (shape == 2) { const Float4& c = state_.ps_constants[0]; if (c.x != 1.0f || c.y != 1.0f || c.z != 1.0f || c.w != 1.0f) return {}; }
+    const TextureObject* t = textures_.get(state_.textures[0]);
+    if (!t || !t->gpu || t->cube || !(d.textures[0] == t->gpu)) return {};
+    if (t->levels != 1 && d.samplers[0].use_mips) return {};
+    if (d.samplers[0].min > 1 || d.samplers[0].mag > 1 || state_.tss[0][tss_texturetransformflags]) return {};
+    if (t->width != pass_attachments_.width || t->height != pass_attachments_.height) return {};
+    uint32_t target_format = 0;
+    if (SurfaceObject* s = surfaces_.get(state_.render_targets[0])) {
+        target_format = s->kind == SurfaceObject::Kind::backbuffer ? params_.back_format : s->format;
+        if (s->kind == SurfaceObject::Kind::texture_level) if (const TextureObject* tt = textures_.get(s->texture)) target_format = tt->format;
+    }
+    if (target_format != t->format) return {};
+    const Declaration* decl = declarations_.get(state_.declaration);
+    if (!decl && state_.fvf) { auto it = fvf_declarations_.find(state_.fvf); if (it != fvf_declarations_.end()) decl = &it->second; }
+    if (!decl) return {};
+    const DeclElement* pos = nullptr; const DeclElement* uv = nullptr;
+    for (const DeclElement& e : decl->elements) { if (e.usage == du_position && e.usage_index == 0) pos = &e; if (e.usage == du_texcoord && e.usage_index == 0) uv = &e; }
+    if (!pos || !uv) return {};
+    const uint32_t count = primitive == 4 ? 6 : 4;
+    float p[6][4], c[6][4];
+    if (!fetch_draw_vertices(*pos, count, base_vertex, start_index, up_vertices, up_bytes, up_stride, p) ||
+        !fetch_draw_vertices(*uv, count, base_vertex, start_index, up_vertices, up_bytes, up_stride, c)) return {};
+    const double w = t->width, h = t->height;
+    for (uint32_t i = 0; i < count; ++i) {
+        const double u = (double(p[i][0]) + 1.0) * 0.5 + 0.5 / w, v = (1.0 - double(p[i][1])) * 0.5 + 0.5 / h;
+        if (std::fabs(double(c[i][0]) - u) * w > 1.0 / 512.0 || std::fabs(double(c[i][1]) - v) * h > 1.0 / 512.0) return {};
+    }
+    return t->gpu;
 }
 
 // ---- programs -------------------------------------------------------------------------------------------------------------------------------
@@ -763,7 +850,8 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
     // reproduced bit for bit, so the test becomes "less or equal" and the redraw is pulled a hair towards the camera.
     if (robust_equal) d.depth_stencil.depth_func = gpu::Compare::less_equal;
     d.covers_target = fills && first_draw_covers_;
-    if (frame_ == pass_report_frame_ && !pass_records_.empty()) {   // the pass table: what every draw of the pass samples, blends, tests
+    if (d.covers_target) d.copy_source = exact_copy_source(primitive, base_vertex, start_index, up_vertices, up_bytes, up_stride, d);
+    if (reporting() && !pass_records_.empty()) {   // the pass table: what every draw of the pass samples, blends, tests
         PassRecord& r = pass_records_.back();
         if (d.blend.enable) ++r.blended;
         if (d.depth_stencil.depth_test || d.depth_stencil.depth_write || d.depth_stencil.stencil) ++r.depth_tested;
@@ -773,7 +861,7 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
             const gpu::SamplerDesc& sd = d.samplers[i];
             static const char* filters[] = {"point", "linear", "aniso"};
             char what[200];
-            std::snprintf(what, sizeof what, "s%u %ux%u%s fmt %u levels %u: min %s mag %s mip %s%s, aniso %u", i, t ? t->width : 0, t ? t->height : 0, t && t->cube ? " cube" : "", t ? t->format : 0, t ? t->levels : 0,
+            std::snprintf(what, sizeof what, "s%u gpu %u %ux%u%s fmt %u levels %u: min %s mag %s mip %s%s, aniso %u", i, d.textures[i].value, t ? t->width : 0, t ? t->height : 0, t && t->cube ? " cube" : "", t ? t->format : 0, t ? t->levels : 0,
                           filters[std::min<uint32_t>(sd.min, 2)], filters[std::min<uint32_t>(sd.mag, 2)], filters[std::min<uint32_t>(sd.mip, 2)], sd.use_mips ? "" : " (top level only)", sd.max_aniso);
             ++r.samples[what];
         }
@@ -786,7 +874,7 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
             } else r.pixel = "fixed function";
         }
     }
-    if (frame_ == pass_report_frame_ && !pass_records_.empty() && pass_records_.back().first.empty()) {
+    if (reporting() && !pass_records_.empty() && pass_records_.back().described++ < 3) {   // the first three draws of each pass
         // the pass report: the first draw of each pass, and whether it overwrites every pixel of the target (what decides if loading the target is needed)
         char text[300];
         float box[4] = {1e30f, 1e30f, -1e30f, -1e30f};
@@ -808,9 +896,12 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
                       primitive, primitive_count, d.blend.enable ? 1 : 0, state_.rs[rs_srcblend], state_.rs[rs_destblend], d.blend.write_mask, state_.rs[rs_alphatestenable], d.depth_stencil.depth_test ? 1 : 0,
                       d.depth_stencil.depth_write ? 1 : 0, d.depth_stencil.stencil ? 1 : 0, state_.viewport.width, state_.viewport.height, state_.viewport.x, state_.viewport.y, state_.vertex_shader, state_.pixel_shader,
                       kill ? ", texkill" : "", rhw ? "" : ", positions after a vertex program");
-        pass_records_.back().first = text;
+        if (!pass_records_.back().first.empty()) pass_records_.back().first += std::string(1, char(10)) + "       next draw: ";
+        pass_records_.back().first += text;
+        { char c[120]; const Float4& f = state_.ps_constants[0]; std::snprintf(c, sizeof c, " | ps c0 %g %g %g %g", f.x, f.y, f.z, f.w); pass_records_.back().first += c; }
         // the input positions of a quad (up to 4 vertices) and the vertex program, for the effect passes (one quad each)
-        if (decl && !rhw && primitive_count <= 2) for (const DeclElement& e : decl->elements) if (e.usage == du_position && e.usage_index == 0) {
+        if (decl && !rhw && primitive_count <= 2) for (const DeclElement& e : decl->elements) if ((e.usage == du_position || e.usage == du_texcoord) && e.usage_index == 0) {
+            pass_records_.back().first += e.usage == du_position ? " | pos" : " | uv0";
             const uint8_t* base = nullptr; uint32_t stride = 0, count = 0;
             if (up_vertices) { base = up_vertices; stride = up_stride; count = up_stride ? up_bytes / up_stride : 0; }
             else if (const BufferObject* b = buffers_.get(state_.streams[e.stream].buffer)) {
@@ -824,6 +915,11 @@ void LayerImpl::do_draw(uint32_t primitive, int32_t base_vertex, uint32_t min_ve
                 std::snprintf(text, sizeof text, " | v%u %.4f %.4f %.4f %.4f", v, p[0], p[1], p[2], p[3]);
                 pass_records_.back().first += text;
             }
+        }
+        static std::vector<uint32_t> shown_ps;
+        if (const ShaderObject* p = shaders_.get(state_.pixel_shader); p && std::find(shown_ps.begin(), shown_ps.end(), state_.pixel_shader) == shown_ps.end()) {
+            shown_ps.push_back(state_.pixel_shader);
+            pass_records_.back().first += std::string(1, char(10)) + "PS " + std::to_string(state_.pixel_shader) + ":" + char(10) + shader::disassemble(p->program);
         }
         static std::vector<uint32_t> shown;
         if (const ShaderObject* v = shaders_.get(state_.vertex_shader); v && std::find(shown.begin(), shown.end(), state_.vertex_shader) == shown.end()) {

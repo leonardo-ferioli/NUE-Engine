@@ -47,6 +47,7 @@ struct BgfxOptions {
     // (upscalers 240..249, the interface drawn over the picture 250..255). A frame that needs more drops its later passes, copies and read-backs
     // (BgfxStats::views_exhausted) instead of writing into someone else's view. Clamped to 3 .. 256.
     uint32_t view_limit = 240;
+    bool rename_copies = true;               // the plan's rename of copies there and back (pass_plan.hpp plan_renames); NUE_NO_RENAME=1 also turns it off
     bool plan_passes = true;                 // the frame plan at Present (bgfx/pass_plan.hpp): depth for depth-less views of a run, depth discards; NUE_NO_PASS_PLAN=1 also turns it off
     PresentHook present_hook = nullptr;      // see PresentHook; also BgfxGpu::set_present_hook
     void* present_hook_user = nullptr;
@@ -62,6 +63,8 @@ struct BgfxStats {
     uint64_t transient_vb_frame = 0, transient_ib_frame = 0, transient_vb_peak = 0, transient_ib_peak = 0;
     uint64_t transient_vb_failures = 0, transient_ib_failures = 0;
     int64_t bgfx_transient_vb_peak = 0, bgfx_transient_ib_peak = 0;
+    uint64_t renamed_copies = 0;             // copies there and back renamed by the frame plan (a full-size draw and a blit saved each)
+    uint64_t rename_failures = 0;            // frames that read a renamed copy's target before writing it (that frame showed its stale contents; logged)
     uint64_t depth_attached = 0, depth_discards = 0, depth_detached = 0;   // the frame plan (pass_plan.hpp): views given the depth of their run, depth buffers not stored at a pass's end, views whose unused depth was taken away
     uint64_t window_clears = 0;              // presents that cleared the window first (the picture does not cover it: black bars)
     uint64_t presents_by_hook = 0;           // frames whose picture the present hook drew

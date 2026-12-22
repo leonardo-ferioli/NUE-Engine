@@ -368,6 +368,49 @@ static void test_fill_quad_skips_load() {
     L.set_render_state(27, 0);
 }
 
+// A full-target quad whose pixel program copies stage 0's texture (tex t0; mul r0, t0, c0 with c0 = 1) with texture coordinates on the texel centres
+// is marked as an exact copy of that texture (DrawDesc::copy_source); c0 = 0.5 is not a copy.
+static void test_exact_copy_marked() {
+    RecordingGpu g;
+    Scene s = make_scene(g);
+    auto& L = *s.layer;
+    const uint32_t vs_tokens[] = {0xFFFE0101u, 0x0000001Fu, 0x80000000u, 0x900F0000u, 0x0000001Fu, 0x80000005u, 0x900F0001u,
+                                  0x00000001u, 0xC00F0000u, 0x90E40000u, 0x00000001u, 0xE0030000u, 0x90E40001u, 0x0000FFFFu};   // mov oPos, v0; mov oT0.xy, v1
+    const uint32_t ps_tokens[] = {0xFFFF0101u, 0x00000042u, 0xB00F0000u, 0x00000005u, 0x800F0000u, 0xB0E40000u, 0xA0E40000u, 0x0000FFFFu};   // tex t0; mul r0, t0, c0
+    auto vs = L.create_vertex_shader(vs_tokens);
+    auto ps = L.create_pixel_shader(ps_tokens);
+    CHECK(bool(vs) && bool(ps));
+    const uint8_t elements[] = {0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 12, 0, 1, 0, 5, 0, 0xFF, 0, 0, 0, 17, 0, 0, 0};   // FLOAT3 POSITION at 0, FLOAT2 TEXCOORD at 12
+    auto decl = L.create_vertex_declaration(elements);
+    CHECK(bool(decl));
+    const auto rt = L.create_render_target(64, 64, 21, 0, false).value;
+    const auto source = L.create_texture(64, 64, 1, 0, 21, 1).value;
+    auto lock = L.lock_texture(source, 0, 0, nullptr, 0);
+    if (lock) std::memset(lock.value.data, 0x40, 64 * 64 * 4);
+    L.unlock_texture(source, 0, 0);
+    auto copy = [&](float c0) {
+        L.set_render_target(0, rt);
+        L.set_depth_stencil({});
+        L.set_vertex_shader(vs.value); L.set_pixel_shader(ps.value);
+        L.set_vertex_declaration(decl.value);
+        L.set_render_state(22, 1);
+        L.set_texture(0, source);
+        L.set_sampler_state(0, 5, 2); L.set_sampler_state(0, 6, 2); L.set_sampler_state(0, 7, 0);   // linear, no mips
+        const d3d9::Float4 k[1] = {{c0, c0, c0, c0}};
+        L.set_pixel_shader_constants_f(0, k);
+        const float h = 0.5f / 64.0f;
+        const float q[4][5] = {{-1, 1, 0.5f, h, h}, {1, 1, 0.5f, 1 + h, h}, {1, -1, 0.5f, 1 + h, 1 + h}, {-1, -1, 0.5f, h, 1 + h}};
+        L.draw_up(6, 2, Bytes(reinterpret_cast<const std::byte*>(q), sizeof q), 20);
+        L.set_render_target(0, L.back_buffer(0, 0).value);   // ends the pass
+        L.clear({}, 1, 0, 1.0f, 0);
+        L.set_pixel_shader({}); L.set_vertex_shader({});
+    };
+    copy(1.0f);
+    CHECK(g.last.covers_target && bool(g.last.copy_source));
+    copy(0.5f);
+    CHECK(g.last.covers_target && !g.last.copy_source);
+}
+
 int main() {
     test_formats();
     test_fixed_function_programs();
@@ -378,6 +421,7 @@ int main() {
     test_texture_contents();
     test_program_list_fixed_function();
     test_fill_quad_skips_load();
+    test_exact_copy_marked();
     test_gfx_provider();
     if (failures) { std::printf("%d check(s) failed\n", failures); return 1; }
     std::printf("PASS nue_d3d9 tests\n");

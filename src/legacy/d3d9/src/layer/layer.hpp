@@ -287,6 +287,8 @@ private:
     bool first_draw_covers_ = false;   // the pass's first draw fills its target (DrawDesc::covers_target)   // NUE_NO_DEFERRED_CLEAR=1 turns it off (to compare)
     void flush_deferred_clear();
     void ensure_pass(bool first_draw_fills = false);
+    bool fetch_draw_vertices(const DeclElement& e, uint32_t count, int32_t base_vertex, uint32_t start_index, const uint8_t* up_vertices, uint32_t up_bytes, uint32_t up_stride, float out[6][4]);
+    gpu::Texture exact_copy_source(uint32_t primitive, int32_t base_vertex, uint32_t start_index, const uint8_t* up_vertices, uint32_t up_bytes, uint32_t up_stride, const gpu::DrawDesc& d);
     bool draw_fills_viewport(uint32_t primitive, uint32_t primitive_count, int32_t base_vertex, uint32_t start_index, const uint8_t* up_vertices, uint32_t up_bytes, uint32_t up_stride);
     void recreate_auto_depth(uint32_t width, uint32_t height);
     uint32_t samples_for(uint32_t multisample_type, uint32_t quality) const;
@@ -366,9 +368,10 @@ private:
     // NUE_PASS_REPORT=<frame>: the passes and copies of that frame are logged at its Present (the GPU work a tiled GPU pays per pass: what is loaded
     // and stored), see note_pass / report_passes
     struct PassRecord { char kind; uint32_t color, depth, width, height, format; bool clear_color, clear_depth; uint64_t first_draw; uint32_t copy_source; std::string first;
-                        uint32_t depth_format = 0; bool clear_stencil = false, covers = false; uint32_t blended = 0, depth_tested = 0; std::string pixel; std::map<std::string, uint32_t> samples; };
+                        uint32_t depth_format = 0; bool clear_stencil = false, covers = false; uint32_t blended = 0, depth_tested = 0, described = 0; std::string pixel; std::map<std::string, uint32_t> samples; };
     std::vector<PassRecord> pass_records_;
-    uint32_t pass_report_frame_ = ~0u;
+    uint32_t pass_report_frame_ = ~0u, pass_report_last_ = ~0u;   // NUE_PASS_REPORT=<frame> or <first>-<last>
+    bool reporting() const { return frame_ >= pass_report_frame_ && frame_ <= pass_report_last_; }
     void note_pass(char kind, const gpu::PassDesc& p, const Attachment& a, uint32_t copy_source = 0);
     void report_passes();
     // what the open pass was resolved from: while the bound targets and the surfaces are the same, a draw does not resolve the attachments again

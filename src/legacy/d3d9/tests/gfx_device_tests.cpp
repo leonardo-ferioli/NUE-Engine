@@ -32,6 +32,65 @@ struct HookSeen { int calls = 0; bool draw = true; PresentSource last; };
 bool test_hook(const PresentSource& s, void* user) { auto* h = static_cast<HookSeen*>(user); ++h->calls; h->last = s; return h->draw; }
 }  // namespace
 
+// The game's glows: A copied exactly to B (a full-target quad, tex t0 * c0 = 1), draws on B, StretchRect B back to A, every frame. After 30 such
+// frames the adapter's plan draws on A directly and drops the copy and the blit (BgfxStats::renamed_copies): checked on bgfx's Noop renderer (the
+// views and frame buffers are set as on a GPU; nothing is drawn).
+static void rename_glows(nue_gfx gfx) {
+    std::string error;
+    auto dev = create_gfx_device(gfx, LayerOptions{}, error);
+    check(dev != nullptr, ("create_gfx_device: " + error).c_str());
+    if (!dev) return;
+    Device& d = dev->device();
+    DeviceParams params;
+    params.back_width = 64; params.back_height = 64; params.back_format = kFmtA8R8G8B8; params.depth_format = kFmtD24S8;
+    check(d.reset(params) == Status::ok, "reset");
+    const uint32_t vs_tokens[] = {0xFFFE0101u, 0x0000001Fu, 0x80000000u, 0x900F0000u, 0x0000001Fu, 0x80000005u, 0x900F0001u,
+                                  0x00000001u, 0xC00F0000u, 0x90E40000u, 0x00000001u, 0xE0030000u, 0x90E40001u, 0x0000FFFFu};
+    const uint32_t ps_tokens[] = {0xFFFF0101u, 0x00000042u, 0xB00F0000u, 0x00000005u, 0x800F0000u, 0xB0E40000u, 0xA0E40000u, 0x0000FFFFu};
+    auto vs = d.create_vertex_shader(vs_tokens);
+    auto ps = d.create_pixel_shader(ps_tokens);
+    const uint8_t elements[] = {0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 12, 0, 1, 0, 5, 0, 0xFF, 0, 0, 0, 17, 0, 0, 0};
+    auto decl = d.create_vertex_declaration(elements);
+    auto a = d.create_texture(64, 64, 1, 1 /* render target */, kFmtA8R8G8B8, 0);
+    auto b = d.create_texture(64, 64, 1, 1, kFmtA8R8G8B8, 0);
+    check(bool(vs) && bool(ps) && bool(decl) && bool(a) && bool(b), "the glows' objects");
+    if (!vs || !ps || !decl || !a || !b) return;
+    const SurfaceId sa = d.texture_surface(a.value, 0, 0).value, sb = d.texture_surface(b.value, 0, 0).value;
+    const SurfaceId back = d.back_buffer(0, 0).value;
+    for (int frame = 0; frame < 34; ++frame) {
+        d.begin_scene();
+        d.set_depth_stencil({});      // the game's effect passes have no depth buffer
+        d.set_render_target(0, sa);   // A gets something
+        const int32_t none[1] = {0};
+        d.clear({none, 0}, kClearTarget, 0xFF102030u, 1.0f, 0);
+        d.set_render_target(0, sb);   // the copy A -> B
+        d.set_vertex_shader(vs.value); d.set_pixel_shader(ps.value); d.set_vertex_declaration(decl.value);
+        d.set_render_state(22, 1);
+        d.set_texture(0, a.value);
+        d.set_sampler_state(0, 5, 2); d.set_sampler_state(0, 6, 2); d.set_sampler_state(0, 7, 0);
+        const Float4 one[1] = {{1, 1, 1, 1}};
+        d.set_pixel_shader_constants_f(0, one);
+        const float h = 0.5f / 64.0f;
+        const float quad[4][5] = {{-1, 1, 0.5f, h, h}, {1, 1, 0.5f, 1 + h, h}, {1, -1, 0.5f, 1 + h, 1 + h}, {-1, -1, 0.5f, h, 1 + h}};
+        d.draw_up(6, 2, {reinterpret_cast<const std::byte*>(quad), sizeof quad}, 20);
+        d.set_texture(0, {});   // a glow on B, with the scene's depth as the game's glows have it (its own pass)
+        d.set_depth_stencil(d.auto_depth_stencil());
+        d.set_vertex_shader({}); d.set_pixel_shader({});
+        d.set_fvf(kFvfXyzrhwDiffuse);
+        struct V { float x, y, z, rhw; uint32_t color; } glow[3] = {{4, 4, 0, 1, 0xFFFFFFFFu}, {30, 4, 0, 1, 0xFFFFFFFFu}, {4, 30, 0, 1, 0xFFFFFFFFu}};
+        d.draw_up(kTriangleList, 1, {reinterpret_cast<const std::byte*>(glow), sizeof glow}, sizeof(V));
+        check(d.stretch_rect(sb, nullptr, sa, nullptr, 0) == Status::ok, "StretchRect B -> A");
+        d.set_depth_stencil({});
+        d.set_render_target(0, back);   // A is read by the frame's last draw
+        d.set_texture(0, a.value);
+        d.draw_up(kTriangleList, 1, {reinterpret_cast<const std::byte*>(glow), sizeof glow}, sizeof(V));
+        d.end_scene();
+        check(d.present() == Status::ok, "present of a glows frame");
+    }
+    check(dev->stats().renamed_copies >= 1, "the copy there and back is renamed after 30 frames");
+    d.destroy(a.value); d.destroy(b.value);
+}
+
 // One device on a MANAGED Noop context, on the calling thread or (worker) on its own worker thread.
 static void exercise(nue_gfx gfx, bool worker) {
     std::string error;
@@ -206,6 +265,7 @@ int main() {
         }
 
         exercise(gfx, false);
+        rename_glows(gfx);
         nue_gfx_destroy(gfx);
     }
     {   // the same on a worker thread: the worker takes the render thread while the device lives

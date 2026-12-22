@@ -199,8 +199,55 @@ static void test_pass_plan() {
     CHECK(plan.depth[0] == depth && plan.detached == 0);
 }
 
+// The rename of a copy there and back (the game's glows): A copied to B, draws on B, B blitted back to A.
+static void test_rename_plan() {
+    using gpu::ViewUse;
+    const uint16_t a = 5, b = 6, scene_depth = 20, other = 9, none = ViewUse::none;
+    auto make = [&](bool y_samples_a, bool later_reads_b) {
+        std::vector<ViewUse> v(4);
+        v[0].pass = true; v[0].color = b; v[0].draws = 1; v[0].copy_source = a; v[0].samples = {a}; v[0].clear_color = true;   // the copy
+        v[1].pass = true; v[1].color = b; v[1].depth = scene_depth; v[1].draws = 28; v[1].draws_use_depth = true; v[1].samples = {75};   // glows
+        if (y_samples_a) v[1].samples.push_back(a);
+        v[2].blit = true; v[2].blit_full = true; v[2].color = a; v[2].source = b; v[2].samples = {b};   // StretchRect B -> A
+        v[3].pass = true; v[3].color = other; v[3].draws = 1; v[3].samples = {a}; v[3].clear_color = true;
+        if (later_reads_b) v[3].samples.push_back(b);
+        return v;
+    };
+    gpu::RenameHistory history;
+    std::vector<ViewUse> v = make(false, false);
+    gpu::RenamePlan plan = gpu::plan_renames(v, history, 30);
+    CHECK(plan.renamed == 0);   // not before 30 frames
+    for (int f = 0; f < 30; ++f) { v = make(false, false); plan = gpu::plan_renames(v, history, 30); }
+    CHECK(plan.renamed == 1 && plan.silenced.size() == 1 && plan.silenced[0] == 0 && plan.dropped.size() == 1 && plan.dropped[0] == 2);
+    CHECK(plan.retarget.size() == 1 && plan.retarget[0].first == 1 && plan.retarget[0].second == a && v[1].color == a && !v[0].pass);
+    gpu::RenameHistory h2;
+    for (int f = 0; f < 31; ++f) { v = make(true, false); plan = gpu::plan_renames(v, h2, 30); }
+    CHECK(plan.renamed == 0);   // the glows read A: not renamed
+    gpu::RenameHistory h3;
+    for (int f = 0; f < 31; ++f) { v = make(false, true); plan = gpu::plan_renames(v, h3, 30); }
+    CHECK(plan.renamed == 0);   // B is read after the blit
+    // a frame whose structure around the copy differs (here the last view does not read A): not renamed in that frame
+    gpu::RenameHistory h4;
+    for (int f = 0; f < 31; ++f) { v = make(false, false); plan = gpu::plan_renames(v, h4, 30); }
+    CHECK(plan.renamed == 1);
+    v = make(false, false); v.pop_back();
+    plan = gpu::plan_renames(v, h4, 30);
+    CHECK(plan.renamed == 0);
+    // a frame that reads B before writing it, after renamed frames: banned, counted
+    v = make(false, false);
+    std::vector<ViewUse> reads_first = v;
+    ViewUse reader; reader.pass = true; reader.color = other; reader.draws = 1; reader.samples = {b};
+    reads_first.insert(reads_first.begin(), reader);
+    plan = gpu::plan_renames(reads_first, history, 30);
+    CHECK(plan.read_after_rename && plan.failures == 1);
+    for (int f = 0; f < 40; ++f) { v = make(false, false); plan = gpu::plan_renames(v, history, 30); }
+    CHECK(plan.renamed == 0);
+    (void)none;
+}
+
 int main() {
     test_pass_plan();
+    test_rename_plan();
     test_shader_cache_pack();
     test_external_init_leaves_bgfx_alive();
     test_own_init_still_works();

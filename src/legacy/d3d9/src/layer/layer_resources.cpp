@@ -12,7 +12,11 @@ std::unique_ptr<Layer> create_layer(gpu::Gpu& gpu, const LayerOptions& options) 
 
 LayerImpl::LayerImpl(gpu::Gpu& gpu, const LayerOptions& options) : gpu_(gpu), options_(options) {
     init_state(state_); mark_missing_ = options.mark_missing_textures; load_program_list();
-    if (const char* f = std::getenv("NUE_PASS_REPORT")) pass_report_frame_ = uint32_t(std::strtoul(f, nullptr, 10));
+    if (const char* f = std::getenv("NUE_PASS_REPORT")) {
+        char* end = nullptr;
+        pass_report_frame_ = pass_report_last_ = uint32_t(std::strtoul(f, &end, 10));
+        if (end && *end == '-') pass_report_last_ = uint32_t(std::strtoul(end + 1, nullptr, 10));
+    }
     defer_clears_ = options.defer_clears && !std::getenv("NUE_NO_DEFERRED_CLEAR");
     skip_color_loads_ = options.skip_color_loads && !std::getenv("NUE_NO_LOAD_SKIP");
     clear_whole_depth_ = options.clear_unused_stencil && !std::getenv("NUE_NO_STENCIL_CLEAR");
@@ -306,7 +310,7 @@ Status LayerImpl::reset(const DeviceParams& p) {
 Status LayerImpl::present() {
     end_pass();
     flush_deferred_clear();
-    if (frame_ == pass_report_frame_) report_passes();
+    if (reporting()) report_passes();
     if (capturing_) { texture_report_ = build_texture_report(); report_ready_ = true; capturing_ = false; }   // the frame that just ended is the one that was asked for
     if (capture_request_) { capture_request_ = false; capturing_ = true; uses_.clear(); capture_first_draw_ = stats_.draws; }
     gpu_.present(params_.present_interval);
@@ -750,7 +754,7 @@ Status LayerImpl::stretch_rect(SurfaceId from, const int32_t* fr, SurfaceId to, 
     if (fr) rect(fr, sr);
     if (tr) rect(tr, dr);
     if (options_.debug_log_passes && options_.log) { char t[200]; std::snprintf(t, sizeof t, "copy: surface %u (gpu %u) -> surface %u (gpu %u)", from.value, src.value, to.value, dst.value); log(t); }
-    if (frame_ == pass_report_frame_) { Attachment none; gpu::PassDesc p; p.colors[0] = dst; note_pass('S', p, none, src.value); }
+    if (reporting()) { Attachment none; gpu::PassDesc p; p.colors[0] = dst; note_pass('S', p, none, src.value); }
     gpu_.copy_texture(dst, tr ? dr : nullptr, src, fr ? sr : nullptr, filter == texf_linear);
     if (SurfaceObject* to_surface = surfaces_.get(to.value); to_surface && to_surface->kind == SurfaceObject::Kind::texture_level) if (auto* t = textures_.get(to_surface->texture)) { t->uploaded_levels |= 1u; t->written_frame = frame_; }
     return Status::ok;
