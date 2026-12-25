@@ -47,6 +47,21 @@ uint64_t return_address() {
     return address;
 }
 
+void set_guest_call(GuestCall call, GuestCall start) { detail::guest_call = call ? call : &detail::enter_guest; detail::guest_start = start ? start : detail::guest_call; }
+uint64_t detail::enter_guest(X64Context& c, uint64_t target, const uint64_t* arguments, uint32_t count) {
+    static constexpr unsigned kInteger[4] = {RCX, RDX, R8, R9};
+    const uint64_t saved = c.r[RSP], frame = (saved - 8 * uint64_t(count < 4 ? 4 : count)) & ~uint64_t(15), back = return_address();
+    for (uint32_t i = 0; i < count; ++i) {
+        if (i < 4) c.r[kInteger[i]] = arguments[i];
+        else std::memcpy(reinterpret_cast<void*>(frame + 8 * uint64_t(i)), &arguments[i], 8);
+    }
+    std::memcpy(reinterpret_cast<void*>(frame - 8), &back, 8);
+    c.r[RSP] = frame - 8;
+    bridge::call(c, target);
+    c.r[RSP] = saved;
+    return c.r[RAX];
+}
+
 namespace bridge {
 
 Tables tables;

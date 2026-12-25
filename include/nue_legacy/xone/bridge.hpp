@@ -205,11 +205,17 @@ template <auto F> inline uint64_t host(const char* name = "") {
 // Calls a guest address (recompiled or host function) from a host function that received `c`, or from a thread attached to the guest (current(), threads.hpp).
 // The guest's stack is used below its present top and left as it was.
 uint64_t return_address();                        // what the guest finds as return address: an address that stops the program if it is called
-template <class R = void, class... A> inline R call_guest(X64Context& c, uint64_t target, A... args) {
-    static constexpr unsigned kInteger[4] = {RCX, RDX, R8, R9};
-    const uint64_t saved = c.r[RSP];
-    constexpr uint64_t words = sizeof...(A) < 4 ? 4 : sizeof...(A);
-    uint64_t frame = (saved - 8 * words) & ~uint64_t(15);
+
+// Who enters the guest. A program with its own exception handling must know every place where the host called it, and which are the first of a thread: it gives
+// its two functions here (the recompiler's x64_call_guest and x64_start_guest) before starting the title. They put the integer arguments in the registers and in
+// the stack, call, restore the stack pointer and return rax. Vector registers are already set.
+using GuestCall = uint64_t (*)(X64Context& c, uint64_t target, const uint64_t* arguments, uint32_t count);
+void set_guest_call(GuestCall call, GuestCall start);
+namespace detail {
+uint64_t enter_guest(X64Context& c, uint64_t target, const uint64_t* arguments, uint32_t count);        // the layer's own
+inline GuestCall guest_call = &enter_guest, guest_start = &enter_guest;
+template <class R, class... A> inline R enter(GuestCall how, X64Context& c, uint64_t target, A... args) {
+    uint64_t words[sizeof...(A) + 1];
     unsigned index = 0;
     [[maybe_unused]] auto put = [&](auto value) {
         using T = decltype(value);
@@ -217,31 +223,27 @@ template <class R = void, class... A> inline R call_guest(X64Context& c, uint64_
         uint64_t word = 0;
         std::memcpy(&word, &value, sizeof value);
         if constexpr (std::is_integral_v<T> && std::is_signed_v<T>) word = uint64_t(int64_t(value));
-        if (index < 4) {
-            c.r[kInteger[index]] = word;
-            if constexpr (std::is_floating_point_v<T>) { c.v[index] = V256{}; std::memcpy(&c.v[index], &value, sizeof value); }
-        } else std::memcpy(reinterpret_cast<void*>(frame + 8 * uint64_t(index)), &word, 8);
-        ++index;
+        if constexpr (std::is_floating_point_v<T>) if (index < 4) { c.v[index] = V256{}; std::memcpy(&c.v[index], &value, sizeof value); }
+        words[index++] = word;
     };
     (put(args), ...);
-    frame -= 8;
-    const uint64_t back = return_address();
-    std::memcpy(reinterpret_cast<void*>(frame), &back, 8);
-    c.r[RSP] = frame;
-    bridge::call(c, target);
-    c.r[RSP] = saved;
+    [[maybe_unused]] const uint64_t rax = how(c, target, words, index);
     if constexpr (!std::is_void_v<R>) {
         static_assert(in_register<R>);
         R result;
-        if constexpr (std::is_same_v<R, bool>) result = (c.r[RAX] & 0xFF) != 0;
+        if constexpr (std::is_same_v<R, bool>) result = (rax & 0xFF) != 0;
         else if constexpr (std::is_floating_point_v<R>) std::memcpy(&result, &c.v[0], sizeof result);
-        else std::memcpy(&result, &c.r[RAX], sizeof result);
+        else std::memcpy(&result, &rax, sizeof result);
         return result;
     }
 }
+}  // namespace detail
+template <class R = void, class... A> inline R call_guest(X64Context& c, uint64_t target, A... args) { return detail::enter<R>(detail::guest_call, c, target, args...); }
 template <class R = void, class... A> inline R call_guest(X64Context& c, const void* target, A... args) {
     return call_guest<R>(c, reinterpret_cast<uint64_t>(target), args...);
 }
+// The same for the first function of a thread or a fiber: there is nothing of the guest below it.
+template <class R = void, class... A> inline R start_guest(X64Context& c, uint64_t target, A... args) { return detail::enter<R>(detail::guest_start, c, target, args...); }
 
 // The guest's context of the thread (or fiber) that is running. A host thread that never ran guest code gets a stack, a TEB and a context the first time;
 // they go when it ends. Implemented by the layer's threads.

@@ -13,7 +13,7 @@ thread_local bool t_exiting = false;
 void run_fiber(void* p) {
     Fiber& fiber = *static_cast<Fiber*>(p);
     uint32_t code = 0;
-    try { call_guest<void>(*fiber.context, fiber.start, fiber.data); } catch (const ThreadExit& e) { code = e.code; }
+    try { start_guest<void>(*fiber.context, fiber.start, fiber.data); } catch (const ThreadExit& e) { code = e.code; }
     fiber.finished = true;
     leave_through_first_fiber(self(), code);                // a fiber that returns ends its thread
 }

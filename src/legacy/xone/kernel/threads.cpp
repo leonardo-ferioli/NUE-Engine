@@ -117,7 +117,7 @@ int32_t NUE_CALL thread_main(void* p) {
     uint32_t code = 0;
     try {
         if (notify) notify(c, true);
-        code = call_guest<uint32_t>(c, t->start, t->parameter);
+        code = start_guest<uint32_t>(c, t->start, t->parameter);
     } catch (const ThreadExit& e) { code = e.code; }
     if (t->fiber) { DeleteThreadFiber(*t); c.r[RSP] = t->stack.base - 0x100; }
     if (notify) try { notify(c, false); } catch (const ThreadExit&) {}
