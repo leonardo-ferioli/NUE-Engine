@@ -8,21 +8,6 @@
 # You should have received a copy of the CC0 Public Domain Dedication along with
 # this software. If not, see <http://creativecommons.org/publicdomain/zero/1.0/>.
 
-include(3rdparty/loadpng.cmake)
-include(3rdparty/libsquish.cmake)
+# NUE: only the library bgfx needs; bimg_decode, bimg_encode and texturec are not part of this copy
 include(3rdparty/astc_encoder.cmake)
-include(3rdparty/edtaa3.cmake)
-include(3rdparty/etc1.cmake)
-include(3rdparty/etc2.cmake)
-include(3rdparty/nvtt.cmake)
-include(3rdparty/pvrtc.cmake)
-include(3rdparty/tinyexr.cmake)
-include(3rdparty/iqa.cmake)
-include(3rdparty/miniz.cmake)
 include(bimg.cmake)
-include(bimg_decode.cmake)
-include(bimg_encode.cmake)
-
-if(BGFX_BUILD_TOOLS_TEXTURE)
-	include(texturec.cmake)
-endif()

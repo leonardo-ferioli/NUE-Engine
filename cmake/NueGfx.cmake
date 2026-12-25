@@ -10,7 +10,7 @@
 # The handle limits are bgfx compile-time constants. The Direct3D 9 layer (src/legacy/d3d9) needs 16384 textures/buffers; it reuses these targets when it
 # finds them, so the numbers here are the ones both modules get. Override with -DNUE_GFX_MAX_TEXTURES=... (cache variables).
 
-set(NUE_BGFX_CMAKE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/bgfx.cmake" CACHE PATH "bgfx.cmake checkout (bgfx, bx, bimg) used by the graphics module")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/NueBgfxSource.cmake")   # NUE_BGFX_FORK, NUE_BGFX_CMAKE_DIR, nue_bgfx_prepare()
 if(NOT EXISTS "${NUE_BGFX_CMAKE_DIR}/bgfx/src/bgfx.cpp")
     message(FATAL_ERROR "NUE_WITH_GFX: ${NUE_BGFX_CMAKE_DIR} is empty. Run: git submodule update --init --depth 1 third_party/bgfx.cmake && "
                         "git -C third_party/bgfx.cmake submodule update --init --recursive --depth 1")
@@ -24,8 +24,8 @@ set(NUE_GFX_MAX_VERTEX_LAYOUTS 1024 CACHE STRING "bgfx BGFX_CONFIG_MAX_VERTEX_LA
 
 if(NOT TARGET bgfx)
     # the small bgfx patch of the graphics module (native passes, native textures, extra Vulkan extensions): cmake/NueBgfxPatch.cmake
-    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/NueBgfxPatch.cmake")
-    nue_bgfx_apply_patch("${NUE_BGFX_CMAKE_DIR}/bgfx" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/patches/bgfx")
+    # the fork has them as commits
+    nue_bgfx_prepare()
     set(BGFX_CONFIG_MAX_TEXTURES ${NUE_GFX_MAX_TEXTURES} CACHE STRING "" FORCE)
     set(BGFX_CONFIG_MAX_VERTEX_BUFFERS ${NUE_GFX_MAX_VERTEX_BUFFERS} CACHE STRING "" FORCE)
     set(BGFX_CONFIG_MAX_INDEX_BUFFERS ${NUE_GFX_MAX_INDEX_BUFFERS} CACHE STRING "" FORCE)

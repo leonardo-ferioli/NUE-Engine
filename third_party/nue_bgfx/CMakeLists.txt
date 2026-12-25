@@ -30,13 +30,13 @@ option(BIMG_CONFIG_PARSE_ENABLE "Enable bimg image format parsers." ON)
 option(BIMG_CONFIG_USE_WIC "Use Windows Imaging Component instead of bundled image decoders." OFF)
 option(BIMG_CONFIG_USE_STB_IMAGE "Use stb_image for BMP, GIF, HDR, JPEG, PIC, PNM, PSD and TGA." ON)
 option(BGFX_AMALGAMATED "Amalgamated bgfx build for faster compilation" OFF)
-option(BGFX_BUILD_TOOLS "Build bgfx tools." ON)
+option(BGFX_BUILD_TOOLS "Build bgfx tools." OFF)
 cmake_dependent_option(BGFX_BUILD_TOOLS_BIN2C "Build bx binary to c converter." ON BGFX_BUILD_TOOLS OFF)
 cmake_dependent_option(BGFX_BUILD_TOOLS_SHADER "Build bgfx shader tools." ON BGFX_BUILD_TOOLS OFF)
 cmake_dependent_option(BGFX_BUILD_TOOLS_GEOMETRY "Build bgfx geometry tools." ON BGFX_BUILD_TOOLS OFF)
 cmake_dependent_option(BGFX_BUILD_TOOLS_TEXTURE "Build bgfx texture tools." ON BGFX_BUILD_TOOLS OFF)
 set(BGFX_TOOLS_PREFIX "" CACHE STRING "Prefix name to add to name of tools (to avoid clashes)")
-option(BGFX_BUILD_EXAMPLES "Build bgfx examples." ON)
+option(BGFX_BUILD_EXAMPLES "Build bgfx examples." OFF)
 cmake_dependent_option(
 	BGFX_BUILD_EXAMPLE_COMMON "Build bgfx example-common project." OFF "NOT BGFX_BUILD_EXAMPLES;NOT BGFX_BUILD_TOOLS"
 	ON
@@ -139,46 +139,19 @@ if(BGFX_BUILD_TESTS)
 	enable_testing()
 endif()
 
-include(FetchContent)
-
-FetchContent_Declare(
-	bx GIT_REPOSITORY https://github.com/bkaradzic/bx.git GIT_TAG 48c6256c69b6e365357ff5d7c05dbafe91ad7b9a
-)
-FetchContent_Declare(
-	bimg GIT_REPOSITORY https://github.com/bkaradzic/bimg.git GIT_TAG 8ac8ecf85671fb4923bf8e4ca53c1af38563298a
-)
-FetchContent_Declare(
-	bgfx GIT_REPOSITORY https://github.com/bkaradzic/bgfx.git GIT_TAG 991098b5e9bd56d09c09c8d97ed144b098557d86
-)
-
+# NUE: the sources are part of this folder and nothing is downloaded (upstream fetches pinned commits here).
 foreach(dep IN ITEMS bx bimg bgfx)
 	string(TOUPPER "${dep}" DEP)
-	set(${dep}_in_tree "${CMAKE_CURRENT_SOURCE_DIR}/${dep}")
-	set(${dep}_in_tree_usable FALSE)
-	if(EXISTS "${${dep}_in_tree}/.git" AND NOT IS_DIRECTORY "${${dep}_in_tree}/.git")
-		message(
-			WARNING
-				"Ignoring leftover ${dep} submodule checkout at ${${dep}_in_tree}; delete it to silence this warning"
-		)
-	elseif(EXISTS "${${dep}_in_tree}/include/${dep}/${dep}.h")
-		set(${dep}_in_tree_usable TRUE)
-	endif()
-	if(DEFINED CACHE{${DEP}_DIR} AND "${${DEP}_DIR}" STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/${dep}"
-	   AND NOT ${dep}_in_tree_usable
-	)
-		unset(${DEP}_DIR CACHE)
-		unset(${DEP}_DIR)
-	endif()
-	if(${DEP}_DIR)
-		get_filename_component(${DEP}_DIR "${${DEP}_DIR}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-	elseif(${dep}_in_tree_usable)
-		set(${DEP}_DIR "${${dep}_in_tree}")
-	else()
-		FetchContent_MakeAvailable(${dep})
-		FetchContent_GetProperties(${dep} SOURCE_DIR ${DEP}_DIR)
-	endif()
-	file(TO_CMAKE_PATH "${${DEP}_DIR}" ${DEP}_DIR)
+	set(${DEP}_DIR "${CMAKE_CURRENT_SOURCE_DIR}/${dep}")
 endforeach()
+
+if(BGFX_BUILD_TOOLS
+   OR BGFX_BUILD_EXAMPLES
+   OR BGFX_BUILD_TESTS
+   OR BGFX_CONFIG_RENDERER_WEBGPU
+)
+	message(FATAL_ERROR "nue_bgfx: tools, examples, tests and the WebGPU renderer are not part of NUE's copy of bgfx")
+endif()
 
 # sets project version from api ver / git rev
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.cmake)
