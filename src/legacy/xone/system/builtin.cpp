@@ -7,6 +7,8 @@ namespace nue::legacy::xone {
 namespace kernel { void add_exports(); }
 namespace crt { void add_exports(); }
 namespace com { void add_exports(); }
+namespace platform { void add_exports(); }
+namespace stl { void add_exports(); }
 
 void add_builtin_libraries() {
     static std::once_flag once;
@@ -14,6 +16,8 @@ void add_builtin_libraries() {
         kernel::add_exports();
         crt::add_exports();
         com::add_exports();
+        platform::add_exports();
+        stl::add_exports();
     });
 }
 

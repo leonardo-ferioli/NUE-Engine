@@ -195,5 +195,7 @@ std::string text_of(const Guid& g) {
     std::snprintf(t, sizeof t, "{%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}", g.a, g.b, g.c, g.d[0], g.d[1], g.d[2], g.d[3], g.d[4], g.d[5], g.d[6], g.d[7]);
     return t;
 }
+void* com::task_memory(uint64_t bytes) { return CoTaskMemAlloc(bytes); }
+void* com::object_context() { context().AddRef(); return context().guest(); }
 void com::add_objects() { add_library("combase.dll", kExports, std::size(kExports)); add_library("ole32.dll", kExports, std::size(kExports)); }
 }  // namespace nue::legacy::xone

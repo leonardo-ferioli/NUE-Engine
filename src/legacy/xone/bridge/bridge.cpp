@@ -15,14 +15,31 @@ namespace {
 
 constexpr uint64_t kSlotsBytes = 16ull << 20;      // address space for a million host functions; committed as they are added
 constexpr uint64_t kCommitStep = 256ull << 10;
+constexpr uint64_t kTypesBytes = 1ull << 20;       // after them, the tables of the layer's own C++ types (cxx/types.hpp)
 
 std::mutex g_mutex;
-uint64_t g_used = 0, g_committed = 0;
+uint64_t g_used = 0, g_committed = 0, g_types_used = 0;
 nue_vm_region g_region = 0;
 std::vector<std::vector<uint32_t>> g_granules;     // kept for ever: another thread may still be reading one
 FatalHandler g_fatal = nullptr;
 
 void returned_too_far(X64Context&) { fatal("xone: guest code returned to the host's frame twice, or called the return address"); }
+
+void nothing_there(X64Context& c) { bridge::unknown_target(c, bridge::tables.slots_base); }
+void reserve() {                                   // with g_mutex
+    if (g_region) return;
+    nue_vm_reserve_desc desc{};
+    desc.struct_size = sizeof desc;
+    desc.size = kSlotsBytes + kTypesBytes;
+    void* base = nullptr;
+    if (nue_vm_reserve(&desc, &g_region, &base) != NUE_OK || nue_vm_commit(g_region, kSlotsBytes, kTypesBytes, NUE_VM_READ | NUE_VM_WRITE) != NUE_OK
+        || nue_vm_commit(g_region, 0, kCommitStep, NUE_VM_READ | NUE_VM_WRITE) != NUE_OK) fatal("xone: no address space for the table of host functions");
+    g_committed = kCommitStep;
+    *static_cast<bridge::Slot*>(base) = {&nothing_there, ""};         // the start is nobody's address: relative to it, 0 says "none" in those tables
+    g_used = sizeof(bridge::Slot);
+    bridge::tables.slots_base = reinterpret_cast<uint64_t>(base);
+    bridge::tables.slots_bytes = kSlotsBytes;
+}
 
 }  // namespace
 
@@ -68,15 +85,7 @@ Tables tables;
 
 uint64_t add_host(X64Function* function, const char* name) {
     std::lock_guard lock(g_mutex);
-    if (!g_region) {
-        nue_vm_reserve_desc desc{};
-        desc.struct_size = sizeof desc;
-        desc.size = kSlotsBytes;
-        void* base = nullptr;
-        if (nue_vm_reserve(&desc, &g_region, &base) != NUE_OK) fatal("xone: no address space for the table of host functions");
-        tables.slots_base = reinterpret_cast<uint64_t>(base);
-        tables.slots_bytes = kSlotsBytes;
-    }
+    reserve();
     if (g_used == g_committed) {
         if (g_committed == kSlotsBytes) fatal("xone: too many host functions");
         if (nue_vm_commit(g_region, g_committed, kCommitStep, NUE_VM_READ | NUE_VM_WRITE) != NUE_OK) fatal("xone: no memory for the table of host functions");
@@ -86,6 +95,16 @@ uint64_t add_host(X64Function* function, const char* name) {
     *reinterpret_cast<Slot*>(address) = {function, name ? name : ""};
     g_used += sizeof(Slot);
     return address;
+}
+
+uint64_t types_image() { std::lock_guard lock(g_mutex); reserve(); return tables.slots_base; }
+uint32_t types_image_size() { return uint32_t(kSlotsBytes + kTypesBytes); }
+void* types_memory(uint64_t bytes) {
+    std::lock_guard lock(g_mutex);
+    reserve();
+    bytes = (bytes + 15) & ~uint64_t(15);
+    if (g_types_used + bytes > kTypesBytes) fatal("xone: no more room for the layer's C++ types");
+    return reinterpret_cast<void*>(tables.slots_base + kSlotsBytes + std::exchange(g_types_used, g_types_used + bytes));
 }
 
 bool add_image(const char* name, uint64_t base, uint64_t size, const X64Entry* functions, uint32_t count) {

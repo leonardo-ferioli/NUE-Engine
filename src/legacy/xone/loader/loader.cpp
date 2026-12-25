@@ -339,6 +339,13 @@ uint64_t module_export(uint64_t module, const char* name, uint16_t ordinal) {
     }
     return 0;
 }
+std::vector<uint64_t> exports_of_title(const char* name) {
+    Modules& m = modules();
+    std::lock_guard lock(m.mutex);
+    std::vector<uint64_t> found;
+    for (const auto& i : m.images) if (const uint64_t a = export_of(*i, name, 0)) found.push_back(a);
+    return found;
+}
 void disable_thread_calls(uint64_t module) {
     Modules& m = modules();
     std::lock_guard lock(m.mutex);

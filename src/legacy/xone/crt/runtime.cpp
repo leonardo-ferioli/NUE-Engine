@@ -1,5 +1,6 @@
 // Start and end of the program, memory, errors, random numbers, time.
 #include "crt/crt.hpp"
+#include "cxx/std_exceptions.hpp"
 #include "kernel/api.hpp"
 
 #include <ctime>
@@ -29,9 +30,9 @@ void terminate_(X64Context&) { fatal("xone: the title called terminate()"); }
 void amsg_exit(int number) { fatal("xone: the title's runtime could not start (R6%03d)", number); }
 
 // ---- memory
-void* new_(uint64_t bytes) {
+void* new_(X64Context& c, uint64_t bytes) {
     void* p = allocate(bytes);
-    if (!p) fatal("xone: operator new(%llu): no memory left", (unsigned long long)bytes);        // std::bad_alloc is a type of the library's, which only recompiled code can throw
+    if (!p) cxx::raise(c, cxx::Std::bad_alloc, "bad allocation");
     return p;
 }
 void* malloc_(uint64_t bytes) { void* p = allocate(bytes); if (!p) error() = ENOMEM_; return p; }
@@ -90,6 +91,7 @@ struct Arguments {
     }
 };
 Arguments& arguments() { static auto* a = new Arguments; return *a; }
+const std::vector<std::string>& argument_words_() { return arguments().words; }
 int getmainargs(int* argc, char*** argv, char*** env, int, const void*) {
     Arguments& a = arguments();
     *argc = int(a.words.size()); *argv = a.argv.data(); *env = a.env.data();
@@ -138,7 +140,7 @@ int gmtime64_s(X64Context& c, Tm* out, const int64_t* in) { return to_tm(c, out,
 #define E1(name, function) NUE_CRT_AS(name, function, Done, "")
 const Export kExports[] = {
     E1("_errno", errno_), E1("_set_invalid_parameter_handler", set_invalid_parameter_handler), E1("_set_purecall_handler", set_purecall_handler), E1("_purecall", purecall), E1("?terminate@@YAXXZ", terminate_),
-    E1("_amsg_exit", amsg_exit), E1("malloc", malloc_), E1("_malloc_crt", malloc_), E1("??3@YAXPEAX@Z", release), NUE_CRT_AS("??2@YAPEAX_K@Z", new_, Done, "without memory the program stops, instead of std::bad_alloc"), E1("calloc", calloc_), E1("_calloc_crt", calloc_), E1("realloc", realloc_), E1("free", release), E1("_msize", msize),
+    E1("_amsg_exit", amsg_exit), E1("malloc", malloc_), E1("_malloc_crt", malloc_), E1("??3@YAXPEAX@Z", release), NUE_CRT_AS("??2@YAPEAX_K@Z", new_, Done, ""), E1("calloc", calloc_), E1("_calloc_crt", calloc_), E1("realloc", realloc_), E1("free", release), E1("_msize", msize),
     E1("?Alloc@Concurrency@@YAPEAX_K@Z", malloc_), E1("?Free@Concurrency@@YAXPEAX@Z", release),
     E1("_initterm", initterm), E1("_initterm_e", initterm_e), E1("_onexit", onexit), E1("__dllonexit", dllonexit), E1("_cexit", cexit), E1("exit", exit_), E1("_exit", quick_exit_), E1("__getmainargs", getmainargs),
     {"_acmdln", 0, [] { return reinterpret_cast<uint64_t>(&arguments().pointer); }, Status::Done, "SystemConfig::command_line"},
@@ -150,6 +152,7 @@ const Export kExports[] = {
     E1("_lock", lock), E1("_unlock", unlock), E1("rand", rand_), E1("srand", srand_), E1("_time64", time64), E1("_localtime64_s", localtime64_s), E1("_gmtime64_s", gmtime64_s),
 };
 }  // namespace
+const std::vector<std::string>& argument_words() { return argument_words_(); }
 
 int invalid_parameter(X64Context& c, const char* function, int code) {
     const uint64_t handler = g_invalid;

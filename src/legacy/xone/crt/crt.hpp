@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace nue::legacy::xone::crt {
 
@@ -32,6 +33,8 @@ template <class C> double parse_double(const C* text, const C** end, bool* range
 void add_format(); void add_scan(); void add_string(); void add_convert(); void add_math(); void add_stdio(); void add_runtime(); void add_rtti(); void add_concurrency();
 void add_exports();
 void run_exit_functions(X64Context& c);
+void write_output(const void* data, uint64_t bytes);            // to standard output, as fwrite does
+const std::vector<std::string>& argument_words();              // the command line, UTF-8; the first is the program
 
 }  // namespace nue::legacy::xone::crt
 #define NUE_CRT(name) NUE_XONE_EXPORT_AS("msvcr110.dll", #name, name, Done, "")

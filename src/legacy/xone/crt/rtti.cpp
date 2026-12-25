@@ -1,6 +1,8 @@
 // type_info, dynamic_cast, typeid, std::exception and exception_ptr. The compiler's structures are the ones every x64 program of Visual C++ carries: 32-bit
 // addresses relative to the image, whose base comes from the structure's own address.
 #include "crt/crt.hpp"
+#include "cxx/std_exceptions.hpp"
+#include "nue_legacy/xone/com.hpp"
 #include "nue_legacy/xone/exceptions.hpp"
 
 #include <deque>
@@ -10,17 +12,17 @@
 
 namespace nue::legacy::xone {
 namespace { ExceptionHooks g_hooks; }
-void set_exception_hooks(const ExceptionHooks& hooks) { g_hooks = hooks; }
+void set_exception_hooks(const ExceptionHooks& hooks) {
+    g_hooks = hooks;
+    if (hooks.own_types) hooks.own_types(bridge::types_image(), bridge::types_image_size());
+}
 const ExceptionHooks& exception_hooks() { return g_hooks; }
 }  // namespace nue::legacy::xone
 
 namespace nue::legacy::xone::crt {
 namespace {
 
-struct TypeInfo { const uint64_t* vtable; std::atomic<char*> name; char raw[1]; };       // raw: ".?AVName@Space@@"
-struct Locator { uint32_t signature, offset, constructor_offset, type, hierarchy, self; };
-struct Hierarchy { uint32_t signature, attributes, count, bases; };
-struct Base { uint32_t type, contained; int32_t member, table, inside; uint32_t attributes; };
+using cxx::TypeInfo; using cxx::Locator; using cxx::Hierarchy; using cxx::Base; using cxx::ThrowInfo; using cxx::Catchable; using cxx::Std;
 constexpr uint32_t kNotVisible = 1, kAmbiguous = 2, kPrivate = 4 | 8;       // attributes of a base; 8: private or protected in the complete object
 
 template <class T> const T* at(uint64_t image, uint32_t rva) { return reinterpret_cast<const T*>(image + rva); }
@@ -47,7 +49,7 @@ uint8_t* base_at(uint8_t* object, const Base& b) {
 
 // dynamic_cast: down (or up) from the object `p` is part of, else across through the complete object, as the language says.
 // `delta`: a class whose only table of functions is a virtual base's is given by that base, this far from it.
-void* dynamic_cast_(void* p, int32_t delta, const TypeInfo* from, const TypeInfo* to, int32_t reference) {
+void* dynamic_cast_(X64Context& c, void* p, int32_t delta, const TypeInfo* from, const TypeInfo* to, int32_t reference) {
     if (!p) return nullptr;
     const Complete whole = complete_object(p);
     p = static_cast<uint8_t*>(p) - delta;
@@ -81,11 +83,11 @@ void* dynamic_cast_(void* p, int32_t delta, const TypeInfo* from, const TypeInfo
         }
         if (found && !several) return found;
     }
-    if (reference) fatal("xone: a dynamic_cast to a reference failed (%s to %s); the title would receive std::bad_cast", from->raw, to->raw);
+    if (reference) cxx::raise(c, Std::bad_cast, "Bad dynamic_cast!");
     return nullptr;
 }
-const TypeInfo* typeid_(void* p) {
-    if (!p) fatal("xone: typeid of a null pointer; the title would receive std::bad_typeid");
+const TypeInfo* typeid_(X64Context& c, void* p) {
+    if (!p) cxx::raise(c, Std::bad_typeid, "Attempted a typeid of NULL pointer!");
     const Complete whole = complete_object(p);
     return at<TypeInfo>(whole.image, whole.locator->type);
 }
@@ -127,59 +129,16 @@ bool type_different(const TypeInfo* a, const TypeInfo* b) { return !type_equal(a
 bool type_before(const TypeInfo* a, const TypeInfo* b) { return std::strcmp(a->raw + 1, b->raw + 1) <= 0 && !type_equal(a, b); }
 
 // ---------------------------------------------------------------------------------------------------- std::exception
-struct Exception { const uint64_t* vtable; const char* what; bool owned; };
-const char* exception_what(const Exception* e) { return e->what ? e->what : "Unknown exception"; }
-void exception_destroy(Exception* e) { if (e->owned) release(const_cast<char*>(e->what)); e->what = nullptr; e->owned = false; }
-Exception* exception_delete(Exception* e, uint32_t flags) { exception_destroy(e); if (flags & 1) release(e); return e; }
-
-// A class of the library with its virtual functions and what typeid reads before them.
-struct HostClass {
-    struct alignas(16) { uint64_t vtable; uint64_t name; char raw[48]; } types[2];
-    Locator locator; Hierarchy hierarchy; uint32_t list[2]; Base bases[2];
-    struct { uint64_t locator, functions[2]; } table;
-    HostClass(const char* own, const char* base) {
-        const auto rva = [this](const void* p) { return uint32_t(reinterpret_cast<uint64_t>(p) - reinterpret_cast<uint64_t>(this)); };
-        std::memset(static_cast<void*>(this), 0, sizeof *this);
-        std::memcpy(types[0].raw, own, std::strlen(own) + 1);
-        const uint32_t count = base ? 2 : 1;
-        if (base) std::memcpy(types[1].raw, base, std::strlen(base) + 1);
-        locator = {1, 0, 0, rva(&types[0]), rva(&hierarchy), rva(&locator)};
-        hierarchy = {0, 0, count, rva(list)};
-        for (uint32_t i = 0; i < count; ++i) { list[i] = rva(&bases[i]); bases[i] = {rva(&types[i]), count - 1 - i, 0, -1, 0, 0}; }
-        table = {reinterpret_cast<uint64_t>(&locator), {host<&exception_delete>("std::exception::~exception"), host<&exception_what>("std::exception::what")}};
-    }
-    const uint64_t* functions() const { return table.functions; }
-};
-#define HOST_CLASS(function, own, base) const uint64_t* function() { static const auto* k = new HostClass(own, base); return k->functions(); }
-HOST_CLASS(exception_table, ".?AVexception@std@@", nullptr)
-HOST_CLASS(bad_cast_table, ".?AVbad_cast@std@@", ".?AVexception@std@@")
-HOST_CLASS(invalid_operation_table, ".?AVinvalid_operation@Concurrency@@", ".?AVexception@std@@")
-HOST_CLASS(task_canceled_table, ".?AVtask_canceled@Concurrency@@", ".?AVexception@std@@")
-
-Exception* construct(Exception* e, const uint64_t* table, const char* text) {
-    e->vtable = table; e->what = nullptr; e->owned = false;
-    if (text) {
-        const size_t n = std::strlen(text) + 1;
-        auto* copy = static_cast<char*>(allocate(n));
-        if (copy) std::memcpy(copy, text, n);
-        e->what = copy;
-        e->owned = copy != nullptr;
-    }
-    return e;
-}
-Exception* copy(Exception* e, const uint64_t* table, const Exception* from) {
-    if (from->owned) return construct(e, table, from->what);
-    e->vtable = table; e->what = from->what; e->owned = false;
-    return e;
-}
-Exception* exception_new(Exception* e) { return construct(e, exception_table(), nullptr); }
-Exception* exception_text(Exception* e, const char* const* text) { return construct(e, exception_table(), *text); }
-Exception* exception_static(Exception* e, const char* const* text, int32_t) { e->vtable = exception_table(); e->what = *text; e->owned = false; return e; }
-Exception* exception_copy(Exception* e, const Exception* from) { return copy(e, exception_table(), from); }
-Exception* bad_cast_text(Exception* e, const char* text) { return construct(e, bad_cast_table(), text); }
-Exception* bad_cast_copy(Exception* e, const Exception* from) { return copy(e, bad_cast_table(), from); }
-Exception* invalid_operation_text(Exception* e, const char* text) { return construct(e, invalid_operation_table(), text); }
-Exception* task_canceled_new(Exception* e) { return construct(e, task_canceled_table(), nullptr); }
+using cxx::Exception;
+const char* exception_what(const Exception* e) { return e->text ? e->text : "Unknown exception"; }
+Exception* exception_new(Exception* e) { return cxx::construct(e, Std::exception, nullptr); }
+Exception* exception_text(Exception* e, const char* const* text) { return cxx::construct(e, Std::exception, *text); }
+Exception* exception_static(Exception* e, const char* const* text, int32_t) { return cxx::construct_static(e, Std::exception, *text); }
+Exception* exception_copy(Exception* e, const Exception* from) { return cxx::copy(e, Std::exception, from); }
+Exception* bad_cast_text(Exception* e, const char* text) { return cxx::construct(e, Std::bad_cast, text); }
+Exception* bad_cast_copy(Exception* e, const Exception* from) { return cxx::copy(e, Std::bad_cast, from); }
+Exception* invalid_operation_text(Exception* e, const char* text) { return cxx::construct(e, Std::invalid_operation, text); }
+Exception* task_canceled_new(Exception* e) { return cxx::construct(e, Std::task_canceled, nullptr); }
 
 // ---------------------------------------------------------------------------------------------------- throwing, exception_ptr
 void cxx_throw(X64Context& c, uint64_t object, uint64_t info) {
@@ -188,8 +147,6 @@ void cxx_throw(X64Context& c, uint64_t object, uint64_t info) {
 }
 void handler_called(X64Context&) { fatal("xone: a language handler was called as a function; the host program's exceptions read its tables instead"); }
 
-struct ThrowInfo { uint32_t attributes, destructor, forward, types; };
-struct Catchable { uint32_t properties, type; int32_t member, table, inside; uint32_t size, copy; };
 struct Kept { std::atomic<int32_t> references{1}; CaughtException what{}; uint32_t size = 0; };          // object: a copy of its own
 struct ExceptionPtr { Kept* kept; uint64_t unused; };
 
@@ -212,6 +169,7 @@ void* copy_object(X64Context& c, const CaughtException& e, const void* from) {
 void destroy_kept(X64Context& c, Kept* k) {
     const auto* info = reinterpret_cast<const ThrowInfo*>(k->what.throw_info);
     if (k->what.object && info && info->destructor) call_guest<void>(c, k->what.image + info->destructor, k->what.object);
+    if (k->what.object && info && (info->attributes & cxx::kWindowsRuntime)) xone::release(c, *reinterpret_cast<void**>(k->what.object));
     release(reinterpret_cast<void*>(k->what.object));
     delete k;
 }
@@ -228,7 +186,7 @@ void pointer_current(X64Context& c, ExceptionPtr* p) {
     p->kept = k;
 }
 void pointer_rethrow(X64Context& c, const ExceptionPtr* p) {
-    if (!p->kept) fatal("xone: the title threw an empty exception_ptr; it would receive std::bad_exception");
+    if (!p->kept) cxx::raise(c, Std::bad_exception, "bad exception");
     // The catch block destroys what is thrown but does not free it: it was never on the heap in the original. The last ones of each thread are kept, and are
     // freed when others take their place.
     thread_local std::deque<void*> thrown;
@@ -240,12 +198,12 @@ void pointer_rethrow(X64Context& c, const ExceptionPtr* p) {
 
 #define E1(name, function) NUE_CRT_AS(name, function, Done, "")
 const Export kExports[] = {
-    NUE_CRT_AS("__RTDynamicCast", dynamic_cast_, Done, "a failed cast to a reference stops the program: the title's std::bad_cast is not the library's to throw"), E1("__RTtypeid", typeid_),
+    NUE_CRT_AS("__RTDynamicCast", dynamic_cast_, Done, ""), E1("__RTtypeid", typeid_),
     NUE_CRT_AS("?_name_internal_method@type_info@@QEBAPEBDPEAU__type_info_node@@@Z", type_name, Done, "names with templates are not undecorated"),
     E1("?_type_info_dtor_internal_method@type_info@@QEAAXXZ", type_destroy), E1("??8type_info@@QEBA_NAEBV0@@Z", type_equal), E1("??9type_info@@QEBA_NAEBV0@@Z", type_different), E1("?before@type_info@@QEBA_NAEBV1@@Z", type_before),
     E1("??0exception@std@@QEAA@XZ", exception_new), E1("??0exception@std@@QEAA@AEBQEBD@Z", exception_text), E1("??0exception@std@@QEAA@AEBQEBDH@Z", exception_static), E1("??0exception@std@@QEAA@AEBV01@@Z", exception_copy),
-    E1("??1exception@std@@UEAA@XZ", exception_destroy), E1("?what@exception@std@@UEBAPEBDXZ", exception_what), E1("??0bad_cast@std@@QEAA@PEBD@Z", bad_cast_text), E1("??0bad_cast@std@@QEAA@AEBV01@@Z", bad_cast_copy),
-    E1("??1bad_cast@std@@UEAA@XZ", exception_destroy), E1("??0invalid_operation@Concurrency@@QEAA@PEBD@Z", invalid_operation_text), E1("??0task_canceled@Concurrency@@QEAA@XZ", task_canceled_new),
+    E1("??1exception@std@@UEAA@XZ", cxx::destroy), E1("?what@exception@std@@UEBAPEBDXZ", exception_what), E1("??0bad_cast@std@@QEAA@PEBD@Z", bad_cast_text), E1("??0bad_cast@std@@QEAA@AEBV01@@Z", bad_cast_copy),
+    E1("??1bad_cast@std@@UEAA@XZ", cxx::destroy), E1("??0invalid_operation@Concurrency@@QEAA@PEBD@Z", invalid_operation_text), E1("??0task_canceled@Concurrency@@QEAA@XZ", task_canceled_new),
     NUE_CRT_AS("_CxxThrowException", cxx_throw, Done, "through the host program (set_exception_hooks)"),
     NUE_CRT_AS("__CxxFrameHandler3", handler_called, Accepted, "never called: the host program's exceptions read its tables"), NUE_CRT_AS("__C_specific_handler", handler_called, Accepted, "never called: the host program's exceptions read its tables"),
     E1("?__ExceptionPtrCreate@@YAXPEAX@Z", pointer_create), E1("?__ExceptionPtrCopy@@YAXPEAXPEBX@Z", pointer_copy), E1("?__ExceptionPtrDestroy@@YAXPEAX@Z", pointer_destroy),

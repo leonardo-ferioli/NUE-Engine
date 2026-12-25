@@ -104,7 +104,7 @@ std::string hexadecimal(double v, int precision, bool upper, bool point) {
     if (precision < 13) {
         const int drop = 4 * (13 - precision);
         uint64_t all = lead << 52 | m;
-        all += 1ull << (drop - 1);
+        all += 7ull << (drop - 4);                              // up when the next digit is more than 8, whatever comes after
         all >>= drop; all <<= drop;
         lead = all >> 52; m = all & 0xFFFFFFFFFFFFF;
     }

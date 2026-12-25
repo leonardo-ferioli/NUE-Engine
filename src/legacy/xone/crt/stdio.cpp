@@ -203,6 +203,7 @@ const Export kExports[] = {
     NUE_CRT_AS("fprintf", fprintf_, Done, ""), NUE_CRT_AS("vfprintf", vfprintf_, Done, ""), NUE_CRT_AS("printf", printf_, Done, "to NUE's log"),
 };
 }  // namespace
+void write_output(const void* data, uint64_t bytes) { Stream& s = *standard()[1].stream; std::lock_guard lock(s.mutex); put(s, data, size_t(bytes)); }
 void add_stdio() { add_library(kLibrary, kExports, std::size(kExports)); }
 
 }  // namespace nue::legacy::xone::crt

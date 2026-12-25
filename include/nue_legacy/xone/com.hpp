@@ -59,6 +59,11 @@ public:
     using Primary = First;
 
     uint32_t AddRef() { return references_.fetch_add(1, std::memory_order_relaxed) + 1; }
+    bool AddRefIfAlive() {                                      // for weak references: false once the last reference went
+        uint32_t n = references_.load(std::memory_order_relaxed);
+        while (n) if (references_.compare_exchange_weak(n, n + 1, std::memory_order_acq_rel)) return true;
+        return false;
+    }
     uint32_t Release() {
         const uint32_t left = references_.fetch_sub(1, std::memory_order_acq_rel) - 1;
         if (left == 0) delete static_cast<Self*>(this);

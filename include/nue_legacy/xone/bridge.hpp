@@ -45,6 +45,12 @@ extern Tables tables;
 // Gives `function` an address the guest can call. `name` is for logs and must live as long as the process. Thread safe.
 uint64_t add_host(X64Function* function, const char* name);
 
+// Memory in the same 4 GiB as the host functions, never freed: the C++ types that the layer throws and names (src/legacy/xone/cxx/types.hpp) have 32-bit
+// addresses relative to types_image().
+void* types_memory(uint64_t bytes);
+uint64_t types_image();
+uint32_t types_image_size();
+
 // The recompiled functions of an image already in memory, sorted by RVA (the `<name>_functions` the recompiler writes). The array is kept, not copied.
 bool add_image(const char* name, uint64_t base, uint64_t size, const X64Entry* functions, uint32_t count);
 void remove_image(uint64_t base);
