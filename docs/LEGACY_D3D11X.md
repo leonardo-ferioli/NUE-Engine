@@ -155,9 +155,9 @@ installed (`VK_ADD_LAYER_PATH`); its errors fail the test. `NUE_D3D11X_DUMP`, `N
 
 Results on 2026-12-25 (AMD integrated GPU, Windows 11, no validation errors):
 
-* `draw`: 11 drawings, every image equal to Direct3D 11 (at most one step of 1/255 at the edges of a blend, a filter or a resolve).
+* `draw`: 12 drawings, every image equal to Direct3D 11 (at most one step of 1/255 at the edges of a blend, a filter or a resolve).
 * 6,115 shaders of a game: 6,114 translated, and SPIRV-Tools finds all of them valid. The other one uses `sample_pos`.
 * `game_draw`: 111 pixel shaders, 248 vertex shaders and 10 vertex and pixel shader pairs that fit each other, a sample over the whole pack: no value more than
-  1/255 away. 15 pixel shaders and 11 pairs were left out because WARP does not finish them with made-up inputs, 4 because Direct3D 11 itself refused them or gave no image.
+  1/255 away. 15 pixel shaders and 11 pairs were left out because WARP does not finish them with made-up inputs, 4 because they write neither colour nor depth.
 
 Not covered by these: compute and geometry shaders of a game (translated, not run), speed, long runs.
