@@ -13,7 +13,7 @@ void Translator::run() {
     uint32_t model = 0;
     switch (s_.kind) {
         case ShaderKind::Vertex: model = 0; break;
-        case ShaderKind::Geometry: model = 3; m_.capability(CapGeometry); break;
+        case ShaderKind::Geometry: model = 3; m_.execution_mode({0, 1}); m_.capability(CapGeometry); break;
         case ShaderKind::Pixel: model = 4; m_.execution_mode({7}); break;   // OriginUpperLeft
         case ShaderKind::Compute: model = 5; break;
         default: fail("hull and domain shaders");

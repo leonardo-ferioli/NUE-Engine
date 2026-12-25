@@ -67,7 +67,8 @@ bool BgfxGpuImpl::create_resource(ResourceId id, const ResourceDesc& d, std::spa
         return resources_.put(id.id, r) != nullptr;
     }
     d3d::TextureDesc t = convert(d);
-    if (t.format == d3d::Format::Unknown || !d3d::isFormatSupported(t.format, t.flags & d3d::TextureFlag::DepthTarget ? d3d::FormatUse::DepthTarget : d3d::FormatUse::Sampled)) {
+    const bool made_anyway = t.format == d3d::Format::D24S8;   // becomes D32S8 on a GPU without it, and isFormatSupported says so
+    if (t.format == d3d::Format::Unknown || (!made_anyway && !d3d::isFormatSupported(t.format, t.flags & d3d::TextureFlag::DepthTarget ? d3d::FormatUse::DepthTarget : d3d::FormatUse::Sampled))) {
         log("no texture format for DXGI format " + std::to_string(uint32_t(d.format)));   // on a phone: BC formats have to be converted first
         return false;
     }
@@ -107,10 +108,14 @@ bool BgfxGpuImpl::create_shader(ShaderId id, const TranslatedShader& s, std::spa
     std::vector<d3d::Binding> bindings;
     NativeShader n;
     for (const ShaderBinding& b : s.bindings) {
+        if (b.kind == BindingKind::ConstantBufferStorage) {   // the library has no binding for constants in a storage buffer yet
+            log("shader: constant buffer b" + std::to_string(b.slot) + " of " + std::to_string(b.size) + " bytes is larger than this device can show at once");
+            return false;
+        }
         bindings.push_back(convert(b, 0));
         const uint8_t slot = uint8_t(b.slot);
         switch (b.kind) {
-            case BindingKind::ConstantBuffer: case BindingKind::ConstantBufferStorage: n.constants.push_back(slot); break;
+            case BindingKind::ConstantBuffer: n.constants.push_back(slot); break;
             case BindingKind::Texture: case BindingKind::TexelBuffer: case BindingKind::StorageRead: n.resources.push_back(slot); break;
             case BindingKind::Sampler: n.samplers.push_back(slot); break;
             default: n.storage.push_back(slot); break;

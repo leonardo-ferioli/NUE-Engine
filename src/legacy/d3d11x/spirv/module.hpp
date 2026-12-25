@@ -37,12 +37,12 @@ enum Decoration : uint32_t {
     DecNonWritable = 24, DecNonReadable = 25, DecLocation = 30, DecBinding = 33, DecDescriptorSet = 34, DecOffset = 35, DecNoContraction = 42,
 };
 enum BuiltIn : uint32_t {
-    BiPosition = 0, BiClipDistance = 3, BiCullDistance = 4, BiPrimitiveId = 7, BiInvocationId = 8, BiLayer = 9, BiViewportIndex = 10, BiFragCoord = 15, BiFrontFacing = 17,
+    BiPosition = 0, BiPointSize = 1, BiClipDistance = 3, BiCullDistance = 4, BiPrimitiveId = 7, BiInvocationId = 8, BiLayer = 9, BiViewportIndex = 10, BiFragCoord = 15, BiFrontFacing = 17,
     BiSampleId = 18, BiSampleMask = 20, BiFragDepth = 22, BiWorkgroupId = 26, BiLocalInvocationId = 27, BiGlobalInvocationId = 28, BiLocalInvocationIndex = 29,
     BiVertexIndex = 42, BiInstanceIndex = 43, BiBaseVertex = 4424, BiBaseInstance = 4425,
 };
 enum Capability : uint32_t {
-    CapShader = 1, CapGeometry = 2, CapImageGatherExtended = 25, CapStorageImageMultisample = 27, CapClipDistance = 32, CapCullDistance = 33, CapImageCubeArray = 34,
+    CapShader = 1, CapGeometry = 2, CapGeometryPointSize = 24, CapImageGatherExtended = 25, CapStorageImageMultisample = 27, CapClipDistance = 32, CapCullDistance = 33, CapImageCubeArray = 34,
     CapSampleRateShading = 35, CapSampled1D = 43, CapImage1D = 44, CapSampledCubeArray = 45, CapSampledBuffer = 46, CapImageBuffer = 47, CapImageMSArray = 48,
     CapImageQuery = 50, CapDerivativeControl = 51, CapStorageImageReadWithoutFormat = 55, CapStorageImageWriteWithoutFormat = 56, CapMultiViewport = 57, CapDrawParameters = 4427,
     CapDemoteToHelperInvocation = 5379,

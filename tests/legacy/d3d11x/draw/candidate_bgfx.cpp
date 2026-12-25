@@ -3,17 +3,20 @@
 #include "nue_legacy/d3d11x/bgfx_gpu.hpp"
 #include <bgfx/bgfx.h>
 #include <bgfx/nue_d3d.h>
-#include <bgfx/platform.h>
 #include <cstdio>
 #include <cstdlib>
 
 namespace d3d11x_test {
 bool Candidate::open(std::string* why) {
-    if (std::getenv("NUE_D3D11X_VALIDATION")) bgfx::nue::d3d::setValidation(true);
+    bgfx::nue::d3d::Options o;
+    o.validation = std::getenv("NUE_D3D11X_VALIDATION") != nullptr;
+    o.robustBuffers = true;
+    bgfx::nue::d3d::setOptions(o);
     bgfx::renderFrame();   // this thread renders
     bgfx::Init i;
     i.type = bgfx::RendererType::Vulkan;
-    i.resolution.width = i.resolution.height = 0;
+    i.fallback = false;
+    i.swapChain.width = i.swapChain.height = 0;
     if (!bgfx::init(i)) { *why = "bgfx does not start on Vulkan"; return false; }
     if (!bgfx::nue::d3d::getCaps().supported) { *why = bgfx::nue::d3d::getCaps().reason; bgfx::shutdown(); return false; }
     return true;

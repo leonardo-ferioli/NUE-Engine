@@ -105,8 +105,7 @@ d3d::Binding convert(const ShaderBinding& b, uint32_t set) {
     using D = d3d::Dim;
     d3d::Binding o;
     switch (b.kind) {
-        case BindingKind::ConstantBuffer: o.type = T::ConstantBuffer; break;
-        case BindingKind::ConstantBufferStorage: o.type = T::ConstantStorage; break;
+        case BindingKind::ConstantBuffer: case BindingKind::ConstantBufferStorage: o.type = T::ConstantBuffer; break;   // create_shader refuses the second
         case BindingKind::Texture: o.type = T::Texture; break;
         case BindingKind::TexelBuffer: o.type = T::TexelBuffer; break;
         case BindingKind::StorageRead: o.type = T::RawBuffer; break;

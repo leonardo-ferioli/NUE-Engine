@@ -226,6 +226,18 @@ Images points_to_layers(Device& d) {
     return {read_texture(d, a, "layer 0", 0), read_texture(d, a, "layer 1", 1), read_texture(d, a, "layer 2", 2)};
 }
 
+Images plain_points(Device& d) {
+    Tool t(d);
+    Context& c = d.immediate();
+    const ResourceId a = t.texture(32, 32, Format::R8G8B8A8_UNORM, BindRenderTarget);
+    const ViewId v = t.target(a);
+    c.clear_color(v, {});
+    t.use(32, 32, {&v, 1});
+    c.set_topology(Topology::PointList);
+    t.quad({{-0.7f, 0.6f, 0.5f, -0.4f}, {0.9f, 0.6f, 0.3f, 1}}, 3);
+    return {read_texture(d, a, "points")};
+}
+
 Images every_instruction(Device& d) {
     Scene s(d);
     Context& c = d.immediate();
@@ -331,6 +343,6 @@ Images compute(Device& d) {
 
 std::vector<Drawing> drawings() {
     return {{"textured", textured, 6, 0.01}, {"blending", blending}, {"depth and stencil", depth_and_stencil}, {"copies and mips", copies_and_mips, 3, 0.01}, {"constants with offsets", constants_with_offsets},
-            {"recorded lists", recorded_lists}, {"points to layers", points_to_layers}, {"every instruction", every_instruction, 1, 0.01}, {"compute", compute}};
+            {"recorded lists", recorded_lists}, {"points", plain_points}, {"points to layers", points_to_layers}, {"every instruction", every_instruction, 1, 0.01}, {"compute", compute}};
 }
 }  // namespace d3d11x_test

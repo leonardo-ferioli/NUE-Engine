@@ -109,6 +109,10 @@ void Translator::declare_interface() {
             out_builtin(s.value == SystemValue::ViewportArrayIndex ? BiViewportIndex : BiLayer, m_.t_int());
         }
     }
+    // Points of Direct3D are one pixel; without this their size is undefined. Any vertex shader may be drawn with points.
+    bool points = s_.kind == ShaderKind::Vertex;
+    for (const In& in : s_.instructions) if (in.op == Op::dcl_gs_output_topology && (in.token >> 11 & 0x7f) == 1) { points = true; m_.capability(CapGeometryPointSize); }
+    if (points) out_builtin(BiPointSize, m_.t_float());
     if (clip) { m_.capability(CapClipDistance); out_builtin(BiClipDistance, m_.t_array(m_.t_float(), clip)); }
     if (cull) { m_.capability(CapCullDistance); out_builtin(BiCullDistance, m_.t_array(m_.t_float(), cull)); }
     if (depth_var_) {
@@ -185,6 +189,7 @@ void Translator::epilogue() {
         return m_.op_id(OpLoad, vec(Num::U, 4), {p});
     };
     for (const Slot& s : out_slots_) m_.op(OpStore, {s.var, cast(value(s.reg), Num::U, s.type, 4)});
+    if (out_builtins_.contains(BiPointSize)) m_.op(OpStore, {out_builtins_.at(BiPointSize), m_.f32(1)});
     uint32_t clip = 0, cull = 0;
     for (const Special& s : out_special_) {
         const Id v = value(s.reg);

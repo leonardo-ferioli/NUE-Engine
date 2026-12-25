@@ -21,7 +21,7 @@ public:
         if (id / kChunk >= kChunks) return nullptr;
         std::lock_guard lock(mutex_);
         auto& c = chunks_[id / kChunk];
-        if (!c.load()) c.store(new T[kChunk], std::memory_order_release);
+        if (!c.load()) c.store(new T[kChunk](), std::memory_order_release);
         T* t = c.load() + id % kChunk;
         *t = std::move(value);
         return t;
