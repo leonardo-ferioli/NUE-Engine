@@ -261,6 +261,13 @@ namespace bgfx { namespace vk
 		_vp.height = -hh;
 	}
 
+	// NUE-PATCH:vk-pass-times-decl (defined after s_renderVK)
+	static void nuePassTimeBegin(VkCommandBuffer _commandBuffer, const nue::PassTime& _info, uint32_t _drawsSoFar);
+	static void nuePassTimeEnd(VkCommandBuffer _commandBuffer);
+	static void nuePassTimeFrameEnd(VkCommandBuffer _commandBuffer, uint32_t _draws);
+	static void nuePassTimeShutdown();
+	static uint32_t s_nueAnisoBinds = 0; // texture bindings set up with an anisotropic sampler, since the frame began
+
 	static const PresentMode s_presentMode[] =
 	{
 		{ VK_PRESENT_MODE_FIFO_KHR,         true,  "VK_PRESENT_MODE_FIFO_KHR"         },
@@ -1867,9 +1874,9 @@ VK_IMPORT
 				VkApplicationInfo appInfo;
 				appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
 				appInfo.pNext = NULL;
-				appInfo.pApplicationName   = "bgfx";
+				appInfo.pApplicationName   = nue::vulkanApplicationName(); // NUE-PATCH:vk-app-name ("bgfx" unless setVulkanApplicationInfo)
 				appInfo.applicationVersion = BGFX_API_VERSION;
-				appInfo.pEngineName        = "bgfx";
+				appInfo.pEngineName        = nue::vulkanEngineName(); // NUE-PATCH:vk-engine-name
 				appInfo.engineVersion      = BGFX_API_VERSION;
 				appInfo.apiVersion         = vulkanApiVersionSelector;
 
@@ -3295,6 +3302,7 @@ VK_IMPORT_DEVICE
 			{
 				m_gpuTimer.shutdown();
 			}
+			nuePassTimeShutdown(); // NUE-PATCH:vk-pass-times-shutdown
 			m_occlusionQuery.shutdown();
 
 			preReset();
@@ -4232,7 +4240,7 @@ VK_IMPORT_DEVICE
 
 				vkCmdBeginRenderPass(m_commandBuffer, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
 				vkCmdDrawIndexed(m_commandBuffer, _numIndices, 1, 0, 0, 0);
-				vkCmdEndRenderPass(m_commandBuffer);
+				vkCmdEndRenderPass(m_commandBuffer), nuePassTimeEnd(m_commandBuffer); /* NUE-PATCH:vk-pass-times-end */
 			}
 		}
 
@@ -4285,7 +4293,7 @@ VK_IMPORT_DEVICE
 			float maxAnisotropy = 1.0f;
 			if (!!(_reset & BGFX_RESET_MAXANISOTROPY) )
 			{
-				maxAnisotropy = m_deviceProperties.limits.maxSamplerAnisotropy;
+				maxAnisotropy = nue::clampAnisotropy(m_deviceProperties.limits.maxSamplerAnisotropy); // NUE-PATCH:vk-aniso-cap
 			}
 
 			if (m_maxAnisotropy != maxAnisotropy)
@@ -6652,6 +6660,7 @@ VK_IMPORT_DEVICE
 								: (uint32_t)texture.m_flags
 								;
 							const bool sampleStencil = !!(samplerFlags & BGFX_SAMPLER_SAMPLE_STENCIL);
+							s_nueAnisoBinds += (m_maxAnisotropy > 1.0f && 0 != (samplerFlags & (BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC) ) ) ? 1 : 0; // NUE-PATCH:vk-aniso-binds
 							VkSampler sampler = getSampler(samplerFlags, texture.m_format, _palette, bind.m_lod.min, bind.m_lod.max);
 
 							const VkImageViewType type = UINT32_MAX == bindInfo.index
@@ -7524,6 +7533,213 @@ VK_IMPORT_DEVICE
 	};
 
 	static RendererContextVK* s_renderVK;
+
+	// NUE-PATCH:vk-pass-times
+	struct NuePassTimer
+	{
+		enum { Slots = 8 }; // frames whose results can be waiting
+
+		VkQueryPool  pool;
+		VkBuffer     readback;
+		DeviceMemoryAllocationVK memory;
+		uint64_t*    result;
+		bool         created;
+		bool         failed;
+		bool         frameStarted;
+		bool         open;
+		uint32_t     frame;
+		uint32_t     count;                           // passes of the frame being recorded
+		uint32_t     numPasses[Slots];
+		uint64_t     completed[Slots];                // command buffers submitted when the slot's results are final
+		uint32_t     drawsAtBegin[Slots][nue::kMaxPassTimes + 1]; // one more: the frame's total closes the last pass
+		uint32_t     anisoAtBegin[Slots][nue::kMaxPassTimes + 1];
+		nue::PassTime info[Slots][nue::kMaxPassTimes];
+	};
+
+	static NuePassTimer s_nuePassTimer = {};
+
+	static bool nuePassTimeCreate()
+	{
+		NuePassTimer& pt = s_nuePassTimer;
+
+		if (pt.created
+		||  pt.failed)
+		{
+			return pt.created;
+		}
+
+		pt.failed = true; // until everything below worked
+
+		if (!s_renderVK->m_timerQuerySupport)
+		{
+			return false;
+		}
+
+		const uint32_t count = NuePassTimer::Slots * nue::kMaxPassTimes * 2;
+
+		VkQueryPoolCreateInfo qpci;
+		qpci.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+		qpci.pNext = NULL;
+		qpci.flags = 0;
+		qpci.queryType  = VK_QUERY_TYPE_TIMESTAMP;
+		qpci.queryCount = count;
+		qpci.pipelineStatistics = 0;
+
+		if (VK_SUCCESS != vkCreateQueryPool(s_renderVK->m_device, &qpci, s_renderVK->m_allocatorCb, &pt.pool) )
+		{
+			return false;
+		}
+
+		if (VK_SUCCESS != s_renderVK->createReadbackBuffer(count * sizeof(uint64_t), &pt.readback, &pt.memory)
+		||  VK_SUCCESS != vkMapMemory(s_renderVK->m_device, pt.memory.mem, pt.memory.offset, VK_WHOLE_SIZE, 0, (void**)&pt.result) )
+		{
+			return false;
+		}
+
+		pt.failed  = false;
+		pt.created = true;
+		return true;
+	}
+
+	// the frame that used this slot before: its results are in the mapped buffer once its command buffer went through the queue
+	static void nuePassTimeHarvest(uint32_t _slot)
+	{
+		NuePassTimer& pt = s_nuePassTimer;
+		const uint32_t num = pt.numPasses[_slot];
+		pt.numPasses[_slot] = 0;
+
+		if (0 == num
+		||  pt.completed[_slot] > s_renderVK->m_cmd.m_submitted)
+		{
+			return;
+		}
+
+		const uint64_t* ticks  = pt.result + _slot * nue::kMaxPassTimes * 2;
+		const double    period = double(s_renderVK->m_deviceProperties.limits.timestampPeriod); // nanoseconds per tick
+		const uint64_t  first  = ticks[0];
+		uint64_t        last   = first;
+
+		for (uint32_t ii = 0; ii < num; ++ii)
+		{
+			const uint64_t begin = ticks[ii*2 + 0];
+			const uint64_t end   = ticks[ii*2 + 1];
+			nue::PassTime& time  = pt.info[_slot][ii];
+			time.gpuNs   = end   > begin ? uint64_t(double(end - begin) * period)   : 0;
+			time.startNs = begin > first ? uint64_t(double(begin - first) * period) : 0;
+			time.draws   = uint16_t(bx::min<uint32_t>(UINT16_MAX, pt.drawsAtBegin[_slot][ii + 1] - pt.drawsAtBegin[_slot][ii]) );
+			time.anisoBinds = uint16_t(bx::min<uint32_t>(UINT16_MAX, pt.anisoAtBegin[_slot][ii + 1] - pt.anisoAtBegin[_slot][ii]) );
+			last = bx::max(last, end);
+		}
+
+		nue::passTimesPublish(pt.info[_slot], num, uint64_t(double(last - first) * period) );
+	}
+
+	static void nuePassTimeBegin(VkCommandBuffer _commandBuffer, const nue::PassTime& _info, uint32_t _drawsSoFar)
+	{
+		NuePassTimer& pt = s_nuePassTimer;
+
+		if (!nue::passTimesEnabled()
+		||  !nuePassTimeCreate() )
+		{
+			return;
+		}
+
+		const uint32_t slot = pt.frame % NuePassTimer::Slots;
+		const uint32_t base = slot * nue::kMaxPassTimes * 2;
+
+		if (!pt.frameStarted)
+		{
+			nuePassTimeHarvest(slot);
+			vkCmdResetQueryPool(_commandBuffer, pt.pool, base, nue::kMaxPassTimes * 2);
+			pt.frameStarted = true;
+			pt.count = 0;
+			s_nueAnisoBinds = 0;
+		}
+
+		if (pt.count < nue::kMaxPassTimes
+		&&  !pt.open)
+		{
+			pt.info[slot][pt.count]         = _info;
+			pt.drawsAtBegin[slot][pt.count] = _drawsSoFar;
+			pt.anisoAtBegin[slot][pt.count] = s_nueAnisoBinds;
+			vkCmdWriteTimestamp(_commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pt.pool, base + pt.count*2);
+			pt.open = true;
+		}
+	}
+
+	static void nuePassTimeEnd(VkCommandBuffer _commandBuffer)
+	{
+		NuePassTimer& pt = s_nuePassTimer;
+
+		if (pt.open)
+		{
+			const uint32_t base = (pt.frame % NuePassTimer::Slots) * nue::kMaxPassTimes * 2;
+			vkCmdWriteTimestamp(_commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pt.pool, base + pt.count*2 + 1);
+			pt.open = false;
+			++pt.count;
+		}
+	}
+
+	static void nuePassTimeFrameEnd(VkCommandBuffer _commandBuffer, uint32_t _draws)
+	{
+		NuePassTimer& pt = s_nuePassTimer;
+
+		if (!pt.frameStarted)
+		{
+			return;
+		}
+
+		const uint32_t slot = pt.frame % NuePassTimer::Slots;
+
+		if (0 != pt.count)
+		{
+			const uint32_t base = slot * nue::kMaxPassTimes * 2;
+			pt.drawsAtBegin[slot][pt.count] = _draws;
+			pt.anisoAtBegin[slot][pt.count] = s_nueAnisoBinds;
+
+			vkCmdCopyQueryPoolResults(
+				  _commandBuffer
+				, pt.pool
+				, base
+				, pt.count * 2
+				, pt.readback
+				, base * sizeof(uint64_t)
+				, sizeof(uint64_t)
+				, VK_QUERY_RESULT_WAIT_BIT | VK_QUERY_RESULT_64_BIT
+				);
+			setMemoryBarrier(_commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT);
+		}
+
+		pt.numPasses[slot] = pt.count;
+		pt.completed[slot] = s_renderVK->m_cmd.m_submitted + s_renderVK->m_maxFrameLatency + 1;
+		pt.frameStarted    = false;
+		pt.count           = 0;
+		++pt.frame;
+	}
+
+	static void nuePassTimeShutdown()
+	{
+		NuePassTimer& pt = s_nuePassTimer;
+
+		if (VK_NULL_HANDLE != pt.pool)
+		{
+			vkDestroy(pt.pool);
+		}
+
+		if (VK_NULL_HANDLE != pt.readback)
+		{
+			vkDestroy(pt.readback);
+
+			if (NULL != pt.result)
+			{
+				vkUnmapMemory(s_renderVK->m_device, pt.memory.mem);
+			}
+
+			s_renderVK->recycleMemory(pt.memory);
+		}
+
+		pt = {};
+	}
 
 	// NUE-PATCH:vk-texture
 	bool nueTextureInfo(TextureHandle _handle, nue::NativeTextureInfo* _info)
@@ -9685,6 +9901,7 @@ VK_DESTROY
 		}
 		else
 		{
+			nue::statsImageCreated(0 != (m_flags & BGFX_TEXTURE_RT_MASK), m_width, m_height); // NUE-PATCH:vk-image-created
 			result = vkCreateImage(device, &ici, allocatorCb, &m_textureImage);
 			if (VK_SUCCESS != result)
 			{
@@ -11690,7 +11907,9 @@ VK_DESTROY
 			| VK_IMAGE_USAGE_TRANSFER_SRC_BIT
 			| VK_IMAGE_USAGE_TRANSFER_DST_BIT
 			;
-		const VkImageUsageFlags imageUsage = surfaceCapabilities.supportedUsageFlags & imageUsageMask;
+		const VkImageUsageFlags imageUsage = surfaceCapabilities.supportedUsageFlags // NUE-PATCH:vk-swapchain-usage
+			& (nue::swapChainAttachmentOnly() ? VkImageUsageFlags(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) : imageUsageMask)
+			;
 
 		m_supportsReadback      = 0 != (imageUsage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
 		m_supportsManualResolve = 0 != (imageUsage & VK_IMAGE_USAGE_TRANSFER_DST_BIT);
@@ -11910,6 +12129,7 @@ VK_DESTROY
 		}
 
 		BX_TRACE("Successfully created swapchain (%dx%d) with %d images.", width, height, m_numSwapChainImages);
+		nue::swapChainCreated(m_sci.imageExtent.width, m_sci.imageExtent.height, m_numSwapChainImages, uint32_t(m_sci.presentMode), nueRotationOf(*this) * 90, uint32_t(m_sci.imageUsage) ); // NUE-PATCH:vk-swapchain-created
 
 		VkSemaphoreCreateInfo sci;
 		sci.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
@@ -14479,7 +14699,7 @@ VK_DESTROY
 						{
 							if (beginRenderPass)
 							{
-								vkCmdEndRenderPass(m_commandBuffer); // the SDKs record compute work: no render pass may be open
+								vkCmdEndRenderPass(m_commandBuffer), nuePassTimeEnd(m_commandBuffer); /* NUE-PATCH:vk-pass-times-end */ // the SDKs record compute work: no render pass may be open
 								beginRenderPass = false;
 							}
 
@@ -14510,7 +14730,7 @@ VK_DESTROY
 					{
 						if (beginRenderPass)
 						{
-							vkCmdEndRenderPass(m_commandBuffer);
+							vkCmdEndRenderPass(m_commandBuffer), nuePassTimeEnd(m_commandBuffer); /* NUE-PATCH:vk-pass-times-end */
 							beginRenderPass = false;
 						}
 
@@ -14521,7 +14741,7 @@ VK_DESTROY
 					{
 						if ( beginRenderPass )
 						{
-							vkCmdEndRenderPass(m_commandBuffer);
+							vkCmdEndRenderPass(m_commandBuffer), nuePassTimeEnd(m_commandBuffer); /* NUE-PATCH:vk-pass-times-end */
 							beginRenderPass = false;
 						}
 
@@ -14555,7 +14775,7 @@ VK_DESTROY
 					||  profiler.m_enabled
 					   ) )
 					{
-						vkCmdEndRenderPass(m_commandBuffer);
+						vkCmdEndRenderPass(m_commandBuffer), nuePassTimeEnd(m_commandBuffer); /* NUE-PATCH:vk-pass-times-end */
 						beginRenderPass = false;
 					}
 
@@ -14576,7 +14796,7 @@ VK_DESTROY
 
 					if (beginRenderPass && bs.hasItem(view) )
 					{
-						vkCmdEndRenderPass(m_commandBuffer);
+						vkCmdEndRenderPass(m_commandBuffer), nuePassTimeEnd(m_commandBuffer); /* NUE-PATCH:vk-pass-times-end */
 						beginRenderPass = false;
 					}
 
@@ -14881,6 +15101,23 @@ VK_DESTROY
 								getFrameBuffer(m_fbh).m_resolved = nueResolve;
 							}
 
+							if (nue::passTimesEnabled() ) // NUE-PATCH:vk-pass-times-begin
+							{
+								nue::PassTime nueTime = {};
+								nueTime.view        = view;
+								nueTime.framebuffer = uint16_t(fbh.idx);
+								nueTime.width       = uint16_t(nueFbWidth);
+								nueTime.height      = uint16_t(nueFbHeight);
+								nueTime.flags       = nuePassFlags;
+								nueTime.numColor    = uint8_t(numMrt);
+								nueTime.colorFormat = uint8_t(0 != numMrt ? mrtFormat[0] : bgfx::TextureFormat::Count);
+								nueTime.depthFormat = uint8_t(NULL == fb.m_nwh && isValid(fb.m_depth)
+									? m_textures[fb.m_depth.idx].m_requestedFormat
+									: bgfx::TextureFormat::Count
+									);
+								nuePassTimeBegin(m_commandBuffer, nueTime, rii.m_numKeyType[0] + rii.m_item - rii.m_typeBegin); // the draws before the one that begins this pass
+							}
+
 							vkCmdBeginRenderPass(m_commandBuffer, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
 							beginRenderPass = true;
 
@@ -14947,7 +15184,7 @@ VK_DESTROY
 
 						if (beginRenderPass)
 						{
-							vkCmdEndRenderPass(m_commandBuffer);
+							vkCmdEndRenderPass(m_commandBuffer), nuePassTimeEnd(m_commandBuffer); /* NUE-PATCH:vk-pass-times-end */
 							beginRenderPass = false;
 						}
 					}
@@ -15604,7 +15841,7 @@ VK_DESTROY
 
 			if (beginRenderPass)
 			{
-				vkCmdEndRenderPass(m_commandBuffer);
+				vkCmdEndRenderPass(m_commandBuffer), nuePassTimeEnd(m_commandBuffer); /* NUE-PATCH:vk-pass-times-end */
 				beginRenderPass = false;
 			}
 
@@ -15630,6 +15867,7 @@ VK_DESTROY
 			}
 
 			nue::statsFrameEnd(); // NUE-PATCH:vk-stats-end
+			nuePassTimeFrameEnd(m_commandBuffer, rii.m_numKeyType[0]); // NUE-PATCH:vk-pass-times-frame
 
 			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);
 			m_transientPos = UINT16_MAX;
