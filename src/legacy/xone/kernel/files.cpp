@@ -157,13 +157,8 @@ Bool read_write(Handle handle, bool write, void* buffer, uint32_t bytes, uint32_
         }
         return error == 0 || error == ERROR_HANDLE_EOF_ ? 1 : fail(error);
     }
-    uint64_t at = o->pointer, size = 0;
+    uint64_t at = o->pointer;
     if (write && (f->append || at == ~0ull)) nue_file_size(f->file, &at);
-    if (!write && bytes && nue_file_size(f->file, &size) == NUE_OK && at >= size) {       // known at once: no event, no packet
-        begin_io(*f, *o);
-        o->internal = status_of(ERROR_HANDLE_EOF_);
-        return fail(ERROR_HANDLE_EOF_);
-    }
     begin_io(*f, *o);
     run_async([f, write, at, buffer, bytes, o] {
         uint32_t n = 0;
@@ -399,22 +394,27 @@ char16_t upper(char16_t c) {
     if ((c >= 0xE0 && c <= 0xFE && c != 0xF7) || (c >= 0x3B1 && c <= 0x3C9 && c != 0x3C2) || (c >= 0x430 && c <= 0x44F)) return char16_t(c - 32);
     return c;
 }
-// Windows' rules: "*.*" is everything, "*." is names without an extension; "?" is one character, or none at the end of the name or before a dot.
-bool matches(const char16_t* p, const char16_t* n) {
-    for (; *p; ++p, ++n) {
+// Windows' wildcards as the documentation of FsRtlIsNameInExpression gives them, after the changes FindFirstFile makes in the pattern: "*.*" is "*"; "?" is one
+// character, or none before a dot and at the end; a dot before a wildcard or at the end of the pattern is a dot or the end of the name; a star before a dot does
+// not go past the last dot of the name. In "." and ".." (`dots`) a "?" also takes a dot.
+bool matches_from(const char16_t* p, const char16_t* n, bool dots) {
+    for (; *p; ++p) {
         if (*p == '*') {
-            while (*p == '*') ++p;
-            if (!*p || (p[0] == '.' && p[1] == '*' && !p[2])) return true;
-            if (p[0] == '.' && !p[1]) { while (*n) if (*n++ == '.') return false; return true; }
-            for (; *n; ++n) if (matches(p, n)) return true;
-            return matches(p, n);
+            const char16_t* last = nullptr;
+            if (p[1] == '.') for (const char16_t* q = n; *q; ++q) if (*q == '.') last = q;
+            for (;; ++n) { if (matches_from(p + 1, n, dots)) return true; if (!*n || n == last) return false; }
         }
-        if (*p == '?') { if (!*n || *n == '.') { --n; } continue; }
-        if (!*n) return p[0] == '.' && !p[1];
-        if (upper(*p) != upper(*n)) return false;
+        if (*p == '?') {
+            if (*n && (*n != '.' || (dots && !matches_from(p + 1, n, true)))) ++n;
+            continue;
+        }
+        if (*p == '.' && (!p[1] || p[1] == '*' || p[1] == '?')) { if (*n == '.') ++n; else if (*n) return false; continue; }
+        if (!*n || upper(*p) != upper(*n)) return false;
+        ++n;
     }
     return !*n;
 }
+bool matches(const char16_t* p, const char16_t* n) { return (p[0] == '*' && p[1] == '.' && p[2] == '*' && !p[3]) || matches_from(p, n, n[0] == '.' && (!n[1] || (n[1] == '.' && !n[2]))); }
 
 template <class C> struct Data { uint32_t attributes; FileTime created, accessed, written; uint32_t size_high, size_low, reserved0, reserved1; C name[260], short_name[14]; };
 static_assert(sizeof(Data<char16_t>) == 592 && sizeof(Data<char>) == 320);
@@ -437,6 +437,7 @@ template <class C> Handle find_first(std::string guest, void* out) {
     if (directory.error) return refuse(directory.error);
     if (pattern.empty()) return refuse(ERROR_FILE_NOT_FOUND_);
     if (!is_directory(directory)) return refuse(ERROR_PATH_NOT_FOUND_);
+    if (pattern == "." && !directory.root) return find_first<C>(directory.full, out);         // the folder itself
     auto find = Ref<Find>::adopt(new Find);
     const std::u16string wide = utf16(pattern);
     struct Context { Find* find; const char16_t* pattern; } context{find.get(), wide.c_str()};

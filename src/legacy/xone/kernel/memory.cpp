@@ -115,8 +115,7 @@ uint64_t VirtualAlloc(uint64_t address, uint64_t size, uint32_t type, uint32_t p
         r.pages.assign(bytes / kPage, 0);
         Region& stored = regions().emplace(r.base, std::move(r)).first->second;
         if (type & kCommit) {
-            const uint64_t first = address ? (address - base) / kPage : 0;
-            if (!commit(stored, first, stored.pages.size(), index)) { nue_vm_release(stored.vm); regions().erase(stored.base); return error(ERROR_NOT_ENOUGH_MEMORY_); }
+            if (!commit(stored, 0, stored.pages.size(), index)) { nue_vm_release(stored.vm); regions().erase(stored.base); return error(ERROR_NOT_ENOUGH_MEMORY_); }
         }
         return stored.base;
     }

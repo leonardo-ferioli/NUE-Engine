@@ -22,7 +22,11 @@ uint32_t next_utf8(const uint8_t* p, size_t left, size_t& used, bool& valid) {
     for (int i = 1; i <= more; ++i) {
         uint8_t low = 0x80, high = 0xBF;
         if (i == 1) { if (a == 0xE0) low = 0xA0; else if (a == 0xED) high = 0x9F; else if (a == 0xF0) low = 0x90; else if (a == 0xF4) high = 0x8F; }
-        if (size_t(i) >= left || p[i] < low || p[i] > high) { valid = false; return 0xFFFD; }
+        if (size_t(i) >= left || p[i] < low || p[i] > high) {
+            if (size_t(i) < left && i == 1 && p[i] >= 0x80 && p[i] <= 0xBF) used = 2;       // a continuation byte that this beginning cannot have goes with it
+            valid = false;
+            return 0xFFFD;
+        }
         v = v << 6 | (p[i] & 0x3F);
         used = size_t(i) + 1;
     }
@@ -61,7 +65,7 @@ std::u16string utf16(const char* text, size_t length) {
 
 int32_t MultiByteToWideChar(uint32_t page, uint32_t flags, const char* in, int32_t in_bytes, char16_t* out, int32_t capacity) {
     if (!in || !in_bytes || in_bytes < -1 || capacity < 0 || (capacity && !out) || !known(page)) return fail(ERROR_INVALID_PARAMETER_);
-    if (page == 65001 ? flags & ~8u : flags & ~0xFu) return fail(ERROR_INVALID_FLAGS_);
+    if (page == 65001 ? flags & ~9u : flags & ~0xFu) return fail(ERROR_INVALID_FLAGS_);
     const size_t length = in_bytes < 0 ? std::strlen(in) + 1 : size_t(in_bytes);
     int64_t n = 0;
     const auto put = [&](char16_t v) { if (capacity) { if (n >= capacity) return false; out[n] = v; } ++n; return true; };
@@ -120,15 +124,15 @@ int32_t GetUserDefaultLocaleName(char16_t* out, int32_t capacity) {
     std::copy_n(name.c_str(), name.size() + 1, out);
     return int32_t(name.size() + 1);
 }
-// The languages the console's system was sold in. Numbers from the public table of language identifiers ([MS-LCID]).
+// The languages the console's system was sold in; a language alone means its first region. Numbers from the public table of language identifiers ([MS-LCID]).
 uint32_t LocaleNameToLCID(const char16_t* name, uint32_t) {
     static constexpr struct { const char* name; uint32_t id; } kLocales[] = {
-        {"en-us", 0x409}, {"en-gb", 0x809}, {"en-au", 0xC09}, {"en-ca", 0x1009}, {"en-nz", 0x1409}, {"en-ie", 0x1809}, {"en-za", 0x1C09}, {"en-in", 0x4009}, {"en-sg", 0x4809}, {"en-hk", 0x3C09}, {"en", 0x9},
-        {"es-es", 0xC0A}, {"es-mx", 0x80A}, {"es-ar", 0x2C0A}, {"es-co", 0x240A}, {"es-cl", 0x340A}, {"es-us", 0x540A}, {"es", 0xA}, {"fr-fr", 0x40C}, {"fr-ca", 0xC0C}, {"fr-be", 0x80C}, {"fr-ch", 0x100C}, {"fr", 0xC},
-        {"de-de", 0x407}, {"de-at", 0xC07}, {"de-ch", 0x807}, {"de", 0x7}, {"it-it", 0x410}, {"it-ch", 0x810}, {"it", 0x10}, {"pt-br", 0x416}, {"pt-pt", 0x816}, {"pt", 0x16}, {"ja-jp", 0x411}, {"ja", 0x11},
-        {"ko-kr", 0x412}, {"ko", 0x12}, {"zh-cn", 0x804}, {"zh-tw", 0x404}, {"zh-hk", 0xC04}, {"zh-sg", 0x1004}, {"ru-ru", 0x419}, {"ru", 0x19}, {"pl-pl", 0x415}, {"pl", 0x15}, {"nl-nl", 0x413}, {"nl-be", 0x813}, {"nl", 0x13},
-        {"sv-se", 0x41D}, {"sv", 0x1D}, {"da-dk", 0x406}, {"da", 0x6}, {"nb-no", 0x414}, {"no", 0x14}, {"fi-fi", 0x40B}, {"fi", 0xB}, {"cs-cz", 0x405}, {"cs", 0x5}, {"hu-hu", 0x40E}, {"hu", 0xE}, {"el-gr", 0x408}, {"el", 0x8},
-        {"tr-tr", 0x41F}, {"tr", 0x1F}, {"sk-sk", 0x41B}, {"sk", 0x1B}, {"ar-ae", 0x3801}, {"ar-sa", 0x401}, {"ar", 0x1}, {"he-il", 0x40D}, {"he", 0xD}, {"", 0x7F}};
+        {"en-us", 0x409}, {"en-gb", 0x809}, {"en-au", 0xC09}, {"en-ca", 0x1009}, {"en-nz", 0x1409}, {"en-ie", 0x1809}, {"en-za", 0x1C09}, {"en-in", 0x4009}, {"en-sg", 0x4809}, {"en-hk", 0x3C09}, {"en", 0x409},
+        {"es-es", 0xC0A}, {"es-mx", 0x80A}, {"es-ar", 0x2C0A}, {"es-co", 0x240A}, {"es-cl", 0x340A}, {"es-us", 0x540A}, {"es", 0xC0A}, {"fr-fr", 0x40C}, {"fr-ca", 0xC0C}, {"fr-be", 0x80C}, {"fr-ch", 0x100C}, {"fr", 0x40C},
+        {"de-de", 0x407}, {"de-at", 0xC07}, {"de-ch", 0x807}, {"de", 0x407}, {"it-it", 0x410}, {"it-ch", 0x810}, {"it", 0x410}, {"pt-br", 0x416}, {"pt-pt", 0x816}, {"pt", 0x416}, {"ja-jp", 0x411}, {"ja", 0x411},
+        {"ko-kr", 0x412}, {"ko", 0x412}, {"zh-cn", 0x804}, {"zh-tw", 0x404}, {"zh-hk", 0xC04}, {"zh-sg", 0x1004}, {"ru-ru", 0x419}, {"ru", 0x419}, {"pl-pl", 0x415}, {"pl", 0x415}, {"nl-nl", 0x413}, {"nl-be", 0x813}, {"nl", 0x413},
+        {"sv-se", 0x41D}, {"sv", 0x41D}, {"da-dk", 0x406}, {"da", 0x406}, {"nb-no", 0x414}, {"no", 0x414}, {"fi-fi", 0x40B}, {"fi", 0x40B}, {"cs-cz", 0x405}, {"cs", 0x405}, {"hu-hu", 0x40E}, {"hu", 0x40E}, {"el-gr", 0x408}, {"el", 0x408},
+        {"tr-tr", 0x41F}, {"tr", 0x41F}, {"sk-sk", 0x41B}, {"sk", 0x41B}, {"ar-ae", 0x3801}, {"ar-sa", 0x401}, {"ar", 0x401}, {"he-il", 0x40D}, {"he", 0x40D}, {"", 0x7F}};
     std::string key = name ? utf8(name) : configuration().locale;
     for (char& ch : key) if (ch >= 'A' && ch <= 'Z') ch = char(ch + 32);
     for (const auto& l : kLocales) if (key == l.name) return l.id;
