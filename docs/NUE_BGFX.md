@@ -28,7 +28,7 @@ is the untouched copy: `git diff <that commit> -- third_party/nue_bgfx` is every
 The submodule stays at bgfx `fd541f05` (API 166), see `docs/THIRD_PARTY_GFX.md`.
 
 Third-party code inside the copy, each with its licence file or header: in `bgfx/3rdparty` directx-headers (MIT), khronos (Apache-2.0 OR MIT), metal-cpp (Apache-2.0),
-mini_video (see its folder), renderdoc_app.h (MIT), spirv-cross (Apache-2.0 OR MIT; used by `src/legacy/d3d9`); in `bimg/3rdparty` astc-encoder (Apache-2.0).
+mini_video (MIT), renderdoc_app.h (MIT), spirv-cross (Apache-2.0 OR MIT; used by `src/legacy/d3d9`); in `bimg/3rdparty` astc-encoder (Apache-2.0).
 
 Left out (nothing in NUE uses it): bgfx's examples except the four `*.bin.h` shaders of the imgui sample (tests and samples include them), tools, language bindings, docs,
 tests, makefiles and scripts other than `bgfx.idl`; `bgfx/3rdparty` cgltf, d3d4linux, dawn, dear-imgui, glslang, iconfontheaders, l-smash, meshoptimizer, native_app_glue,
