@@ -86,6 +86,22 @@ std::unique_ptr<Backend> open_vorbis(ByteSource* src);
 std::unique_ptr<Backend> open_opus(ByteSource* src);
 std::unique_ptr<Backend> open_mp3(ByteSource* src);
 
+// XMA data inside some container.
+struct XmaParams {
+    nue_acodec codec = NUE_ACODEC_XMA2;
+    uint32_t sample_rate = 0;
+    std::vector<uint8_t> stream_channels;       // 1 or 2 each, in packet order
+    uint64_t offset = 0, size = 0;
+    uint32_t block_bytes = 0;                   // XMA2: the packets of the streams start over at every block (0 = one block)
+    uint64_t frame_count = 0;                   // 0 = from the data
+    enum Loop { kNone, kSound, kEncoder, kBits } loop = kNone;      // unit of the loop points: samples of the sound, encoder samples, bits of the data
+    uint64_t loop_start = 0, loop_end = 0;      // kBits: the frames that hold the loop points
+    uint32_t skip_subframes = 0, end_subframe = 0;                  // kBits: subframes to skip in the first, last subframe played of the last
+};
+std::unique_ptr<Backend> open_xma(ByteSource* src, const XmaParams& p);
+bool xma_params_from_riff(const uint8_t* fmt, size_t size, XmaParams& p);               // "fmt " chunk with tag 0x0165 or 0x0166
+bool xma_params_from_xma2_chunk(const uint8_t* chunk, size_t size, XmaParams& p);       // the older "XMA2" chunk (big-endian)
+
 inline void s16_to_f32(const int16_t* in, float* out, size_t n) {
     for (size_t i = 0; i < n; ++i) out[i] = float(in[i]) * (1.0f / 32768.0f);
 }

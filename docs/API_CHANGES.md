@@ -214,3 +214,9 @@ Internal contracts (platform sessions)
 ## audio 7 (additive)
 
 * `audio_dsp.h`: the 113 EFX / EAX reverb presets: `NUE_EFX_PRESET_COUNT`, `nue_efx_preset_name`, `nue_efx_preset`, `nue_efx_preset_by_name`. `NUE_AUDIO_API_VERSION` is 7.
+
+## audio 8 (additive)
+
+* `audio_codec.h`: Xbox 360 XMA. Frame functions `nue_xma_*` (packet header, frame length, decoder handle, f32 and s16 output, tail), `NUE_ACODEC_XMA1`, `NUE_ACODEC_XMA2` for `nue_adec`
+  (WAV files with format 0x0165, 0x0166 or an `XMA2` chunk, and raw descriptions). `NUE_AUDIO_API_VERSION` is 8.
+* `legacy_x360`: new library `nue::legacy_x360_xma` with `nue_legacy/x360/xma_unit.hpp`, the console's XMA unit. C++, not part of the native ABI.

@@ -38,4 +38,7 @@ A game built from the generated code ships `ppc_context.h` and simde, so its not
 
 ## Used from outside, not copied
 
+Xenia Canary's XMA sources (`src/xenia/apu/xma_context*`, BSD-3-Clause) were read for the layout of the hardware contexts and the register addresses; `audio/xma_unit.cpp` contains
+no code of theirs. The decoder it uses, `nue::audio`, contains number tables from FFmpeg: see [THIRD_PARTY_AUDIO.md](THIRD_PARTY_AUDIO.md).
+
 Xenia's PowerPC instruction tests (`src/xenia/cpu/ppc/testing`): `tests/instructions/run.py` reads them from a Xenia checkout.

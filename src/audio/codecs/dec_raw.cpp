@@ -1,4 +1,4 @@
-// Backends for PCM, block ADPCM (IMA / MS / Xbox / EA XAS) and frame-stream ADPCM (PSX / DSP / EA-XA), plus the RIFF WAVE parser.
+// Backends for PCM, block ADPCM (IMA / MS / Xbox / EA XAS) and frame-stream ADPCM (PSX / DSP / EA-XA), plus the RIFF WAVE parser (XMA files: dec_xma.cpp).
 #include "internal.hpp"
 
 #include <algorithm>
@@ -373,6 +373,13 @@ std::unique_ptr<Backend> open_raw(ByteSource* src, const nue_adec_raw_desc& d) {
         be = std::make_unique<FrameBackend>(src, d, data);
         break;
     }
+    case NUE_ACODEC_XMA1: case NUE_ACODEC_XMA2: {
+        XmaParams x;
+        x.codec = d.codec; x.sample_rate = d.sample_rate; x.offset = d.start_offset; x.size = data; x.block_bytes = d.block_size; x.frame_count = d.frame_count;
+        for (uint32_t c = 0; c < d.channels; c += 2) x.stream_channels.push_back(uint8_t(std::min(2u, d.channels - c)));
+        if (d.loop_end > d.loop_start) { x.loop = XmaParams::kSound; x.loop_start = d.loop_start; x.loop_end = d.loop_end; }
+        return open_xma(src, x);
+    }
     default: return nullptr;
     }
     be->info.struct_size = sizeof(nue_adec_info);
@@ -399,6 +406,8 @@ std::unique_ptr<Backend> open_wav(ByteSource* src, const nue_adec_raw_desc*) {
     uint32_t loop_start = 0, loop_end = 0;
     bool has_loop = false;
     std::string title;
+    XmaParams xma;
+    bool is_xma = false;
     uint64_t pos = 12;
     while (pos + 8 <= src->size()) {
         uint8_t ch[8];
@@ -408,6 +417,7 @@ std::unique_ptr<Backend> open_wav(ByteSource* src, const nue_adec_raw_desc*) {
         if (std::memcmp(ch, "fmt ", 4) == 0 && size >= 16) {
             std::vector<uint8_t> f(size_t(std::min<uint64_t>(size, 4096)));
             if (src->read(body, f.data(), f.size()) != f.size()) return nullptr;
+            if (xma_params_from_riff(f.data(), f.size(), xma)) is_xma = true;
             fmt.tag = rd_le16(f.data()); fmt.channels = rd_le16(f.data() + 2); fmt.rate = rd_le32(f.data() + 4);
             fmt.block_align = rd_le16(f.data() + 12); fmt.bits = rd_le16(f.data() + 14);
             const uint32_t cb = f.size() >= 18 ? rd_le16(f.data() + 16) : 0;
@@ -420,6 +430,9 @@ std::unique_ptr<Backend> open_wav(ByteSource* src, const nue_adec_raw_desc*) {
                     fmt.coefs.push_back({int16_t(rd_le16(f.data() + 22 + 4 * i)), int16_t(rd_le16(f.data() + 24 + 4 * i))});
             }
             have_fmt = true;
+        } else if (std::memcmp(ch, "XMA2", 4) == 0 && !is_xma) {
+            std::vector<uint8_t> x(size_t(std::min<uint64_t>(size, 4096)));
+            if (src->read(body, x.data(), x.size()) == x.size()) is_xma = xma_params_from_xma2_chunk(x.data(), x.size(), xma);
         } else if (std::memcmp(ch, "data", 4) == 0) {
             data_off = body;
             if (size == 0xFFFFFFFFu || body + size > src->size()) size = src->size() - body;      // streamed / truncated
@@ -448,6 +461,12 @@ std::unique_ptr<Backend> open_wav(ByteSource* src, const nue_adec_raw_desc*) {
         }
         pos = body + size + (size & 1);
         if (have_data && have_fmt && size >= 0xFFFFFFF0u) break;
+    }
+    if (is_xma && have_data) {
+        xma.offset = data_off; xma.size = data_size;
+        auto be = open_xma(src, xma);
+        if (be) std::snprintf(be->info.title, sizeof(be->info.title), "%s", title.c_str());
+        return be;
     }
     if (!have_fmt || !have_data || fmt.channels == 0 || fmt.channels > NUE_AUDIO_MAX_CHANNELS || fmt.rate == 0) return nullptr;
 

@@ -3,6 +3,7 @@
 #   nue_x360_recomp    command line tool: executable + TOML config -> C++            (development machine only)
 #   nue_x360_analyse   command line tool: jump tables of an executable -> TOML       (development machine only)
 #   nue_legacy_x360    headers the generated C++ and its host include (interface library, nue::legacy_x360)
+#   nue_legacy_x360_xma   the console's XMA audio unit for the host of a recompiled game (static library, nue::legacy_x360_xma, on nue::audio)
 # The tools contain the PowerPC disassembler of GNU binutils (GPL-2.0-or-later), so they are separate programs. Nothing here is linked into libnue
 # or into a game: a game links nue_legacy_x360, which carries no GPL code.
 set(NUE_X360_ROOT "${CMAKE_CURRENT_LIST_DIR}")
@@ -15,6 +16,15 @@ target_include_directories(nue_legacy_x360 INTERFACE "${NUE_X360_ROOT}/include")
 target_include_directories(nue_legacy_x360 SYSTEM INTERFACE "${NUE_X360_TP}/simde")
 target_link_libraries(nue_legacy_x360 INTERFACE nue::nue)
 target_compile_features(nue_legacy_x360 INTERFACE cxx_std_20)
+
+# The console's XMA unit on nue::audio: every platform a game runs on.
+add_library(nue_legacy_x360_xma STATIC audio/xma_unit.cpp)
+add_library(nue::legacy_x360_xma ALIAS nue_legacy_x360_xma)
+target_link_libraries(nue_legacy_x360_xma PUBLIC nue_legacy_x360 PRIVATE nue::audio)
+set_target_properties(nue_legacy_x360_xma PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(NUE_BUILD_TESTS AND NOT ANDROID AND NOT IOS)
+    add_subdirectory("${NUE_X360_ROOT}/../../../tests/legacy/x360" "${CMAKE_CURRENT_BINARY_DIR}/tests_xma")
+endif()
 
 # ---- development tools: 64-bit desktop hosts, clang (the generated code needs clang as well)
 if(ANDROID OR IOS OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
