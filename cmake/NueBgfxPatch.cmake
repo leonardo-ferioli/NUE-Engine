@@ -104,7 +104,7 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
     if(NOT _have STREQUAL _want)
         set(_stale TRUE)
     endif()
-    _nue_bgfx_pristine("${BGFX_DIR}" ${_stale} bgfx_p.h bgfx.cpp renderer_d3d12.cpp renderer_d3d11.cpp renderer_vk.cpp renderer_mtl.cpp)
+    _nue_bgfx_pristine("${BGFX_DIR}" ${_stale} bgfx_p.h bgfx.cpp renderer_d3d12.cpp renderer_d3d11.cpp renderer_vk.h renderer_vk.cpp renderer_mtl.cpp)
     # ---- new files
     file(COPY "${PATCH_DIR}/include/bgfx/nue_native.h" DESTINATION "${BGFX_DIR}/include/bgfx")
     file(COPY "${PATCH_DIR}/src/nue_native_p.h" "${PATCH_DIR}/src/nue_native.cpp" "${PATCH_DIR}/src/nue_vk_draw.h" DESTINATION "${_src}")
@@ -1283,9 +1283,7 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 						nueKey.stencil         = stencil & kStencilNoRefAndRwMask;
 						nueKey.rgba            = 0 != (BGFX_STATE_BLEND_INDEPENDENT & state) ? draw.m_rgba : 0;
 						nueKey.sampleMask      = sampleMask;
-						nueKey.depthConstant   = depthControl.m_constant;
-						nueKey.depthSlope      = bx::floatToBits(depthControl.m_slopeScale);
-						nueKey.depthBiasClamp  = bx::floatToBits(depthControl.m_clamp);
+						nueKey.depthBias       = nueBiased;
 						nueKey.program         = key.m_program.idx;
 						nueKey.framebuffer     = m_fbh.idx;
 						nueKey.numInstanceData = numInstanceData;
@@ -1319,8 +1317,40 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 							}
 						}
 ]=])
-    _nue_bgfx_edit("${_f}" vk-draw-pipeline-bind BEFORE [=[						vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);]=] [=[						++s_nueCount.pipelineBinds; // NUE-PATCH:vk-draw-pipeline-bind
+    _nue_bgfx_edit("${_f}" vk-draw-pipeline-bind REPLACE [=[						vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+					}
+]=] [=[						++s_nueCount.pipelineBinds; // NUE-PATCH:vk-draw-pipeline-bind
+						s_nueDepthBias.known = false; // a pipeline without depth bias leaves the dynamic value undefined
+						vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+					}
+
+					if (nueBiased
+					&&  s_nueDepthBias.change(depthControl.m_constant, depthControl.m_slopeScale, depthControl.m_clamp) )
+					{
+						++s_nueCount.depthBiasSets;
+						vkCmdSetDepthBias(m_commandBuffer, float(depthControl.m_constant), depthControl.m_clamp, depthControl.m_slopeScale);
+					}
 ]=])
+    # The depth bias is given while drawing, not compiled into the pipeline: a game that computes it per object made a pipeline for every value (docs/GFX.md "Vulkan draw cost").
+    _nue_bgfx_edit("${_src}/renderer_vk.h" vk-depth-bias-import BEFORE "			VK_IMPORT_DEVICE_FUNC(false, vkCmdSetBlendConstants);" [=[			VK_IMPORT_DEVICE_FUNC(false, vkCmdSetDepthBias); /* NUE-PATCH:vk-depth-bias-import */ \
+]=])
+    _nue_bgfx_edit("${_f}" vk-depth-bias-used BEFORE "					if (pipelineState.valid
+					&&  pipelineState.state           == state" [=[					const bool nueBiased = nueHasDepthBias(depthControl.m_constant, depthControl.m_slopeScale, depthControl.m_clamp); // NUE-PATCH:vk-depth-bias-used
+
+]=])
+    _nue_bgfx_edit("${_f}" vk-depth-bias-hash REPLACE [=[			murmur.add(_depthBias);
+			murmur.add(_slopeScale);
+			murmur.add(_biasClamp);
+]=] [=[			const bool nueBiased = nueHasDepthBias(_depthBias, _slopeScale, _biasClamp); // NUE-PATCH:vk-depth-bias-hash: whether, not how much (without bias the hash is bgfx's own)
+			murmur.add(int32_t(nueBiased) );
+			murmur.add(0.0f);
+			murmur.add(0.0f);
+]=])
+    _nue_bgfx_edit("${_f}" vk-depth-bias-dynamic REPLACE [=[				VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR, // optional
+]=] [=[				nueBiased ? VK_DYNAMIC_STATE_DEPTH_BIAS : VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR, // NUE-PATCH:vk-depth-bias-dynamic: both optional, the used ones first
+				VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR,
+]=])
+    _nue_bgfx_edit("${_f}" vk-depth-bias-count REPLACE "				(m_variableRateShadingSupported ? 0 : 1)" "				(m_variableRateShadingSupported ? 0 : 1) - (nueBiased ? 0 : 1) // NUE-PATCH:vk-depth-bias-count")
     _nue_bgfx_edit("${_f}" vk-draw-constants REPLACE [=[					bool constantsChanged = false;
 					if (draw.m_uniformBegin < draw.m_uniformEnd
 					||  currentProgram.idx != key.m_program.idx

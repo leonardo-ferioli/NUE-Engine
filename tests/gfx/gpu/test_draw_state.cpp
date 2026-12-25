@@ -13,6 +13,7 @@
 #include "common/imgui/vs_imgui_image.bin.h"
 #include "common/imgui/vs_ocornut_imgui.bin.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <vector>
 
@@ -134,6 +135,60 @@ void run_on(nue_renderer rend) {
         CHECK_EQ(stats.uniformBlocksReused, 4u);                           // the fragment constants of cells 1, 4, 6 and 7
         CHECK_EQ(stats.vertexBinds, 2u);                                   // once per view: the first vertex is in the draw call
         CHECK_EQ(stats.setsCreated, 3u);                                   // image with white, plain with white, image with green
+    }
+
+    // Depth bias: each cell is drawn white with one bias and then green with another, at the same depth: green shows where its bias is the smaller one. The values are others in every
+    // frame, as in a game that computes them per object: on Vulkan that must not make pipelines (one with bias and one without are enough).
+    {
+        const bgfx::TextureHandle targets[2] = {bgfx::createTexture2D(kWidth, kCell, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT),
+                                                bgfx::createTexture2D(kWidth, kCell, false, 1, bgfx::TextureFormat::D32F, BGFX_TEXTURE_RT_WRITE_ONLY)};
+        const bgfx::FrameBufferHandle deep = bgfx::createFrameBuffer(2, targets, true);
+        CHECK(bgfx::isValid(deep));
+        const int bias[kCells][2] = {{0, 0}, {0, -1}, {-1, -2}, {-2, -1}, {-1, 0}, {1, 0}, {0, 1}, {3, 2}};
+        float half[16];
+        std::copy(proj, proj + 16, half);
+        half[14] = 0.5f;                                                   // the depth of everything
+        uint32_t made = 0;
+        std::vector<uint8_t> pixels(first.size());
+        for (int i = 0; i < 12; ++i) {
+            bgfx::setViewFrameBuffer(1, deep);
+            bgfx::setViewRect(1, 0, 0, kWidth, kCell);
+            bgfx::setViewMode(1, bgfx::ViewMode::Sequential);
+            bgfx::setViewTransform(1, nullptr, half);
+            bgfx::setViewClear(1, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x000000ffu, 1.0f);
+            for (int n = 0; n < kCells * 2; ++n) {
+                const int cell = n / 2, b = bias[cell][n % 2] * (1000 + 10 * i);
+                const float value[4] = {0, 1, 0, 0};
+                bgfx::setUniform(u_image, value);
+                bgfx::setTexture(0, s_color, n % 2 ? green : white);
+                if (cell < kCells - 1) { bgfx::setVertexBuffer(0, vb, uint32_t(cell * 4), 4); bgfx::setIndexBuffer(ib); }
+                else bgfx::setVertexBuffer(0, vb, uint32_t(cell * 4), 6);
+                if (b != 0) bgfx::setDepthControl(b, 0.0f);
+                bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+                bgfx::submit(1, image);
+            }
+            if (i == 11) {
+                bgfx::TextureRegion to, from;
+                to.init(dst);
+                from.init(targets[0]);
+                bgfx::blit(3, to, from);
+                bgfx::read(to, pixels.data());
+            }
+            uint32_t f = 0;
+            nue_gfx_present(g, &f);
+            bgfx::nue::getDrawStats(&stats);
+            if (i >= 6) made += stats.pipelinesCreated;
+        }
+        for (int i = 0; i < 8; ++i) { uint32_t f = 0; nue_gfx_present(g, &f); }
+        const Colour w = {255, 255, 255, 255}, n = {0, 255, 0, 255};
+        const Colour want_bias[kCells] = {w, n, n, w, w, n, w, n};
+        check("depth bias", pixels, want_bias);
+        if (rend == NUE_RENDERER_VULKAN) {
+            std::printf("    depth bias set %u times in a frame, %u pipelines made after the first frames\n", stats.depthBiasSets, made);
+            CHECK_EQ(stats.depthBiasSets, 7u);                             // where the value differs from the draw before or the pipeline does
+            CHECK_EQ(made, 0u);
+        }
+        bgfx::destroy(deep);
     }
 
     for (bgfx::TextureHandle t : {white, green, dst}) bgfx::destroy(t);

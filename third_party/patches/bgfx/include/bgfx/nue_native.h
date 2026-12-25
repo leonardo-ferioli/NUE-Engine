@@ -88,6 +88,7 @@ namespace nue
 		uint32_t setBinds;            //!< vkCmdBindDescriptorSets
 		uint32_t vertexBinds;         //!< vkCmdBindVertexBuffers
 		uint32_t pipelineBinds;       //!< vkCmdBindPipeline
+		uint32_t depthBiasSets;       //!< vkCmdSetDepthBias
 		uint32_t pipelinesCreated;    //!< graphics pipelines made (first use of a combination of shaders, state, vertex layout and target)
 		uint32_t pipelinesSaved;      //!< of those, written to the application's cache because it did not have them yet
 		uint32_t imageViewsCreated;   //!< for textures; many in every frame: the cache of views is too small
