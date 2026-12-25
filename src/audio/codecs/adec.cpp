@@ -327,7 +327,7 @@ struct nue_adec_stream_s {
                 for (uint32_t i = 0; i < got; ++i) std::memcpy(&ring[size_t((wi + i) % cap) * ch], &tmp[size_t(i) * ch], ch * sizeof(float));
                 w.store(wi + got, std::memory_order_release);
             }
-            if (got < 1024 || NUE_FAILED(rr)) eof.store(true);
+            if (got < 1024 || (NUE_FAILED(rr) && rr != NUE_ERR_CORRUPT)) eof.store(true);      // damage is not the end: the rest still plays
             lk.lock();
         }
     }

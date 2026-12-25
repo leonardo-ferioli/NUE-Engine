@@ -5,10 +5,12 @@
 #include "wma_writer.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <memory>
 #include <new>
 #include <random>
+#include <thread>
 
 using namespace wma_test;
 
@@ -278,6 +280,31 @@ TEST_CASE(damage_is_silence_and_the_song_goes_on) {
     }
 }
 
+TEST_CASE(a_stream_goes_on_after_damage) {
+    const Options o = song(60);
+    const Stream s = encode(o, tones(o.rate));
+    std::vector<uint8_t> file = asf(s);
+    const uint32_t packet = 14 + 17 + o.block_bytes + 9;
+    std::memset(&file[file.size() - size_t(s.block_count() - s.block_count() / 2) * packet], 0xFF, packet);
+    Opened f(file);
+    CHECK_EQ(f.r, NUE_OK);
+    if (f.r != NUE_OK) return;
+    const uint64_t total = f.info.frame_count;
+    nue_adec_stream stream = nullptr;
+    CHECK_EQ(nue_adec_stream_create(f.d, 0, &stream), NUE_OK);
+    f.d = nullptr;                                                 // the stream has it now
+    std::vector<float> buf(512 * 2);
+    uint64_t pulled = 0;
+    for (uint32_t i = 0; i < 20000; ++i) {
+        const uint32_t n = nue_adec_stream_pull_f32(stream, buf.data(), 512);
+        pulled += n;
+        if (n == 0) break;
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+    }
+    CHECK(pulled >= total && pulled <= total + nue_adec_stream_underruns(stream) * 512);
+    nue_adec_stream_destroy(stream);
+}
+
 TEST_CASE(garbage_never_crashes) {
     std::mt19937 rng(5);
     for (const uint32_t which : {0u, 1u, 2u}) {
@@ -366,6 +393,7 @@ TEST_MAIN_BEGIN
     RUN(reading_and_seeking_do_not_allocate);
     RUN(opening_reads_little);
     RUN(damage_is_silence_and_the_song_goes_on);
+    RUN(a_stream_goes_on_after_damage);
     RUN(garbage_never_crashes);
     RUN(silent_and_uncoded_blocks);
     RUN(noise_bands_have_the_level_that_was_sent);
