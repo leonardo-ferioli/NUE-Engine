@@ -3,6 +3,8 @@
 Rule: nothing here is copied into the repository tree except where a row says "copied". Everything else is a pinned git submodule (read-only for us) and keeps
 its own licence files. The user reviews licences afterwards; this file is the list. Dates are the day the row was written (2026-10-25).
 
+With `-DNUE_BGFX_FORK=ON` the four bgfx rows below are replaced by `third_party/nue_bgfx`, a copy in this repository: versions, licences and what was left out are in `docs/NUE_BGFX.md`.
+
 ## Linked into `libnue` when `-DNUE_WITH_GFX=ON`
 
 | Component | Where | URL | Pinned commit | Licence | What we use | Changes |

@@ -91,3 +91,47 @@ d3d::drawIndexed(ctx, numIndices);
 d3d::end(ctx);
 d3d::Serial s = d3d::submit(ctx);      // Flush: end, submit, begin(ctx, true)
 ```
+
+### What works, item by item
+
+"Tested" means `tests/gfx/d3d` checks the pixels or numbers it gives, without a window, on Vulkan. Interface version 2 (`kInterfaceVersion`).
+
+| | Item | State |
+|---|---|---|
+| 1 | textures and samplers apart, t0 to t127, s0 to s15, only what the shader uses | tested: 40 textures and 2 buffers in one pixel shader, 16 samplers, arrays of descriptors, empty slots |
+| 2 | constant buffers with offset and size | tested: 14 of 4,096 vectors in one pixel shader, dynamically indexed |
+| 3 | SPIR-V with a table: vertex, geometry, pixel, compute | tested, with what is refused. Hull and domain shaders are not there: `createShader` says so |
+| 4 | input layouts | tested: 16 streams, free locations, formats and offsets, step rates 0 to 3, missing elements and streams are zero |
+| 5 | every draw | tested: indexed or not, instances, base vertex, first instance, indirect, several, with a count, dispatch, indirect dispatch, arguments written by the GPU |
+| 6 | recorded order, lists from several threads | tested: also the same list submitted again, submits from several threads, objects destroyed while in use |
+| 7 | state | tested: 8 targets, blending per target, dual source, two stencil faces, depth bias, depth clip, sample mask, scissor, viewports (several with the geometry shader), read-only depth, comparison samplers, LOD bias and limits, border colours, min/max filters. Not tested: logic operations, wireframe, alpha to coverage, that anisotropy looks right |
+| 8 | views, copies, resolves, clears, updates, mapping, reading back, mips | tested, block-compressed formats, 3D textures, and depth to colour included |
+| 9 | fences, occlusion and timestamp queries | tested, nested queries and queries across passes included. Pipeline statistics and stream output queries are not there |
+| 10 | memory chosen by the caller | a proposal: `docs/NUE_BGFX_MEMORY.md` |
+
+Each test program runs four times: as the GPU is, with robust buffers, without null descriptors and step rates, and as a small phone without any optional feature. With the Vulkan
+validation layer they fail on every error of the layer, and they pass with its synchronization checks too:
+
+```powershell
+cmake --build build/x64-fork --target nue_d3d_binding nue_d3d_input nue_d3d_state nue_d3d_resource nue_d3d_sync
+$env:VK_LAYER_PATH = "<folder with VkLayer_khronos_validation.json>"; $env:VK_LAYER_VALIDATE_SYNC = "1"
+ctest --test-dir build/x64-fork -R nue_d3d_
+```
+
+### What a caller has to know
+
+* **Limits.** `getCaps()` gives those of the device. A desktop GPU says "millions of textures per stage"; phones may say 16. A shader with more than the device has is refused with a reason.
+* `gl_VertexIndex` and `gl_InstanceIndex` include the base, Direct3D's `SV_VertexID` and `SV_InstanceID` do not.
+* A constant buffer range that is smaller than the block the shader declares reads as zero past its end only with `Options::robustBuffers`.
+* Textures and typed buffers whose component type is not the shader's (`Binding::numeric`) read as an empty slot.
+* An empty slot gives zero, except for multisampled textures on a GPU without null descriptors, where the content of the stand-in is not defined.
+* `resolve` with an sRGB format averages as light or the stored numbers, as the driver likes (AMD's on Windows: the numbers). A pixel shader that reads the samples is exact. Depth cannot be resolved.
+* `generateMips` filters in the texture's own format: a texture with `OtherFormats` that is viewed as sRGB is filtered as plain numbers. Not for compressed formats.
+* Depth-stencil textures take no first contents (`TextureDesc::data`); copy each part with `copyBufferToTexture`.
+* A pipeline is built at the first draw that needs it, which can take milliseconds. There is no way yet to build one ahead or to keep the driver's cache on disk.
+
+### Where it is
+
+`bgfx/src/nue_d3d_vk*.{h,cpp}`: `_host.h` is all that the renderer sees; `_device` (attach, memory, submits), `_format`, `_resource`, `_spirv` (reads the module and puts its bindings where
+they belong), `_pipeline`, `_list` (state), `_hazard` (barriers and passes), `_draw`, `_copy`, `_query`. `nue_d3d_stub.cpp` answers in builds without Vulkan. In `renderer_vk.cpp` and
+`video_vk.cpp` only calls were added, marked `NUE-PATCH:vk-d3d-*`: a lock around the shared queue, more device features and extensions, attach and detach, the validation messages.
