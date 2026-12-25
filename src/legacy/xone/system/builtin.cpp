@@ -1,0 +1,16 @@
+// The layer's own libraries. Each part has its table; this is the only place that knows them all.
+#include "nue_legacy/xone/library.hpp"
+
+#include <mutex>
+
+namespace nue::legacy::xone {
+namespace kernel { void add_exports(); }
+
+void add_builtin_libraries() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        kernel::add_exports();
+    });
+}
+
+}  // namespace nue::legacy::xone

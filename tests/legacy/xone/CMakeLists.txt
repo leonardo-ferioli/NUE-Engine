@@ -1,0 +1,18 @@
+# Tests of legacy_xone: one executable per file, console only, null backend. The *_windows ones compare with the real operating system and exist on Windows only.
+# Those of a real title take its folder from the environment (NUE_XONE_TITLE_DIR) and are skipped without it.
+file(GLOB NUE_XONE_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/test_*.cpp")
+foreach(source IN LISTS NUE_XONE_TESTS)
+    get_filename_component(name "${source}" NAME_WE)
+    string(REPLACE "test_" "" name "${name}")
+    if(name MATCHES "_windows$" AND NOT WIN32)
+        continue()
+    endif()
+    add_executable(nue_test_legacy_xone_${name} "${source}")
+    target_include_directories(nue_test_legacy_xone_${name} PRIVATE "${NUE_XONE_ROOT}/tests" "${NUE_XONE_ROOT}/src/legacy/xone" "${CMAKE_CURRENT_LIST_DIR}")
+    target_link_libraries(nue_test_legacy_xone_${name} PRIVATE nue_legacy_xone)
+    if(WIN32 AND name MATCHES "_windows$")
+        target_link_libraries(nue_test_legacy_xone_${name} PRIVATE synchronization ws2_32 bcrypt)
+    endif()
+    add_test(NAME nue_test_legacy_xone_${name} COMMAND nue_test_legacy_xone_${name})
+    set_tests_properties(nue_test_legacy_xone_${name} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endforeach()

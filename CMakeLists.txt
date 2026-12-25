@@ -49,6 +49,7 @@ option(NUE_WITH_LEGACY_D3D9 "Build the legacy Direct3D 9 layer (src/legacy/d3d9:
 option(NUE_WITH_LEGACY_DSOUND "Build the legacy DirectSound layer (src/legacy/dsound: Level A library on nue::audio, drop-in dsound.dll on Windows)" OFF)
 option(NUE_WITH_LEGACY_WIN32 "Build the legacy Win32 subset and DirectInput layers (src/legacy/win32, src/legacy/dinput: Level A libraries and the platform interfaces they use)" OFF)
 option(NUE_WITH_LEGACY_X360 "Build the Xbox 360 module (src/legacy/x360: static recompiler tools, headers for the recompiled code); needs clang and a 64-bit host" OFF)
+option(NUE_WITH_LEGACY_XONE "Build the Xbox One system layer (src/legacy/xone: loader, kernelx and the other system libraries of a recompiled x86-64 title); needs a 64-bit host" OFF)
 option(NUE_STATIC_CRT "MSVC/clang-cl/Windows: link the C runtime statically (no redistributable next to the game)" OFF)
 option(NUE_INSTALL "Generate install and package-config rules" ${NUE_IS_TOP_LEVEL})
 option(NUE_WARNINGS_AS_ERRORS "Treat warnings as errors in the engine's own sources" OFF)
@@ -362,6 +363,12 @@ endif()
 # Needs only nue::nue. The recompiler is a development tool: nothing of it is linked into libnue (docs/THIRD_PARTY_X360.md).
 if(NUE_WITH_LEGACY_X360)
     add_subdirectory(src/legacy/x360)
+endif()
+
+# ---------------------------------------------------------------------------------------------------- legacy ABI: Xbox One system (owner: legacy-xone)
+# Needs only nue::nue. Registers its own tests (tests/legacy/xone) when NUE_BUILD_TESTS is on.
+if(NUE_WITH_LEGACY_XONE)
+    add_subdirectory(src/legacy/xone)
 endif()
 
 # ---------------------------------------------------------------------------------------------------- install / package config (find_package(nue))
