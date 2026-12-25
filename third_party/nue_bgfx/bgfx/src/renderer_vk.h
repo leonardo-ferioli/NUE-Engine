@@ -204,6 +204,7 @@
 			VK_IMPORT_DEVICE_FUNC(false, vkCmdSetStencilReference);                   \
 			VK_IMPORT_DEVICE_FUNC(false, vkCmdSetStencilCompareMask);                 \
 			VK_IMPORT_DEVICE_FUNC(false, vkCmdSetStencilWriteMask);                   \
+			VK_IMPORT_DEVICE_FUNC(false, vkCmdSetDepthBias); /* NUE-PATCH:vk-depth-bias-import */ \
 			VK_IMPORT_DEVICE_FUNC(false, vkCmdSetBlendConstants);                     \
 			VK_IMPORT_DEVICE_FUNC(false, vkCmdSetScissor);                            \
 			VK_IMPORT_DEVICE_FUNC(false, vkCmdBindDescriptorSets);                    \

@@ -268,6 +268,8 @@ namespace bgfx { namespace vk
 	static void nuePassTimeShutdown();
 	static uint32_t s_nueAnisoBinds = 0; // texture bindings set up with an anisotropic sampler, since the frame began
 
+#	include "nue_vk_draw.h" // NUE-PATCH:vk-draw-include
+
 	static const PresentMode s_presentMode[] =
 	{
 		{ VK_PRESENT_MODE_FIFO_KHR,         true,  "VK_PRESENT_MODE_FIFO_KHR"         },
@@ -3313,7 +3315,7 @@ VK_IMPORT_DEVICE
 			m_descriptorSetLayoutCache.invalidate();
 			m_renderPassCache.invalidate();
 			m_samplerCache.invalidate();
-			m_samplerBorderColorCache.invalidate();
+			m_samplerBorderColorCache.invalidate(), nueForgetObjects(); // NUE-PATCH:vk-draw-sampler-fast-gone
 			m_imageViewCache.invalidate();
 
 			m_uniformScratchBuffer.destroy();
@@ -3727,6 +3729,7 @@ VK_IMPORT_DEVICE
 		void destroyTexture(TextureHandle _handle) override
 		{
 			m_imageViewCache.invalidateWithParent(_handle.idx);
+			s_nueView[_handle.idx].key = 0; // NUE-PATCH:vk-draw-view-fast-gone
 			m_textures[_handle.idx].destroy();
 			m_textures.release(_handle.idx);
 		}
@@ -4300,7 +4303,7 @@ VK_IMPORT_DEVICE
 			{
 				m_maxAnisotropy = maxAnisotropy;
 				m_samplerCache.invalidate();
-				m_samplerBorderColorCache.invalidate();
+				m_samplerBorderColorCache.invalidate(), nueForgetObjects(); // NUE-PATCH:vk-draw-sampler-fast-gone
 			}
 
 			if (!m_backBuffer.isSwapChain() )
@@ -5394,8 +5397,17 @@ VK_IMPORT_DEVICE
 
 			uint32_t hashKey;
 			VkSampler sampler = VK_NULL_HANDLE;
+			// NUE-PATCH:vk-draw-sampler-fast
+			const uint64_t nueSamplerKey = UINT64_C(1) << 63 | uint64_t(_flags) << 16 | lod;
+			NueSampler&    nueSampler    = s_nueSampler[(nueSamplerKey * UINT64_C(0x9e3779b97f4a7c15) ) >> 56];
+
 			if (!needColor)
 			{
+				if (nueSampler.key == nueSamplerKey)
+				{
+					return nueSampler.sampler;
+				}
+
 				bx::HashMurmur2A hash;
 				hash.begin();
 				hash.add(_flags);
@@ -5430,6 +5442,11 @@ VK_IMPORT_DEVICE
 
 			if (VK_NULL_HANDLE != sampler)
 			{
+				if (!needColor) // NUE-PATCH:vk-draw-sampler-fast-found
+				{
+					nueSampler = { nueSamplerKey, sampler.vk };
+				}
+
 				return sampler;
 			}
 
@@ -5480,6 +5497,15 @@ VK_IMPORT_DEVICE
 		{
 			const TextureVK& texture = m_textures[_handle.idx];
 
+			// NUE-PATCH:vk-draw-view-fast: most lookups ask for what the last one of this texture asked for
+			NueView&       nueView    = s_nueView[_handle.idx];
+			const uint64_t nueViewKey = NueView::makeKey(_mip, _numMips, _type, _stencil, _firstLayer, _numLayers, 0 != (_samplerFlags & BGFX_SAMPLER_SRGB), _msaa);
+
+			if (nueView.key == nueViewKey)
+			{
+				return nueView.view;
+			}
+
 			_stencil = _stencil && !!(texture.m_aspectFlags & VK_IMAGE_ASPECT_STENCIL_BIT);
 
 			const uint32_t units = (VK_IMAGE_VIEW_TYPE_CUBE == _type || VK_IMAGE_VIEW_TYPE_CUBE_ARRAY == _type)
@@ -5510,6 +5536,7 @@ VK_IMPORT_DEVICE
 
 			if (NULL != viewCached)
 			{
+				nueView = { nueViewKey, viewCached->vk }; // NUE-PATCH:vk-draw-view-fast-found
 				return *viewCached;
 			}
 
@@ -5520,6 +5547,12 @@ VK_IMPORT_DEVICE
 
 			VkImageView view;
 			VK_CHECK(texture.createView(firstLayer, numLayers, firstMip, numMips, _type, aspectMask, false, &view, format, _msaa) );
+			if (8192 == m_imageViewCache.getCount() ) // NUE-PATCH:vk-draw-views-count: the oldest view makes room, and s_nueView may know it
+			{
+				bx::memSet(s_nueView, 0, sizeof(s_nueView) );
+			}
+
+			++s_nueCount.imageViewsCreated;
 			m_imageViewCache.add(hashKey, view, _handle.idx);
 
 			return view;
@@ -5977,9 +6010,10 @@ VK_IMPORT_DEVICE
 			murmur.add(layout.m_attributes, sizeof(layout.m_attributes) );
 			murmur.add(_numInstanceData);
 			murmur.add(_depthClamp);
-			murmur.add(_depthBias);
-			murmur.add(_slopeScale);
-			murmur.add(_biasClamp);
+			const bool nueBiased = nueHasDepthBias(_depthBias, _slopeScale, _biasClamp); // NUE-PATCH:vk-depth-bias-hash: whether, not how much (without bias the hash is bgfx's own)
+			murmur.add(int32_t(nueBiased) );
+			murmur.add(0.0f);
+			murmur.add(0.0f);
 			murmur.add(frameBuffer.m_renderPassHashKey);
 			murmur.add(nueRotationOf(frameBuffer) ); // NUE-PATCH:vk-prerotate-pipeline-hash
 			const uint32_t hash = murmur.end();
@@ -6162,6 +6196,7 @@ VK_IMPORT_DEVICE
 			vertexInputState.pVertexAttributeDescriptions = inputAttrib;
 			setInputLayout(vertexInputState, _request.m_numStreams, _request.m_layouts, program, _request.m_numInstanceData);
 
+			const bool nueBiased = nueHasDepthBias(_request.m_depthBias, _request.m_slopeScale, _request.m_biasClamp); // NUE-PATCH:vk-depth-bias-dynamic
 			const VkDynamicState dynamicStates[] =
 			{
 				VK_DYNAMIC_STATE_VIEWPORT,
@@ -6170,7 +6205,8 @@ VK_IMPORT_DEVICE
 				VK_DYNAMIC_STATE_STENCIL_REFERENCE,
 				VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK,
 				VK_DYNAMIC_STATE_STENCIL_WRITE_MASK,
-				VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR, // optional
+				nueBiased ? VK_DYNAMIC_STATE_DEPTH_BIAS : VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR, // NUE-PATCH:vk-depth-bias-dynamic: both optional, the used ones first
+				VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR,
 			};
 
 			VkPipelineDynamicStateCreateInfo dynamicState;
@@ -6178,7 +6214,7 @@ VK_IMPORT_DEVICE
 			dynamicState.pNext = NULL;
 			dynamicState.flags = 0;
 			dynamicState.dynamicStateCount = BX_COUNTOF(dynamicStates) -
-				(m_variableRateShadingSupported ? 0 : 1)
+				(m_variableRateShadingSupported ? 0 : 1) - (nueBiased ? 0 : 1) // NUE-PATCH:vk-depth-bias-count
 				;
 			dynamicState.pDynamicStates = dynamicStates;
 
@@ -6296,12 +6332,21 @@ VK_IMPORT_DEVICE
 				size_t dataSize;
 				VK_CHECK(vkGetPipelineCacheData(m_device, _request.m_cache, &dataSize, NULL) );
 
-				if (0 < dataSize)
-				{
-					_request.m_cachedData = bx::reallocPtr(g_allocatorBlk, _request.m_cachedData, dataSize);
+				++s_nueCount.pipelinesCreated;
 
-					VK_CHECK(vkGetPipelineCacheData(m_device, _request.m_cache, &dataSize, _request.m_cachedData) );
-					g_callback->cacheWrite(_request.m_hash, _request.m_cachedData, (uint32_t)dataSize);
+				if (0 < dataSize)
+				{ // NUE-PATCH:vk-pipeline-save: what came from the application's cache unchanged is not written back to it (a file per pipeline, on this thread)
+					void* nueData = bx::alloc(g_allocator, dataSize);
+					VK_CHECK(vkGetPipelineCacheData(m_device, _request.m_cache, &dataSize, nueData) );
+
+					if (_request.m_cachedSize != dataSize
+					||  0 != bx::memCmp(nueData, _request.m_cachedData, dataSize) )
+					{
+						g_callback->cacheWrite(_request.m_hash, nueData, (uint32_t)dataSize);
+						++s_nueCount.pipelinesSaved;
+					}
+
+					bx::free(g_allocator, nueData);
 				}
 
 				VK_CHECK(vkMergePipelineCaches(m_device, m_pipelineCache, 1, &_request.m_cache) );
@@ -6457,6 +6502,7 @@ VK_IMPORT_DEVICE
 
 			m_descriptorPoolIdx = 0;
 			m_descriptorSetMap.clear();
+			nueFrameBegin(); // NUE-PATCH:vk-draw-frame
 		}
 
 		BX_NO_INLINE const VkDescriptorSet* findDescriptorSet(uint32_t _bindHash)
@@ -6531,7 +6577,7 @@ VK_IMPORT_DEVICE
 			return descriptorSet;
 		}
 
-		VkDescriptorSet getDescriptorSet(const ProgramVK& _program, const RenderBind& _renderBind, VkBuffer _uniformBuffer, const float _palette[][4])
+		VkDescriptorSet getDescriptorSet(const ProgramVK& _program, const RenderBind& _renderBind, VkBuffer _uniformBuffer, const float _palette[][4], ::VkBuffer _fragmentBuffer = VK_NULL_HANDLE) // NUE-PATCH:vk-draw-set-fragment-parameter: the constants of the two stages need not be in one buffer
 		{
 			VkDescriptorSet descriptorSet = allocDescriptorSet(_program.m_descriptorSetLayout);
 
@@ -6751,7 +6797,7 @@ VK_IMPORT_DEVICE
 
 			if (0 < fsSize)
 			{
-				bufferInfo[bufferCount].buffer = _uniformBuffer;
+				bufferInfo[bufferCount].buffer = VK_NULL_HANDLE != _fragmentBuffer ? _fragmentBuffer : _uniformBuffer.vk; // NUE-PATCH:vk-draw-set-fragment
 				bufferInfo[bufferCount].offset = 0;
 				bufferInfo[bufferCount].range  = fsSize;
 
@@ -7499,7 +7545,7 @@ VK_IMPORT_DEVICE
 		StateCacheT<VkRenderPass> m_renderPassCache;
 		StateCacheT<VkSampler> m_samplerCache;
 		StateCacheT<uint32_t> m_samplerBorderColorCache;
-		StateCacheLru<VkImageView, 1024> m_imageViewCache;
+		StateCacheLru<VkImageView, 8192> m_imageViewCache; // NUE-PATCH:vk-draw-views: with 1024 a scene with more textures than that destroys and creates views in every frame
 
 		SwapChain m_mainSwapChain;
 		uint32_t  m_reset;
@@ -8522,6 +8568,7 @@ VK_DESTROY
 				);
 
 			++epoch;
+			++s_nueCount.bufferBarriers; // NUE-PATCH:vk-draw-count-copies
 		}
 
 		if (m_copyEpoch == epoch)
@@ -8541,6 +8588,7 @@ VK_DESTROY
 		region.dstOffset = _offset;
 		region.size      = _size;
 		vkCmdCopyBuffer(_commandBuffer, _src, m_buffer, 1, &region);
+		++s_nueCount.bufferCopies; // NUE-PATCH:vk-draw-count-copies
 	}
 
 	void BufferVK::destroy()
@@ -8864,6 +8912,9 @@ VK_DESTROY
 			}
 		}
 
+		NueShader& nueShader = s_nueShader[s_renderVK->m_shaders.indexOf(*this)]; // NUE-PATCH:vk-draw-shader
+		nueShader.vertexIndex = VK_SHADER_STAGE_VERTEX_BIT != shaderStage || nue::spirvReadsVertexIndex( (const uint32_t*)shaderCode->data, shaderCode->size / 4);
+
 		release(shaderCode);
 
 		bx::memSet(m_attrMask,  0, sizeof(m_attrMask) );
@@ -8916,6 +8967,7 @@ VK_DESTROY
 		m_hash = murmur.end();
 
 		bx::read(&reader, m_size, &err);
+		nueShaderUniforms(nueShader, *this); // NUE-PATCH:vk-draw-shader-uniforms
 
 		// fill binding description with uniform information
 		uint16_t bidx = 0;
@@ -9011,6 +9063,13 @@ VK_DESTROY
 	{
 		BX_ASSERT(VK_NULL_HANDLE != _vsh->m_module, "Vertex shader doesn't exist.");
 		m_vsh = _vsh;
+
+		{ // NUE-PATCH:vk-draw-program
+			uint16_t* nueShaders = s_nueProgram[s_renderVK->m_program.indexOf(*this)];
+			nueShaders[0] = s_renderVK->m_shaders.indexOf(*_vsh);
+			nueShaders[1] = NULL != _fsh ? s_renderVK->m_shaders.indexOf(*_fsh) : 0;
+		}
+
 		bx::memCopy(
 			  &m_predefined[0]
 			, _vsh->m_predefined
@@ -10438,6 +10497,7 @@ VK_DESTROY
 		const VkAllocationCallbacks* allocatorCb = s_renderVK->m_allocatorCb;
 
 		s_renderVK->m_imageViewCache.invalidateWithParent(s_renderVK->m_textures.indexOf(*this) );
+		s_nueView[s_renderVK->m_textures.indexOf(*this)].key = 0; // NUE-PATCH:vk-draw-view-fast-gone (a transient texture moved)
 
 		s_renderVK->release(m_textureImage);
 		VK_CHECK(vkCreateImage(device, &tt.ici, allocatorCb, &m_textureImage) );
@@ -14520,6 +14580,7 @@ VK_DESTROY
 			const UniformCacheItem& uci = _ucs.advance();
 
 			bx::memCopy(m_uniforms[uci.m_handle], &_ucs.m_frame->m_uniformCacheFrame.m_data[uci.m_offset], uci.m_size);
+			++m_nueUniformVersion[uci.m_handle]; // NUE-PATCH:vk-draw-uniform-cache
 		}
 	}
 
@@ -14724,6 +14785,9 @@ VK_DESTROY
 					viewState.setView(*renderView);
 					currentProgram = BGFX_INVALID_HANDLE;
 					hasPredefined = false;
+
+					s_nueBound.invalidate(); // NUE-PATCH:vk-draw-view: blits, resolves and native passes bind what they like
+					currentIndexFormat = VK_INDEX_TYPE_MAX_ENUM;
 					m_transientPos = _render->m_viewOrder[view];
 
 					if (transientNextFirst() <= m_transientPos)
@@ -15177,6 +15241,7 @@ VK_DESTROY
 					{
 						rii.m_wasCompute = true;
 						currentBindHash = 0;
+						s_nueBound.invalidate(); // NUE-PATCH:vk-draw-compute: the constants go through the same scratch memory
 
 						BGFX_VK_PROFILER_END();
 						setViewType(viewName, "C");
@@ -15369,12 +15434,11 @@ VK_DESTROY
 				const uint64_t state = draw.m_stateFlags & stateMask;
 				const uint32_t sampleMask = renderView->m_sampleMask & draw.m_sampleMask;
 				const uint64_t stencil = draw.m_stencil & stencilMask;
-				const uint64_t changedFlags = currentState.m_stateFlags ^ state;
 				currentState.m_stateFlags = state;
 
 				if (0 != draw.m_streamMask)
 				{
-					const bool bindAttribs = hasVertexStreamChanged(currentState, draw);
+					uint32_t nueFirstVertex = 0; // NUE-PATCH:vk-draw-streams
 
 					currentState.m_streamMask         = draw.m_streamMask;
 					currentState.m_instanceDataBuffer = draw.m_instanceDataBuffer;
@@ -15418,8 +15482,7 @@ VK_DESTROY
 						}
 					}
 
-					if (bindAttribs)
-					{
+					{ // NUE-PATCH:vk-draw-vertex-buffers
 						uint32_t numVertexBuffers = numStreams;
 
 						if (isValid(draw.m_instanceDataBuffer) )
@@ -15428,17 +15491,16 @@ VK_DESTROY
 							streamBuffers[numVertexBuffers] = m_vertexBuffers[draw.m_instanceDataBuffer.idx].m_buffer;
 							numVertexBuffers++;
 						}
-
-						if (0 < numVertexBuffers)
+						else if (1 == numStreams
+						     &&  !isValid(draw.m_indirectBuffer)
+						     &&  !s_nueShader[s_nueProgram[key.m_program.idx][0] ].vertexIndex)
 						{
-							vkCmdBindVertexBuffers(
-								  m_commandBuffer
-								, 0
-								, numVertexBuffers
-								, &streamBuffers[0]
-								, streamOffsets
-								);
+							// The first vertex goes into the draw call: meshes that share a (dynamic) vertex buffer are drawn without binding it again.
+							nueFirstVertex   = draw.m_stream[bx::countTrailingZeros(draw.m_streamMask)].m_startVertex;
+							streamOffsets[0] = 0;
 						}
+
+						nueBindVertexBuffers(m_commandBuffer, numVertexBuffers, streamBuffers, streamOffsets);
 					}
 
 					const uint8_t numInstanceData = uint8_t(draw.m_instanceDataStride/16);
@@ -15449,6 +15511,8 @@ VK_DESTROY
 						? _render->m_frameCache.m_depthBiasCache.m_cache[draw.m_depthBias]
 						: renderView->m_depthBias
 						;
+
+					const bool nueBiased = nueHasDepthBias(depthControl.m_constant, depthControl.m_slopeScale, depthControl.m_clamp); // NUE-PATCH:vk-depth-bias-used
 
 					if (pipelineState.valid
 					&&  pipelineState.state           == state
@@ -15468,19 +15532,47 @@ VK_DESTROY
 					{
 						const bool depthClamp = depthControl.m_depthClamp;
 
-						pipeline = getPipeline(state
-							, draw.m_rgba
-							, stencil
-							, numStreams
-							, layouts
-							, key.m_program
-							, numInstanceData
-							, depthClamp
-							, depthControl.m_constant
-							, depthControl.m_slopeScale
-							, depthControl.m_clamp
-							, sampleMask
-							);
+						// NUE-PATCH:vk-draw-pipeline: states come back many times in a frame; getPipeline hashes the shaders' attributes and the vertex layout every time
+						NuePipelineKey nueKey;
+						bx::memSet(&nueKey, 0, sizeof(nueKey) );
+						nueKey.layout          = uint64_t(uintptr_t(layouts[0]) );
+						nueKey.state           = state & ~BGFX_STATE_ALPHA_REF_MASK;
+						nueKey.stencil         = stencil & kStencilNoRefAndRwMask;
+						nueKey.rgba            = 0 != (BGFX_STATE_BLEND_INDEPENDENT & state) ? draw.m_rgba : 0;
+						nueKey.sampleMask      = sampleMask;
+						nueKey.depthBias       = nueBiased;
+						nueKey.program         = key.m_program.idx;
+						nueKey.framebuffer     = m_fbh.idx;
+						nueKey.numInstanceData = numInstanceData;
+						nueKey.depthClamp      = depthClamp;
+
+						const ::VkPipeline* nuePipeline = 1 == numStreams ? s_nuePipelines.find(nueKey) : NULL;
+
+						if (NULL != nuePipeline)
+						{
+							pipeline = *nuePipeline;
+						}
+						else
+						{
+							pipeline = getPipeline(state
+								, draw.m_rgba
+								, stencil
+								, numStreams
+								, layouts
+								, key.m_program
+								, numInstanceData
+								, depthClamp
+								, depthControl.m_constant
+								, depthControl.m_slopeScale
+								, depthControl.m_clamp
+								, sampleMask
+								);
+
+							if (1 == numStreams)
+							{
+								s_nuePipelines.add(nueKey, pipeline.vk);
+							}
+						}
 
 						bx::memCopy(pipelineState.layouts, layouts, numStreams*sizeof(layouts[0]) );
 						pipelineState.pipeline        = pipeline;
@@ -15499,7 +15591,16 @@ VK_DESTROY
 					if (currentPipeline != pipeline)
 					{
 						currentPipeline = pipeline;
+						++s_nueCount.pipelineBinds; // NUE-PATCH:vk-draw-pipeline-bind
+						s_nueDepthBias.known = false; // a pipeline without depth bias leaves the dynamic value undefined
 						vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+					}
+
+					if (nueBiased
+					&&  s_nueDepthBias.change(depthControl.m_constant, depthControl.m_slopeScale, depthControl.m_clamp) )
+					{
+						++s_nueCount.depthBiasSets;
+						vkCmdSetDepthBias(m_commandBuffer, float(depthControl.m_constant), depthControl.m_clamp, depthControl.m_slopeScale);
 					}
 
 					const bool hasStencil = stencilEnabled(stencil);
@@ -15576,112 +15677,52 @@ VK_DESTROY
 						}
 					}
 
-					bool constantsChanged = false;
-					if (draw.m_uniformBegin < draw.m_uniformEnd
-					||  currentProgram.idx != key.m_program.idx
-					||  BGFX_STATE_ALPHA_REF_MASK & changedFlags)
-					{
+					{ // NUE-PATCH:vk-draw-constants
 						currentProgram = key.m_program;
-						ProgramVK& program = m_program[currentProgram.idx];
+						const ProgramVK& program = m_program[currentProgram.idx];
 
-						UniformBuffer* vcb = program.m_vsh->m_constantBuffer;
-						if (NULL != vcb)
+						if (VK_NULL_HANDLE != program.m_descriptorSetLayout)
 						{
-							commit(*vcb);
-						}
+							const NueConstants constants = nueConstants(this, program, currentProgram.idx, [&]()
+								{
+									const uint32_t ref = (draw.m_stateFlags & BGFX_STATE_ALPHA_REF_MASK) >> BGFX_STATE_ALPHA_REF_SHIFT;
+									viewState.m_alphaRef = ref / 255.0f;
+									viewState.setPredefined<4>(this, view, *renderView, program, _render, draw);
+								});
 
-						if (NULL != program.m_fsh)
-						{
-							UniformBuffer* fcb = program.m_fsh->m_constantBuffer;
-							if (NULL != fcb)
+							NueSetKey nueKey;
+							nueKey.layout      = uint64_t(program.m_descriptorSetLayout.vk);
+							nueKey.buffer[0]   = uint64_t(constants.buffer[0]);
+							nueKey.buffer[1]   = uint64_t(constants.buffer[1]);
+							nueKey.size[0]     = constants.size[0];
+							nueKey.size[1]     = constants.size[1];
+							nueKey.bind        = bindIdx;
+							nueKey.msaaMask    = program.m_msaaMask;
+							nueKey.depthLayout = uint32_t(m_readOnlyDepthLayout);
+							nueKey.pad         = 0;
+
+							if (VK_NULL_HANDLE == s_nueBound.keySet
+							||  0 != bx::memCmp(&nueKey, &s_nueBound.key, sizeof(nueKey) ) )
 							{
-								commit(*fcb);
+								const ::VkDescriptorSet* nueSet = s_nueSets.find(nueKey);
+
+								if (NULL != nueSet)
+								{
+									s_nueBound.keySet = *nueSet;
+								}
+								else
+								{
+									s_nueBound.keySet = getDescriptorSet(program, renderBind, constants.buffer[0], _render->m_colorPalette, constants.buffer[1]).vk;
+									s_nueSets.add(nueKey, s_nueBound.keySet);
+									++s_nueCount.setsCreated;
+									descriptorSetCount++;
+								}
+
+								s_nueBound.key = nueKey;
 							}
+
+							nueBindSet(m_commandBuffer, program.m_pipelineLayout, s_nueBound.keySet, constants);
 						}
-
-						hasPredefined = 0 < program.m_numPredefined;
-						constantsChanged = true;
-					}
-
-					const ProgramVK& program = m_program[currentProgram.idx];
-
-					if (hasPredefined)
-					{
-						uint32_t ref = (draw.m_stateFlags & BGFX_STATE_ALPHA_REF_MASK) >> BGFX_STATE_ALPHA_REF_SHIFT;
-						viewState.m_alphaRef = ref / 255.0f;
-						viewState.setPredefined<4>(this, view, *renderView, program, _render, draw);
-					}
-
-					if (VK_NULL_HANDLE != program.m_descriptorSetLayout)
-					{
-						const uint32_t vsSize = program.m_vsh->m_size;
-						const uint32_t fsSize = NULL != program.m_fsh ? program.m_fsh->m_size : 0;
-
-						if (constantsChanged
-						||  hasPredefined)
-						{
-							currentSbo.buffer = VK_NULL_HANDLE;
-							currentNumOffsets = 0;
-
-							if (0 < vsSize
-							||  0 < fsSize)
-							{
-								uniformScratchBuffer.write(currentSbo, m_vsScratch, vsSize, m_fsScratch, fsSize);
-								currentNumOffsets = (0 < vsSize) + (0 < fsSize);
-							}
-						}
-
-						bx::HashMurmur2A hash;
-						hash.begin();
-						hash.add(program.m_descriptorSetLayout);
-						hash.add(program.m_msaaMask);
-						hash.add(bindIdx);
-						hash.add(currentSbo.buffer);
-						hash.add(vsSize);
-						hash.add(fsSize);
-
-						if (VK_IMAGE_LAYOUT_UNDEFINED != m_readOnlyDepthLayout)
-						{
-							hash.add(m_readOnlyDepthLayout);
-						}
-
-						const uint32_t bindHash = hash.end();
-
-						if (currentBindHash != bindHash)
-						{
-							currentBindHash = bindHash;
-
-							const VkDescriptorSet* found = findDescriptorSet(bindHash);
-							if (NULL == found)
-							{
-								VkDescriptorSet descriptorSet = getDescriptorSet(
-									  program
-									, renderBind
-									, currentSbo.buffer
-									, _render->m_colorPalette
-									);
-
-								addDescriptorSet(bindHash, descriptorSet);
-								currentDescriptorSet = descriptorSet;
-
-								descriptorSetCount++;
-							}
-							else
-							{
-								currentDescriptorSet = *found;
-							}
-						}
-
-						vkCmdBindDescriptorSets(
-							  m_commandBuffer
-							, VK_PIPELINE_BIND_POINT_GRAPHICS
-							, program.m_pipelineLayout
-							, 0
-							, 1
-							, &currentDescriptorSet
-							, currentNumOffsets
-							, currentSbo.offsets
-							);
 					}
 
 					VkBuffer bufferIndirect = VK_NULL_HANDLE;
@@ -15754,7 +15795,7 @@ VK_DESTROY
 								  m_commandBuffer
 								, numVertices
 								, draw.m_numInstances
-								, 0
+								, nueFirstVertex // NUE-PATCH:vk-draw-first-vertex
 								, 0
 								);
 						}
@@ -15819,7 +15860,7 @@ VK_DESTROY
 								, numIndices
 								, draw.m_numInstances
 								, draw.m_startIndex
-								, 0
+								, int32_t(nueFirstVertex) // NUE-PATCH:vk-draw-base-vertex
 								, 0
 								);
 						}
@@ -15868,6 +15909,9 @@ VK_DESTROY
 
 			nue::statsFrameEnd(); // NUE-PATCH:vk-stats-end
 			nuePassTimeFrameEnd(m_commandBuffer, rii.m_numKeyType[0]); // NUE-PATCH:vk-pass-times-frame
+
+			nue::statsDraws(s_nueCount); // NUE-PATCH:vk-draw-stats
+			s_nueCount = {};
 
 			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);
 			m_transientPos = UINT16_MAX;

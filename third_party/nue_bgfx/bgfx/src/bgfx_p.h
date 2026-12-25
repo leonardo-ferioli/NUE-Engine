@@ -6080,6 +6080,7 @@ namespace bgfx
 			void* data = bx::allocPtr(g_allocatorBlk, size);
 			bx::memSet(data, 0, size);
 			m_uniforms[_handle.idx] = data;
+			++m_nueUniformVersion[_handle.idx]; // NUE-PATCH:uniform-version-create
 			m_uniformReg.add(_handle, _name);
 		}
 
@@ -6093,10 +6094,12 @@ namespace bgfx
 		void updateUniform(uint16_t _loc, const void* _data, uint32_t _size)
 		{
 			bx::memCopy(m_uniforms[_loc], _data, _size);
+			++m_nueUniformVersion[_loc]; // NUE-PATCH:uniform-version
 		}
 
 		UniformRegistry m_uniformReg;
 		void* m_uniforms[BGFX_CONFIG_MAX_UNIFORMS];
+		uint64_t m_nueUniformVersion[BGFX_CONFIG_MAX_UNIFORMS] = {}; // NUE-PATCH:uniform-version-field: counts the changes of each uniform, never starts again
 	};
 
 	inline RendererContextI::~RendererContextI()
