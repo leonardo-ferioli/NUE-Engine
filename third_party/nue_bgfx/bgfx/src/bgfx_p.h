@@ -4695,6 +4695,7 @@ namespace bgfx
 		ViewId m_viewOrder[BGFX_CONFIG_MAX_VIEWS+1]; //!< Inverse of m_viewRemap.
 		nue::PassSlot m_nuePasses[nue::kMaxNativePasses]; // NUE-PATCH:frame-fields
 		uint32_t      m_nueNumPasses;
+		uint32_t      m_nueDebugTextFlags; // NUE-PATCH:debug-text-flags-field: of the surface the debug text is drawn on
 		bx::ArrayT<TransientLifetime> m_transientLifetimes{g_allocatorHandle};
 		float m_colorPalette[BGFX_CONFIG_MAX_COLOR_PALETTE][4];
 		FrameArenaT<View, kViewBlock> m_view;

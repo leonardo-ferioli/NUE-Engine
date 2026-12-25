@@ -819,10 +819,7 @@ namespace bgfx
 
 		_renderCtx->dbgTextRenderBegin(_blitter, _handle);
 
-		const uint32_t surfaceFlags = isValid(_handle)
-			? s_ctx->m_frameBufferRef[_handle.idx].m_swapChain.flags
-			: s_ctx->m_init.reset
-			;
+		const uint32_t surfaceFlags = s_ctx->m_render->m_nueDebugTextFlags; // NUE-PATCH:debug-text-flags: on the render thread, where the table may hold the next frame buffer
 
 		const uint32_t* palette = 0 != (surfaceFlags & BGFX_SWAP_CHAIN_SRGB_BACKBUFFER)
 			? s_paletteLinear
@@ -1878,42 +1875,42 @@ namespace bgfx
 		}
 	}
 
+	/// NUE-PATCH:view-clip-function: clips a view to its target, on the API thread (Context::swap). Was the beginning of Frame::sort, on the render thread.
+	static void nueClipView(View& _view, const SwapChain& _mainSwapChain)
+	{
+		Rect rect(0, 0, uint16_t(_mainSwapChain.width), uint16_t(_mainSwapChain.height) );
+
+		if (isValid(_view.m_fbh) )
+		{
+			const FrameBufferRef& fbr = s_ctx->m_frameBufferRef[_view.m_fbh.idx];
+			const BackbufferRatio::Enum bbRatio = fbr.m_window
+				? BackbufferRatio::Count
+				: BackbufferRatio::Enum(s_ctx->m_textureRef[fbr.un.m_th[0].idx].m_bbRatio)
+				;
+
+			if (BackbufferRatio::Count != bbRatio)
+			{
+				getTextureSizeFromRatio(bbRatio, rect.m_width, rect.m_height);
+			}
+			else
+			{
+				rect.m_width  = fbr.m_width;
+				rect.m_height = fbr.m_height;
+			}
+		}
+
+		_view.m_clippedRect = _view.m_rect;
+		_view.m_clippedRect.intersect(rect);
+
+		if (!_view.m_scissor.isZero() )
+		{
+			_view.m_scissor.intersect(rect);
+		}
+	}
+
 	void Frame::sort()
 	{
 		BGFX_PROFILER_SCOPE("bgfx/Sort", kColorSubmit);
-
-		for (uint32_t ii = 0, num = m_numUsedViews; ii < num; ++ii)
-		{
-			View& view = m_view[ii];
-			Rect rect(0, 0, uint16_t(m_mainSwapChain.width), uint16_t(m_mainSwapChain.height) );
-
-			if (isValid(view.m_fbh) )
-			{
-				const FrameBufferRef& fbr = s_ctx->m_frameBufferRef[view.m_fbh.idx];
-				const BackbufferRatio::Enum bbRatio = fbr.m_window
-					? BackbufferRatio::Count
-					: BackbufferRatio::Enum(s_ctx->m_textureRef[fbr.un.m_th[0].idx].m_bbRatio)
-					;
-
-				if (BackbufferRatio::Count != bbRatio)
-				{
-					getTextureSizeFromRatio(bbRatio, rect.m_width, rect.m_height);
-				}
-				else
-				{
-					rect.m_width  = fbr.m_width;
-					rect.m_height = fbr.m_height;
-				}
-			}
-
-			view.m_clippedRect = view.m_rect;
-			view.m_clippedRect.intersect(rect);
-
-			if (!view.m_scissor.isZero() )
-			{
-				view.m_scissor.intersect(rect);
-			}
-		}
 
 		m_viewOrder[BGFX_CONFIG_MAX_VIEWS] = UINT16_MAX;
 
@@ -3642,6 +3639,10 @@ namespace bgfx
 		m_submit->m_debug            = m_debug;
 		m_submit->m_debugFrameBuffer = m_debugFrameBuffer;
 		m_submit->m_debugTextScale   = m_debugTextScale;
+		m_submit->m_nueDebugTextFlags = isValid(m_debugFrameBuffer) && m_frameBufferHandle.isValid(m_debugFrameBuffer.idx) // NUE-PATCH:debug-text-flags-take
+			? m_frameBufferRef[m_debugFrameBuffer.idx].m_swapChain.flags
+			: m_submit->m_reset
+			;
 		m_submit->m_perfStats.numViewStats = 0;
 		m_submit->reserveViewStats(0 != (m_debug & BGFX_DEBUG_PROFILER), m_submit->m_numUsedViewStats);
 
@@ -3688,6 +3689,7 @@ namespace bgfx
 					{
 						view.m_fbh = BGFX_INVALID_HANDLE;
 					}
+					nueClipView(view, m_submit->m_mainSwapChain); // NUE-PATCH:view-clip
 
 					transientUseFrameBuffer(id, view.m_fbh);
 
