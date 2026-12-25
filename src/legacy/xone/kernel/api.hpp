@@ -90,6 +90,7 @@ Bool GetQueuedCompletionStatus(Handle port, uint32_t* bytes, uint64_t* key, void
 Bool PostQueuedCompletionStatus(Handle port, uint32_t bytes, uint64_t key, void* overlapped);
 
 // ---- memory.cpp
+void simulate_host_page(uint64_t bytes);     // for the tests: as if the host had larger pages (a multiple of its own); 0: its own
 uint64_t VirtualAlloc(uint64_t address, uint64_t size, uint32_t type, uint32_t protection);
 Bool VirtualFree(uint64_t address, uint64_t size, uint32_t type);
 Bool VirtualProtect(uint64_t address, uint64_t size, uint32_t protection, uint32_t* previous);

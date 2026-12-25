@@ -75,7 +75,7 @@ template <class S> void text(Log& log) {
 TEST_CASE(clocks) {
     uint64_t a = 0, b = 0;
     layer::GetSystemTimeAsFileTime(reinterpret_cast<layer::FileTime*>(&a));
-    ::GetSystemTimeAsFileTime(reinterpret_cast<FILETIME*>(&b));
+    b = uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count()) * 10 + 116444736000000000ull;
     CHECK(b - a < 1000000 || a - b < 1000000);              // 0.1 s
     int64_t start, end, frequency;
     layer::QueryPerformanceFrequency(&frequency);

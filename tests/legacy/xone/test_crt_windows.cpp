@@ -16,6 +16,12 @@ template <class S> int& errno_of() { return *S::template call<int*>("_errno"); }
 // The library converts with 80 bits: now and then its 17th digit, or the last bit it reads, is not the nearest one. The layer's is.
 static bool last_digit(const std::string& a, const std::string& b) {
     if (a.compare(0, 5, "atof(") == 0) { const uint64_t x = std::strtoull(a.c_str() + a.rfind(' '), nullptr, 16), y = std::strtoull(b.c_str() + b.rfind(' '), nullptr, 16); return x - y + 1 <= 2; }
+#if !defined(_WIN32)
+    if (const size_t p = a.find(") "); p != std::string::npos && a.compare(0, p, b, 0, p) == 0 && a.find('(') < p && a.find(" -> ") == std::string::npos) {      // sin(x) and so on are the host's
+        const double x = std::strtod(a.c_str() + p + 2, nullptr), y = std::strtod(b.c_str() + p + 2, nullptr);
+        return std::abs(x - y) <= std::abs(x) * (a.find("f(") < p ? 1.1e-4 : 1.1e-12);
+    }
+#endif
     if (a.find(" of ") == std::string::npos) return false;
     const double x = std::strtod(a.c_str() + a.rfind(' '), nullptr), y = std::strtod(b.c_str() + b.rfind(' '), nullptr);
     return a.size() == b.size() && std::abs(x - y) <= std::abs(x) * 1.2e-16;
@@ -25,7 +31,7 @@ template <class Run> void compare_crt(const char* name, Run run) {
     Log a, b;
     a.live = b.live = std::getenv("NUE_XONE_LIVE") != nullptr;
     g_invalid = 0; run.template operator()<Ours>(a);
-    g_invalid = 0; run.template operator()<Theirs>(b);
+    g_invalid = 0; other_side<Theirs>(name, run, b);
     int different = 0, known = 0;
     for (size_t i = 0; i < std::min(a.lines.size(), b.lines.size()); ++i) {
         ++nue_test::checks();
@@ -112,7 +118,7 @@ template <class S> void print_limits(Log& log) {
         errno_of<S>() = 0;
         show("_snprintf", S::template call<int>("_snprintf", static_cast<char*>(out), size, "%s", "hello"));
         show("sprintf_s", S::template call<int>("sprintf_s", static_cast<char*>(out), size, "%s", "hello"));
-        for (uint64_t count : {uint64_t(0), uint64_t(2), uint64_t(5), uint64_t(6), ~0ull}) show("_snprintf_s", S::template call<int>("_snprintf_s", static_cast<char*>(out), size, count, "%s", "hello"));
+        for (uint64_t count : {uint64_t(0), uint64_t(2), uint64_t(5), uint64_t(6), ~uint64_t(0)}) show("_snprintf_s", S::template call<int>("_snprintf_s", static_cast<char*>(out), size, count, "%s", "hello"));
         const uint64_t list[] = {reinterpret_cast<uint64_t>("hello")};
         show("_vsnprintf", S::template call<int>("_vsnprintf", static_cast<char*>(out), size, "%s", static_cast<const uint64_t*>(list)));
         show("vsprintf_s", S::template call<int>("vsprintf_s", static_cast<char*>(out), size, "%s", static_cast<const uint64_t*>(list)));
@@ -157,7 +163,8 @@ template <class S> void numbers(Log& log) {
     for (int i = 0; i < 20000; ++i) {
         char t[64];
         const double x = std::bit_cast<double>(random());
-        if (i % 2) std::snprintf(t, sizeof t, "%.*g", int(random() % 20) + 1, x); else std::snprintf(t, sizeof t, "%.*f", int(random() % 12), double(int64_t(random()) >> 30) / 4096.0);
+        const int digits = int(random() % (i % 2 ? 20 : 12));
+        if (i % 2) std::snprintf(t, sizeof t, "%.*g", digits + 1, x); else std::snprintf(t, sizeof t, "%.*f", digits, double(int64_t(random()) >> 30) / 4096.0);
         if (!std::isfinite(x)) continue;
         log("atof(%s) %016llx", t, (unsigned long long)std::bit_cast<uint64_t>(S::template call<double>("atof", static_cast<const char*>(t))));
     }
@@ -303,6 +310,7 @@ template <class S> void sorting(Log& log) {
         for (int k = 0; k < 12; ++k) { const Item key{int(random() % unsigned(range)), 0}; const Item* p = count ? S::template call<Item*>("bsearch", &key, v.data(), uint64_t(count), uint64_t(sizeof(Item)), f) : nullptr; log("search %d", p ? int(p - v.data()) : -1); }
     }
 }
+static double plain(double x) { return std::isnan(x) ? double(NAN) : x; }        // the sign of a NaN is the processor's: negative on x86, positive on ARM
 template <class S> void calculations(Log& log) {
     std::mt19937_64 random(4);
     int worst = 0;
@@ -313,8 +321,8 @@ template <class S> void calculations(Log& log) {
     for (const char* name : {"acosf", "asinf", "atanf", "cosf", "expf", "log10f", "logf", "sinf", "tanf", "tanhf"}) for (int i = 0; i < 500; ++i) { const float x = float(random() >> 40) / float(1 << 24); log("%s(%.9g) %.5g", name, x, S::template call<float>(name, x)); }
     for (double x : {0.0, -0.0, 1.0, -1.0, 2.5, -7.25, 1e300, double(INFINITY), -double(INFINITY), double(NAN)}) {
         log("%g: %d %d", x, S::template call<int>("_finite", x) != 0, S::template call<int>("_isnan", x) != 0);
-        log("ldexp %g %g", S::template call<double>("ldexp", x, 5), S::template call<double>("ldexp", x, -2000));
-        for (double y : {0.0, 1.0, -2.0, 0.5, 3.0, 1e10}) { log("pow %.10g", S::template call<double>("pow", x, y)); log("atan2 %.10g", S::template call<double>("atan2", x, y)); if (std::isfinite(x) && y != 0) log("fmod %.17g", S::template call<double>("fmod", x, y)); }
+        log("ldexp %g %g", plain(S::template call<double>("ldexp", x, 5)), plain(S::template call<double>("ldexp", x, -2000)));
+        for (double y : {0.0, 1.0, -2.0, 0.5, 3.0, 1e10}) { log("pow %.10g", plain(S::template call<double>("pow", x, y))); log("atan2 %.10g", plain(S::template call<double>("atan2", x, y))); if (std::isfinite(x) && y != 0) log("fmod %.17g", plain(S::template call<double>("fmod", x, y))); }
     }
     for (int a : {7, -7, 0, 2147483647}) for (int b : {2, -2, 3}) log("ldiv %llx", (unsigned long long)S::template call<uint64_t>("ldiv", a, b));
     (void)worst;
@@ -366,6 +374,7 @@ template <class S, class To, class From> void cast(Log& log, const char* name, F
     log("%s: offset %d, right %d", name, r ? int(static_cast<char*>(r) - reinterpret_cast<char*>(p)) : -9999, r == static_cast<void*>(expected));
 }
 namespace outer { struct Inner { struct Deep { virtual ~Deep() = default; }; }; enum Kind { One }; class Same { public: class Same2 {}; }; }
+#if defined(_WIN32)                                         // objects of this compiler: only here are they laid out as the title's. Elsewhere see title/cxx.cpp
 template <class S> void types(Log& log) {
     D d; W w; P p; F f; B b;
 #define CAST(To, from) cast<S, To>(log, #To " from " #from, from)
@@ -382,6 +391,9 @@ template <class S> void types(Log& log) {
         log("name %s", S::template call<const char*>("?_name_internal_method@type_info@@QEBAPEBDPEAU__type_info_node@@@Z", static_cast<uint8_t*>(copy), static_cast<uint64_t*>(node)));
         for (const auto* u : all) log("%d %d %d", S::template call<bool>("??8type_info@@QEBA_NAEBV0@@Z", t, u), S::template call<bool>("??9type_info@@QEBA_NAEBV0@@Z", t, u), S::template call<int>("?before@type_info@@QEBA_NAEBV1@@Z", t, u) & 0xFF);
     }
+}
+#endif
+template <class S> void exceptions(Log& log) {
     struct Raw { const uint64_t* vtable; const char* what; bool owned; } e{}, g{};
     const char* text = "a message";
     S::template call<void*>("??0exception@std@@QEAA@AEBQEBD@Z", &e, &text);
@@ -401,33 +413,31 @@ template <class S> void streams(Log& log) {
     const std::string path = ours ? "T:\\s.txt" : g_folder[1] + "\\s.txt", missing = ours ? "T:\\none\\s.txt" : g_folder[1] + "\\none\\s.txt";
     char t[64];
     void* f = nullptr;
-    log("missing %d errno %d", S::template call<void*>("fopen", missing.c_str(), "r") == nullptr, errno_of<S>());
-    log("fopen_s %d", S::template call<int>("fopen_s", &f, missing.c_str(), "rb")); log("null %d", f == nullptr);
+    Line{log, "missing %d errno %d", S::template call<void*>("fopen", missing.c_str(), "r") == nullptr, errno_of<S>()};
+    Line{log, "fopen_s %d", S::template call<int>("fopen_s", &f, missing.c_str(), "rb")}; Line{log, "null %d", f == nullptr};
     f = S::template call<void*>("fopen", path.c_str(), "w");
-    log("write %d", int(S::template call<uint64_t>("fwrite", "one\ntwo\n", uint64_t(1), uint64_t(8), f))); log("print %d", S::template call<int>("fprintf", f, "%d-%s\n", 5, "x"));
-    log("tell %d", S::template call<int>("ftell", f)); log("close %d", S::template call<int>("fclose", f));
+    Line{log, "write %d", int(S::template call<uint64_t>("fwrite", "one\ntwo\n", uint64_t(1), uint64_t(8), f))}; Line{log, "print %d", S::template call<int>("fprintf", f, "%d-%s\n", 5, "x")};
+    Line{log, "tell %d", S::template call<int>("ftell", f)}; Line{log, "close %d", S::template call<int>("fclose", f)};
     f = S::template call<void*>("fopen", path.c_str(), "rb");
     std::memset(t, 'z', 64);
-    log("read %d %s", int(S::template call<uint64_t>("fread", static_cast<char*>(t), uint64_t(1), uint64_t(60), f)), shown(t, 20).c_str()); log("eof %d", S::template call<int>("feof", f)); S::template call<int>("fclose", f);
+    Line{log, "read %d %s", int(S::template call<uint64_t>("fread", static_cast<char*>(t), uint64_t(1), uint64_t(60), f)), shown(t, 20).c_str()}; Line{log, "eof %d", S::template call<int>("feof", f)}; S::template call<int>("fclose", f);
     f = S::template call<void*>("fopen", path.c_str(), "rt");
-    for (int i = 0; i < 5; ++i) { std::memset(t, 0, 64); const bool good = S::template call<char*>("fgets", static_cast<char*>(t), i == 1 ? 3 : 60, f) != nullptr; log("gets %d %s tell %d eof %d", good, shown(t, 8).c_str(), S::template call<int>("ftell", f), S::template call<int>("feof", f)); }
-    log("seek %d", S::template call<int>("fseek", f, 5, 0)); log("char %d", S::template call<int>("fgetc", f)); log("bad seek %d errno %d", S::template call<int>("fseek", f, -50, 0), errno_of<S>()); S::template call<int>("fclose", f);
+    for (int i = 0; i < 5; ++i) { std::memset(t, 0, 64); const bool good = S::template call<char*>("fgets", static_cast<char*>(t), i == 1 ? 3 : 60, f) != nullptr; Line{log, "gets %d %s tell %d eof %d", good, shown(t, 8).c_str(), S::template call<int>("ftell", f), S::template call<int>("feof", f)}; }
+    Line{log, "seek %d", S::template call<int>("fseek", f, 5, 0)}; Line{log, "char %d", S::template call<int>("fgetc", f)}; Line{log, "bad seek %d errno %d", S::template call<int>("fseek", f, -50, 0), errno_of<S>()}; S::template call<int>("fclose", f);
     f = S::template call<void*>("fopen", path.c_str(), "a+b");
     S::template call<int>("fseek", f, 0, 0);
-    log("first %d", S::template call<int>("fgetc", f)); S::template call<int>("fseek", f, 0, 0); S::template call<int>("fputs", "end", f); log("at %d", S::template call<int>("ftell", f)); S::template call<int>("fclose", f);
+    Line{log, "first %d", S::template call<int>("fgetc", f)}; S::template call<int>("fseek", f, 0, 0); S::template call<int>("fputs", "end", f); Line{log, "at %d", S::template call<int>("ftell", f)}; S::template call<int>("fclose", f);
     f = S::template call<void*>("fopen", path.c_str(), "r+b");
     S::template call<int>("fseek", f, 2, 0); S::template call<int>("fputc", 'Q', f); S::template call<int>("fflush", f); S::template call<int>("fseek", f, -3, 2);
     std::memset(t, 0, 64);
-    log("last %d %s", int(S::template call<uint64_t>("fread", static_cast<char*>(t), uint64_t(2), uint64_t(3), f)), t); S::template call<int>("fclose", f);
+    Line{log, "last %d %s", int(S::template call<uint64_t>("fread", static_cast<char*>(t), uint64_t(2), uint64_t(3), f)), t}; S::template call<int>("fclose", f);
 }
 template <class S> void files_seen(Log& log) {
-    const std::string native = g_folder[std::is_same_v<S, Ours> ? 0 : 1] + "\\s.txt";
+    const std::string native = g_folder[std::is_same_v<S, Ours> ? 0 : 1] + "/s.txt";
     char t[64] = {};
-    HANDLE h = ::CreateFileA(native.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    DWORD n = 0;
-    ::ReadFile(h, t, 60, &n, nullptr);
-    ::CloseHandle(h);
-    log("%lu %s", n, shown(t, n).c_str());
+    size_t n = 0;
+    if (std::FILE* f = std::fopen(native.c_str(), "rb")) { n = std::fread(t, 1, 60, f); std::fclose(f); }
+    log("%lu %s", (unsigned long)n, shown(t, n).c_str());
 }
 
 int main() {
@@ -437,9 +447,14 @@ int main() {
     g_folder[0] = (folders.root / "layer" / "x").string(); g_folder[1] = (folders.root / "real" / "x").string();
     add_builtin_libraries();
     Ours::call<uint64_t>("_set_invalid_parameter_handler", Ours::callback<&bad_parameter>());
+#if defined(_WIN32)
     Theirs::call<uint64_t>("_set_invalid_parameter_handler", Theirs::callback<&bad_parameter>());
+#endif
     COMPARE(print_integers); COMPARE(print_text); COMPARE(print_reals); COMPARE(print_limits); COMPARE(numbers); COMPARE(scanning); COMPARE(texts); COMPARE(copies); COMPARE(path_parts); COMPARE(sorting);
-    COMPARE(calculations); COMPARE(time_and_memory); COMPARE(types); COMPARE(streams); COMPARE(files_seen);
+    COMPARE(calculations); COMPARE(time_and_memory); COMPARE(exceptions); COMPARE(streams); COMPARE(files_seen);
+#if defined(_WIN32)
+    COMPARE(types);
+#endif
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() != 0;
 }

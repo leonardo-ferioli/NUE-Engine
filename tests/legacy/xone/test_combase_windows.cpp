@@ -68,7 +68,7 @@ template <class S> void objects(Log& log) {
     void *m = nullptr, *i = nullptr;
     Thing* t = thing<S>();
     log("marshaler %x", S::template call<int>("CoCreateFreeThreadedMarshaler", t, &m)); log("references %d", g_references);
-    log("IMarshal %x", method<S, int>(m, 0, &marshal, &i)); log("references %d", g_references); log("through %x %d", method<S, int>(i, 0, &kThing, &o), o == t); method<S, uint32_t>(i, 2); log("references %d", g_references);
+    log("IMarshal %x", method<S, int>(m, 0, &marshal, &i)); log("references %d", g_references); log("through %x", method<S, int>(i, 0, &kThing, &o)); log("same %d", o == t); method<S, uint32_t>(i, 2); log("references %d", g_references);
     method<S, uint32_t>(o, 2); method<S, uint32_t>(m, 2); log("references %d", g_references);
 
     void* stream = nullptr;

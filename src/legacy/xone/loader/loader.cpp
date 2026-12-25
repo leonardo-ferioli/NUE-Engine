@@ -219,11 +219,14 @@ const char* load(Loaded& image, const uint8_t* file, size_t bytes, const ImageOp
     return nullptr;
 }
 
+template <class R> R call_from_host(X64Context& c, uint64_t target, uint64_t image, uint32_t reason, uint64_t reserved) { return call_guest<R>(c, target, image, reason, reserved); }
 enum Reason : uint32_t { kProcessAttach = 1, kThreadAttach = 2, kThreadDetach = 3 };
-void notify(X64Context& c, const Loaded& image, Reason reason) {
-    for (const uint64_t callback : image.tls_callbacks) call_guest<void>(c, callback, image.base, uint32_t(reason), uint64_t(0));
+// `Enter`: call_guest from a host function that the guest called; start_guest where nothing of the guest is below (a thread that begins or ends), so that the search
+// for an exception's handler stops there.
+template <auto Enter, auto EnterEntry> void notify(X64Context& c, const Loaded& image, Reason reason) {
+    for (const uint64_t callback : image.tls_callbacks) Enter(c, callback, image.base, uint32_t(reason), uint64_t(0));
     if (image.library && image.entry && (reason == kProcessAttach || image.thread_calls)) {
-        const int32_t good = call_guest<int32_t>(c, image.entry, image.base, uint32_t(reason), uint64_t(0));
+        const int32_t good = EnterEntry(c, image.entry, image.base, uint32_t(reason), uint64_t(0));
         if (reason == kProcessAttach && !good) fatal("xone: the entry point of %s refused to start", image.name.c_str());
     }
 }
@@ -238,12 +241,12 @@ std::vector<const Loaded*> in_order() {                     // the libraries, th
 void notify_thread(X64Context& c, bool starting) {
     auto list = in_order();
     if (!starting) std::reverse(list.begin(), list.end());
-    for (const Loaded* i : list) notify(c, *i, starting ? kThreadAttach : kThreadDetach);
+    for (const Loaded* i : list) notify<&start_guest<void, uint64_t, uint32_t, uint64_t>, &start_guest<int32_t, uint64_t, uint32_t, uint64_t>>(c, *i, starting ? kThreadAttach : kThreadDetach);
 }
 
 kernel::Handle g_title = 0;
 uint32_t title_main(X64Context& c, const Image* program) {
-    for (const Loaded* i : in_order()) notify(c, *i, kProcessAttach);
+    for (const Loaded* i : in_order()) notify<&call_from_host<void>, &call_from_host<int32_t>>(c, *i, kProcessAttach);
     kernel::set_thread_notification(&notify_thread);
     return call_guest<uint32_t>(c, program->entry);
 }

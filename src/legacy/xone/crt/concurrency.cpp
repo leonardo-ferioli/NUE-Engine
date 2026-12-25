@@ -14,10 +14,10 @@ Lock* lock_new(Lock* l) { l->state = 0; return l; }
 void lock_destroy(Lock*) {}
 void lock_take(Lock* l) {
     int32_t seen = 0;
-    if (l->state.compare_exchange_strong(seen, 1, std::memory_order_acquire)) return;
-    while (l->state.exchange(2, std::memory_order_acquire) != 0) kernel::wait_address(l->state, 2);
+    if (l->state.compare_exchange_strong(seen, 1, std::memory_order_acq_rel)) return;
+    while (l->state.exchange(2, std::memory_order_acq_rel) != 0) kernel::wait_address(l->state, 2);
 }
-void lock_release(Lock* l) { if (l->state.exchange(0, std::memory_order_release) == 2) kernel::wake_one(l->state); }
+void lock_release(Lock* l) { if (l->state.exchange(0, std::memory_order_acq_rel) == 2) kernel::wake_one(l->state); }
 struct Scoped { Lock* lock; };
 Scoped* scoped_new(Scoped* s, Lock* l) { s->lock = l; lock_take(l); return s; }
 void scoped_destroy(Scoped* s) { lock_release(s->lock); }
@@ -43,7 +43,7 @@ uint64_t event_wait(Lock* e, uint32_t milliseconds) {
 struct Spin { std::atomic<int32_t>* flag; };
 Spin* spin_new(Spin* s, std::atomic<int32_t>* flag) {
     s->flag = flag;
-    for (int i = 0; flag->exchange(1, std::memory_order_acquire); ++i) if (i > 100) kernel::Sleep(i > 1000 ? 1 : 0);
+    for (int i = 0; flag->exchange(1, std::memory_order_acq_rel); ++i) if (i > 100) kernel::Sleep(i > 1000 ? 1 : 0);
     return s;
 }
 void spin_destroy(Spin* s) { s->flag->store(0, std::memory_order_release); }

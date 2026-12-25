@@ -197,7 +197,7 @@ template <class S> void ports(Log& log) {
     uint64_t r = S::GetQueuedCompletionStatus(port, &bytes, &key, &o, 5);
     Line{log, "empty %u, overlapped %d", failed<S>(r), o != nullptr};
     for (int i = 0; i < 3; ++i) S::PostQueuedCompletionStatus(port, i, 100 + i, uint64_t(0x1000 * i));
-    for (int i = 0; i < 3; ++i) { r = S::GetQueuedCompletionStatus(port, &bytes, &key, &o, INFINITE); Line{log, "%u %u %llu %p", failed<S>(r), bytes, (unsigned long long)key, o}; }
+    for (int i = 0; i < 3; ++i) { r = S::GetQueuedCompletionStatus(port, &bytes, &key, &o, INFINITE); Line{log, "%u %u %llu %llx", failed<S>(r), bytes, (unsigned long long)key, (unsigned long long)uint64_t(o)}; }
     Script waiter{[](void*) -> uint32_t { uint32_t n; uint64_t k; void* p; return uint32_t(S::GetQueuedCompletionStatus(port, &n, &k, &p, INFINITE)) ? uint32_t(k) : 1000 + uint32_t(S::GetLastError()); }, nullptr};
     uint64_t t = S::thread(&waiter);
     S::Sleep(20);

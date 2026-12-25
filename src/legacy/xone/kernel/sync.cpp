@@ -148,6 +148,7 @@ Bool CloseHandle(Handle handle) {
 }
 
 // ---------------------------------------------------------------------------------------------------- critical sections
+// Taking and leaving a lock are full barriers on x86, and a title may count on it without knowing: here and below they are acquire and release at once.
 // `lock`: -1 free, 0 taken, 1 taken and somebody may be waiting. Free looks as in Windows, and so do the owner and the recursion.
 void InitializeCriticalSection(CriticalSection* s) { InitializeCriticalSectionEx(s, 0, 0); }
 Bool InitializeCriticalSectionAndSpinCount(CriticalSection* s, uint32_t spin) { return InitializeCriticalSectionEx(s, spin, 0); }
@@ -173,16 +174,16 @@ static inline void pause() {
 void EnterCriticalSection(CriticalSection* s) {
     const uint64_t me = self().id;
     int32_t seen = -1;
-    if (!s->lock.compare_exchange_strong(seen, 0, std::memory_order_acquire, std::memory_order_relaxed)) {
+    if (!s->lock.compare_exchange_strong(seen, 0, std::memory_order_acq_rel, std::memory_order_relaxed)) {
         if (load_owner(s) == me) { ++s->recursion; return; }
         const uint64_t spins = s->spin ? std::min<uint64_t>(s->spin, 4000) : 100;
         bool taken = false;
         for (uint64_t i = 0; i < spins && !taken; ++i) {
             pause();
             seen = -1;
-            taken = s->lock.load(std::memory_order_relaxed) == -1 && s->lock.compare_exchange_weak(seen, 0, std::memory_order_acquire, std::memory_order_relaxed);
+            taken = s->lock.load(std::memory_order_relaxed) == -1 && s->lock.compare_exchange_weak(seen, 0, std::memory_order_acq_rel, std::memory_order_relaxed);
         }
-        if (!taken) while (s->lock.exchange(1, std::memory_order_acquire) != -1) wait_address(s->lock, 1);
+        if (!taken) while (s->lock.exchange(1, std::memory_order_acq_rel) != -1) wait_address(s->lock, 1);
     }
     store_owner(s, me);
     s->recursion = 1;
@@ -190,7 +191,7 @@ void EnterCriticalSection(CriticalSection* s) {
 Bool TryEnterCriticalSection(CriticalSection* s) {
     const uint64_t me = self().id;
     int32_t seen = -1;
-    if (!s->lock.compare_exchange_strong(seen, 0, std::memory_order_acquire, std::memory_order_relaxed)) {
+    if (!s->lock.compare_exchange_strong(seen, 0, std::memory_order_acq_rel, std::memory_order_relaxed)) {
         if (load_owner(s) != me) return 0;
         ++s->recursion;
         return 1;
@@ -202,7 +203,7 @@ Bool TryEnterCriticalSection(CriticalSection* s) {
 void LeaveCriticalSection(CriticalSection* s) {
     if (--s->recursion > 0) return;
     store_owner(s, 0);
-    if (s->lock.exchange(-1, std::memory_order_release) == 1) wake_one(s->lock);
+    if (s->lock.exchange(-1, std::memory_order_acq_rel) == 1) wake_one(s->lock);
 }
 
 // ---------------------------------------------------------------------------------------------------- slim locks
@@ -210,7 +211,7 @@ void LeaveCriticalSection(CriticalSection* s) {
 void InitializeSRWLock(SrwLock* l) { l->state.store(0, std::memory_order_relaxed); l->unused = 0; }
 Bool TryAcquireSRWLockExclusive(SrwLock* l) {
     int32_t s = l->state.load(std::memory_order_relaxed);
-    while (!(s & ~2)) if (l->state.compare_exchange_weak(s, s | 1, std::memory_order_acquire, std::memory_order_relaxed)) return 1;
+    while (!(s & ~2)) if (l->state.compare_exchange_weak(s, s | 1, std::memory_order_acq_rel, std::memory_order_relaxed)) return 1;
     return 0;
 }
 static void wait_for_lock(SrwLock* l, bool writer) {
@@ -223,10 +224,10 @@ void AcquireSRWLockExclusive(SrwLock* l) {
     for (int i = 0; i < 100; ++i) { if (TryAcquireSRWLockExclusive(l)) return; pause(); }
     while (!TryAcquireSRWLockExclusive(l)) wait_for_lock(l, true);
 }
-void ReleaseSRWLockExclusive(SrwLock* l) { if (l->state.exchange(0, std::memory_order_release) & 2) wake_all(l->state); }
+void ReleaseSRWLockExclusive(SrwLock* l) { if (l->state.exchange(0, std::memory_order_acq_rel) & 2) wake_all(l->state); }
 Bool TryAcquireSRWLockShared(SrwLock* l) {
     int32_t s = l->state.load(std::memory_order_relaxed);
-    while (!(s & 1)) if (l->state.compare_exchange_weak(s, s + 4, std::memory_order_acquire, std::memory_order_relaxed)) return 1;
+    while (!(s & 1)) if (l->state.compare_exchange_weak(s, s + 4, std::memory_order_acq_rel, std::memory_order_relaxed)) return 1;
     return 0;
 }
 void AcquireSRWLockShared(SrwLock* l) {
@@ -234,14 +235,14 @@ void AcquireSRWLockShared(SrwLock* l) {
     while (!TryAcquireSRWLockShared(l)) wait_for_lock(l, false);
 }
 void ReleaseSRWLockShared(SrwLock* l) {
-    int32_t s = l->state.fetch_sub(4, std::memory_order_release) - 4;
+    int32_t s = l->state.fetch_sub(4, std::memory_order_acq_rel) - 4;
     if (s == 2 && l->state.compare_exchange_strong(s, 0, std::memory_order_relaxed)) wake_all(l->state);
 }
 
 // ---------------------------------------------------------------------------------------------------- condition variables
 void InitializeConditionVariable(ConditionVariable* v) { v->sequence.store(0, std::memory_order_relaxed); v->unused = 0; }
-void WakeConditionVariable(ConditionVariable* v) { v->sequence.fetch_add(1, std::memory_order_release); wake_one(v->sequence); }
-void WakeAllConditionVariable(ConditionVariable* v) { v->sequence.fetch_add(1, std::memory_order_release); wake_all(v->sequence); }
+void WakeConditionVariable(ConditionVariable* v) { v->sequence.fetch_add(1, std::memory_order_acq_rel); wake_one(v->sequence); }
+void WakeAllConditionVariable(ConditionVariable* v) { v->sequence.fetch_add(1, std::memory_order_acq_rel); wake_all(v->sequence); }
 template <class Release, class Acquire> static Bool sleep_on(ConditionVariable* v, uint32_t milliseconds, Release release, Acquire acquire) {
     const int32_t seen = v->sequence.load(std::memory_order_acquire);
     release();

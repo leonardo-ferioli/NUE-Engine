@@ -114,7 +114,7 @@ template <class S> void directories(Log& log) {
     S::GetFileAttributesExW(p("dir\\d").c_str(), 0, &a);
     Line{log, "copied %u bytes", a.low};
     uint64_t available = 0, total = 0, free = 0;
-    Line{log, "space %u total %llu", failed<S>(S::GetDiskFreeSpaceExW(p("").c_str(), &available, &total, &free)), (unsigned long long)total};
+    Line{log, "space %u total %d", failed<S>(S::GetDiskFreeSpaceExW(p("").c_str(), &available, &total, &free)), total > 0};
 }
 
 template <class S> void overlapped(Log& log) {

@@ -30,7 +30,9 @@ int protection_index(uint32_t p) {                          // -1 when not exact
 
 std::shared_mutex g_mutex;
 std::map<uint64_t, Region>& regions() { static auto* map = new std::map<uint64_t, Region>; return *map; }
+uint64_t g_simulated_page = 0;
 uint64_t host_page() {
+    if (g_simulated_page) return g_simulated_page;
     static const uint64_t size = [] { nue_vm_info i{}; i.struct_size = sizeof i; nue_vm_get_info(&i); return uint64_t(std::max<uint32_t>(i.page_size, 4096)); }();
     return size;
 }
@@ -89,6 +91,8 @@ uint64_t commit(Region& r, uint64_t first, uint64_t last, int protection) {
 }
 
 }  // namespace
+
+void simulate_host_page(uint64_t bytes) { g_simulated_page = bytes; }
 
 uint64_t round_up(uint64_t value, uint64_t to) { return (value + to - 1) & ~(to - 1); }
 

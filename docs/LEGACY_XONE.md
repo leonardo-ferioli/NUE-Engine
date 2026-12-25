@@ -77,7 +77,16 @@ The loader maps the sections, applies the relocations, binds the imports (delay-
 callbacks, and finds the unwind entry of an address. The code of the image is never run; it stays because programs keep constants and jump tables next to it.
 
 `override_import` replaces one function; `bridge::set_trace(true)` logs every call to a host function. A guest thread is a host thread with its own guest
-stack, thread block and context. Files go through NUE's virtual file system, one root per drive letter (`SystemConfig::drives`).
+stack, thread block and context, and a fiber has its own stack and context. Files go through NUE's virtual file system, one root per drive letter (`SystemConfig::drives`);
+a drive given as a native path gets a root of its own, so that names ignore case on every system.
+
+### Rules for a host function that calls the guest
+
+- Always `call_guest` (a COM method: `call_method`); never the recompiled function itself. `start_guest` only for the first function of a thread or fiber.
+- An exception of the title crosses the host function as a C++ exception. Keep locks and buffers in objects that release themselves, no `noexcept`, and no
+  `catch (...)` that does not throw again. The end of a thread (`ExitThread`) passes the same way.
+- `c.r[RSP]` points to the return address while the function runs; the bridge removes it afterwards.
+- What the guest may touch at the same time uses acquire and release at least. The guest's pages are 4 KiB, and the host's may be larger: ask `nue_vm_get_info`.
 
 ## Tests
 
@@ -88,6 +97,10 @@ line; they need `msvcr110.dll` (Visual C++ 2012 redistributable) for the C runti
 |---|---|
 | `NUE_XONE_CLANG`, `NUE_XONE_LLD` | `clang` and `lld-link`: they make the test programs (x86-64 PE files) on any host |
 | `NUE_XONE_RECOMPILER` | path of `x64recomp.py`, which is not part of NUE: recompiles those programs and runs them from their entry point; their reports must equal what the same sources write on Windows |
+
+`python tests/legacy/xone/run_arm64.py <Windows build> <Android arm64 build>` runs all of them on ARM64, in a container (Docker with arm64 emulation): the
+Windows programs first write what the real libraries answer, and the ARM64 ones are compared with that. By hand: `NUE_XONE_RECORD=<folder>` on Windows and
+`NUE_XONE_RECORDED=<folder>` elsewhere; without it the `*_windows` tests are skipped there.
 
 `nue_xone_imports <program or DLL>...` prints what a title imports and what the layer has of it. The table at the end of this page is its output.
 
@@ -102,6 +115,8 @@ line; they need `msvcr110.dll` (Visual C++ 2012 redistributable) for the C runti
 - There is no "best fit" conversion to code page 1252, and the C runtime has only the "C" locale.
 - The last of 17 digits, or the last bit, of a real number written or read may differ (27 of some 52,000 results compared); that of `sin`, `pow` and so on is
   the host's.
+- On a host with pages larger than 4 KiB, a page has the most permissive protection of the guest pages inside it.
+- The sign of a NaN that an operation makes is the processor's: negative on x86, positive on ARM.
 - `std::bad_cast`, `std::bad_alloc` and the other exceptions that the runtime library itself throws stop the program: only recompiled code has types that can be
   thrown.
 
@@ -128,7 +143,8 @@ in the repository nor next to the port. The exceptions of `msvcp110` need the ho
   the strings and COM's own functions; `SystemConfig` already has the fields for the user, the package and the saves, and nothing reads them.
 - Network (`ws2_32`) and audio (`mmdevapi`, `acphal`, `mfplat`, `mfreadwrite`).
 - Graphics are another module's (`d3d11_x`, `xg_x`).
-- ARM64: the layer and its tests, recompiled programs included, compile and link for Android; they have not run there. Linux has not been compiled.
+- The tests run on ARM64 in a container under emulation (below), not yet on a device, and not on one with 16 KiB pages: those are only simulated on Windows.
+  A Linux build with a desktop toolchain has not been made.
 
 ## Imports of a large title
 

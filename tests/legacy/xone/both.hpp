@@ -6,9 +6,7 @@
 #include "guest.hpp"
 #include "nue_test.h"
 
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
+#include "recorded.hpp"
 
 #include <chrono>
 #include <cstdarg>
@@ -37,8 +35,10 @@ template <class F> uint64_t result(F&& f) {
 
 struct Script { uint32_t (*body)(void*); void* argument; };
 inline uint32_t run_script(X64Context&, Script* s) { return s->body(s->argument); }
+#if defined(_WIN32)
 inline DWORD WINAPI run_real(void* p) { auto* s = static_cast<Script*>(p); return s->body(s->argument); }
 inline void WINAPI run_real_fiber(void* p) { run_real(p); }
+#endif
 
 #define BOTH_SAME(X) \
     X(ExitThread) X(GetCurrentThreadId) X(GetCurrentThread) X(GetExitCodeThread) X(ResumeThread) X(SuspendThread) X(SetThreadPriority) X(GetThreadPriority) X(SetThreadAffinityMask) \
@@ -67,6 +67,7 @@ struct Layer {
     static std::u16string path(const std::string& s) { return layer::utf16("T:\\" + s); }
 };
 inline std::string g_real_root;
+#if defined(_WIN32)
 struct Real {
     static constexpr const char* kName = "Windows";
 #define X(name) template <class... A> static uint64_t name(A... a) { return result([&] { return ::name(Any(a)...); }); }
@@ -77,6 +78,9 @@ struct Real {
     static int64_t copy(const char16_t* a, const char16_t* b, const void* p) { return int32_t(::CopyFile2(reinterpret_cast<PCWSTR>(a), reinterpret_cast<PCWSTR>(b), static_cast<COPYFILE2_EXTENDED_PARAMETERS*>(const_cast<void*>(p)))); }
     static std::u16string path(const std::string& s) { return layer::utf16(g_real_root + s); }
 };
+#else
+struct Real;                                                // only its recorded results are here (recorded.hpp)
+#endif
 
 struct Log {
     std::vector<std::string> lines;
@@ -97,7 +101,7 @@ template <class First = Layer, class Second = Real, class Run> void compare(cons
     a.live = std::getenv("NUE_XONE_LIVE") != nullptr;
     b.live = a.live;
     run.template operator()<First>(a);
-    run.template operator()<Second>(b);
+    other_side<Second>(name, run, b);
     bool same = a.lines.size() == b.lines.size();
     for (size_t i = 0; i < std::min(a.lines.size(), b.lines.size()); ++i) {
         ++nue_test::checks();

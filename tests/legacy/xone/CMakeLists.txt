@@ -1,13 +1,11 @@
-# Tests of legacy_xone: one executable per file, console only, null backend. The *_windows ones compare with the real operating system and exist on Windows only.
+# Tests of legacy_xone: one executable per file, console only, null backend. The *_windows ones compare with the real operating system; elsewhere,
+# with what it answered on Windows (recorded.hpp).
 # Those of a real title take its folder from the environment (NUE_XONE_TITLE_DIR) and are skipped without it.
 file(GLOB NUE_XONE_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/test_*.cpp")
 include("${CMAKE_CURRENT_LIST_DIR}/title/title.cmake")
 foreach(source IN LISTS NUE_XONE_TESTS)
     get_filename_component(name "${source}" NAME_WE)
     string(REPLACE "test_" "" name "${name}")
-    if(name MATCHES "_windows$" AND NOT WIN32)
-        continue()
-    endif()
     add_executable(nue_test_legacy_xone_${name} "${source}")
     target_include_directories(nue_test_legacy_xone_${name} PRIVATE "${NUE_XONE_ROOT}/tests" "${NUE_XONE_ROOT}/src/legacy/xone" "${CMAKE_CURRENT_LIST_DIR}")
     target_link_libraries(nue_test_legacy_xone_${name} PRIVATE nue_legacy_xone)

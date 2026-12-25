@@ -9,14 +9,19 @@ inline HMODULE g_real;
 inline const char* g_library;
 inline bool open_library(const char* name) {
     g_library = name;
-    g_real = ::LoadLibraryExA(name, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     add_builtin_libraries();
+#if defined(_WIN32)
+    g_real = ::LoadLibraryExA(name, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     return g_real != nullptr;
+#else
+    return true;
+#endif
 }
 struct Ours {
     template <class R, class... A> static R call(const char* name, A... a) { return call_guest<R>(current(), resolve_import(g_library, name, 0), a...); }
     template <auto F> static uint64_t callback() { return host<F>("callback"); }
 };
+#if defined(_WIN32)
 struct Theirs {
     template <class R, class F, class... A> static R call(const char* name, F f, A... a) {
         const FARPROC p = ::GetProcAddress(g_real, name);
@@ -27,5 +32,8 @@ struct Theirs {
     template <class R> static R call(const char* name) { return reinterpret_cast<R (*)()>(::GetProcAddress(g_real, name))(); }
     template <auto F> static uint64_t callback() { return reinterpret_cast<uint64_t>(F); }
 };
+#else
+struct Theirs;
+#endif
 #define COMPARE_DLL(name) compare<Ours, Theirs>(#name, []<class S>(Log& log) { name<S>(log); })
 }  // namespace both

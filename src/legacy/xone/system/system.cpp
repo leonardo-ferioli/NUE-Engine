@@ -2,6 +2,7 @@
 #include "nue_legacy/xone/system.hpp"
 
 #include "nue/core.h"
+#include "nue/storage.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -10,7 +11,25 @@
 namespace nue::legacy::xone {
 namespace { SystemConfig& config() { static auto* c = new SystemConfig; return *c; } }
 
-void configure(const SystemConfig& value) { config() = value; }
+
+// The title's names ignore case. NUE's roots do so on every system, but not a native path: such a drive gets a root of its own ("xone-g:").
+static void mount(Drive& drive) {
+    const size_t colon = drive.root.find(':');
+    if (drive.root.empty() || (colon != std::string::npos && colon > 1)) return;                         // "data:" and so on; "C:/" is native
+    const std::string name = std::string("xone-") + char(drive.letter | 0x20);
+    nue_vfs_unmount(name.c_str(), nullptr);
+    nue_mount_desc desc{};
+    desc.struct_size = sizeof desc;
+    desc.root = name.c_str();
+    desc.native_path = drive.root.c_str();
+    if (!drive.writable) desc.flags = NUE_MOUNT_READ_ONLY;
+    if (const nue_result r = nue_vfs_mount(&desc); r < 0) { NUE_LOGW("xone", "drive %c: %s: %s", drive.letter, drive.root.c_str(), nue_result_name(r)); return; }
+    drive.root = name + ":";
+}
+void configure(const SystemConfig& value) {
+    config() = value;
+    for (Drive& drive : config().drives) mount(drive);
+}
 const SystemConfig& configuration() { return config(); }
 
 // What a Jaguar reports, from AMD's public manual (BKDG for family 16h) for the feature bits: programs choose code paths with them, so nothing is claimed that

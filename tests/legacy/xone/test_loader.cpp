@@ -12,7 +12,8 @@
 using namespace nue::legacy::xone;
 
 static std::vector<uint8_t> read_file(const std::string& name) {
-    std::ifstream f(std::string(NUE_XONE_TITLE_DIR) + "/console/" + name, std::ios::binary);
+    const char* moved = std::getenv("NUE_XONE_TITLE_DIR");     // run_arm64.py
+    std::ifstream f(std::string(moved ? moved : NUE_XONE_TITLE_DIR) + "/console/" + name, std::ios::binary);
     return {std::istreambuf_iterator<char>(f), {}};
 }
 template <class T> static T at(uint64_t address) { T v; std::memcpy(&v, reinterpret_cast<const void*>(address), sizeof v); return v; }

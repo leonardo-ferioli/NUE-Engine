@@ -102,6 +102,10 @@ TEST_CASE(xmem) {
 }
 
 TEST_MAIN_BEGIN
+    layer::simulate_host_page(16384);                       // an ARM64 device with 16 KiB pages under a title that counts on 4
+    COMPARE(pages);
+    RUN(xmem);
+    layer::simulate_host_page(0);
     COMPARE(pages);
     COMPARE(heap);
     RUN(xmem);

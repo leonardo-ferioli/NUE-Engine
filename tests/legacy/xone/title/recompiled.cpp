@@ -27,10 +27,12 @@ void x64_cpuid(X64Context& c) { xone::cpuid(c); }
 u64 x64_rdtsc() { return xone::rdtsc(); }
 void x64_unhandled(X64Context&, u32 code, const char* type, const char* why) { xone::fatal("exception %x %s: %s", code, type ? type : "", why); }
 
+// Where the build left it, unless the environment says that it was moved (run_arm64.py).
+static std::filesystem::path folder_of(const char* name, const char* built) { const char* moved = std::getenv(name); return moved ? moved : built; }
 static std::string read_text(const std::filesystem::path& p) { std::ifstream f(p, std::ios::binary); return {std::istreambuf_iterator<char>(f), {}}; }
 static std::string read_lines(const std::filesystem::path& p) { std::string s = read_text(p); std::erase(s, '\r'); return s; }
 static const xone::Image* load(const char* file, const X64Module& module) {
-    const std::string bytes = read_text(std::filesystem::path(NUE_XONE_TITLE_DIR) / "console" / file);
+    const std::string bytes = read_text(folder_of("NUE_XONE_TITLE_DIR", NUE_XONE_TITLE_DIR) / "console" / file);
     std::string error;
     const xone::Image* image = xone::load_image(bytes.data(), bytes.size(), {file, module.functions, *module.function_count, module.image}, &error);
     if (!image) std::printf("  FAIL %s\n", error.c_str());
@@ -68,7 +70,7 @@ int main(int argc, char** argv) {
     const int expected = cxx ? 45 : 123;
     CHECK_EQ(code, expected);
     const std::string ours = read_lines(folder / "layer" / "report.txt");
-    std::string real = read_lines(std::filesystem::path(NUE_XONE_EXPECTED) / (which + "_expected.txt"));
+    std::string real = read_lines(folder_of("NUE_XONE_EXPECTED", NUE_XONE_EXPECTED) / (which + "_expected.txt"));
 #if defined(_WIN32)
     if (argc > 2) {
         const std::string command = "cd /d \"" + (folder / "system").string() + "\" && \"" + std::filesystem::path(argv[2]).make_preferred().string() + "\"";
