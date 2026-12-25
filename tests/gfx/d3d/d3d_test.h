@@ -1,5 +1,5 @@
 // What the nue::d3d tests share: bgfx without a window on Vulkan, with the validation layer when the machine has it (VK_LAYER_PATH), small makers, and reading pixels back.
-// Every test program runs its cases once for each setup of D3D_TEST_MAIN: as the GPU is, and with features turned off that a smaller GPU lacks. No GPU: skipped, exit code 0.
+// Every test program runs its cases once for each setup of D3D_TEST_MAIN: as the GPU is, and with features turned off that a smaller GPU lacks; the last one has no optional feature and the smallest limits that Vulkan allows. No GPU: skipped, exit code 0.
 #pragma once
 #include "nue_test.h"
 
@@ -50,13 +50,14 @@ struct Callback : bgfx::CallbackI {
 };
 inline Callback& callback() { static Callback c; return c; }
 
-struct Setup { const char* name; uint32_t disable; bool robust; };
+struct Setup { const char* name; uint32_t disable; bool robust; bool minimum; };
 
 inline bool start(const Setup& setup) {
     d3d::Options options;
     options.validation = true;
     options.robustBuffers = setup.robust;
     options.disableFeatures = setup.disable;
+    options.minimumLimits = setup.minimum;
     d3d::setOptions(options);
     bgfx::renderFrame();                        // bgfx renders on this thread: no surprises in the order of things
     bgfx::Init init;
@@ -215,8 +216,8 @@ using namespace d3d_test;
 // Cases: a function that runs them. The setups after the first are smaller GPUs.
 #define D3D_TEST_MAIN(cases) \
     TEST_MAIN_BEGIN \
-    static const d3d_test::Setup setups[] = {{"as it is", 0, false}, {"robust buffers", 0, true}, {"no null descriptors, no divisors", Feature::NullDescriptors | Feature::InstanceStepRate, false}, \
-        {"a small phone", 0xffffffffu, false}}; \
+    static const d3d_test::Setup setups[] = {{"as it is", 0, false, false}, {"robust buffers", 0, true, false}, {"no null descriptors, no divisors", Feature::NullDescriptors | Feature::InstanceStepRate, false, false}, \
+        {"a small phone", 0xffffffffu, false, true}}; \
     for (const d3d_test::Setup& setup : setups) { \
         std::printf("== %s\n", setup.name); \
         if (!d3d_test::start(setup)) { std::printf("no Vulkan GPU for nue::d3d: skipped\n"); break; } \

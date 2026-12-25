@@ -32,7 +32,7 @@ namespace bgfx { namespace nue { namespace d3d
 			return VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT
 				| (0 != (_use & BufferUse::Vertex)       ? VK_BUFFER_USAGE_VERTEX_BUFFER_BIT        : 0)
 				| (0 != (_use & BufferUse::Index)        ? VK_BUFFER_USAGE_INDEX_BUFFER_BIT         : 0)
-				| (0 != (_use & BufferUse::Constant)     ? VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT       : 0)
+				| (0 != (_use & BufferUse::Constant)     ? VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT : 0) // or as BindingType::ConstantStorage
 				| (0 != (_use & BufferUse::TexelBuffer)  ? VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT : 0)
 				| (0 != (_use & BufferUse::Storage)      ? VK_BUFFER_USAGE_STORAGE_BUFFER_BIT       : 0)
 				| (0 != (_use & BufferUse::StorageTexel) ? VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT : 0)

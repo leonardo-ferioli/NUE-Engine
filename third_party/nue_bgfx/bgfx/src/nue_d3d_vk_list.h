@@ -120,7 +120,10 @@ namespace bgfx { namespace nue { namespace d3d
 			Bound          storage[2][kMaxStorageSlots];
 			Bound          colors[kMaxColorTargets];
 			Bound          depth;
+			Bound          resolves[kMaxColorTargets]; //!< with the pass (TargetActions)
 			uint32_t       numColors = 0;
+			uint8_t        dropColors = 0, dropDepth = 0; //!< StoreAction::Discard, see PassKey
+			uint8_t        lostColors = 0, lostDepth = 0; //!< a pass has thrown them away since
 			uint32_t       numViewports = 0, numScissors = 0;
 			Viewport       viewports[kMaxViewports] = {};
 			ScissorRect    scissors[kMaxViewports] = {};
@@ -175,10 +178,13 @@ namespace bgfx { namespace nue { namespace d3d
 	bool overlaps(const View* _a, const View* _b);           //!< do they share texels
 	void prepareTargets(CommandList* _list);                 //!< barriers of what is bound as targets
 	void beginPass(CommandList* _list);
+	void countPass(const PassKey& _key);                     //!< for Stats
 	void endPass(CommandList* _list);
 	void flushClears(CommandList* _list, TextureEntry* _entry); //!< NULL: all
 
 	void bindView(CommandList* _list, View* _view, Bound* _bound);
+	/// clearColor, clearDepth and discard. `_flags`: ClearFlag for a depth view.
+	void addClear(CommandList* _list, View* _view, uint32_t _flags, bool _discard, const VkClearValue& _value);
 	VkBufferView texelView(CommandList* _list, const Bound& _bound);
 
 	constexpr Need kCopyFrom = { VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,  false };

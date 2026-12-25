@@ -86,6 +86,11 @@ namespace bgfx { namespace nue { namespace d3d
 				bound(color);
 				if (NULL != color.texture) { ++color.texture->targets; }
 			}
+			for (Bound& resolve : state.resolves)
+			{
+				bound(resolve);
+				if (NULL != resolve.texture) { ++resolve.texture->targets; }
+			}
 			bound(state.depth);
 			if (NULL != state.depth.texture) { ++state.depth.texture->targets; }
 		}
@@ -279,7 +284,7 @@ namespace bgfx { namespace nue { namespace d3d
 		if (NULL != entry)
 		{
 			if (_offset >= _buffer->desc.size) { entry = NULL; }
-			else                               { size  = std::min(std::min(_size, _buffer->desc.size - _offset), s_dev->caps.maxConstantBufferSize); }
+			else                               { size  = std::min(_size, _buffer->desc.size - _offset); } // a uniform block may see less of it: resolveStage
 		}
 		CommandList::State::Constant& constant = _list->state.constants[_stage][_slot];
 		if (constant.entry == entry && constant.offset == _offset && constant.size == size) { return; }
@@ -346,17 +351,74 @@ namespace bgfx { namespace nue { namespace d3d
 		}
 	}
 
-	void setTargets(CommandList* _list, uint32_t _num, View* const* _colors, View* _depth)
+	namespace
+	{
+		/// The view that a target may be resolved into with its pass, or NULL.
+		View* resolveView(const View* _color, View* _resolve)
+		{
+			if (NULL == _color || NULL == _resolve) { return NULL; }
+
+			const Texture* from = _color->texture.ptr;
+			const Texture* to   = _resolve->texture.ptr;
+			const uint32_t fromMip = _color->desc.mip, toMip = _resolve->desc.mip;
+
+			if (ViewKind::Color != _resolve->desc.kind || 1 == from->desc.samples || 1 != to->desc.samples || _color->format != _resolve->format || _color->desc.layers != _resolve->desc.layers
+			||  from->mipWidth(fromMip) != to->mipWidth(toMip) || from->mipHeight(fromMip) != to->mipHeight(toMip) )
+			{
+				message("setTargets: the resolve view does not fit its target");
+				return NULL;
+			}
+			return _resolve;
+		}
+
+		/// As if the caller had cleared or discarded right after setTargets.
+		void loadActions(CommandList* _list, uint32_t _num, View* const* _colors, View* _depth, const TargetActions& _actions)
+		{
+			for (uint32_t ii = 0; ii < _num; ++ii)
+			{
+				if      (LoadAction::Clear   == _actions.color[ii].load) { clearColor(_list, _colors[ii], _actions.color[ii].clear); }
+				else if (LoadAction::Discard == _actions.color[ii].load) { discard(_list, _colors[ii]); }
+			}
+			if (NULL == _depth || ViewKind::Depth != _depth->desc.kind) { return; }
+
+			const auto flags = [&](LoadAction::Enum _load)
+			{
+				return (_load == _actions.depthLoad ? ClearFlag::Depth : 0) | (_load == _actions.stencilLoad && 0 != (_depth->texture->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) ? ClearFlag::Stencil : 0);
+			};
+			if (0 != flags(LoadAction::Clear) )   { clearDepth(_list, _depth, flags(LoadAction::Clear), _actions.clearDepth, _actions.clearStencil); }
+			if (0 != flags(LoadAction::Discard) ) { addClear(_list, _depth, flags(LoadAction::Discard), true, VkClearValue{}); }
+		}
+	}
+
+	void setTargets(CommandList* _list, uint32_t _num, View* const* _colors, View* _depth, const TargetActions* _actions)
 	{
 		if (!recordingNow(_list) ) { return; }
 
 		CommandList::State& state = _list->state;
 		const uint32_t num = std::min(_num, s_dev->caps.maxColorTargets);
 		bool changed = state.numColors != num || state.depth.view != _depth;
-		for (uint32_t ii = 0; ii < num; ++ii) { changed |= state.colors[ii].view != (NULL == _colors ? NULL : _colors[ii]); }
+
+		uint8_t dropColors = 0, dropDepth = 0;
+		View* resolves[kMaxColorTargets] = {};
+		for (uint32_t ii = 0; ii < num; ++ii)
+		{
+			const View* color = NULL == _colors ? NULL : _colors[ii];
+			if (NULL != _actions && NULL != color)
+			{
+				dropColors  |= StoreAction::Discard == _actions->color[ii].store ? uint8_t(1 << ii) : 0;
+				resolves[ii] = resolveView(color, _actions->color[ii].resolve);
+			}
+			changed |= state.colors[ii].view != color || state.resolves[ii].view != resolves[ii];
+		}
+		if (NULL != _actions && NULL != _depth && ViewKind::Depth == _depth->desc.kind)
+		{
+			dropDepth = uint8_t( ( (StoreAction::Discard == _actions->depthStore ? 1 : 0) | (StoreAction::Discard == _actions->stencilStore ? 2 : 0) ) & ~readOnlyMask(_depth) );
+		}
+		changed |= dropColors != state.dropColors || dropDepth != state.dropDepth;
 
 		if (!changed)
 		{
+			if (NULL != _actions) { loadActions(_list, NULL == _colors ? 0 : num, _colors, _depth, *_actions); }
 			return;
 		}
 
@@ -371,10 +433,15 @@ namespace bgfx { namespace nue { namespace d3d
 		{
 			View* view = ii < num && NULL != _colors ? _colors[ii] : NULL;
 			bind(state.colors[ii], NULL != view && ViewKind::Color == view->desc.kind ? view : NULL);
+			bind(state.resolves[ii], NULL != state.colors[ii].view ? resolves[ii] : NULL);
 		}
 		bind(state.depth, NULL != _depth && ViewKind::Depth == _depth->desc.kind ? _depth : NULL);
-		state.numColors = num;
-		_list->dirty   |= Dirty::GraphicsStages; // which textures may be read depends on it
+		state.numColors  = num;
+		state.dropColors = dropColors;
+		state.dropDepth  = dropDepth;
+		state.lostColors = state.lostDepth = 0;
+		_list->dirty    |= Dirty::GraphicsStages; // which textures may be read depends on it
+		if (NULL != _actions) { loadActions(_list, NULL == _colors ? 0 : num, _colors, _depth, *_actions); }
 	}
 
 	void setViewports(CommandList* _list, uint32_t _num, const Viewport* _viewports)

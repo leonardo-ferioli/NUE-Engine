@@ -62,7 +62,7 @@ namespace bgfx { namespace nue { namespace d3d
 			{
 				VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
 				VK_DESCRIPTOR_TYPE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-				VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+				VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
 			};
 			return s_types[_type];
 		}
@@ -135,15 +135,15 @@ namespace bgfx { namespace nue { namespace d3d
 	static std::string checkLimits(const ShaderDesc& _desc)
 	{
 		const Caps& caps = s_dev->caps;
-		uint32_t counts[9] = {};
+		uint32_t counts[BindingType::ConstantStorage + 1] = {};
 		char text[256] = {};
 
 		for (uint32_t ii = 0; ii < _desc.numBindings; ++ii)
 		{
 			const Binding& binding = _desc.bindings[ii];
-			static const uint32_t s_slots[] = { kMaxConstantSlots, kMaxTextureSlots, kMaxTextureSlots, kMaxTextureSlots, kMaxSamplerSlots, kMaxStorageSlots, kMaxStorageSlots, kMaxStorageSlots, kMaxStorageSlots };
+			static const uint32_t s_slots[] = { kMaxConstantSlots, kMaxTextureSlots, kMaxTextureSlots, kMaxTextureSlots, kMaxSamplerSlots, kMaxStorageSlots, kMaxStorageSlots, kMaxStorageSlots, kMaxStorageSlots, kMaxConstantSlots };
 
-			if (BindingType::Counter < binding.type || 0 == binding.count || uint32_t(binding.slot) + binding.count > s_slots[binding.type])
+			if (BindingType::ConstantStorage < binding.type || 0 == binding.count || uint32_t(binding.slot) + binding.count > s_slots[binding.type])
 			{
 				snprintf(text, sizeof(text), "table entry %u: no such slot (type %d, slot %u, count %u)", ii, binding.type, binding.slot, binding.count);
 				return text;
@@ -152,7 +152,7 @@ namespace bgfx { namespace nue { namespace d3d
 		}
 
 		const uint32_t textures  = counts[BindingType::Texture] + counts[BindingType::TexelBuffer];
-		const uint32_t storage   = counts[BindingType::RawBuffer] + counts[BindingType::StorageBuffer] + counts[BindingType::Counter];
+		const uint32_t storage   = counts[BindingType::RawBuffer] + counts[BindingType::StorageBuffer] + counts[BindingType::Counter] + counts[BindingType::ConstantStorage];
 		const uint32_t images    = counts[BindingType::StorageTexture] + counts[BindingType::StorageTexelBuffer];
 		const uint32_t constants = counts[BindingType::ConstantBuffer];
 		const struct { const char* name; uint32_t has, limit; } s_limits[] =
@@ -200,7 +200,15 @@ namespace bgfx { namespace nue { namespace d3d
 		std::string text = checkLimits(_desc);
 		Ref<Shader> shader = Ref<Shader>::adopt(new Shader);
 
-		if (!text.empty() || !readSpirv(_desc, setIndex(_desc.stage), &shader->info, &text) )
+		const bool fine = text.empty() && readSpirv(_desc, setIndex(_desc.stage), &shader->info, &text);
+
+		if (fine && Stage::Vertex == _desc.stage && 32 > s_dev->caps.maxVertexElements && 0 != (shader->info.inputs >> s_dev->caps.maxVertexElements) )
+		{
+			uint32_t last = 31;
+			while (0 == (shader->info.inputs & (1u << last) ) ) { --last; }
+			text = "the shader reads the input at location " + std::to_string(last) + ", this GPU has " + std::to_string(s_dev->caps.maxVertexElements);
+		}
+		if (!text.empty() )
 		{
 			*error = setError(text);
 			message("createShader %s: %s", NULL == _desc.name ? "" : _desc.name, text.c_str() );
@@ -383,10 +391,10 @@ namespace bgfx { namespace nue { namespace d3d
 			return pass;
 		}
 
-		VkAttachmentDescription attachments[kMaxColorTargets + 2] = {};
+		VkAttachmentDescription attachments[kMaxColorTargets * 2 + 1] = {};
 		VkAttachmentReference   colors[kMaxColorTargets];
 		VkAttachmentReference   depth   = { VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_UNDEFINED };
-		VkAttachmentReference   resolve = { VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_UNDEFINED };
+		VkAttachmentReference   resolves[kMaxColorTargets];
 		uint32_t num = 0;
 
 		for (uint32_t ii = 0; ii < _key.formats.num; ++ii)
@@ -396,22 +404,24 @@ namespace bgfx { namespace nue { namespace d3d
 			if (VK_FORMAT_UNDEFINED != _key.formats.colors[ii])
 			{
 				colors[ii] = { num, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
-				attachments[num++] = { 0, _key.formats.colors[ii], vkSamples(_key.formats.samples), VkAttachmentLoadOp(_key.colorLoad[ii]), VK_ATTACHMENT_STORE_OP_STORE
+				attachments[num++] = { 0, _key.formats.colors[ii], vkSamples(_key.formats.samples), VkAttachmentLoadOp(_key.colorLoad[ii]), 0 != (_key.dropColors & (1 << ii) ) ? VK_ATTACHMENT_STORE_OP_DONT_CARE : VK_ATTACHMENT_STORE_OP_STORE
 					, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
 			}
 		}
 		if (VK_FORMAT_UNDEFINED != _key.formats.depth)
 		{
 			const VkImageLayout layout = depthLayout(_key.readOnly);
-			const auto store = [&](uint32_t _part) { return s_dev->storeNone && 0 != (_key.readOnly & _part) ? VK_ATTACHMENT_STORE_OP_NONE_EXT : VK_ATTACHMENT_STORE_OP_STORE; };
+			const auto store = [&](uint32_t _part) { return s_dev->storeNone && 0 != (_key.readOnly & _part) ? VK_ATTACHMENT_STORE_OP_NONE_EXT : 0 != (_key.dropDepth & _part) ? VK_ATTACHMENT_STORE_OP_DONT_CARE : VK_ATTACHMENT_STORE_OP_STORE; };
 			depth = { num, layout };
 			attachments[num++] = { 0, _key.formats.depth, vkSamples(_key.formats.samples), VkAttachmentLoadOp(_key.depthLoad), store(1)
 				, VkAttachmentLoadOp(_key.stencilLoad), store(2), layout, layout };
 		}
-		if (0 != _key.resolve)
+		for (uint32_t ii = 0; ii < _key.formats.num; ++ii)
 		{
-			resolve = { num, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
-			attachments[num++] = { 0, _key.formats.colors[0], VK_SAMPLE_COUNT_1_BIT, VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE
+			resolves[ii] = { VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_UNDEFINED };
+			if (0 == (_key.resolve & (1 << ii) ) ) { continue; }
+			resolves[ii] = { num, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+			attachments[num++] = { 0, _key.formats.colors[ii], VK_SAMPLE_COUNT_1_BIT, 0 != _key.resolveLoad ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_STORE
 				, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
 		}
 
@@ -419,7 +429,7 @@ namespace bgfx { namespace nue { namespace d3d
 		subpass.pipelineBindPoint       = VK_PIPELINE_BIND_POINT_GRAPHICS;
 		subpass.colorAttachmentCount    = _key.formats.num;
 		subpass.pColorAttachments       = colors;
-		subpass.pResolveAttachments     = 0 != _key.resolve ? &resolve : NULL;
+		subpass.pResolveAttachments     = 0 != _key.resolve ? resolves : NULL;
 		subpass.pDepthStencilAttachment = VK_ATTACHMENT_UNUSED != depth.attachment ? &depth : NULL;
 
 		VkRenderPassCreateInfo rpci = { VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, NULL, 0, num, attachments, 1, &subpass, 0, NULL };
@@ -495,9 +505,18 @@ namespace bgfx { namespace nue { namespace d3d
 
 			// Direct3D gives zero to an input nobody feeds.
 			int32_t binding = 0;
-			while (0 != (_pipeline->streams & (1u << binding) ) && binding + 1 < int32_t(s_dev->caps.maxVertexStreams) ) { ++binding; }
-			_pipeline->zeroBinding = binding;
-			_bindings.push_back({ uint32_t(binding), 0, VK_VERTEX_INPUT_RATE_VERTEX });
+			while (binding < int32_t(s_dev->caps.maxVertexStreams) && 0 != (_pipeline->streams & (1u << binding) ) ) { ++binding; }
+
+			if (binding < int32_t(s_dev->caps.maxVertexStreams) )
+			{
+				_pipeline->zeroBinding = binding;
+				_bindings.push_back({ uint32_t(binding), 0, VK_VERTEX_INPUT_RATE_VERTEX });
+			}
+			else
+			{
+				message("%s: all %u vertex streams are in use and an input is fed by none: it is not zero", _shader->name.c_str(), s_dev->caps.maxVertexStreams);
+				binding = 0;
+			}
 
 			for (uint32_t location = 0; location < 32; ++location)
 			{

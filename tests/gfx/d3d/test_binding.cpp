@@ -126,6 +126,42 @@ TEST_CASE(constant_buffers) {
     CHECK_EQ(wrong, 0);
 }
 
+// Constants larger than a phone's 16 KB: the same setConstantBuffer, read through a storage buffer block, in the vertex shader too.
+TEST_CASE(constants_as_storage) {
+    CHECK(d3d::getCaps().maxStorageBuffersPerStage >= 4);
+    std::vector<Vec4> data(3 * 2048);
+    for (uint32_t i = 0; i < data.size(); ++i) data[i] = {float(i), 1, 2, 3};
+    data[2046] = kFull;
+    Buffer b(buffer_of(data, BufferUse::Constant));
+    const char* error = nullptr;
+    Shader vs(shader(Stage::Vertex, big_vert, sizeof(big_vert), {bind(BindingType::ConstantStorage, 5, 0)}, "big", &error));
+    CHECK_STR(error, "");
+    Shader ps(SHADER(Pixel, big_frag, {bind(BindingType::ConstantStorage, 0, 0), bind(BindingType::ConstantStorage, 13, 1), bind(BindingType::ConstantBuffer, 1, 2)}));
+    CHECK(vs && ps);
+    Texture out(target(Format::RGBA32Float, 4, 3));
+    View rt(view(out, ViewKind::Color));
+    for (int kind = 0; kind < 3; ++kind) {
+        Scene s;
+        s.begin({rt}, nullptr, 4, 3);
+        d3d::setShader(s.list, Stage::Vertex, vs);
+        d3d::setShader(s.list, Stage::Pixel, ps);
+        d3d::setConstantBuffer(s.list, Stage::Vertex, 5, b, 0, 32768);
+        d3d::setConstantBuffer(s.list, Stage::Pixel, 0, b, 32768, 32768);
+        if (kind == 0) d3d::setConstantBuffer(s.list, Stage::Pixel, 13, b, 65536);                          // the rest of the buffer
+        if (kind == 1) constants(s.list, Stage::Pixel, 13, &data[4096], 32768);                             // from the list's memory
+        d3d::setConstantBuffer(s.list, Stage::Pixel, 1, b, 32768 + 256);                                    // as a uniform block, although more is bound than it can see
+        d3d::draw(s.list, 6);
+        CHECK(run(s.list));
+        const std::vector<Vec4> px = read<Vec4>(out);
+        int wrong = 0;
+        for (uint32_t y = 0; y < 3; ++y) {
+            const uint32_t i = y * 682 + 1;
+            wrong += !(px[y * 4] == data[2047]) + !(px[y * 4 + 1] == data[2048 + i]) + !(px[y * 4 + 2] == (kind == 2 ? Vec4{0, 0, 0, 0} : data[4096 + i])) + !(px[y * 4 + 3] == data[2048 + 16]);
+        }
+        CHECK_EQ(wrong, 0);
+    }
+}
+
 // Many small draws, each with its own constants: the order counts, and so does which offset each one had.
 TEST_CASE(constants_of_many_draws) {
     Scene s;
@@ -322,6 +358,12 @@ TEST_CASE(refused_shaders) {
     refused(shader(Stage::Pixel, color_frag, sizeof(color_frag), {bind(BindingType::Texture, 0, 0)}, "type", &error), "uniform block");
     refused(shader(Stage::Pixel, color_frag, sizeof(color_frag), {bind(BindingType::ConstantBuffer, 16, 0)}, "slot", &error), "no such slot");
     refused(shader(Stage::Pixel, fetch_u_frag, sizeof(fetch_u_frag), {bind(BindingType::ConstantBuffer, 0, 0), bind(BindingType::Texture, 0, 1)}, "numeric", &error), "components of type");
+    refused(shader(Stage::Pixel, color_frag, sizeof(color_frag), {bind(BindingType::ConstantStorage, 0, 0)}, "storage", &error), "uniform block");
+    if (d3d::getCaps().maxTexturesPerStage < 40) {
+        std::vector<d3d::Binding> table;
+        for (uint32_t i = 0; i < 40; ++i) table.push_back(bind(BindingType::Texture, uint8_t(i), i, 1));
+        refused(shader(Stage::Pixel, many_frag, sizeof(many_frag), table, "many", &error), "textures, this GPU has");
+    }
     refused(shader(Stage::Hull, color_frag, sizeof(color_frag), {}, "hull", &error), "hull");
     callback().quiet = false;
 }
@@ -330,6 +372,7 @@ static void cases() {
     RUN(sparse_slots);
     RUN(sixteen_samplers);
     RUN(constant_buffers);
+    RUN(constants_as_storage);
     RUN(constants_of_many_draws);
     RUN(compute_storage);
     RUN(geometry_shader);

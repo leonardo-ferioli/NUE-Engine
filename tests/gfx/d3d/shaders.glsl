@@ -94,6 +94,31 @@ void main() {
     L(0) L(1) L(2) L(3) L(4) L(5) L(6) L(7) L(8) L(9) L(10) L(11) L(12) L(13)
 }
 
+//@ big.vert
+// 32 KB of constants in a storage buffer block (BindingType::ConstantStorage): the rectangle is at its end. The block does not say readonly: the renderer does.
+#version 450
+layout(std430, set = 0, binding = 0) buffer B { vec4 v[2048]; } b;
+layout(location = 0) flat out vec4 last;
+void main() {
+    vec2 corner[6] = vec2[](vec2(0, 1), vec2(1, 1), vec2(0, 0), vec2(0, 0), vec2(1, 1), vec2(1, 0));
+    vec4 rect = b.v[2046];
+    last = b.v[2047];
+    gl_Position = vec4(mix(rect.xy, rect.zw, corner[gl_VertexIndex % 6]), 0.5, 1.0);
+}
+
+//@ big.frag
+// 0: what the vertex shader read, 1 and 2: two such blocks, 3: a uniform block next to them.
+#version 450
+layout(std430, set = 0, binding = 0) readonly buffer B0 { vec4 v[2048]; } b0;
+layout(std430, set = 0, binding = 1) readonly buffer B1 { vec4 v[2048]; } b1;
+layout(set = 0, binding = 2) uniform B2 { vec4 v; } b2;
+layout(location = 0) flat in vec4 last;
+layout(location = 0) out vec4 o;
+void main() {
+    int x = int(gl_FragCoord.x), i = int(gl_FragCoord.y) * 682 + 1;
+    o = x == 0 ? last : x == 1 ? b0.v[i] : x == 2 ? b1.v[i] : b2.v;
+}
+
 //@ tex.frag
 #version 450
 layout(set = 0, binding = 0) uniform B { vec4 uv; vec4 lod; } b;   // scale, offset
@@ -152,6 +177,19 @@ layout(location = 0) out vec4 o;
 void main() {
     uint p = b.pick.x;
     o = p < 16u ? vec4(v[p]) : p == 16u ? color : p == 17u ? vec4(numbers) : p == 18u ? packed : p == 19u ? vec4(missing) : vec4(gl_VertexIndex, gl_InstanceIndex, 0, 0);
+    gl_Position = vec4((vec2(gl_VertexIndex, gl_InstanceIndex) + 0.5) / b.size.xy * vec2(2, -2) + vec2(-1, 1), 0.5, 1);
+    gl_PointSize = 1.0;
+}
+
+//@ input16.vert
+// The same for a GPU with 16 attributes.
+#version 450
+layout(location = 0) in float v[16];
+layout(set = 0, binding = 0) uniform B { vec4 size; uvec4 pick; } b;
+layout(location = 0) out vec4 o;
+void main() {
+    uint p = b.pick.x;
+    o = p < 16u ? vec4(v[p]) : vec4(gl_VertexIndex, gl_InstanceIndex, 0, 0);
     gl_Position = vec4((vec2(gl_VertexIndex, gl_InstanceIndex) + 0.5) / b.size.xy * vec2(2, -2) + vec2(-1, 1), 0.5, 1);
     gl_PointSize = 1.0;
 }

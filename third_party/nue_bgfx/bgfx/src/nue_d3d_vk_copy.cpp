@@ -42,41 +42,40 @@ namespace bgfx { namespace nue { namespace d3d
 			return _box->left < _box->right && _box->top < _box->bottom && _box->front < _box->back
 				&& _box->left < _texture->mipWidth(mip) && _box->top < _texture->mipHeight(mip) && _box->back <= _texture->mipDepth(mip);
 		}
+	}
 
-		/// Does the copy, or the draws after it, meet a target of the open render pass?
-		void addClear(CommandList* _list, View* _view, uint32_t _flags, bool _discard, const VkClearValue& _value)
+	void addClear(CommandList* _list, View* _view, uint32_t _flags, bool _discard, const VkClearValue& _value)
+	{
+		_list->recording->keep(_view);
+		TextureEntry* entry = entryOf(_list, _view->texture.ptr);
+		const bool depth = ViewKind::Depth == _view->desc.kind;
+
+		if (_list->inPass && 0 != entry->targets)
 		{
-			_list->recording->keep(_view);
-			TextureEntry* entry = entryOf(_list, _view->texture.ptr);
-			const bool depth = ViewKind::Depth == _view->desc.kind;
+			const CommandList::State& state = _list->state;
+			const uint32_t mip = _view->desc.mip;
+			const bool whole = _list->passExtent.width == _view->texture->mipWidth(mip) && _list->passExtent.height == _view->texture->mipHeight(mip) && _list->passLayers == _view->desc.layers;
 
-			if (_list->inPass && 0 != entry->targets)
+			for (uint32_t ii = 0; ii <= state.numColors && whole && !_discard; ++ii)
 			{
-				const CommandList::State& state = _list->state;
-				const uint32_t mip = _view->desc.mip;
-				const bool whole = _list->passExtent.width == _view->texture->mipWidth(mip) && _list->passExtent.height == _view->texture->mipHeight(mip) && _list->passLayers == _view->desc.layers;
+				const Bound& bound = ii == state.numColors ? state.depth : state.colors[ii];
 
-				for (uint32_t ii = 0; ii <= state.numColors && whole && !_discard; ++ii)
+				if (bound.view == _view && !_view->desc.readOnlyDepth && !_view->desc.readOnlyStencil)
 				{
-					const Bound& bound = ii == state.numColors ? state.depth : state.colors[ii];
-
-					if (bound.view == _view && !_view->desc.readOnlyDepth && !_view->desc.readOnlyStencil)
-					{
-						const VkImageAspectFlags aspect = !depth ? VK_IMAGE_ASPECT_COLOR_BIT
-							: (0 != (_flags & ClearFlag::Depth) ? VK_IMAGE_ASPECT_DEPTH_BIT : 0) | (0 != (_flags & ClearFlag::Stencil) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
-						const VkClearAttachment clear = { aspect, ii, _value };
-						const VkClearRect rect = { { { 0, 0 }, _list->passExtent }, 0, _list->passLayers };
-						vkCmdClearAttachments(_list->cmd(), 1, &clear, 1, &rect);
-						return;
-					}
+					const VkImageAspectFlags aspect = !depth ? VK_IMAGE_ASPECT_COLOR_BIT
+						: (0 != (_flags & ClearFlag::Depth) ? VK_IMAGE_ASPECT_DEPTH_BIT : 0) | (0 != (_flags & ClearFlag::Stencil) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
+					const VkClearAttachment clear = { aspect, ii, _value };
+					const VkClearRect rect = { { { 0, 0 }, _list->passExtent }, 0, _list->passLayers };
+					vkCmdClearAttachments(_list->cmd(), 1, &clear, 1, &rect);
+					return;
 				}
-				endPass(_list);
 			}
-
-			_list->clears.push_back({ _view, entry, _flags, _discard, _value });
-			++entry->clears;
-			++_list->epoch; // whoever reads it has to look again
+			endPass(_list);
 		}
+
+		_list->clears.push_back({ _view, entry, _flags, _discard, _value });
+		++entry->clears;
+		++_list->epoch; // whoever reads it has to look again
 	}
 
 	// ---- Clears
@@ -500,6 +499,7 @@ namespace bgfx { namespace nue { namespace d3d
 			key.formats.colors[0] = _format;
 			key.formats.samples   = _src->texture->desc.samples;
 			key.resolve           = 1;
+			countPass(key);
 			const VkRenderPass pass = getRenderPass(key);
 			const uint32_t mip = _dstSubresource % _dst->texture->desc.mips;
 			const VkExtent2D extent = { _dst->texture->mipWidth(mip), _dst->texture->mipHeight(mip) };
@@ -511,7 +511,6 @@ namespace bgfx { namespace nue { namespace d3d
 			VkRenderPassBeginInfo rpbi = { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, NULL, pass, frameBuffer, { { 0, 0 }, extent }, 0, NULL };
 			vkCmdBeginRenderPass(_list->cmd(), &rpbi, VK_SUBPASS_CONTENTS_INLINE);
 			vkCmdEndRenderPass(_list->cmd() );
-			++s_dev->passes;
 		}
 	}
 

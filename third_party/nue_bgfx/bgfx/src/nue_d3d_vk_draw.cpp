@@ -79,6 +79,7 @@ namespace bgfx { namespace nue { namespace d3d
 				for (uint32_t ii = 0; ii < state.numColors; ++ii)
 				{
 					if (NULL != state.colors[ii].view && overlaps(state.colors[ii].view, _bound.view) ) { return true; }
+					if (NULL != state.resolves[ii].view && overlaps(state.resolves[ii].view, _bound.view) ) { return true; }
 				}
 				if (NULL != state.depth.view && state.depth.texture == _bound.texture)
 				{
@@ -138,16 +139,19 @@ namespace bgfx { namespace nue { namespace d3d
 					switch (binding.type)
 					{
 					case BindingType::ConstantBuffer:
+					case BindingType::ConstantStorage:
 						{
+							const bool     uniform = BindingType::ConstantBuffer == binding.type;
+							const uint32_t limit   = uniform ? s_dev->caps.maxConstantBufferSize : s_dev->caps.maxStorageBufferSize;
 							const CommandList::State::Constant& constant = state.constants[_stage][slot];
 							if (NULL != constant.entry)
 							{
-								need(_list, constant.entry, fetch);
-								out.buffer = range(constant.entry, constant.offset, constant.size, s_dev->caps.maxConstantBufferSize);
+								need(_list, constant.entry, uniform ? fetch : read);
+								out.buffer = range(constant.entry, constant.offset, constant.size, limit);
 							}
 							else if (NULL != _out)
 							{
-								out.buffer = zeroRange(s_dev->caps.maxConstantBufferSize);
+								out.buffer = zeroRange(limit);
 							}
 						}
 						break;

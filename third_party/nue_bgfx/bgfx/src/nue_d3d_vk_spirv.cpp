@@ -78,7 +78,7 @@ namespace bgfx { namespace nue { namespace d3d
 
 		const char* typeName(BindingType::Enum _type)
 		{
-			static const char* s_names[] = { "constant buffer", "texture", "typed buffer", "raw buffer", "sampler", "storage texture", "typed storage buffer", "storage buffer", "counter" };
+			static const char* s_names[] = { "constant buffer", "texture", "typed buffer", "raw buffer", "sampler", "storage texture", "typed storage buffer", "storage buffer", "counter", "constant buffer as storage" };
 			return s_names[_type];
 		}
 
@@ -113,7 +113,7 @@ namespace bgfx { namespace nue { namespace d3d
 			if (OpTypeStruct == id.op)
 			{
 				const bool storage = StorageBuffer == klass || id.bufferBlock;
-				const bool wantStorage = BindingType::RawBuffer == _binding.type || BindingType::StorageBuffer == _binding.type || BindingType::Counter == _binding.type;
+				const bool wantStorage = BindingType::RawBuffer == _binding.type || BindingType::StorageBuffer == _binding.type || BindingType::Counter == _binding.type || BindingType::ConstantStorage == _binding.type;
 				return (storage ? wantStorage : BindingType::ConstantBuffer == _binding.type) || wrong(storage ? "a storage buffer block" : "a uniform block");
 			}
 			if (OpTypeSampler == id.op)
@@ -343,7 +343,8 @@ namespace bgfx { namespace nue { namespace d3d
 					code[id.setAt]     = _set;
 					code[id.bindingAt] = found;
 
-					if (BindingType::RawBuffer == _desc.bindings[found].type && !id.nonWritable) { readOnly.push_back(variable); }
+					const BindingType::Enum bound = _desc.bindings[found].type;
+					if ( (BindingType::RawBuffer == bound || BindingType::ConstantStorage == bound) && !id.nonWritable) { readOnly.push_back(variable); }
 				}
 				break;
 

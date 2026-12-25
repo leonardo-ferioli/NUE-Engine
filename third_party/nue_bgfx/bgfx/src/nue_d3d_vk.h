@@ -280,8 +280,11 @@ namespace bgfx { namespace nue { namespace d3d
 		uint8_t depthLoad   = 0;
 		uint8_t stencilLoad = 0;
 		uint8_t readOnly    = 0;                  //!< depth: 1, stencil: 2
-		uint8_t resolve     = 0;                  //!< colour 0 into a second attachment
-		uint8_t pad[4]      = {};
+		uint8_t resolve     = 0;                  //!< mask of the colours that have a second attachment with one sample
+		uint8_t resolveLoad = 0;                  //!< those are larger than the pass: keep the rest
+		uint8_t dropColors  = 0;                  //!< mask: not stored
+		uint8_t dropDepth   = 0;                  //!< depth: 1, stencil: 2
+		uint8_t pad[1]      = {};
 	};
 	VkRenderPass getRenderPass(const PassKey& _key);
 	VkImageLayout depthLayout(uint32_t _readOnly);
@@ -381,6 +384,7 @@ namespace bgfx { namespace nue { namespace d3d
 		bool       divisor          = false;
 		bool       mirrorClamp      = false;
 		bool       formatList       = false;         //!< VkImageFormatListCreateInfo
+		uint32_t   disabled         = 0;             //!< Options::disableFeatures
 		bool       storeNone        = false;         //!< a pass can leave its read-only depth alone
 		uint64_t   timestampMask    = ~UINT64_C(0);
 		VkPipelineCache pipelineCache = VK_NULL_HANDLE;
@@ -418,7 +422,7 @@ namespace bgfx { namespace nue { namespace d3d
 		Buffer*       zeroBuffer = NULL;
 		Sampler*      zeroSampler = NULL;
 
-		std::atomic<uint64_t> draws{ 0 }, dispatches{ 0 }, passes{ 0 }, barriers{ 0 }, pipelines{ 0 }, sets{ 0 }, submits{ 0 }, bytes{ 0 };
+		std::atomic<uint64_t> draws{ 0 }, dispatches{ 0 }, passes{ 0 }, barriers{ 0 }, pipelines{ 0 }, sets{ 0 }, submits{ 0 }, bytes{ 0 }, loads{ 0 }, stores{ 0 }, targetsLost{ 0 };
 	};
 	extern Device* s_dev;
 

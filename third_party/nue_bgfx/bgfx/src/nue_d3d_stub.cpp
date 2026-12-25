@@ -70,7 +70,7 @@ namespace bgfx { namespace nue { namespace d3d
 	void setTextures(CommandList*, Stage::Enum, uint32_t, uint32_t, View* const*) {}
 	void setSamplers(CommandList*, Stage::Enum, uint32_t, uint32_t, Sampler* const*) {}
 	void setStorage(CommandList*, bool, uint32_t, uint32_t, View* const*, const uint32_t*) {}
-	void setTargets(CommandList*, uint32_t, View* const*, View*)        {}
+	void setTargets(CommandList*, uint32_t, View* const*, View*, const TargetActions*) {}
 	void setViewports(CommandList*, uint32_t, const Viewport*)          {}
 	void setScissors(CommandList*, uint32_t, const ScissorRect*)        {}
 	void setBlendState(CommandList*, BlendState*, const float*, uint32_t) {}

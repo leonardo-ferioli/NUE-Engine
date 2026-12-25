@@ -256,6 +256,12 @@ namespace bgfx { namespace nue { namespace d3d
 			return false;
 		}
 
+		const uint32_t family = Format::Astc4x4Unorm <= _format ? Feature::TextureAstc : Format::Etc2Rgb8Unorm <= _format ? Feature::TextureEtc2 : Format::BC1Unorm <= _format ? Feature::TextureBc : 0;
+		if (0 != (s_dev->disabled & family) )
+		{
+			return false;
+		}
+
 		static const struct { uint32_t use; bool buffer; VkFormatFeatureFlags feature; } s_uses[] =
 		{
 			{ FormatUse::Sampled,            false, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT },

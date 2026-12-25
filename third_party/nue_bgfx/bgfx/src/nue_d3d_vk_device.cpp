@@ -226,10 +226,47 @@ namespace bgfx { namespace nue { namespace d3d
 		}
 	}
 
+	/// What Vulkan promises of every device (Options::minimumLimits). None of it is more than this device has.
+	static VkPhysicalDeviceLimits minimumLimits(VkPhysicalDeviceLimits _limits)
+	{
+		_limits.maxImageDimension2D                   = 4096;
+		_limits.maxImageDimension3D                   = 256;
+		_limits.maxImageArrayLayers                   = 256;
+		_limits.maxTexelBufferElements                = 65536;
+		_limits.maxUniformBufferRange                 = 16384;
+		_limits.maxStorageBufferRange                 = 1 << 27;
+		_limits.maxBoundDescriptorSets                = 4;
+		_limits.maxPerStageDescriptorSamplers         = 16;
+		_limits.maxPerStageDescriptorUniformBuffers   = 12;
+		_limits.maxPerStageDescriptorStorageBuffers   = 4;
+		_limits.maxPerStageDescriptorSampledImages    = 16;
+		_limits.maxPerStageDescriptorStorageImages    = 4;
+		_limits.maxPerStageResources                  = 128;
+		_limits.maxVertexInputAttributes              = 16;
+		_limits.maxVertexInputBindings                = 16;
+		_limits.maxVertexInputBindingStride           = 2048;
+		_limits.maxColorAttachments                   = 4;
+		_limits.maxComputeSharedMemorySize            = 16384;
+		_limits.maxComputeWorkGroupInvocations        = 128;
+		_limits.minUniformBufferOffsetAlignment       = 256;
+		_limits.minStorageBufferOffsetAlignment       = 256;
+		_limits.minTexelBufferOffsetAlignment         = 256;
+		_limits.maxSamplerAnisotropy                  = 1.0f;
+		_limits.maxSamplerLodBias                     = 2.0f;
+		_limits.framebufferColorSampleCounts          = VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_4_BIT;
+		_limits.framebufferDepthSampleCounts          = VK_SAMPLE_COUNT_1_BIT | VK_SAMPLE_COUNT_4_BIT;
+		for (uint32_t ii = 0; ii < 3; ++ii)
+		{
+			_limits.maxComputeWorkGroupCount[ii] = 65535;
+			_limits.maxComputeWorkGroupSize[ii]  = 2 > ii ? 128 : 64;
+		}
+		return _limits;
+	}
+
 	static void fillCaps(bool _borderColors, bool _layerFromVertex, bool _indirectCount)
 	{
 		Device& dev = *s_dev;
-		const VkPhysicalDeviceLimits&   limits   = dev.properties.limits;
+		const VkPhysicalDeviceLimits    limits   = s_options.minimumLimits ? minimumLimits(dev.properties.limits) : dev.properties.limits;
 		const VkPhysicalDeviceFeatures& features = dev.host.features;
 		Caps& caps = dev.caps;
 
@@ -265,8 +302,12 @@ namespace bgfx { namespace nue { namespace d3d
 		feature(features.shaderSampledImageArrayDynamicIndexing && features.shaderUniformBufferArrayDynamicIndexing && features.shaderStorageBufferArrayDynamicIndexing, Feature::ResourceIndexing);
 		feature(features.sampleRateShading,        Feature::SampleRateShading);
 		feature(s_chosen.minMax,                   Feature::MinMaxFilter);
+		feature(features.textureCompressionBC,     Feature::TextureBc);
+		feature(features.textureCompressionETC2,   Feature::TextureEtc2);
+		feature(features.textureCompressionASTC_LDR, Feature::TextureAstc);
 		caps.features &= ~s_options.disableFeatures;
 
+		dev.disabled        = s_options.disableFeatures;
 		dev.divisor         = s_chosen.divisor && 0 != (caps.features & Feature::InstanceStepRate);
 		dev.nullDescriptors = 0 != (caps.features & Feature::NullDescriptors);
 		dev.anyBorder       = 0 != (caps.features & Feature::CustomBorderColor);
@@ -286,7 +327,8 @@ namespace bgfx { namespace nue { namespace d3d
 		caps.maxConstantBufferSize      = limits.maxUniformBufferRange;
 		caps.maxStorageBufferSize       = limits.maxStorageBufferRange;
 		caps.maxTexelBufferElements     = limits.maxTexelBufferElements;
-		caps.constantBufferAlign        = uint32_t(std::max<uint64_t>(1, limits.minUniformBufferOffsetAlignment) );
+		caps.maxDescriptorSets          = limits.maxBoundDescriptorSets;
+		caps.constantBufferAlign        = uint32_t(std::max<uint64_t>(4, std::max(limits.minUniformBufferOffsetAlignment, limits.minStorageBufferOffsetAlignment) ) ); // a power of two each
 		caps.storageBufferAlign         = uint32_t(std::max<uint64_t>(4, limits.minStorageBufferOffsetAlignment) );
 		caps.texelBufferAlign           = uint32_t(std::max<uint64_t>(1, limits.minTexelBufferOffsetAlignment) );
 		caps.copyRowAlign               = uint32_t(std::max<uint64_t>(1, limits.optimalBufferCopyRowPitchAlignment) );
@@ -1098,6 +1140,9 @@ namespace bgfx { namespace nue { namespace d3d
 			_stats->descriptorSets = s_dev->sets;
 			_stats->submits        = s_dev->submits;
 			_stats->gpuMemory      = s_dev->bytes;
+			_stats->targetLoads    = s_dev->loads;
+			_stats->targetStores   = s_dev->stores;
+			_stats->targetsLost    = s_dev->targetsLost;
 		}
 	}
 

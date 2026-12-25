@@ -7,7 +7,8 @@ enum Pick : uint32_t { kColor = 16, kNumbers = 17, kPacked = 18, kMissing = 19, 
 
 struct Input {
     static constexpr uint32_t W = 8, H = 8;
-    Shader vs{SHADER(Vertex, input_vert, {bind(BindingType::ConstantBuffer, 0, 0)})};
+    const bool few = d3d::getCaps().maxVertexElements < 26;
+    Shader vs{few ? SHADER(Vertex, input16_vert, {bind(BindingType::ConstantBuffer, 0, 0)}) : SHADER(Vertex, input_vert, {bind(BindingType::ConstantBuffer, 0, 0)})};
     Shader ps{SHADER(Pixel, pass_frag, {})};
     Texture out{target(Format::RGBA32Float, W, H)};
     View rt{view(out, ViewKind::Color)};
@@ -76,6 +77,15 @@ TEST_CASE(sixteen_streams) {
 // Packed and small formats, integers, and attributes that the layout does not have or whose stream is empty: zero, as Direct3D.
 TEST_CASE(element_formats) {
     Input in;
+    if (in.few) {
+        std::printf("  only %u attributes: skipped\n", d3d::getCaps().maxVertexElements);
+        callback().quiet = true;
+        const char* error = nullptr;
+        CHECK(shader(Stage::Vertex, input_vert, sizeof(input_vert), {bind(BindingType::ConstantBuffer, 0, 0)}, "input", &error) == nullptr);
+        CHECK(std::strstr(error, "location 25") != nullptr);
+        callback().quiet = false;
+        return;
+    }
     struct Vertex { uint8_t rgba[4]; uint16_t numbers[4]; uint32_t packed; int8_t snorm[4]; } v[2] = {
         {{255, 0, 51, 255}, {1, 2, 3, 65535}, 1023u | 0u << 10 | 1023u << 20 | 1u << 30, {127, -127, 0, 127}},
         {{0, 255, 0, 0}, {9, 8, 7, 6}, 0, {0, 0, 0, 0}}};

@@ -272,6 +272,11 @@ namespace bgfx { namespace nue { namespace d3d
 
 	}
 
+	static bool hasStencil(VkFormat _format)
+	{
+		return VK_FORMAT_D24_UNORM_S8_UINT == _format || VK_FORMAT_D32_SFLOAT_S8_UINT == _format || VK_FORMAT_D16_UNORM_S8_UINT == _format;
+	}
+
 	uint32_t readOnlyMask(const View* _depth)
 	{
 		const uint32_t aspects = 0 != (_depth->texture->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) ? 3 : 1;
@@ -327,8 +332,8 @@ namespace bgfx { namespace nue { namespace d3d
 		struct Attachments
 		{
 			PassKey      key;
-			VkImageView  views[kMaxColorTargets + 1];
-			VkClearValue values[kMaxColorTargets + 1];
+			VkImageView  views[kMaxColorTargets * 2 + 1];
+			VkClearValue values[kMaxColorTargets * 2 + 1];
 			uint32_t     num;
 			VkExtent2D   extent;
 			uint32_t     layers;
@@ -344,6 +349,15 @@ namespace bgfx { namespace nue { namespace d3d
 				key.formats.samples = _view->texture->desc.samples;
 				views[num++]  = _view->image;
 			}
+
+			/// After all others.
+			void addResolve(const View* _view, uint32_t _color)
+			{
+				const uint32_t mip = _view->desc.mip;
+				key.resolve     |= uint8_t(1 << _color);
+				key.resolveLoad |= extent.width < _view->texture->mipWidth(mip) || extent.height < _view->texture->mipHeight(mip) ? 1 : 0;
+				views[num++]     = _view->image;
+			}
 		};
 
 		void beginVkPass(CommandList* _list, const Attachments& _at)
@@ -356,7 +370,7 @@ namespace bgfx { namespace nue { namespace d3d
 
 			VkRenderPassBeginInfo rpbi = { VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, NULL, pass, frameBuffer, { { 0, 0 }, _at.extent }, _at.num, _at.values };
 			vkCmdBeginRenderPass(_list->cmd(), &rpbi, VK_SUBPASS_CONTENTS_INLINE);
-			++s_dev->passes;
+			countPass(_at.key);
 		}
 
 		/// Gives the clears that wait for this target to the pass that is about to begin.
@@ -431,6 +445,44 @@ namespace bgfx { namespace nue { namespace d3d
 
 		for (uint32_t ii = 0; ii < state.numColors; ++ii) { prepare(state.colors[ii], false); }
 		prepare(state.depth, true);
+		for (uint32_t ii = 0; ii < state.numColors; ++ii)
+		{
+			if (NULL != state.resolves[ii].view) { needTarget(_list, state.resolves[ii], false); }
+		}
+	}
+
+	void countPass(const PassKey& _key)
+	{
+		uint32_t loads = 0, stores = 0;
+		for (uint32_t ii = 0; ii < _key.formats.num; ++ii)
+		{
+			if (VK_FORMAT_UNDEFINED == _key.formats.colors[ii]) { continue; }
+			loads  += VK_ATTACHMENT_LOAD_OP_LOAD == _key.colorLoad[ii] ? 1 : 0;
+			stores += (0 == (_key.dropColors & (1 << ii) ) ? 1 : 0) + (0 != (_key.resolve & (1 << ii) ) ? 1 : 0);
+		}
+		if (VK_FORMAT_UNDEFINED != _key.formats.depth)
+		{
+			const uint32_t parts = hasStencil(_key.formats.depth) ? 3 : 1;
+			loads  += VK_ATTACHMENT_LOAD_OP_LOAD == _key.depthLoad || (3 == parts && VK_ATTACHMENT_LOAD_OP_LOAD == _key.stencilLoad) ? 1 : 0;
+			stores += 0 != (parts & ~(_key.dropDepth | _key.readOnly) ) ? 1 : 0;
+		}
+		s_dev->loads  += loads;
+		s_dev->stores += stores;
+		++s_dev->passes;
+	}
+
+	namespace
+	{
+		/// A target of the pass that begins has to be loaded, but a pass before has thrown it away.
+		void lostTarget(uint8_t& _lost, uint8_t _bit, uint8_t& _load)
+		{
+			if (0 != (_lost & _bit) && VK_ATTACHMENT_LOAD_OP_LOAD == _load)
+			{
+				if (0 == s_dev->targetsLost++) { message("a target is drawn on again after StoreAction::Discard: something ended its render pass, or it has to be stored"); }
+				_load = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+			}
+			_lost &= uint8_t(~_bit);
+		}
 	}
 
 	void beginPass(CommandList* _list)
@@ -446,6 +498,7 @@ namespace bgfx { namespace nue { namespace d3d
 			{
 				at.key.formats.colors[ii] = bound.view->format;
 				takeClears(_list, bound, false, &at.key.colorLoad[ii], NULL, &at.values[at.num]);
+				lostTarget(state.lostColors, uint8_t(1 << ii), at.key.colorLoad[ii]);
 				at.add(bound.view);
 			}
 		}
@@ -454,6 +507,8 @@ namespace bgfx { namespace nue { namespace d3d
 			at.key.formats.depth = state.depth.view->format;
 			at.key.readOnly      = uint8_t(readOnlyMask(state.depth.view) );
 			takeClears(_list, state.depth, true, &at.key.depthLoad, &at.key.stencilLoad, &at.values[at.num]);
+			lostTarget(state.lostDepth, 1, at.key.depthLoad);
+			lostTarget(state.lostDepth, 2, at.key.stencilLoad);
 			at.add(state.depth.view);
 		}
 		if (0 == at.num)
@@ -464,6 +519,12 @@ namespace bgfx { namespace nue { namespace d3d
 			const float width = 0 == state.numViewports ? 1.0f : vp.x + vp.width, height = 0 == state.numViewports ? 1.0f : vp.y + vp.height;
 			at.extent = { std::max(1u, std::min(limits.maxFramebufferWidth, uint32_t(std::max(1.0f, width) ) ) ), std::max(1u, std::min(limits.maxFramebufferHeight, uint32_t(std::max(1.0f, height) ) ) ) };
 			at.layers = 1;
+		}
+		at.key.dropColors = state.dropColors;
+		at.key.dropDepth  = state.dropDepth;
+		for (uint32_t ii = 0; ii < state.numColors; ++ii)
+		{
+			if (NULL != state.resolves[ii].view) { at.addResolve(state.resolves[ii].view, ii); }
 		}
 
 		beginVkPass(_list, at);
@@ -491,6 +552,8 @@ namespace bgfx { namespace nue { namespace d3d
 			closeSegment(_list);
 			vkCmdEndRenderPass(_list->cmd() );
 			_list->inPass = false;
+			_list->state.lostColors = _list->state.dropColors;
+			_list->state.lostDepth  = _list->state.dropDepth;
 
 			if (0 != _list->passReadOnly && !s_dev->storeNone && VK_FORMAT_UNDEFINED != _list->passFormats.depth)
 			{

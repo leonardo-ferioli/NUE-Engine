@@ -6,9 +6,26 @@
  * to the GPU with submit(), not with bgfx::frame().
  *
  *   getCaps          what this device can do. Always look: `supported` is false on every renderer except Vulkan, and an Android GPU may have far fewer slots than a PC.
- *   create* / destroy   any thread, any time between bgfx::init and bgfx::shutdown. An object may be destroyed while the GPU still uses it; its memory goes back later.
- *   CommandList      begin, record, end, on one thread at a time; different lists on different threads at once. submit() runs finished lists, in the order given.
+ *   CommandList      begin, record, end. submit() runs finished lists, in the order given.
  *   Serial           submit() returns one; isComplete / wait tell the CPU when the GPU is done with it.
+ *
+ * Threads. From bgfx::init to bgfx::shutdown these may be called from any thread, at the same time as each other and while other threads record: every create*, every
+ * destroy, getCaps, getDesc, getSize, isFormatSupported, getPointer, submit, isComplete, wait, waitIdle, getLastSubmitted, getQueryResult, getStats.
+ * A CommandList is used by one thread at a time (any thread, not always the same one): everything whose first parameter is a list, submit and destroy of it included.
+ * Different lists may be recorded on different threads at once and may use the same objects. getBgfxTexture belongs to bgfx's API thread; setOptions goes before bgfx::init.
+ * destroy gives up the caller's reference: a list that has the object bound or has recorded something with it, and the GPU, keep it until they are done. So an object may be
+ * destroyed right after the last call that names it. What the caller has to order itself: destroy on one thread and a call that still names the object on another.
+ *
+ * Render passes. The first target GPUs are those of phones, which draw in tiles: every pass that begins loads its targets into tile memory and every one that ends stores
+ * them, unless it is said that they need not (TargetActions). There are no hidden passes or copies of targets; commands run in recorded order, and an open pass ends when
+ *   - setTargets or clearState changes the targets or their actions, or the list ends;
+ *   - a dispatch, copy*, generateMips, clearStorage* or resolve is recorded; updateTexture; updateBuffer of a buffer this list has already used;
+ *   - a draw reads (as texture, vertices, constants, arguments ...) or writes something that was written earlier in the list and that nothing has waited for yet, storage
+ *     views that the draw before wrote included (beginStorageOverlap says that they do not collide), or reads a texture for the first time after it was a target;
+ *   - discard names a bound target; the viewport changes and there are no targets at all.
+ * It does not end for changes of shaders, state, slots or constants, clears of the whole bound target, queries, markers, allocTransient, mapDiscard, or updateBuffer of a
+ * buffer that the list has not used before (that runs before the list). Clears wait for the pass that uses the target and become its load action.
+ * So: uploads and compute work first, then the pass. Stats::renderPasses, targetLoads and targetStores show how it went.
  *
  * With bgfx: both use the same GPU queue. What submit() was given before bgfx::frame() runs before the frame's own commands, so a texture made with TextureFlag::Shared
  * can be drawn on here and shown by a bgfx view in the same frame (getBgfxTexture).
@@ -29,7 +46,7 @@ namespace nue
 namespace d3d
 {
 	/// Increased when a declaration below changes its meaning or its layout.
-	constexpr uint32_t kInterfaceVersion = 2;
+	constexpr uint32_t kInterfaceVersion = 3;
 
 	// ---- Slots. These are the sizes of the binding tables, not of the hardware: see Caps.
 
@@ -165,6 +182,9 @@ namespace d3d
 			ResourceIndexing     = 0x200000, //!< arrays of textures indexed by a value that is the same for the whole draw
 			SampleRateShading    = 0x400000,
 			MinMaxFilter         = 0x800000, //!< SamplerDesc::reduction
+			TextureBc            = 0x1000000, //!< all BC formats. Without it isFormatSupported may still say yes for some of them
+			TextureEtc2          = 0x2000000, //!< all ETC2 formats
+			TextureAstc          = 0x4000000, //!< all ASTC formats (LDR)
 		};
 	};
 
@@ -181,11 +201,12 @@ namespace d3d
 		uint32_t    maxStorageBuffersPerStage;  //!< raw and structured buffers, read-only ones included
 		uint32_t    maxStorageTexturesPerStage;
 		uint32_t    maxResourcesPerStage;    //!< all of the above together
-		uint32_t    maxConstantBufferSize;   //!< bytes one binding can show to a shader (Direct3D 11: 65536)
+		uint32_t    maxConstantBufferSize;   //!< bytes one BindingType::ConstantBuffer can show to a shader (Direct3D 11: 65536; Vulkan promises 16384). More: ConstantStorage
 		uint32_t    maxStorageBufferSize;
 		uint32_t    maxTexelBufferElements;
+		uint32_t    maxDescriptorSets;       //!< bound at once, of the device. This renderer uses three (vertex, geometry, pixel); Vulkan promises four
 
-		uint32_t    constantBufferAlign;     //!< the offset of setConstantBuffer is a multiple of this (at most 256)
+		uint32_t    constantBufferAlign;     //!< the offset of setConstantBuffer is a multiple of this (at most 256), for ConstantBuffer and ConstantStorage
 		uint32_t    storageBufferAlign;      //!< the same for View offsets of raw and structured buffers
 		uint32_t    texelBufferAlign;
 		uint32_t    copyRowAlign;            //!< best row pitch multiple for buffer <-> texture copies (any multiple of the block size works)
@@ -390,6 +411,8 @@ namespace d3d
 			StorageTexelBuffer, //!< u#, a typed buffer
 			StorageBuffer,    //!< u#, a raw or structured buffer as a storage buffer block
 			Counter,          //!< u#, a storage buffer block with one uint: the hidden counter of the view in that slot
+			ConstantStorage,  //!< b#, what setConstantBuffer has set there, as a storage buffer block that is only read: for constants larger than Caps::maxConstantBufferSize
+			                  //!< or more of them than maxConstantBuffersPerStage. Counts as a storage buffer. Any buffer with BufferUse::Constant will do
 		};
 	};
 
@@ -567,7 +590,8 @@ namespace d3d
 	void setVertexBuffers(CommandList* _list, uint32_t _first, uint32_t _num, Buffer* const* _buffers, const uint32_t* _strides, const uint32_t* _offsets);
 	void setIndexBuffer(CommandList* _list, Buffer* _buffer, uint32_t _offset, bool _index32);
 
-	/// `_offset` in bytes, a multiple of Caps::constantBufferAlign. `_size`: what the shader can see (kWholeSize: the rest of the buffer, up to the device's limit).
+	/// `_offset` in bytes, a multiple of Caps::constantBufferAlign. `_size`: what the shader can see (kWholeSize: the rest of the buffer). A ConstantBuffer sees at most
+	/// Caps::maxConstantBufferSize of it, a ConstantStorage all.
 	void setConstantBuffer(CommandList* _list, Stage::Enum _stage, uint32_t _slot, Buffer* _buffer, uint32_t _offset = 0, uint32_t _size = kWholeSize);
 	/// Textures and read-only buffers (ViewKind::Sampled and Raw).
 	void setTextures(CommandList* _list, Stage::Enum _stage, uint32_t _first, uint32_t _num, View* const* _views);
@@ -575,8 +599,48 @@ namespace d3d
 	/// Storage views (UAV). `_compute`: of the compute shader, or of all graphics stages. `_counters`: values for the hidden counters, UINT32_MAX (or NULL) keeps them.
 	void setStorage(CommandList* _list, bool _compute, uint32_t _first, uint32_t _num, View* const* _views, const uint32_t* _counters = NULL);
 
+	struct LoadAction
+	{
+		enum Enum : uint8_t
+		{
+			Load,    //!< what is there stays (or what a clearColor, clearDepth or discard before says)
+			Clear,
+			Discard, //!< it does not matter: everything will be drawn over
+		};
+	};
+	struct StoreAction
+	{
+		enum Enum : uint8_t
+		{
+			Store,
+			Discard, //!< nobody needs it after the pass: depth that is not read later, samples that have been resolved
+		};
+	};
+
+	/// What happens to the targets when their pass begins and ends. The load actions are done once, by this setTargets; they are the same as clearColor, clearDepth and discard
+	/// right after it. The store actions and resolves hold for as long as these targets are set, for every pass: with StoreAction::Discard the content is gone when the pass
+	/// ends, whatever ended it (see "Render passes" at the top). Drawing on afterwards without a clear is a mistake that Stats::targetsLost counts.
+	struct TargetActions
+	{
+		struct Color
+		{
+			LoadAction::Enum  load     = LoadAction::Load;
+			StoreAction::Enum store    = StoreAction::Store;
+			float             clear[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+			View*             resolve  = NULL; //!< a colour view with one sample, same format, size and layers: gets the averaged samples when the pass ends, without a pass or copy of its own
+		};
+		Color             color[kMaxColorTargets];
+		LoadAction::Enum  depthLoad    = LoadAction::Load;
+		LoadAction::Enum  stencilLoad  = LoadAction::Load;
+		StoreAction::Enum depthStore   = StoreAction::Store;
+		StoreAction::Enum stencilStore = StoreAction::Store;
+		float             clearDepth   = 1.0f;
+		uint8_t           clearStencil = 0;
+	};
+
 	/// Colour and depth targets. A texture that is a target and also bound for reading has its reading slots read as empty, as in Direct3D (a read-only depth view apart).
-	void setTargets(CommandList* _list, uint32_t _num, View* const* _colors, View* _depth);
+	/// Without `_actions` everything is loaded and stored, as Direct3D 11 has it.
+	void setTargets(CommandList* _list, uint32_t _num, View* const* _colors, View* _depth, const TargetActions* _actions = NULL);
 	void setViewports(CommandList* _list, uint32_t _num, const Viewport* _viewports);
 	void setScissors(CommandList* _list, uint32_t _num, const ScissorRect* _rects);
 	void setBlendState(CommandList* _list, BlendState* _state, const float _factor[4] = NULL, uint32_t _sampleMask = UINT32_MAX);
@@ -612,7 +676,7 @@ namespace d3d
 	/// Storage views, whatever is bound. Uint: the bits of each component (raw and structured buffers: the first one, for every 32 bits).
 	void clearStorageUint(CommandList* _list, View* _view, const uint32_t _values[4]);
 	void clearStorageFloat(CommandList* _list, View* _view, const float _values[4]);
-	/// The content is not needed any more: nothing is loaded or stored for it.
+	/// The content is not needed any more: the next pass does not load it. To keep it from being stored, say so before the pass: StoreAction::Discard.
 	void discard(CommandList* _list, View* _target);
 
 	/// Texels; whole blocks for compressed formats.
@@ -636,7 +700,7 @@ namespace d3d
 	void updateBuffer(CommandList* _list, Buffer* _dst, uint32_t _offset, uint32_t _size, const void* _data);
 	void updateTexture(CommandList* _list, Texture* _dst, uint32_t _dstSubresource, const Box* _box, const void* _data, uint32_t _rowPitch, uint32_t _slicePitch);
 
-	/// Multisampled to single sampled. `_format` Unknown: the source's; it says how the samples are averaged when the textures have other formats.
+	/// Multisampled to single sampled, as a command of its own: the samples have been stored and are read again. Cheaper on a phone: TargetActions::Color::resolve. `_format` Unknown: the source's; it says how the samples are averaged when the textures have other formats.
 	void resolve(CommandList* _list, Texture* _dst, uint32_t _dstSubresource, Texture* _src, uint32_t _srcSubresource, Format::Enum _format = Format::Unknown);
 	/// Fills the mips of a Sampled colour or depth-free view from its first one, with a linear filter.
 	void generateMips(CommandList* _list, View* _view);
@@ -680,6 +744,9 @@ namespace d3d
 		uint64_t submits;
 		uint64_t gpuMemory;         //!< bytes allocated from the driver now
 		uint32_t validationErrors;  //!< messages of the Vulkan validation layer about anything, when Options::validation is on
+		uint64_t targetLoads;       //!< targets whose content a pass loaded (neither cleared nor discarded)
+		uint64_t targetStores;      //!< and stored, resolved ones included
+		uint64_t targetsLost;       //!< targets that were drawn on again after StoreAction::Discard threw them away: should be 0
 	};
 	void getStats(Stats* _stats);
 
@@ -692,6 +759,8 @@ namespace d3d
 		bool     robustBuffers   = false;
 		/// Features to do without although the device has them (Feature), to see what a smaller device would do.
 		uint32_t disableFeatures = 0;
+		/// Report and keep to the smallest limits that Vulkan allows a device to have (16 textures and 4 storage buffers per stage, 16 KB constant buffers, 4 targets ...).
+		bool     minimumLimits   = false;
 	};
 	/// Before bgfx::init.
 	void setOptions(const Options& _options);
