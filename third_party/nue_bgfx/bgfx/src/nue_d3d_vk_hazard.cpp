@@ -266,6 +266,8 @@ namespace bgfx { namespace nue { namespace d3d
 		constexpr Need kColorTarget = { VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, true };
 		constexpr VkPipelineStageFlags kDepthStages = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
 		constexpr Need kDepthTarget = { kDepthStages, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, true };
+		/// One of depth and stencil is only read, by the shaders too.
+		constexpr Need kDepthHalf   = { VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT, true };
 		constexpr Need kDepthRead   = { kDepthStages, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT, false };
 
 	}
@@ -314,7 +316,7 @@ namespace bgfx { namespace nue { namespace d3d
 			if (_depth)
 			{
 				const uint32_t readOnly = readOnlyMask(_bound.view);
-				need(_list, _bound.texture, _bound.view->desc.mip, 1, layer, layers, depthLayout(readOnly), 3 == readOnly ? kDepthRead : kDepthTarget);
+				need(_list, _bound.texture, _bound.view->desc.mip, 1, layer, layers, depthLayout(readOnly), 3 == readOnly ? kDepthRead : 0 == readOnly ? kDepthTarget : kDepthHalf);
 			}
 			else
 			{
@@ -482,7 +484,6 @@ namespace bgfx { namespace nue { namespace d3d
 		}
 	}
 
-
 	void endPass(CommandList* _list)
 	{
 		if (_list->inPass)
@@ -490,6 +491,14 @@ namespace bgfx { namespace nue { namespace d3d
 			closeSegment(_list);
 			vkCmdEndRenderPass(_list->cmd() );
 			_list->inPass = false;
+
+			if (0 != _list->passReadOnly && !s_dev->storeNone && VK_FORMAT_UNDEFINED != _list->passFormats.depth)
+			{
+				// The pass stored the depth that it only read: for Vulkan that is a write.
+				memoryBarrier(_list->cmd(), VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+					, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
+					, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT);
+			}
 		}
 	}
 

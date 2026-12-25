@@ -381,6 +381,7 @@ namespace bgfx { namespace nue { namespace d3d
 		bool       divisor          = false;
 		bool       mirrorClamp      = false;
 		bool       formatList       = false;         //!< VkImageFormatListCreateInfo
+		bool       storeNone        = false;         //!< a pass can leave its read-only depth alone
 		uint64_t   timestampMask    = ~UINT64_C(0);
 		VkPipelineCache pipelineCache = VK_NULL_HANDLE;
 		VkPipelineStageFlags shaderStages = 0;       //!< of all graphics shaders the device has

@@ -403,9 +403,10 @@ namespace bgfx { namespace nue { namespace d3d
 		if (VK_FORMAT_UNDEFINED != _key.formats.depth)
 		{
 			const VkImageLayout layout = depthLayout(_key.readOnly);
+			const auto store = [&](uint32_t _part) { return s_dev->storeNone && 0 != (_key.readOnly & _part) ? VK_ATTACHMENT_STORE_OP_NONE_EXT : VK_ATTACHMENT_STORE_OP_STORE; };
 			depth = { num, layout };
-			attachments[num++] = { 0, _key.formats.depth, vkSamples(_key.formats.samples), VkAttachmentLoadOp(_key.depthLoad), VK_ATTACHMENT_STORE_OP_STORE
-				, VkAttachmentLoadOp(_key.stencilLoad), VK_ATTACHMENT_STORE_OP_STORE, layout, layout };
+			attachments[num++] = { 0, _key.formats.depth, vkSamples(_key.formats.samples), VkAttachmentLoadOp(_key.depthLoad), store(1)
+				, VkAttachmentLoadOp(_key.stencilLoad), store(2), layout, layout };
 		}
 		if (0 != _key.resolve)
 		{

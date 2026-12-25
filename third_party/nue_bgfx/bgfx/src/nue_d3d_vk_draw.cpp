@@ -44,15 +44,25 @@ namespace bgfx { namespace nue { namespace d3d
 			return s_stages[_stage];
 		}
 
-		/// The layout a texture is read in: the depth target may be bound at the same time when its view is read-only.
-		VkImageLayout sampledLayout(CommandList* _list, const TextureEntry* _entry, bool _graphics)
+		/// Is this view of the texture that is also the depth target? It may be when that one is read-only.
+		bool isDepthTarget(const CommandList* _list, const Bound& _bound)
 		{
 			const Bound& depth = _list->state.depth;
+			return 0 != _bound.texture->targets && depth.texture == _bound.texture && overlaps(depth.view, _bound.view);
+		}
 
-			if (_graphics && 0 != _entry->targets && depth.texture == _entry)
-			{
-				return depthLayout(readOnlyMask(depth.view) );
-			}
+		/// Then, when only one of depth and stencil is read-only, the barriers of the target (prepareTargets) are also for the shaders: asking here would end the pass
+		/// at every draw, because of the other one.
+		bool isPartOfTarget(const CommandList* _list, const Bound& _bound)
+		{
+			const ViewDesc& target = _list->state.depth.view->desc;
+			const ViewDesc& desc   = _bound.view->desc;
+			return 3 != readOnlyMask(_list->state.depth.view) && 1 == desc.mips && desc.layer >= target.layer && desc.layer + desc.layers <= target.layer + target.layers;
+		}
+
+		/// The layout a texture is read in.
+		VkImageLayout sampledLayout(const TextureEntry* _entry)
+		{
 			return 0 != (_entry->texture->desc.flags & TextureFlag::Shared) ? VK_IMAGE_LAYOUT_GENERAL
 				: 0 != (_entry->texture->aspect & VK_IMAGE_ASPECT_COLOR_BIT) ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
 				: VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
@@ -154,8 +164,9 @@ namespace bgfx { namespace nue { namespace d3d
 							if (VK_NULL_HANDLE != image)
 							{
 								const bool volume = Dim::Tex3D == bound.texture->texture->desc.dim;
-								const VkImageLayout layout = sampledLayout(_list, bound.texture, !compute);
-								need(_list, bound.texture, bound.view->desc.mip, bound.view->desc.mips, volume ? 0 : bound.view->desc.layer, volume ? 1 : bound.view->desc.layers, layout, read);
+								const bool target = !compute && isDepthTarget(_list, bound);
+								const VkImageLayout layout = target ? depthLayout(readOnlyMask(state.depth.view) ) : sampledLayout(bound.texture);
+								if (!target || !isPartOfTarget(_list, bound) ) need(_list, bound.texture, bound.view->desc.mip, bound.view->desc.mips, volume ? 0 : bound.view->desc.layer, volume ? 1 : bound.view->desc.layers, layout, read);
 								out.image = { VK_NULL_HANDLE, image, layout };
 							}
 							else if (NULL != _out)

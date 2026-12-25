@@ -31,7 +31,7 @@ namespace bgfx { namespace nue { namespace d3d
 		struct Chosen
 		{
 			std::vector<const char*> extensions;
-			bool divisor = false, nullDescriptors = false, drawParameters = false, robust = false, mirrorClamp = false, minMax = false, formatList = false;
+			bool divisor = false, nullDescriptors = false, drawParameters = false, robust = false, mirrorClamp = false, minMax = false, formatList = false, storeNone = false;
 		} s_chosen;
 
 		VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT s_divisorFeatures;
@@ -202,6 +202,11 @@ namespace bgfx { namespace nue { namespace d3d
 			s_chosen.extensions.push_back(VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME);
 			s_chosen.formatList = true;
 		}
+		if (extension(VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME) )
+		{
+			s_chosen.extensions.push_back(VK_EXT_LOAD_STORE_OP_NONE_EXTENSION_NAME);
+			s_chosen.storeNone = true;
+		}
 	}
 
 	void vulkanAddExtensions(const char** _names, uint32_t& _num, uint32_t _max)
@@ -267,6 +272,7 @@ namespace bgfx { namespace nue { namespace d3d
 		dev.anyBorder       = 0 != (caps.features & Feature::CustomBorderColor);
 		dev.mirrorClamp     = s_chosen.mirrorClamp;
 		dev.formatList      = s_chosen.formatList;
+		dev.storeNone       = s_chosen.storeNone;
 
 		// The limits per set and for all stages together count too: a stage gets its fair share of those when they are smaller.
 		const uint32_t stages = 2;
