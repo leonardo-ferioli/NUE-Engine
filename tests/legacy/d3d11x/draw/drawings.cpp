@@ -1,5 +1,8 @@
 // What is drawn. Every function starts from an empty device and gives back the images to compare.
 #include "draw/harness.hpp"
+#include <atomic>
+#include <chrono>
+#include <thread>
 
 namespace d3d11x_test {
 namespace {
@@ -238,6 +241,54 @@ Images plain_points(Device& d) {
     return {read_texture(d, a, "points")};
 }
 
+// Arguments in a buffer, and everything that comes back from the GPU: queries, fences, a value written at the end of the work.
+Images indirect_and_answers(Device& d) {
+    Tool t(d);
+    Context& c = d.immediate();
+    const ResourceId a = t.texture(64, 64, Format::R8G8B8A8_UNORM, BindRenderTarget), z = t.texture(64, 64, Format::R32_TYPELESS, BindDepthStencil);
+    const ViewId v = t.target(a);
+    ViewDesc dd;
+    dd.kind = ViewKind::DepthStencil; dd.format = Format::D32_FLOAT;
+    const ViewId zv = d.create_view(z, dd);
+    const ResourceId args = t.buffer(64, BindVertexBuffer, Usage::Default, MiscDrawIndirect), index = t.buffer(16, BindIndexBuffer);
+    c.update(args, 0, nullptr, data_of(std::vector<uint32_t>{4, 2, 0, 0, /* indexed */ 4, 3, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0}));
+    c.update(index, 0, nullptr, data_of(std::vector<uint16_t>{9, 9, 0, 1, 2, 3, 0, 0}));
+    c.clear_color(v, {}); c.clear_depth(zv, ClearDepth, 1, 0);
+    t.use(64, 64, {&v, 1}, zv);
+    RasterDesc biased;
+    biased.cull = 1; biased.depth_bias = 1000000; biased.slope_bias = 1;
+    c.set_raster(d.create_raster(biased));
+    const QueryId count = d.create_query(QueryType::Occlusion), any = d.create_query(QueryType::OcclusionPredicate), end = d.create_query(QueryType::Event), time = d.create_query(QueryType::Timestamp);
+    const Tool::Quad q{{-0.8f, 0.6f, 0.3f, -0.5f}, {0.8f, 0.7f, 0.2f, 1}, 0.4f};
+    const Mapped m = c.map(t.constants, 0, MapType::WriteDiscard);
+    if (!m.bytes.empty()) std::memcpy(m.bytes.data(), &q, sizeof q);
+    c.unmap(t.constants, 0);
+    c.begin_query(count); c.draw_indirect(args, 0, false); c.end_query(count);
+    c.set_index_buffer(index, IndexSize::Bits16, 0);
+    c.begin_query(any); c.draw_indirect(args, 16, true); c.end_query(any);
+    c.end_query(time); c.end_query(end);
+    static uint64_t mark;   // outlives the test when the GPU is late
+    mark = 0;
+    c.write_when_done(&mark, 77);
+    const uint64_t fence = d.insert_fence();
+    d.wait_fence(fence);
+    CHECK(!d.fence_pending(fence));
+    CHECK(d.insert_fence() > fence);
+    Image answers{"answers", Format::R32_UINT, 4, 1, std::vector<std::byte>(16)};
+    const auto ask = [&](QueryId q, uint32_t size, size_t at) {
+        uint64_t value = 0;
+        int tries = 0;
+        while (!d.query_result(q, std::as_writable_bytes(std::span(&value, 1)).first(size)) && ++tries < 2000) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        CHECK(tries < 2000);
+        const uint32_t low = at == 3 ? value != 0 : uint32_t(value);
+        std::memcpy(&answers.bytes[at * 4], &low, 4);
+    };
+    ask(count, 8, 0); ask(any, 4, 1); ask(end, 4, 2); ask(time, 8, 3);
+    for (int i = 0; i < 2000 && std::atomic_ref(mark).load() != 77; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK_EQ(std::atomic_ref(mark).load(), uint64_t(77));
+    return {read_texture(d, a, "colour"), read_texture(d, z, "biased depth"), answers};
+}
+
 Images every_instruction(Device& d) {
     Scene s(d);
     Context& c = d.immediate();
@@ -310,7 +361,7 @@ Images every_instruction(Device& d) {
     return {read_texture(d, colour, "colour"), read_texture(d, id, "integers"), read_texture(d, depth, "depth")};
 }
 
-Images compute(Device& d) {
+Images compute(Device& d, bool indirect) {
     Scene s(d);
     Context& c = d.immediate();
     const ShaderId cs = d.create_shader(bytes(k_compute_cs));
@@ -332,7 +383,11 @@ Images compute(Device& d) {
     c.set_shader_resources(Stage::Compute, 0, {&in, 1});
     const uint32_t start[6] = {kAll, kAll, kAll, kAll, 2, 40};
     c.set_unordered_views(Stage::Compute, 0, u, start);
-    c.dispatch(1, 1, 1);
+    if (indirect) {
+        const ResourceId args = s.buffer(32, BindVertexBuffer, Usage::Default, MiscDrawIndirect);
+        c.update(args, 0, nullptr, data_of(std::vector<uint32_t>{9, 9, 9, 1, 1, 1, 9, 9}));
+        c.dispatch_indirect(args, 12);
+    } else c.dispatch(1, 1, 1);
     const ResourceId count = s.buffer(16, BindVertexBuffer);
     c.update(count, 0, nullptr, data_of(std::vector<uint32_t>(4, 0)));
     c.copy_counter(count, 0, u[4]); c.copy_counter(count, 4, u[5]);
@@ -343,6 +398,6 @@ Images compute(Device& d) {
 
 std::vector<Drawing> drawings() {
     return {{"textured", textured, 6, 0.01}, {"blending", blending}, {"depth and stencil", depth_and_stencil}, {"copies and mips", copies_and_mips, 3, 0.01}, {"constants with offsets", constants_with_offsets},
-            {"recorded lists", recorded_lists}, {"points", plain_points}, {"points to layers", points_to_layers}, {"every instruction", every_instruction, 1, 0.01}, {"compute", compute}};
+            {"recorded lists", recorded_lists}, {"points", plain_points}, {"indirect work and answers", indirect_and_answers}, {"points to layers", points_to_layers}, {"every instruction", every_instruction, 1, 0.01}, {"compute", [](Device& d) { return compute(d, false); }}, {"indirect compute", [](Device& d) { return compute(d, true); }}};
 }
 }  // namespace d3d11x_test

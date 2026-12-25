@@ -25,7 +25,11 @@ void Completion::run() {
             items_.pop_front();
         }
         ::bgfx::nue::d3d::wait(i.after);
+#if defined(__clang__) || defined(__GNUC__)
+        __atomic_store_n(i.where, i.value, __ATOMIC_RELEASE);   // the NDK's library has no std::atomic_ref
+#else
         std::atomic_ref<uint64_t>(*i.where).store(i.value, std::memory_order_release);
+#endif
     }
 }
 
