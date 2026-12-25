@@ -888,6 +888,51 @@ VK_IMPORT_DEVICE
 			;
 	}
 
+	// NUE-PATCH:vk-ext-helper: appends the extensions added with nue::addVulkanExtension that the instance / device supports (and that are not enabled yet)
+	static void nueAddExtraExtensions(VkPhysicalDevice _physicalDevice, bool _deviceLevel, const char** _enabled, uint32_t& _numEnabled, uint32_t _max)
+	{
+		const char* extra[16];
+		const uint32_t numExtra = nue::extraVulkanExtensions(_deviceLevel, extra, BX_COUNTOF(extra) );
+
+		if (0 == numExtra)
+		{
+			return;
+		}
+
+		uint32_t numProperties = 0;
+		enumerateExtensionProperties(_physicalDevice, NULL, &numProperties, NULL);
+		VkExtensionProperties* properties = (VkExtensionProperties*)bx::alloc(g_allocator, (numProperties + 1) * sizeof(VkExtensionProperties) );
+		numProperties = (VK_SUCCESS == enumerateExtensionProperties(_physicalDevice, NULL, &numProperties, properties) ) ? numProperties : 0;
+
+		for (uint32_t ii = 0; ii < numExtra; ++ii)
+		{
+			bool supported = false;
+
+			for (uint32_t jj = 0; jj < numProperties && !supported; ++jj)
+			{
+				supported = 0 == bx::strCmp(extra[ii], properties[jj].extensionName);
+			}
+
+			bool already = false;
+
+			for (uint32_t jj = 0; jj < _numEnabled && !already; ++jj)
+			{
+				already = 0 == bx::strCmp(extra[ii], _enabled[jj]);
+			}
+
+			if (!supported)
+			{
+				BX_TRACE("NUE: Vulkan %s extension %s is not supported: skipped.", _deviceLevel ? "device" : "instance", extra[ii]);
+			}
+			else if (!already && _numEnabled < _max)
+			{
+				_enabled[_numEnabled++] = extra[ii];
+			}
+		}
+
+		bx::free(g_allocator, properties);
+	}
+
 	void dumpExtensions(VkPhysicalDevice _physicalDevice, Extension _extensions[Extension::Count])
 	{
 		{ // Global extensions.
@@ -1664,7 +1709,7 @@ VK_IMPORT
 				}
 
 				uint32_t numEnabledExtensions = 0;
-				const char* enabledExtension[Extension::Count + 1];
+				const char* enabledExtension[Extension::Count + 1 + 16]; // NUE-PATCH:vk-ext-size-instance
 
 				if (!headless
 				||  wsiSurfaceSupported() )
@@ -1689,6 +1734,8 @@ VK_IMPORT
 						enabledExtension[numEnabledExtensions++] = extension.m_name;
 					}
 				}
+
+				nueAddExtraExtensions(VK_NULL_HANDLE, false, enabledExtension, numEnabledExtensions, Extension::Count + 1 + 16); // NUE-PATCH:vk-ext-instance
 
 				BX_TRACE("Enabled instance extensions:");
 
@@ -2703,7 +2750,7 @@ VK_IMPORT_INSTANCE
 			else
 			{
 				uint32_t numEnabledExtensions = 0;
-				const char* enabledExtension[Extension::Count + 3];
+				const char* enabledExtension[Extension::Count + 3 + 16]; // NUE-PATCH:vk-ext-size-device
 
 				enabledExtension[numEnabledExtensions++] = VK_KHR_MAINTENANCE1_EXTENSION_NAME;
 
@@ -2734,6 +2781,8 @@ VK_IMPORT_INSTANCE
 						enabledExtension[numEnabledExtensions++] = extension.m_name;
 					}
 				}
+
+				nueAddExtraExtensions(m_physicalDevice, true, enabledExtension, numEnabledExtensions, Extension::Count + 3 + 16); // NUE-PATCH:vk-ext-device
 
 				BX_TRACE("Enabled device extensions:");
 
