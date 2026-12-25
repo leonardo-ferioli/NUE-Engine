@@ -137,6 +137,8 @@ Flag `NUE_GFX_CAPTURE`, then `nue_gfx_request_capture(fn, ud)` (one shot): `fn` 
 tests) with no window and no swap chain: `bgfx::init` gets no native window handle, `width`/`height` come from the descriptor, `nue_gfx_present` submits the frame, `nue_gfx_resize` changes the
 size bgfx reports. For GPU tests and tools that draw into textures (`bgfx::readTexture` of a `BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK` texture); nothing is ever shown and there is no sound.
 
+**Two versions of bgfx.** The submodule described here is the default; `-DNUE_BGFX_FORK=ON` builds with NUE's own newer copy instead (`docs/NUE_BGFX.md`), where the patch below is part of the source.
+
 **The bgfx patch.** bgfx has no public API to record into the OS command list, to learn the native object behind a texture or to ask Vulkan for extensions. `cmake/NueBgfxPatch.cmake` applies a
 small patch to the bgfx checkout at configure time (bgfx is a submodule of bgfx.cmake that is not forked): four new files from `third_party/patches/bgfx` (`include/bgfx/nue_native.h`,
 `src/nue_native_p.h`, `src/nue_native.cpp`, `src/nue_vk_draw.h`) and single-line anchored insertions marked `NUE-PATCH:<id>` in `bgfx_p.h`, `bgfx.cpp`, `renderer_d3d11.cpp`, `renderer_d3d12.cpp`,

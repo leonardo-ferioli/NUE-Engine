@@ -278,8 +278,13 @@ nue_result be_init(nue_gfx g, nue_renderer r, std::string& error) {
     init.swapChain.flags = impl->swap_flags;
     init.platformData.type = nw.kind == NUE_NATIVE_WAYLAND_SURFACE ? bgfx::NativeWindowHandleType::Wayland : bgfx::NativeWindowHandleType::Default;
     init.reset = global_reset_flags(g);
+#if BGFX_API_VERSION >= 178   // NUE_BGFX_FORK: the transient buffers grow on demand, these are where they start
+    if (g->desc.transient_vertex_mb) init.limits.minTransientVbSize = g->desc.transient_vertex_mb << 20;
+    if (g->desc.transient_index_mb) init.limits.minTransientIbSize = g->desc.transient_index_mb << 20;
+#else
     if (g->desc.transient_vertex_mb) init.limits.maxTransientVbSize = g->desc.transient_vertex_mb << 20;
     if (g->desc.transient_index_mb) init.limits.maxTransientIbSize = g->desc.transient_index_mb << 20;
+#endif
     if (g->desc.max_draw_calls) init.limits.numDrawCalls = g->desc.max_draw_calls;
     init.callback = &impl->callback;
     g->impl = impl;                                                     // the callback may fire during init
