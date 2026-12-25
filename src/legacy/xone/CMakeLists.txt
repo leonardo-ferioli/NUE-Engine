@@ -4,6 +4,8 @@
 #   loader/   PE images, modules, start of the title                       include/nue_legacy/xone/loader.hpp
 #   system/   configuration, tables of libraries                           include/nue_legacy/xone/system.hpp, library.hpp
 #   kernel/   kernelx: threads, fibers, synchronisation, memory, files, completion ports, time, text
+#   com/      combase: strings, contexts, streams; bcrypt, etwplus     include/nue_legacy/xone/combase.hpp
+#   crt/      msvcr110: the C runtime                                    include/nue_legacy/xone/exceptions.hpp
 get_filename_component(NUE_XONE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "NUE_WITH_LEGACY_XONE needs a 64-bit host: guest pointers are host pointers")

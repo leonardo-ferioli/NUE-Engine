@@ -92,12 +92,12 @@ struct Log {
     }
 };
 struct Line { template <class... A> Line(Log& log, const char* format, A... a) { log(format, a...); } };       // Line{log, "...", f(), g()}: braces make f run before g
-template <class Run> void compare(const char* name, Run run) {
+template <class First = Layer, class Second = Real, class Run> void compare(const char* name, Run run) {
     Log a, b;
     a.live = std::getenv("NUE_XONE_LIVE") != nullptr;
     b.live = a.live;
-    run.template operator()<Layer>(a);
-    run.template operator()<Real>(b);
+    run.template operator()<First>(a);
+    run.template operator()<Second>(b);
     bool same = a.lines.size() == b.lines.size();
     for (size_t i = 0; i < std::min(a.lines.size(), b.lines.size()); ++i) {
         ++nue_test::checks();

@@ -23,6 +23,7 @@ struct SystemConfig {
     std::string locale = "en-US";
     std::string package_name = "Title", package_family = "Title_0000000000000", package_publisher = "CN=Unknown", title_id = "00000000", service_config_id;
     uint16_t package_version[4] = {1, 0, 0, 0};
+    std::string command_line;                       // what the program finds in argv; empty: the package's name and ".exe"
     std::string user_name = "Player";               // the local profile; never a Microsoft account
     std::function<void(int code)> on_exit;          // the title ended itself (exit, ExitProcess). Without it, or if it returns, the process ends
 };

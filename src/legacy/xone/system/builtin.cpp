@@ -5,11 +5,15 @@
 
 namespace nue::legacy::xone {
 namespace kernel { void add_exports(); }
+namespace crt { void add_exports(); }
+namespace com { void add_exports(); }
 
 void add_builtin_libraries() {
     static std::once_flag once;
     std::call_once(once, [] {
         kernel::add_exports();
+        crt::add_exports();
+        com::add_exports();
     });
 }
 
