@@ -6,7 +6,9 @@
  *   _resource  buffers, textures, views, samplers
  *   _spirv     reads and rewrites a module
  *   _pipeline  shaders, layouts, state objects, render passes, pipelines
- *   _list      command lists: state, hazards, descriptors, draws
+ *   _list      command lists: recording, submitting, state
+ *   _hazard    barriers and render passes
+ *   _draw      descriptors, draws, dispatches
  *   _copy      clears, copies, resolve, mips
  *   _query     queries and markers
  *

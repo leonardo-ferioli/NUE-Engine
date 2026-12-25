@@ -1,5 +1,5 @@
 /*
- * nue::d3d on Vulkan: a command list, for the files that record into it (_list, _copy, _query). See nue_d3d_vk.h.
+ * nue::d3d on Vulkan: a command list, for the files that record into it (_list, _hazard, _draw, _copy, _query). See nue_d3d_vk.h.
  *
  * Hazards: a list knows what it did with every buffer and texture (BufferEntry, TextureEntry) and nothing of other lists. Between lists every texture is in its home
  * layout and a full memory barrier runs, so a list can be recorded without knowing what runs before it.
@@ -171,6 +171,10 @@ namespace bgfx { namespace nue { namespace d3d
 	void needSubresource(CommandList* _list, TextureEntry* _entry, uint32_t _subresource, VkImageLayout _layout, const Need& _need);
 	/// Records them. No render pass may be open.
 	void flushBarriers(CommandList* _list);
+	uint32_t readOnlyMask(const View* _depth);               //!< 1: depth, 2: stencil
+	bool overlaps(const View* _a, const View* _b);           //!< do they share texels
+	void prepareTargets(CommandList* _list);                 //!< barriers of what is bound as targets
+	void beginPass(CommandList* _list);
 	void endPass(CommandList* _list);
 	void flushClears(CommandList* _list, TextureEntry* _entry); //!< NULL: all
 
