@@ -1,5 +1,6 @@
 #include "nue_legacy/platform/nue_window_input.hpp"
 #include "nue/nue.h"
+#include "internal/known_pads.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -421,6 +422,7 @@ public:
             g.id = info.id; g.name = info.name; g.vendor_id = info.vendor_id; g.product_id = info.product_id;
             g.axes = info.joystick_axes; g.buttons = info.joystick_buttons; g.hats = info.joystick_hats;
             g.xbox_style = info.type == NUE_PAD_TYPE_XBOX360 || info.type == NUE_PAD_TYPE_XBOXONE;
+            if (nuei::is_known_xbox_pad(info.vendor_id, info.product_id)) { g.axes = 6; g.buttons = 10; g.hats = 1; }   // see xbox_layout
             g.connected = info.connected != NUE_FALSE;
             out.push_back(std::move(g));
         }
@@ -431,6 +433,7 @@ public:
         NUE_STRUCT_INIT(&info);
         if (nue_gamepad_get_info(id, &info) < 0 || !info.connected) return false;
         out = GamepadState{};
+        if (nuei::is_known_xbox_pad(info.vendor_id, info.product_id)) return xbox_layout(id, out);
         for (uint32_t i = 0; i < 8 && i < info.joystick_axes; ++i) out.axes[i] = nue_joystick_get_axis(id, i);
         for (uint32_t i = 0; i < 32 && i < info.joystick_buttons; ++i) if (nue_joystick_get_button(id, i)) out.buttons |= 1u << i;
         for (uint32_t i = 0; i < 4 && i < info.joystick_hats; ++i) out.hats[i] = nue_joystick_get_hat(id, i);
@@ -448,6 +451,21 @@ public:
     }
 
 private:
+    // A pad of NUE's own list numbers its raw buttons in its own way: a game that knows the Xbox pad gets it in that order instead (the layout of
+    // VirtualGamepad and of the XInput host: A B X Y LB RB Back Start L3 R3; left stick, right stick, triggers; the d-pad is the hat).
+    static bool xbox_layout(nue_gamepad_id id, GamepadState& out) {
+        nue_gamepad_state s;
+        NUE_STRUCT_INIT(&s);
+        if (nue_gamepad_get_state(id, &s) < 0) return false;
+        static constexpr nue_gamepad_axis axes[] = {NUE_PAD_AXIS_LEFTX, NUE_PAD_AXIS_LEFTY, NUE_PAD_AXIS_RIGHTX, NUE_PAD_AXIS_RIGHTY, NUE_PAD_AXIS_LEFT_TRIGGER, NUE_PAD_AXIS_RIGHT_TRIGGER};
+        static constexpr nue_gamepad_button order[] = {NUE_PAD_SOUTH, NUE_PAD_EAST, NUE_PAD_WEST, NUE_PAD_NORTH, NUE_PAD_LEFT_SHOULDER, NUE_PAD_RIGHT_SHOULDER,
+                                                       NUE_PAD_BACK, NUE_PAD_START, NUE_PAD_LEFT_STICK, NUE_PAD_RIGHT_STICK};
+        static constexpr nue_gamepad_button hat[] = {NUE_PAD_DPAD_UP, NUE_PAD_DPAD_RIGHT, NUE_PAD_DPAD_DOWN, NUE_PAD_DPAD_LEFT};
+        for (uint32_t i = 0; i < 6; ++i) out.axes[i] = s.axes[axes[i]];
+        for (uint32_t i = 0; i < 10; ++i) if (s.buttons & (1u << order[i])) out.buttons |= 1u << i;
+        for (uint32_t i = 0; i < 4; ++i) if (s.buttons & (1u << hat[i])) out.hats[0] |= uint8_t(1u << i);
+        return true;
+    }
     static std::vector<nue_gamepad_id> pad_ids() {
         nue_gamepad_id ids[16];
         uint32_t count = 0;

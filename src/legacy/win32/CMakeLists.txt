@@ -35,6 +35,7 @@ endif()
 # and Window / Display / Input (nue_window_input.hpp: one event hub over nue_poll_event). Needs an initialised engine.
 add_library(nue_legacy_win32_nue STATIC nue_backend/nue_platform.cpp nue_backend/nue_window_input.cpp)
 add_library(nue::legacy_win32_nue ALIAS nue_legacy_win32_nue)
+target_include_directories(nue_legacy_win32_nue PRIVATE "${NUE_WIN32_ROOT}/src/core")   # internal/known_pads.h
 target_link_libraries(nue_legacy_win32_nue PUBLIC nue_legacy_platform nue::nue)
 set_target_properties(nue_legacy_win32_nue PROPERTIES POSITION_INDEPENDENT_CODE ON)
 

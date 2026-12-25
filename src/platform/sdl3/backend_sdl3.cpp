@@ -2,6 +2,7 @@
 // It implements nue_backend (internal/backend.h). OS-specific policy (power, game mode, storage rules, crash handling...) is NOT here: it lives in the
 // platform layers (src/platform/<os>) behind nue_platform_ops.
 #include "internal/core_internal.h"
+#include "internal/known_pads.h"
 
 #include <SDL3/SDL.h>
 
@@ -30,6 +31,14 @@ struct Win {
     nue_window_mode mode = NUE_WINDOW_MODE_WINDOWED;
 };
 
+// The travel of the triggers of a pad of NUE's own list, read from its HID reports (SDL gives those triggers as buttons).
+struct PadTriggers {
+    SDL_hid_device* dev = nullptr;
+    const nuei::KnownPad* pad = nullptr;
+    uint8_t raw[2] = {};                      // left, right: the last report
+    int16_t axes[2] = {};                     // what the application has been told
+};
+
 struct SdlState {
     std::mutex mutex;
     bool active = false;
@@ -37,6 +46,7 @@ struct SdlState {
     std::map<SDL_WindowID, Win*> by_sdl;     // SDL window id -> our window
     std::map<nue_window_id, Win*> by_nue;
     std::map<SDL_JoystickID, SDL_Gamepad*> pads;
+    std::map<SDL_JoystickID, PadTriggers> triggers;   // only the pads that need it
     std::map<int, SDL_Sensor*> sensors;       // nue_sensor_kind -> opened device sensor
     SDL_Cursor* cursor = nullptr;
     nue_backend_init init{};
@@ -131,12 +141,36 @@ int nue_axis_from_sdl(int a) {
     }
 }
 
+void open_triggers(SDL_JoystickID id, SDL_Gamepad* p) {   // g.mutex held
+    const nuei::KnownPad* known = nuei::find_known_xbox_pad(SDL_GetGamepadVendor(p), SDL_GetGamepadProduct(p));
+    const char* path = SDL_GetGamepadPath(p);
+    if (!known || !known->right_trigger_byte || !path) return;
+    PadTriggers t;
+    t.pad = known;
+    t.dev = SDL_hid_open_path(path);
+    if (!t.dev || SDL_hid_set_nonblocking(t.dev, 1) < 0) {
+        NUE_LOGW("sdl3", "gamepad %u: no access to its HID reports (%s); its triggers are on/off", unsigned(id), SDL_GetError());
+        if (t.dev) SDL_hid_close(t.dev);
+        return;
+    }
+    g.triggers[id] = t;
+}
+
+void close_triggers(SDL_JoystickID id) {   // g.mutex held
+    auto it = g.triggers.find(id);
+    if (it == g.triggers.end()) return;
+    SDL_hid_close(it->second.dev);
+    g.triggers.erase(it);
+}
+
+bool has_triggers(SDL_JoystickID id) { std::lock_guard<std::mutex> lock(g.mutex); return g.triggers.count(id) != 0; }
+
 SDL_Gamepad* pad_of(nue_gamepad_id id) {
     std::lock_guard<std::mutex> lock(g.mutex);
     auto it = g.pads.find(SDL_JoystickID(id));
     if (it != g.pads.end()) return it->second;
     SDL_Gamepad* p = SDL_OpenGamepad(SDL_JoystickID(id));
-    if (p) g.pads[SDL_JoystickID(id)] = p;
+    if (p) { g.pads[SDL_JoystickID(id)] = p; open_triggers(SDL_JoystickID(id), p); }
     return p;
 }
 
@@ -315,6 +349,7 @@ void translate(const SDL_Event& ev) {
             e.payload.gamepad.gamepad_id = uint32_t(ev.gdevice.which);
             push(NUE_EVENT_GAMEPAD_REMOVED, 0, e);   // pushed first so listeners can still query the pad
             std::lock_guard<std::mutex> lock(g.mutex);
+            close_triggers(ev.gdevice.which);
             auto it = g.pads.find(ev.gdevice.which);
             if (it != g.pads.end()) { SDL_CloseGamepad(it->second); g.pads.erase(it); }
             break;
@@ -332,6 +367,7 @@ void translate(const SDL_Event& ev) {
         case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
             int a = nue_axis_from_sdl(ev.gaxis.axis);
             if (a < 0) break;
+            if ((a == NUE_PAD_AXIS_LEFT_TRIGGER || a == NUE_PAD_AXIS_RIGHT_TRIGGER) && has_triggers(ev.gaxis.which)) break;   // pump_triggers reports them
             e.payload.gamepad.gamepad_id = uint32_t(ev.gaxis.which);
             e.payload.gamepad.control = a;
             e.payload.gamepad.value = ev.gaxis.value;
@@ -382,6 +418,9 @@ nue_result b_init(const nue_backend_init* init) {
     if (want & NUE_SUBSYSTEM_VIDEO) flags |= SDL_INIT_VIDEO;
     if (want & NUE_SUBSYSTEM_AUDIO) flags |= SDL_INIT_AUDIO;
     if (want & NUE_SUBSYSTEM_INPUT) flags |= SDL_INIT_GAMEPAD | SDL_INIT_SENSOR;
+    if (want & NUE_SUBSYSTEM_INPUT)   // before SDL_Init, so that a pad that is already connected is announced as a gamepad
+        for (const nuei::KnownPad& p : nuei::kKnownXboxPads)
+            if (p.mapping && SDL_AddGamepadMapping(p.mapping) < 0) NUE_LOGW("sdl3", "built-in mapping of pad %04x:%04x rejected: %s", p.vendor_id, p.product_id, SDL_GetError());
     if (!SDL_Init(flags)) {
         // retry with what is essential: a machine without audio hardware or a joystick subsystem must still run
         const uint32_t essential = SDL_INIT_EVENTS | (flags & SDL_INIT_VIDEO);
@@ -403,6 +442,8 @@ nue_result b_init(const nue_backend_init* init) {
 void b_shutdown() {
     std::lock_guard<std::mutex> lock(g.mutex);
     if (!g.active) return;
+    for (auto& kv : g.triggers) SDL_hid_close(kv.second.dev);
+    g.triggers.clear();
     for (auto& kv : g.pads) SDL_CloseGamepad(kv.second);
     g.pads.clear();
     for (auto& kv : g.sensors) SDL_CloseSensor(kv.second);
@@ -424,10 +465,49 @@ void b_shutdown() {
     g.active = false;
 }
 
+// Reads the waiting HID reports and announces the triggers that moved. Like SDL's own pad events, they rest while no window of the application has the focus.
+void pump_triggers() {
+    struct Change { SDL_JoystickID id; int axis; int16_t value; };
+    std::vector<Change> changes;
+    const bool allowed = SDL_GetHintBoolean(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, false) || SDL_GetKeyboardFocus() != nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g.mutex);
+        const bool active = allowed || g.by_sdl.empty();
+        for (auto it = g.triggers.begin(); it != g.triggers.end();) {
+            PadTriggers& t = it->second;
+            unsigned char report[64];
+            int n = 0;
+            for (int i = 0; i < 128 && (n = SDL_hid_read(t.dev, report, sizeof(report))) > 0; ++i) {
+                if (report[0] != t.pad->report_id || n <= std::max(t.pad->left_trigger_byte, t.pad->right_trigger_byte)) continue;
+                t.raw[0] = report[t.pad->left_trigger_byte];
+                t.raw[1] = report[t.pad->right_trigger_byte];
+            }
+            if (n < 0) t.raw[0] = t.raw[1] = 0;   // the pad is gone: let go of the triggers, SDL's removal event follows
+            for (int k = 0; k < 2; ++k) {
+                const int16_t v = active ? nuei::trigger_axis(t.raw[k], t.pad->trigger_full) : int16_t(0);
+                if (v == t.axes[k]) continue;
+                t.axes[k] = v;
+                changes.push_back({it->first, k ? NUE_PAD_AXIS_RIGHT_TRIGGER : NUE_PAD_AXIS_LEFT_TRIGGER, v});
+            }
+            if (n < 0) { SDL_hid_close(t.dev); it = g.triggers.erase(it); }
+            else ++it;
+        }
+    }
+    for (const Change& c : changes) {
+        nue_event e;
+        zero(e);
+        e.payload.gamepad.gamepad_id = uint32_t(c.id);
+        e.payload.gamepad.control = c.axis;
+        e.payload.gamepad.value = c.value;
+        push(NUE_EVENT_GAMEPAD_AXIS, 0, e);
+    }
+}
+
 int32_t b_pump() {
     SDL_Event ev;
     int32_t n = 0;
     while (SDL_PollEvent(&ev)) { translate(ev); ++n; }
+    pump_triggers();
     return n;
 }
 
@@ -809,6 +889,11 @@ nue_result i_gamepad_state(nue_gamepad_id id, nue_gamepad_state* out) {
         if (b >= 0 && b < 32 && SDL_GetGamepadButton(p, SDL_GamepadButton(s))) out->buttons |= 1u << b;
     }
     for (int a = 0; a < SDL_GAMEPAD_AXIS_COUNT; ++a) { int n = nue_axis_from_sdl(a); if (n >= 0) out->axes[n] = SDL_GetGamepadAxis(p, SDL_GamepadAxis(a)); }
+    {
+        std::lock_guard<std::mutex> lock(g.mutex);
+        auto it = g.triggers.find(SDL_JoystickID(id));
+        if (it != g.triggers.end()) { out->axes[NUE_PAD_AXIS_LEFT_TRIGGER] = it->second.axes[0]; out->axes[NUE_PAD_AXIS_RIGHT_TRIGGER] = it->second.axes[1]; }
+    }
     out->timestamp_ns = int64_t(SDL_GetTicksNS());
     return NUE_OK;
 }

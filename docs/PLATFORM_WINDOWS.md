@@ -124,6 +124,7 @@ or deliberately not done, with the reason.
 |---|---|---|
 | Raw Input (mouse deltas, keyboard, HID list) | Tested (decoder with synthetic packets, registration, device list) | no physical input was injected. |
 | XInput (state, dead zones, rumble, battery, Guide button) | Tested without a pad | dead-zone maths tested; polling of absent slots throttled. **Rumble/battery never exercised** (no controller). Trigger motors (Xbox One/Series) are not reachable through XInput. |
+| Built-in pad list (`src/core/internal/known_pads.h`) | Tested on the device | Pads that SDL's database lacks, presented as an Xbox 360 controller by `nue_gamepad_*` and, in Xbox button order, by the DirectInput layer. First entry: 8BitDo SN30 Pro for Android over Bluetooth (2dc8:2101), numbers measured on the device; SDL gives its triggers as buttons, so their travel is read from the HID reports (linear; 65 % of the travel counts as fully pressed). |
 | GameInput | Probe only | `GameInput.dll` loads and `GameInputCreate` succeeds here. No wrapper yet; SDL3 remains the gamepad path. |
 | Last-used device (keyboard+mouse / gamepad) | Tested (unit) | hysteresis and cooldown. |
 
