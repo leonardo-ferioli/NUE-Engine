@@ -283,6 +283,27 @@ TEST_CASE(empty_slots) {
     CHECK((o[5] == Vec4{7, 7, 7, 7}));
 }
 
+// With robust buffers a read past the end is zero.
+TEST_CASE(past_the_end) {
+    if (!(d3d::getCaps().features & Feature::RobustBuffers) || d3d::getCaps().maxConstantBufferSize < 65536) { std::printf("  not asked for: skipped\n"); return; }
+    std::vector<d3d::Binding> table;
+    for (uint32_t i = 0; i < 14; ++i) table.push_back(bind(BindingType::ConstantBuffer, uint8_t(i), i));
+    Shader ps(shader(Stage::Pixel, constants_frag, sizeof(constants_frag), table, "constants"));
+    Buffer b(buffer_of(std::vector<Vec4>(4096, {5, 5, 5, 5}), BufferUse::Constant));
+    Scene s;
+    Texture out(target(Format::RGBA32Float, 14, 4));
+    View rt(view(out, ViewKind::Color));
+    s.begin({rt}, nullptr, 14, 4);
+    d3d::setShader(s.list, Stage::Pixel, ps);
+    d3d::setConstantBuffer(s.list, Stage::Pixel, 0, b, 0, 4096);                    // 256 vectors: the first row reads inside, the others past the end
+    s.rect(kFull);
+    CHECK(run(s.list));
+    const std::vector<Vec4> px = read<Vec4>(out);
+    CHECK((px[0] == Vec4{5, 5, 5, 5}));
+    for (uint32_t y = 1; y < 4; ++y) CHECK((px[y * 14] == Vec4{0, 0, 0, 0}));
+    CHECK((px[1] == Vec4{0, 0, 0, 0}));                                             // an empty slot
+}
+
 // What createShader refuses, with a reason.
 TEST_CASE(refused_shaders) {
     callback().quiet = true;
@@ -314,6 +335,7 @@ static void cases() {
     RUN(geometry_shader);
     RUN(texture_shapes);
     RUN(empty_slots);
+    RUN(past_the_end);
     RUN(refused_shaders);
 }
 D3D_TEST_MAIN(cases)

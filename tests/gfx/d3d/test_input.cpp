@@ -172,6 +172,25 @@ TEST_CASE(draw_kinds) {
     expect(in.show(kIndex, layout, [&](L* l) { bound(l, nullptr, 0, false); d3d::draw(l, 0); d3d::draw(l, 3, 0, 0); }), {});
 }
 
+// SV_VertexID and SV_InstanceID: the shader takes the base away.
+TEST_CASE(numbers_without_the_base) {
+    if (!(d3d::getCaps().features & Feature::DrawParameters)) { std::printf("  no draw parameters: skipped\n"); return; }
+    Input in;
+    Shader vs(SHADER(Vertex, base_vert, {bind(BindingType::ConstantBuffer, 0, 0)}));
+    CHECK(vs != nullptr);
+    Buffer ib(buffer_of(std::vector<uint16_t>{0, 1, 2}, BufferUse::Index));
+    for (int kind = 0; kind < 2; ++kind) {
+        const std::vector<Vec4> px = in.show(0, nullptr, [&](d3d::CommandList* l) {
+            d3d::setShader(l, Stage::Vertex, vs);
+            d3d::setIndexBuffer(l, ib, 0, false);
+            if (kind) d3d::drawIndexed(l, 3, 0, 40, 2, 7); else d3d::draw(l, 3, 40, 2, 7);
+        });
+        CHECK((px[8 + 2] == Vec4{2, 1, 42, 8}));
+        CHECK((px[0] == Vec4{0, 0, 40, 7}));
+        CHECK((px[3] == kNone));
+    }
+}
+
 // The GPU writes the arguments, and vertices, that the next commands use.
 TEST_CASE(arguments_from_the_gpu) {
     Shader cs(SHADER(Compute, step_comp, {bind(BindingType::ConstantBuffer, 0, 0), bind(BindingType::StorageBuffer, 0, 1, 0, Dim::Buffer)}));
@@ -210,6 +229,7 @@ static void cases() {
     RUN(element_formats);
     RUN(instance_step_rates);
     RUN(draw_kinds);
+    RUN(numbers_without_the_base);
     RUN(arguments_from_the_gpu);
 }
 D3D_TEST_MAIN(cases)

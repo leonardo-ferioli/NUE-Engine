@@ -102,9 +102,9 @@ d3d::Serial s = d3d::submit(ctx);      // Flush: end, submit, begin(ctx, true)
 | 2 | constant buffers with offset and size | tested: 14 of 4,096 vectors in one pixel shader, dynamically indexed |
 | 3 | SPIR-V with a table: vertex, geometry, pixel, compute | tested, with what is refused. Hull and domain shaders are not there: `createShader` says so |
 | 4 | input layouts | tested: 16 streams, free locations, formats and offsets, step rates 0 to 3, missing elements and streams are zero |
-| 5 | every draw | tested: indexed or not, instances, base vertex, first instance, indirect, several, with a count, dispatch, indirect dispatch, arguments written by the GPU |
+| 5 | every draw | tested: indexed or not, instances, base vertex, first instance, indirect, several, with a count, dispatch, indirect dispatch, arguments written by the GPU, numbers without the base |
 | 6 | recorded order, lists from several threads | tested: also the same list submitted again, submits from several threads, objects destroyed while in use |
-| 7 | state | tested: 8 targets, blending per target, dual source, two stencil faces, depth bias, depth clip, sample mask, scissor, viewports (several with the geometry shader), read-only depth, comparison samplers, LOD bias and limits, border colours, min/max filters. Not tested: logic operations, wireframe, alpha to coverage, that anisotropy looks right |
+| 7 | state | tested: 8 targets, blending per target, dual source, two stencil faces, depth bias, depth clip, sample mask, scissor, viewports (several with the geometry shader), read-only depth, comparison samplers, LOD bias and limits, border colours, min/max filters, logic operations, wireframe, alpha to coverage. Not tested: that anisotropy looks right |
 | 8 | views, copies, resolves, clears, updates, mapping, reading back, mips | tested, block-compressed formats, 3D textures, and depth to colour included |
 | 9 | fences, occlusion and timestamp queries | tested, nested queries and queries across passes included. Pipeline statistics and stream output queries are not there |
 | 10 | memory chosen by the caller | a proposal: `docs/NUE_BGFX_MEMORY.md` |
@@ -129,6 +129,11 @@ ctest --test-dir build/x64-fork -R nue_d3d_
 * `generateMips` filters in the texture's own format: a texture with `OtherFormats` that is viewed as sRGB is filtered as plain numbers. Not for compressed formats.
 * Depth-stencil textures take no first contents (`TextureDesc::data`); copy each part with `copyBufferToTexture`.
 * A pipeline is built at the first draw that needs it, which can take milliseconds. There is no way yet to build one ahead or to keep the driver's cache on disk.
+
+### What a draw costs
+
+Recording, on one CPU thread of the development machine, Release build, median of 15 lists of 5,000 draws: about 0.6 microseconds with new constants, 1.3 with new constants for two stages and
+another texture, 2.9 when one of the 42 resources of a pixel shader changes (all 42 are looked at and written again; that is the first thing to improve if a game asks for it).
 
 ### Where it is
 

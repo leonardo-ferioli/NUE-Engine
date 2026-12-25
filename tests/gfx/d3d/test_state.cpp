@@ -438,6 +438,66 @@ TEST_CASE(sampler_lod_and_filter) {
     }
 }
 
+TEST_CASE(logic_operation) {
+    if (!(d3d::getCaps().features & Feature::LogicOp)) { std::printf("  no logic operations: skipped\n"); return; }
+    Scene s;
+    Texture t(target(Format::RGBA8Unorm, 4, 4));
+    View v(view(t, ViewKind::Color));
+    d3d::BlendDesc bd;
+    bd.logicEnable = true; bd.logicOp = d3d::LogicOp::Xor;
+    Blends x(d3d::createBlendState(bd));
+    s.begin({v}, nullptr, 4, 4);
+    const float c[4] = {1, 1, 0, 1};
+    d3d::clearColor(s.list, v, c);
+    d3d::setBlendState(s.list, x);
+    s.rect(kLeft, {1, 0, 1, 0});
+    CHECK(run(s.list));
+    CHECK_EQ(differ(read<uint32_t>(t), 4, [](uint32_t x, uint32_t) { return x < 2 ? 0xffffff00u : 0xff00ffffu; }), 0);
+}
+
+TEST_CASE(wireframe) {
+    if (!(d3d::getCaps().features & Feature::Wireframe)) { std::printf("  no wireframe: skipped\n"); return; }
+    Scene s;
+    Texture t(target(Format::RGBA8Unorm, 16, 16));
+    View v(view(t, ViewKind::Color));
+    d3d::RasterDesc rd;
+    rd.wireframe = true;
+    Rasters wire(d3d::createRasterState(rd));
+    s.begin({v}, nullptr, 16, 16);
+    const float black[4] = {0, 0, 0, 1};
+    d3d::clearColor(s.list, v, black);
+    d3d::setRasterState(s.list, wire);
+    s.rect({-0.9f, -0.9f, 0.9f, 0.9f}, kWhite);
+    CHECK(run(s.list));
+    const std::vector<uint32_t> px = read<uint32_t>(t);
+    CHECK(px[16 * 8 + 0] == W || px[16 * 8 + 1] == W);                              // the left edge
+    CHECK(px[16 * 4 + 4 + 2] == K && px[16 * 11 + 12] == K);                        // inside of the two triangles
+}
+
+TEST_CASE(alpha_to_coverage) {
+    if (!(d3d::getCaps().colorSampleCounts & 4)) { std::printf("  no 4 samples: skipped\n"); return; }
+    Scene s;
+    Texture ms(target(Format::RGBA8Unorm, 8, 8, 1, 4)), avg(target(Format::RGBA8Unorm, 8, 8));
+    View mv(view(ms, ViewKind::Color, Dim::Tex2DMS));
+    d3d::BlendDesc bd;
+    bd.alphaToCoverage = true;
+    Blends a2c(d3d::createBlendState(bd));
+    s.begin({mv}, nullptr, 8, 8);
+    const float black[4] = {0, 0, 0, 0};
+    d3d::clearColor(s.list, mv, black);
+    d3d::setBlendState(s.list, a2c);
+    s.rect({-1, 0, 0, 1}, {1, 0, 0, 0});                                            // no sample
+    s.rect({0, 0, 1, 1}, {1, 0, 0, 1});                                             // all
+    s.rect({-1, -1, 1, 0}, {1, 0, 0, 0.5f});                                        // about half: the pattern is the GPU's
+    d3d::resolve(s.list, avg, 0, ms, 0);
+    CHECK(run(s.list));
+    const std::vector<uint32_t> px = read<uint32_t>(avg);
+    uint32_t sum = 0;
+    for (uint32_t i = 32; i < 64; ++i) sum += px[i] & 0xff;
+    CHECK_EQ(px[0] & 0xff, 0u); CHECK_EQ(px[7] & 0xff, 255u);
+    CHECK_NEAR(sum / 32.0, 127.5, 64);
+}
+
 // The state that a list begins with, and after clearState, is the default; topologies.
 TEST_CASE(defaults_and_topologies) {
     Scene s;
@@ -483,6 +543,9 @@ static void cases() {
     RUN(read_only_depth_passes);
     RUN(comparison_sampler);
     RUN(sampler_lod_and_filter);
+    RUN(logic_operation);
+    RUN(wireframe);
+    RUN(alpha_to_coverage);
     RUN(defaults_and_topologies);
 }
 D3D_TEST_MAIN(cases)

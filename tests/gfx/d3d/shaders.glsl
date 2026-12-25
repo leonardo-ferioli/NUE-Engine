@@ -156,6 +156,18 @@ void main() {
     gl_PointSize = 1.0;
 }
 
+//@ base.vert
+// Vertex and instance numbers as Direct3D has them: without the base.
+#version 460
+layout(set = 0, binding = 0) uniform B { vec4 size; } b;
+layout(location = 0) out vec4 o;
+void main() {
+    vec2 id = vec2(gl_VertexIndex - gl_BaseVertex, gl_InstanceIndex - gl_BaseInstance);
+    o = vec4(id, gl_VertexIndex, gl_InstanceIndex);
+    gl_Position = vec4((id + 0.5) / b.size.xy * vec2(2, -2) + vec2(-1, 1), 0.5, 1);
+    gl_PointSize = 1.0;
+}
+
 //@ pass.frag
 #version 450
 layout(location = 0) flat in vec4 c;
