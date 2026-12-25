@@ -8,22 +8,22 @@
  *      tools (nue_assets converting game audio, legacy layers decoding sample banks on load).
  *
  *   2. Streaming decoder (nue_adec): one object per sound. Opens a container (RIFF WAVE with PCM / float / IMA / MS ADPCM / Xbox
- *      ADPCM, FLAC, Ogg Vorbis, Ogg Opus) or a RAW stream described by the caller (PlayStation VAG, GameCube/Wii DSP, EA XAS,
- *      headerless IMA / MS / Xbox ADPCM, headerless PCM), and delivers PCM frames with seek and loop points.
+ *      ADPCM / Xbox 360 XMA, ASF with WMA 1 / 2, FLAC, Ogg Vorbis, Ogg Opus) or a RAW stream described by the caller (PlayStation VAG, GameCube/Wii DSP, EA XAS,
+ *      headerless IMA / MS / Xbox ADPCM, XMA or PCM), and delivers PCM frames with seek and loop points.
  *
  * Threading: a decoder object is used by one thread at a time. nue_adec_read_* on a MEMORY source never allocates, never blocks and
  * is safe on the audio thread (e.g. as the `pull` of a NUE_VOICE_CALLBACK voice, see nue_adec_pull_s16). A decoder over a callback or
  * file source does I/O inside read; feed those to the mixer through nue_adec_stream (prefetch thread + ring) instead.
  *
- * Determinism: the integer codecs (PCM, IMA, MS, Xbox, XAS, VAG, DSP) are bit exact on every platform. Vorbis, Opus and FLAC follow
- * their reference decoders (FLAC is exact; Vorbis and Opus are float and may differ in the last bit between compilers).
+ * Determinism: the integer codecs (PCM, IMA, MS, Xbox, XAS, VAG, DSP) are bit exact on every platform. Vorbis, Opus, XMA, WMA and FLAC follow
+ * their reference decoders (FLAC is exact; Vorbis, Opus, XMA and WMA are float and may differ in the last bit between compilers).
  */
 #ifndef NUE_AUDIO_CODEC_H
 #define NUE_AUDIO_CODEC_H
 
 /* Version of the audio API group (audio_codec.h, audio_dsp.h, audio_spatial.h share it); see docs/ABI.md 3.2. */
 #ifndef NUE_AUDIO_API_VERSION
-#define NUE_AUDIO_API_VERSION 7u
+#define NUE_AUDIO_API_VERSION 9u
 #endif
 
 #include "nue/base.h"
@@ -120,6 +120,63 @@ NUE_API uint32_t NUE_CALL nue_adpcm_ea_xa_decode_frame_ex(nue_ea_xa_state* state
 NUE_API void NUE_CALL nue_adpcm_ea_xa_decode_stereo_frame(nue_ea_xa_state* left, nue_ea_xa_state* right, const uint8_t* frame,
                                                           int16_t* out_left28, int16_t* out_right28);
 
+/* ------------------------------------------------------------------------------------------------------------ XMA (Xbox 360) */
+
+/* XMA1 and XMA2 share one bitstream: packets of 2048 bytes (a 32-bit big-endian header, then bits, first bit on top) that carry frames of 512 samples, mono
+ * or stereo. A frame starts at any bit, is as long as its first 15 bits say and may continue in the next packet of its stream. Sounds with more channels are
+ * several streams whose packets are interleaved. These functions decode one frame at a time and know nothing about files or the console's XMA unit; whole
+ * files go through nue_adec below (NUE_ACODEC_XMA1 / XMA2), recompiled games through nue_legacy/x360/xma_unit.hpp. */
+#define NUE_XMA_PACKET_BYTES 2048u
+#define NUE_XMA_PACKET_HEADER_BITS 32u
+#define NUE_XMA_FRAME_LENGTH_BITS 15u
+#define NUE_XMA_FRAME_SAMPLES 512u
+#define NUE_XMA_SUBFRAME_SAMPLES 128u
+#define NUE_XMA_MAX_CHANNELS 2u
+#define NUE_XMA_MAX_FRAME_BYTES 4096u    /* a frame has at most 32766 bits and may start at any bit of its first byte */
+
+typedef struct nue_xma_packet {
+    uint32_t frame_count;               /* XMA2: frames that start in the packet; XMA1: other data */
+    uint32_t first_frame_bit;           /* bit of the packet, header included (>= 32), where the first frame starts; 0 = none starts in this packet */
+    uint32_t metadata;                  /* 1 = XMA2, 0 = XMA1 */
+    uint32_t skip_packets;              /* packets of other streams before the next one of this stream */
+} nue_xma_packet;
+/* `packet`: at least the 4 header bytes. */
+NUE_API void NUE_CALL nue_xma_parse_packet(const void* packet, nue_xma_packet* out);
+
+/* Length in bits of the frame at `bit` of `data` (its first 15 bits, itself included). 0 = no frame: end marker, or the 15 bits are not inside `size` bytes. */
+NUE_API uint32_t NUE_CALL nue_xma_frame_length(const void* data, size_t size, uint64_t bit);
+
+typedef struct nue_xma_frame {
+    uint32_t length_bits;               /* the next frame starts this many bits after this one */
+    uint32_t trim_start, trim_end;      /* samples the encoder marks as not part of the sound (first / last frame of a stream), 0..512 */
+    nue_bool more;                      /* another frame starts in the same packet */
+} nue_xma_frame;
+
+/* The state one stream carries from frame to frame (about 3 KiB). One thread at a time. Only create and destroy allocate. */
+NUE_DEFINE_HANDLE(nue_xma_decoder);
+NUE_API nue_result NUE_CALL nue_xma_decoder_create(uint32_t sample_rate, uint32_t channels, nue_xma_decoder* out);
+NUE_API void NUE_CALL nue_xma_decoder_destroy(nue_xma_decoder d);
+/* New format and reset, without allocation. The format knows 24000, 32000, 44100 and 48000 Hz; other rates use the next one above. */
+NUE_API nue_result NUE_CALL nue_xma_decoder_configure(nue_xma_decoder d, uint32_t sample_rate, uint32_t channels);
+/* Forget the previous frame. The frame decoded next fades in from silence; the one after it is exact again. */
+NUE_API void NUE_CALL nue_xma_decoder_reset(nue_xma_decoder d);
+/* Decode the frame that starts at `bit` of `data`. A frame that crosses packets has to be joined by the caller (payloads one after another, without the
+ * packet headers). Output: 512 samples per channel, f32 planar (channel c at out + 512 * c, +-1.0) or s16 interleaved with saturation; NULL = only update
+ * the state. `info` may be NULL. NUE_ERR_END_OF_DATA: no frame there, or data too short (info->length_bits tells); nothing was written. NUE_ERR_CORRUPT: the
+ * frame is damaged; silence was decoded in its place (the previous frame fades out) and the decoder can go on with the next frame. */
+NUE_API nue_result NUE_CALL nue_xma_decode_frame_f32(nue_xma_decoder d, const void* data, size_t size, uint64_t bit, float* out_planar, nue_xma_frame* info);
+NUE_API nue_result NUE_CALL nue_xma_decode_frame_s16(nue_xma_decoder d, const void* data, size_t size, uint64_t bit, int16_t* out_interleaved, nue_xma_frame* info);
+/* The NUE_XMA_TAIL_SAMPLES samples per channel that follow the last decoded frame when no frame follows it: the end of a sound, or of a loop. The state does
+ * not change. The first 192 are exact when the frame ends in a short subframe (encoders make sure of that at loop points), the rest fades out.
+ *
+ * Time line. Frame f gives the samples 512 f .. 512 f + 511 of the decoder's own time line. Encoder positions (loop points of files and of the hardware context,
+ * counted in frames and 128-sample subframes) are 192 samples earlier: subframe s of frame f is the sound from 512 f + 128 s + 192. The first
+ * sample of a sound is trim_start + 64 on the decoder's time line (576 in practice). */
+#define NUE_XMA_TAIL_SAMPLES 256u
+#define NUE_XMA_POSITION_DELAY 192u
+NUE_API void NUE_CALL nue_xma_decoder_tail_f32(nue_xma_decoder d, float* out_planar);
+NUE_API void NUE_CALL nue_xma_decoder_tail_s16(nue_xma_decoder d, int16_t* out_interleaved);
+
 /* ============================================================================================================ streaming decoder */
 
 NUE_DEFINE_HANDLE(nue_adec);
@@ -144,7 +201,11 @@ typedef enum nue_acodec {
     NUE_ACODEC_VORBIS,
     NUE_ACODEC_OPUS,
     NUE_ACODEC_EA_XAS_V0,               /* mono, 0x13-byte frames, see nue_adpcm_ea_xas_v0_decode_frame */
-    NUE_ACODEC_MP3                      /* MPEG-1/2/2.5 layer 1-3, mono or stereo, gapless when the file has a Xing / LAME tag */
+    NUE_ACODEC_MP3,                     /* MPEG-1/2/2.5 layer 1-3, mono or stereo, gapless when the file has a Xing / LAME tag */
+    NUE_ACODEC_XMA1,                    /* Xbox 360: packets of 2048 bytes, see nue_xma_*. More than 2 channels = streams of 2 (the last one may be mono) */
+    NUE_ACODEC_XMA2,                    /* same; raw_desc.block_size = bytes per XMA2 block (needed with more than 2 channels, 0 = one block) */
+    NUE_ACODEC_WMA1,                    /* Windows Media Audio 1 (format tag 0x0160) in ASF files, mono or stereo up to 48 kHz. Not as a raw stream */
+    NUE_ACODEC_WMA2                     /* Windows Media Audio 2 (0x0161), same. WMA Pro, lossless, voice and encrypted files are rejected */
 } nue_acodec;
 
 /* A random access byte source. `read` fills up to `size` bytes at `offset` and stores how many were read (short reads only at the end).
@@ -194,7 +255,7 @@ typedef struct nue_adec_info {
 
 NUE_API const char* NUE_CALL nue_acodec_name(nue_acodec codec);
 
-/* Open a container and detect it (RIFF WAVE, fLaC, OggS with Vorbis or Opus). The memory is NOT copied: it must stay valid until
+/* Open a container and detect it (RIFF WAVE, ASF with WMA 1 or 2, fLaC, OggS with Vorbis or Opus, MP3). The memory is NOT copied: it must stay valid until
  * nue_adec_destroy. */
 NUE_API nue_result NUE_CALL nue_adec_open_memory(const void* data, size_t size, nue_adec* out);
 /* Same over a source (file, pack entry...); takes ownership of the source (close runs on destroy or on failure). */

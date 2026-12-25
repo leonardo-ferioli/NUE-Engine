@@ -165,6 +165,33 @@ void run_on(nue_renderer rend) {
         CHECK(left[0] == 0xff && left[1] == 0x00 && left[2] == 0x00);
         CHECK(right[0] == 0x00 && right[1] == 0x00 && right[2] == 0xff);
         if (rend == NUE_RENDERER_VULKAN) { std::printf("    render passes for the two views: %u\n", merged_passes); CHECK_EQ(merged_passes, 1u); }
+        // GPU time per render pass (gfx.pass_times, Vulkan timestamps around every pass): the same frame for long enough that the results of one of them are back
+        if (rend == NUE_RENDERER_VULKAN) {
+            for (int i = 0; i < 24; ++i) {
+                bgfx::setViewFrameBuffer(3, rt);
+                bgfx::setViewRect(3, 0, 0, kSize, kSize);
+                bgfx::setViewClear(3, BGFX_CLEAR_COLOR, 0xff0000ffu);
+                bgfx::touch(3);
+                present_frames(g, 1);
+            }
+            bgfx::nue::PassTime times[8];
+            uint32_t serial = 0;
+            uint64_t span = 0;
+            const uint32_t count = bgfx::nue::getPassTimes(times, 8, &serial, &span);
+            std::printf("    pass times: %u pass(es) in the last frame read back (serial %u), span %.3f ms", count, serial, double(span) / 1e6);
+            if (count) std::printf("; pass 0: view %u, %ux%u, flags 0x%x, %.3f ms", unsigned(times[0].view), unsigned(times[0].width), unsigned(times[0].height), unsigned(times[0].flags), double(times[0].gpuNs) / 1e6);
+            std::printf("; swap chains created %u\n", bgfx::nue::getSwapChainCreations());
+            CHECK_EQ(count, 1u);
+            CHECK(serial > 0);
+            if (count) {
+                CHECK_EQ(times[0].view, 3);
+                CHECK_EQ(times[0].width, kSize);
+                CHECK_EQ(times[0].height, kSize);
+                CHECK(times[0].flags & BGFX_CLEAR_COLOR);
+                CHECK(times[0].framebuffer != UINT16_MAX);
+                CHECK(times[0].gpuNs < 1000000000ull);                    // a timestamp difference, not garbage
+            }
+        }
     }
 
     // the swap chain does not exist, so a resize only moves the size bgfx reports
@@ -185,7 +212,8 @@ void run_on(nue_renderer rend) {
 
 TEST_CASE(offscreen_and_native_access) {
     nue_test::Engine e;
-    nue_config_set_int("gfx.stats_interval", 6);                    // the frame timing log line (gfx.stats_interval): exercised, read in the console output
+    nue_config_set_int("gfx.pass_times", 4);                        // the most expensive render passes, with gfx.stats_interval (Vulkan)
+    nue_config_set_int("gfx.stats_interval", 6);                    // the frame timing log line (gfx.stats_interval): exercised here; its text is checked in tests/gfx/local
     run_on(NUE_RENDERER_D3D11);
     run_on(NUE_RENDERER_D3D12);
     // extra Vulkan extensions are process wide and read when a Vulkan context is created: one that exists on every driver with it and one that does not exist (skipped, never fatal)

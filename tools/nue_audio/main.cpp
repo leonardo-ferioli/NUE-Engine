@@ -2,7 +2,7 @@
 //   nue_audio info <file>                       container, codec, format, length, loop points
 //   nue_audio decode <in> <out.wav>             decode to 16-bit PCM WAV (loops are not applied)
 //   nue_audio loudness <file>                   EBU R128 integrated loudness, range, sample and true peak
-//   nue_audio raw <codec> <ch> <rate> <in> <out.wav> [interleave]   decode a headerless stream (psx, xbox, ima:<block>, ms:<block>, xas, eaxa, pcm16)
+//   nue_audio raw <codec> <ch> <rate> <in> <out.wav> [interleave]   decode a headerless stream (psx, xbox, ima:<block>, ms:<block>, xas, eaxa, xma1, xma2[:<block bytes>], pcm16)
 #include "nue/audio_codec.h"
 #include "nue/audio_dsp.h"
 
@@ -66,6 +66,8 @@ int main(int argc, char** argv) {
         r.channels = uint32_t(std::atoi(argv[3])); r.sample_rate = uint32_t(std::atoi(argv[4]));
         if (argc > 7) r.interleave = uint32_t(std::strtoul(argv[7], nullptr, 0));
         if (c == "psx") r.codec = NUE_ACODEC_PSX_ADPCM;
+        else if (c == "xma1") r.codec = NUE_ACODEC_XMA1;
+        else if (c.rfind("xma2", 0) == 0) { r.codec = NUE_ACODEC_XMA2; if (c.size() > 5) r.block_size = uint32_t(std::atoi(c.c_str() + 5)); }
         else if (c == "xbox") r.codec = NUE_ACODEC_IMA_XBOX;
         else if (c == "xas") r.codec = NUE_ACODEC_EA_XAS;
         else if (c == "eaxa") r.codec = NUE_ACODEC_EA_XA;

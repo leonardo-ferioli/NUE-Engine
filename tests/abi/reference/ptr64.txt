@@ -1,7 +1,7 @@
 # NUE public C ABI reference for layout 'ptr64'. GENERATED: do not edit by hand.
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 3
-version audio 7
+version audio 9
 version core 8193
 version texture 2
 assets define NUE_ASSET_NO_NODE 4294967295
@@ -385,6 +385,15 @@ audio define NUE_PSX_FRAME_BYTES 16
 audio define NUE_PSX_FRAME_SAMPLES 28
 audio define NUE_XBOX_ADPCM_BYTES_PER_CHANNEL 36
 audio define NUE_XBOX_ADPCM_FRAMES_PER_BLOCK 64
+audio define NUE_XMA_FRAME_LENGTH_BITS 15
+audio define NUE_XMA_FRAME_SAMPLES 512
+audio define NUE_XMA_MAX_CHANNELS 2
+audio define NUE_XMA_MAX_FRAME_BYTES 4096
+audio define NUE_XMA_PACKET_BYTES 2048
+audio define NUE_XMA_PACKET_HEADER_BITS 32
+audio define NUE_XMA_POSITION_DELAY 192
+audio define NUE_XMA_SUBFRAME_SAMPLES 128
+audio define NUE_XMA_TAIL_SAMPLES 256
 audio enum NUE_ACODEC_DSP_ADPCM 12
 audio enum NUE_ACODEC_EA_XA 14
 audio enum NUE_ACODEC_EA_XAS 13
@@ -405,6 +414,10 @@ audio enum NUE_ACODEC_PCM_U8 1
 audio enum NUE_ACODEC_PSX_ADPCM 11
 audio enum NUE_ACODEC_UNKNOWN 0
 audio enum NUE_ACODEC_VORBIS 16
+audio enum NUE_ACODEC_WMA1 22
+audio enum NUE_ACODEC_WMA2 23
+audio enum NUE_ACODEC_XMA1 20
+audio enum NUE_ACODEC_XMA2 21
 audio enum NUE_CHANMIX_INCLUDE_LFE 2
 audio enum NUE_CHANMIX_NORMALIZE 1
 audio enum NUE_CHANMIX_SURROUND_FILL 4
@@ -748,6 +761,14 @@ audio field nue_spatial_world.listener off=4 size=52
 audio field nue_spatial_world.rolloff_factor off=64 size=4
 audio field nue_spatial_world.speed_of_sound off=56 size=4
 audio field nue_spatial_world.struct_size off=0 size=4
+audio field nue_xma_frame.length_bits off=0 size=4
+audio field nue_xma_frame.more off=12 size=1
+audio field nue_xma_frame.trim_end off=8 size=4
+audio field nue_xma_frame.trim_start off=4 size=4
+audio field nue_xma_packet.first_frame_bit off=4 size=4
+audio field nue_xma_packet.frame_count off=0 size=4
+audio field nue_xma_packet.metadata off=8 size=4
+audio field nue_xma_packet.skip_packets off=12 size=4
 audio function nue_acodec_name
 audio function nue_adec_decode_all_f32
 audio function nue_adec_decode_all_s16
@@ -952,6 +973,16 @@ audio function nue_stretch_reset
 audio function nue_stretch_set_formant_factor
 audio function nue_stretch_set_pitch_factor
 audio function nue_stretch_set_pitch_semitones
+audio function nue_xma_decode_frame_f32
+audio function nue_xma_decode_frame_s16
+audio function nue_xma_decoder_configure
+audio function nue_xma_decoder_create
+audio function nue_xma_decoder_destroy
+audio function nue_xma_decoder_reset
+audio function nue_xma_decoder_tail_f32
+audio function nue_xma_decoder_tail_s16
+audio function nue_xma_frame_length
+audio function nue_xma_parse_packet
 audio struct nue_adec_dsp_channel size=36 align=2
 audio struct nue_adec_info size=136 align=8
 audio struct nue_adec_raw_desc size=88 align=8
@@ -986,6 +1017,8 @@ audio struct nue_spatial_desc size=32 align=8
 audio struct nue_spatial_eval size=48 align=4
 audio struct nue_spatial_source_params size=84 align=4
 audio struct nue_spatial_world size=72 align=4
+audio struct nue_xma_frame size=16 align=4
+audio struct nue_xma_packet size=16 align=4
 core define NUE_AUDIO_MAX_CHANNELS 8
 core define NUE_BUS_MAX_EFFECTS 4
 core define NUE_KEYCODE_SCANCODE_MASK 1073741824

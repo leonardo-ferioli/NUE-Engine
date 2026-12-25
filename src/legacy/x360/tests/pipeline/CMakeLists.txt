@@ -23,7 +23,7 @@ set_source_files_properties(${_gen} PROPERTIES COMPILE_OPTIONS "-w")
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64|x64")
     target_compile_options(nue_test_legacy_x360 PRIVATE -msse4.1)
 endif()
-foreach(_case scalar vector half_float layout)
+foreach(_case scalar vector half_float rounding layout)
     add_test(NAME nue_test_legacy_x360_${_case} COMMAND nue_test_legacy_x360 "${_out}/guest.elf" ${_case})
 endforeach()
 
