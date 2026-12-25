@@ -126,6 +126,7 @@ Flag `NUE_GFX_CAPTURE`, then `nue_gfx_request_capture(fn, ud)` (one shot): `fn` 
 | `nue_gfx_smoke` (ctest) | the sample with `--noop --frames 30` on the null backend through bgfx's Noop renderer | CI (when `NUE_WITH_GFX=ON`) |
 | `nue_gfx_test_lifecycle` (ctest) | `tests/gfx/test_lifecycle.cpp`: names, config overrides, adopted windows and handle mapping, state machine, listeners, cache dir, budget with eviction, NOOP presents | CI, with and without the module |
 | `nue_gfx_gpu_offscreen` (ctest) | `tests/gfx/gpu/test_offscreen.cpp`: the real renderers **without a window** (`NUE_GFX_OFFSCREEN`): Direct3D 11, Direct3D 12, Vulkan (a renderer that cannot start is skipped with a message): clear into a texture, blit, `bgfx::read` back, native passes (order, device / queue / command list, native texture and its state), resize, argument rules | CI and by hand (needs the module; skips where there is no GPU) |
+| `nue_gfx_gpu_draw_state` (ctest) | `tests/gfx/gpu/test_draw_state.cpp`, windowless as above: what a draw keeps from the draw before (constants not set again, a shared vertex buffer, another program, texture, view, frame), same picture on Direct3D 11, Direct3D 12 and Vulkan; on Vulkan also the counters | CI and by hand (needs the module; skips where there is no GPU) |
 | `nue_gfx_local_renderers_hidden` (ctest label `gpu`) | `tests/gfx/local`: real renderers (D3D11 required; Vulkan, D3D12, OpenGL if present) on **hidden** windows (never shown, never fullscreen): caps, clear + draw + pixel read-back, the passes on the window (a present without a clear: one pass, nothing loaded, no depth written back; two passes with another target in between keep the depth between them), resize, suspend/resume, device reset, budget | only with `-DNUE_GFX_LOCAL_TESTS=ON`, by hand on a machine with a GPU |
 | `nue_gfx_local_prerotate_hidden` (ctest label `gpu`) | `tests/gfx/local`: Vulkan swap chain pre-rotation, simulated at 0, 90, 180 and 270 degrees on a **hidden** window: the captured image is the logical picture turned (corners, a partial clear, a scissor) | only with `-DNUE_GFX_LOCAL_TESTS=ON`, by hand on a machine with a GPU |
 
@@ -136,8 +137,8 @@ tests) with no window and no swap chain: `bgfx::init` gets no native window hand
 size bgfx reports. For GPU tests and tools that draw into textures (`bgfx::readTexture` of a `BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK` texture); nothing is ever shown and there is no sound.
 
 **The bgfx patch.** bgfx has no public API to record into the OS command list, to learn the native object behind a texture or to ask Vulkan for extensions. `cmake/NueBgfxPatch.cmake` applies a
-small patch to the bgfx checkout at configure time (bgfx is a submodule of bgfx.cmake that is not forked): three new files from `third_party/patches/bgfx` (`include/bgfx/nue_native.h`,
-`src/nue_native_p.h`, `src/nue_native.cpp`) and single-line anchored insertions marked `NUE-PATCH:<id>` in `bgfx_p.h`, `bgfx.cpp`, `renderer_d3d11.cpp`, `renderer_d3d12.cpp` and
+small patch to the bgfx checkout at configure time (bgfx is a submodule of bgfx.cmake that is not forked): four new files from `third_party/patches/bgfx` (`include/bgfx/nue_native.h`,
+`src/nue_native_p.h`, `src/nue_native.cpp`, `src/nue_vk_draw.h`) and single-line anchored insertions marked `NUE-PATCH:<id>` in `bgfx_p.h`, `bgfx.cpp`, `renderer_d3d11.cpp`, `renderer_d3d12.cpp` and
 `renderer_vk.cpp` (every anchor must occur exactly once, so a bgfx update that moves one stops the configure instead of silently dropping the feature; running it twice changes nothing). The
 submodule shows as modified in `git status`: expected. What it adds:
 
@@ -170,6 +171,29 @@ clear quad (a full-target clear is still a `LOAD_OP_CLEAR`); a different framebu
 back (`STORE_OP_DONT_CARE`). Mark the last view that draws into a depth buffer nobody reads afterwards, never a pass whose depth a later pass of the frame loads. Run: `nue_gfx_gpu_offscreen` draws two
 views with different rectangles and partial clears on one target on D3D11, D3D12 and Vulkan: the picture is the same, and on Vulkan the two views are one render pass (`getPassStats`). Not done:
 lazily allocated / transient depth (every pass on that depth would have to clear and discard; opt-in per buffer, after the discard marks are measured), `LOAD_OP_DONT_CARE` for the colour of an offscreen target (a pass whose first draw covers the target should clear instead: a clear costs a tile-based GPU nothing, a load is a read of the whole target).
+
+**Vulkan draw cost.** bgfx's Vulkan renderer did the same work for every draw, whatever the draw before had left in place: it copied the whole constant block of both stages to upload memory, hashed the
+state, the shaders' attributes and the vertex layout to look the pipeline up, looked the descriptor set up and bound it, and bound the vertex buffers again when only the first vertex differed. With
+thousands of draws per frame that is most of the render thread. The edits `uniform-version*`, `vk-draw-*`, `vk-pipeline-save` and `vk-buffer-update*` (code in `third_party/patches/bgfx/src/nue_vk_draw.h`)
+replace it, picture-neutral and always on:
+
+* every uniform has a version that goes up when it is set; a shader's constant block is written only when one of its uniforms (or a predefined one: matrices, alpha reference) changed since the block
+  written last, otherwise the draw binds the bytes that are already there, through its own dynamic offset. The two stages are independent: a new model matrix does not copy the pixel shader's constants.
+  A draw that sets no uniform still binds valid constants;
+* pipelines and descriptor sets are found in per-frame tables by a small key made of what selects them, and nothing is bound that is already bound. A blit, compute dispatch, native pass or
+  view change forgets what was bound;
+* the first vertex goes into the draw call (`firstVertex`, `vertexOffset`), so meshes that share a vertex buffer do not bind it again. Not for instanced, indirect or multi-stream draws, nor for a
+  vertex shader that reads the vertex index (`gl_VertexIndex` would include it: the SPIR-V is searched for it when the shader is created);
+* the image view cache holds 8192 views, was 1024: a scene with more textures than that destroyed and created views in every frame. The last view of each texture and the common samplers are found without a hash;
+* a pipeline that came from the application's cache is written back only when the driver changed its data, and the cache file is opened once, not twice (`gfx_bgfx.cpp`);
+* copies into buffers need a barrier between them only when they write the same bytes.
+
+`gfx.stats_interval` logs a line "draw work per frame (Vulkan)" with what was written, reused, made and bound (`bgfx::nue::getDrawStats`). Test: `nue_gfx_gpu_draw_state` (pictures on Direct3D 11, 12 and Vulkan, counters on
+Vulkan). Measured with a recompiled Xbox 360 game (about 5,000 draws and 150 render passes per frame, AMD Ryzen 7 iGPU, laptop charging; before and after run in
+turns, two rounds, 14 s of a race each): 42.0 and 35.4 fps before, 51.7 and 44.8 after; median render thread 18.4 and 20.8 ms before, 11.7 and 12.0 after (Direct3D 11 in the same rounds: 52.0 and 48.9 fps, 16.6
+and 17.7 ms). What limits the frame there now is the GPU (17 to 19 ms in those rounds), whose time for the same work reached 29 ms in other runs, as the laptop's clocks go. Tried and left out: narrower external
+dependencies of the render passes and sampling barriers for the fragment stage only, switched on and off every 64 frames of one run: no difference beyond the noise (at most 0.4 ms). Not measured on a phone, where
+the cost of a pass is another; the validation layers were not installed on that machine, so not run with them.
 
 **The window's own passes (Vulkan).** Edits `vk-swapchain-seen`, `vk-load-dontcare-color`, `vk-load-dontcare-depth` and the swap chain part of `vk-pass-merge`. A swap chain image comes back from
 the present in an undefined layout (bgfx transitions it from `VK_IMAGE_LAYOUT_UNDEFINED` on every acquire), so it holds no picture, and nothing can read the depth-stencil buffer the swap chain owns

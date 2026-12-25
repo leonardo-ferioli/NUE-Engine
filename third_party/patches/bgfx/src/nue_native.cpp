@@ -155,6 +155,7 @@ namespace nue
 		bx::Mutex s_statsMutex;
 		PassStats s_statsCurrent = {};
 		PassStats s_statsLast    = {};
+		DrawStats s_drawsLast    = {};
 		uint16_t  s_lastFramebuffer = UINT16_MAX - 1;
 	}
 
@@ -206,6 +207,24 @@ namespace nue
 		s_statsLast    = s_statsCurrent;
 		s_statsCurrent = {};
 		s_lastFramebuffer = UINT16_MAX - 1;
+	}
+
+	void statsDraws(const DrawStats& _stats)
+	{
+		bx::MutexScope scope(s_statsMutex);
+		s_drawsLast = _stats;
+	}
+
+	bool getDrawStats(DrawStats* _stats)
+	{
+		if (NULL == _stats)
+		{
+			return false;
+		}
+
+		bx::MutexScope scope(s_statsMutex);
+		*_stats = s_drawsLast;
+		return true;
 	}
 
 	bool getPassStats(PassStats* _stats)
@@ -443,6 +462,48 @@ namespace nue
 			_out.push_back( (uint32_t(_operands.size() + 1) << 16) | _op);
 			_out.insert(_out.end(), _operands.begin(), _operands.end() );
 		}
+	}
+
+	bool spirvReadsVertexIndex(const uint32_t* _code, uint32_t _numWords)
+	{
+		if (NULL == _code
+		||  _numWords < 5
+		||  kSpvMagic != _code[0])
+		{
+			return true;
+		}
+
+		for (uint32_t pos = 5; pos < _numWords;)
+		{
+			const uint32_t op    = _code[pos] & 0xffff;
+			const uint32_t count = _code[pos] >> 16;
+
+			if (0 == count
+			||  pos + count > _numWords)
+			{
+				return true;
+			}
+
+			const uint32_t at = kOpDecorate == op ? 2 : kOpMemberDecorate == op ? 3 : 0; // OpDecorate target decoration ..., OpMemberDecorate type member decoration ...
+
+			if (0 != at
+			&&  count > at + 1
+			&&  kDecorationBuiltIn == _code[pos + at])
+			{
+				const uint32_t builtIn = _code[pos + at + 1];
+
+				if (5    == builtIn   // VertexId
+				||  42   == builtIn   // VertexIndex
+				||  4424 == builtIn)  // BaseVertex
+				{
+					return true;
+				}
+			}
+
+			pos += count;
+		}
+
+		return false;
 	}
 
 	bool spirvRotatePosition(const uint32_t* _code, uint32_t _numWords, uint32_t _rot, std::vector<uint32_t>& _out)

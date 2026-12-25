@@ -42,7 +42,7 @@ if(NUE_WITH_GFX)
         add_executable(${target} "${src}")
         set_target_properties(${target} PROPERTIES CXX_STANDARD 20)     # bx headers need C++20
         target_link_libraries(${target} PRIVATE nue::nue nue_internal bgfx bx bimg)
-        target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+        target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/tests" "${NUE_BGFX_CMAKE_DIR}/bgfx/examples")
         add_test(NAME ${target} COMMAND ${target})
         set_tests_properties(${target} PROPERTIES TIMEOUT 180 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
     endforeach()

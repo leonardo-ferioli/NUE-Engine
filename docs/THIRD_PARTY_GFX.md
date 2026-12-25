@@ -22,7 +22,7 @@ dear-imgui, meshoptimizer, etc. are not compiled into anything.
 
 | File | Path in the submodule | Licence | Use |
 |---|---|---|---|
-| `vs_ocornut_imgui.bin.h`, `fs_ocornut_imgui.bin.h` | `third_party/bgfx.cmake/bgfx/examples/common/imgui/` | BSD-2-Clause (bgfx) | pre-compiled vertex + fragment shader (binaries for DXBC, DXIL, SPIR-V, Metal, GLSL, ESSL, WGSL): `samples/hello_gfx/draw.hpp` includes them from the submodule, so `hello_gfx` needs no shader compiler and runs on every renderer. The shader sources (`.sc`) next to them document what the binaries do. |
+| `vs_ocornut_imgui.bin.h`, `fs_ocornut_imgui.bin.h`; for `tests/gfx/gpu/test_draw_state.cpp` also `vs_imgui_image.bin.h`, `fs_imgui_image.bin.h` | `third_party/bgfx.cmake/bgfx/examples/common/imgui/` | BSD-2-Clause (bgfx) | pre-compiled vertex + fragment shader (binaries for DXBC, DXIL, SPIR-V, Metal, GLSL, ESSL, WGSL): `samples/hello_gfx/draw.hpp` includes them from the submodule, so `hello_gfx` needs no shader compiler and runs on every renderer. The shader sources (`.sc`) next to them document what the binaries do. |
 
 ## Ideas taken from, not code copied
 
