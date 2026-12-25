@@ -28,7 +28,7 @@ struct Game {
         d.physical = mem.data(); d.physical_bytes = mem.size(); d.context_count = contexts;
         unit = XmaUnit::create(d);
         CHECK(unit != nullptr);
-        unit->write_register(XmaUnit::kRegContextArray, kArray);
+        unit->write_register(XmaUnit::kRegContextArray, __builtin_bswap32(kArray));                  // stwbrx
     }
     uint8_t* word(uint32_t i, uint32_t w) { return &mem[kArray + i * 64 + w * 4]; }
     uint32_t get(uint32_t i, uint32_t w) { return __builtin_bswap32(__atomic_load_n(reinterpret_cast<uint32_t*>(word(i, w)), __ATOMIC_ACQUIRE)); }
@@ -190,7 +190,7 @@ TEST_CASE(loops_are_seamless) {
 TEST_CASE(full_ring_and_registers) {
     const Stream s = make(1, 12);
     Game g(320);
-    CHECK_EQ(g.unit->read_register(XmaUnit::kRegContextArray), kArray);
+    CHECK_EQ(__builtin_bswap32(g.unit->read_register(XmaUnit::kRegContextArray)), kArray);          // lwbrx
     CHECK(!g.unit->write_register(0x7FEA0000, 1));
     Voice v{&g, 319, 6, 1, &s};                                    // the last bit of the last group
     v.start();

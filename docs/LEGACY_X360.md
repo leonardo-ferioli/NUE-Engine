@@ -68,7 +68,7 @@ using nue::legacy::x360::XmaUnit;
 XmaUnit::Desc d;
 d.physical = base + 0xA0000000;                              // where the port keeps physical memory; physical_bytes is 512 MB by default
 std::unique_ptr<XmaUnit> unit = XmaUnit::create(d);
-unit->set_context_array(array & 0x1FFFFFFF);                 // in the first XMACreateContext: 320 contexts of 64 bytes, zeroed
+unit->set_context_array(array & 0x1FFFFFFF);                 // at start-up: 320 contexts of 64 bytes, zeroed, not at physical address 0
 
 std::thread worker([&] { while (running) if (!unit->work()) unit->wait(5); });
 
@@ -81,11 +81,17 @@ unit->clear(i / 32, 1u << (i % 32));
 
 | Register | Effect |
 |---|---|
-| `0x7FEA1800` | physical address of the context array |
+| `0x7FEA1800` | physical address of the context array. The game reads it, see below |
 | `0x7FEA1818` | context being decoded; the game waits here after a lock. It may stay 0: `lock()` returns when the unit is out of the context |
 | `0x7FEA1940` + 4 g | kick: the unit may work on the contexts of group g (little-endian word, bit n = context 32 g + n) |
 | `0x7FEA1A40` + 4 g | lock: the unit leaves them |
 | `0x7FEA1A80` + 4 g | clear: lock, and empty them |
+
+Two things a port has to get right about the context array:
+
+- A game may read `0x7FEA1800` itself, with `lwbrx`, and before its first `XMACreateContext` (one game does). So allocate the contexts at start-up and store their physical address in
+  guest memory at that register in little-endian order. A plain load does not go through `XmaUnit`; code that sends loads there gets the same value from `read_register`.
+- Physical address 0 means "no array yet" to `XmaUnit`: kicks are then ignored without a message. If the port's physical allocator starts at 0, keep the first page out of it.
 
 Threads: one thread calls `work()` and `wait()`; everything else may be called from any thread. `lock()` and `clear()` wait at most for the frame being decoded. `work()` does not
 allocate and takes no lock; `create()` allocates everything (about 10 KB per context). `wait()` wakes on a kick. A game that reads the ring without a kick is noticed at
@@ -103,7 +109,8 @@ Known differences and gaps:
 - Loop points must be in the buffer that is being decoded.
 
 Tests: `nue_legacy_x360_xma_unit` (streams made by the test). Also checked outside the repository with 5013 XMA sounds of one game, 3324 of them with loops: whole, in random
-pieces of 1 to 5 packets and looped, the ring receives exactly the samples of the frame decoder. No game has been run with it yet.
+pieces of 1 to 5 packets and looped, the ring receives exactly the samples of the frame decoder. In that game's port, one minute of play decoded 202,345 frames
+with none damaged, 513 loops and no gaps (reported by the port on 2026-12-24, Windows x64).
 
 ## Missing
 

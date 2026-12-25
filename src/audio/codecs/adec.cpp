@@ -49,6 +49,7 @@ std::unique_ptr<Backend> detect(ByteSource* src) {
     if (n < 12) return nullptr;
     if (!std::memcmp(h, "RIFF", 4) && !std::memcmp(h + 8, "WAVE", 4)) return open_wav(src, nullptr);
     if (!std::memcmp(h, "fLaC", 4)) return open_flac(src);
+    if (!std::memcmp(h, "\x30\x26\xB2\x75\x8E\x66\xCF\x11", 8)) return open_wma(src);
     if (!std::memcmp(h, "OggS", 4)) {
         const uint32_t segs = h[26];
         const size_t body = 27 + segs;
@@ -117,6 +118,8 @@ NUE_API const char* NUE_CALL nue_acodec_name(nue_acodec c) {
     case NUE_ACODEC_MP3: return "mp3";
     case NUE_ACODEC_XMA1: return "xma1";
     case NUE_ACODEC_XMA2: return "xma2";
+    case NUE_ACODEC_WMA1: return "wma1";
+    case NUE_ACODEC_WMA2: return "wma2";
     case NUE_ACODEC_FLAC: return "flac";
     case NUE_ACODEC_VORBIS: return "vorbis";
     case NUE_ACODEC_OPUS: return "opus";

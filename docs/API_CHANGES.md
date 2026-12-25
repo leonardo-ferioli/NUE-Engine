@@ -220,3 +220,7 @@ Internal contracts (platform sessions)
 * `audio_codec.h`: Xbox 360 XMA. Frame functions `nue_xma_*` (packet header, frame length, decoder handle, f32 and s16 output, tail), `NUE_ACODEC_XMA1`, `NUE_ACODEC_XMA2` for `nue_adec`
   (WAV files with format 0x0165, 0x0166 or an `XMA2` chunk, and raw descriptions). `NUE_AUDIO_API_VERSION` is 8.
 * `legacy_x360`: new library `nue::legacy_x360_xma` with `nue_legacy/x360/xma_unit.hpp`, the console's XMA unit. C++, not part of the native ABI.
+
+## audio 9 (additive)
+
+* `audio_codec.h`: `NUE_ACODEC_WMA1`, `NUE_ACODEC_WMA2`: Windows Media Audio 1 and 2 in ASF files (`.wma`) for `nue_adec`. No new functions. `NUE_AUDIO_API_VERSION` is 9.

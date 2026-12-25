@@ -442,7 +442,7 @@ void XmaUnit::clear(uint32_t group, uint32_t bits) {
 }
 
 bool XmaUnit::write_register(uint32_t address, uint32_t value) {
-    if (address == kRegContextArray) { set_context_array(value); return true; }
+    if (address == kRegContextArray) { set_context_array(swap32(value)); return true; }
     auto group = [&](uint32_t base) { return address >= base && address < base + 4 * kGroups && !(address & 3); };
     const uint32_t bits = swap32(value);
     if (group(kRegKick)) { kick((address - kRegKick) / 4, bits); return true; }
@@ -451,7 +451,7 @@ bool XmaUnit::write_register(uint32_t address, uint32_t value) {
     return false;
 }
 
-uint32_t XmaUnit::read_register(uint32_t address) const { return address == kRegContextArray ? impl_->array.load(std::memory_order_acquire) : 0; }
+uint32_t XmaUnit::read_register(uint32_t address) const { return address == kRegContextArray ? swap32(impl_->array.load(std::memory_order_acquire)) : 0; }
 
 bool XmaUnit::work() {
     Impl& u = *impl_;

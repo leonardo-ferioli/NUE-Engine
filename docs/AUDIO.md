@@ -5,7 +5,7 @@ and the mixer; it changes neither `audio.h` nor `mixer.h`. Headers (not included
 
 | Header | What |
 |---|---|
-| `nue/audio_codec.h` | game ADPCM block decoders, streaming decoder `nue_adec` (WAV, FLAC, Ogg Vorbis, Ogg Opus, Xbox 360 XMA, raw PSX / DSP / XAS / EA-XA / IMA / MS / Xbox / XMA), XMA frame decoder, prefetch stream |
+| `nue/audio_codec.h` | game ADPCM block decoders, streaming decoder `nue_adec` (WAV, FLAC, Ogg Vorbis, Ogg Opus, Xbox 360 XMA, ASF with WMA 1 / 2, raw PSX / DSP / XAS / EA-XA / IMA / MS / Xbox / XMA), XMA frame decoder, prefetch stream |
 | `nue/audio_dsp.h` | resampler, channel mixer, HQ converter, compressor, limiter, dynamic range modes, EBU R128 loudness, FDN reverb with EFX / EAX / I3DL2 model, convolver |
 | `nue/audio_spatial.h` | scene maths, panning, binaural, ambisonics, HRTF (SOFA files), platform / object-audio backend hook |
 | `nue/audio_perf.h` | performance mode: calibration, tier choice by CPU and memory, automatic governor |
@@ -44,6 +44,7 @@ Reverb and convolver effects return the **wet signal only**; set the effect's `w
 | Ogg Opus | - | yes (own Ogg reader, 200 ms pre-roll on seek) | tone level, length, seek error < 0.005, tags with loop points |
 | MP3 (minimp3) | - | yes (the file is held in memory, sample exact seek, gapless with a Xing / LAME tag) | tone level, exact length, seek exact |
 | XMA1 / XMA2 (Xbox 360) | `nue_xma_decode_frame_f32` / `_s16`, mono or stereo frames of 512 samples | WAV (0x0165, 0x0166, `XMA2` chunk), raw; several streams for more channels | see below |
+| WMA 1 / WMA 2 | - | ASF files (`.wma`), mono or stereo, up to 48 kHz | see below |
 | LC3 (liblc3) | `nue_lc3_*`: 7.5 / 10 ms frames, 8-48 kHz, any channel count, packet loss concealment | - | 96 kbps / channel round trip: 73 dB SNR |
 
 Loop points come from WAV `smpl`, Vorbis comments (`LOOPSTART`, `LOOPEND` or `LOOPLENGTH`, FLAC / Vorbis / Opus) or the raw description; `nue_adec_set_loop(dec, n)`
@@ -63,6 +64,24 @@ model of the console's XMA unit ([LEGACY_X360.md](LEGACY_X360.md)), which is bui
 * Cost on a desktop x64 CPU, through the XMA unit: about 9 us per mono and 16 us per stereo frame of 512 samples, 0.09 % and 0.15 % of one core per 48 kHz stream.
   **Not measured on ARM64** (NEON code compiled only).
 * Not done: XACT wave banks (`.xwb`) as a container. An entry can be opened with `nue_adec_open_raw_*` when the caller knows its offset, size and format.
+
+### WMA
+
+WMA 1 and 2 (format tags 0x0160 and 0x0161) in ASF files, through `nue_adec` like every other codec: `nue_adec_open_file`, `_source` or `_memory`, then `nue_adec_read_*`,
+`nue_adec_seek`, `nue_adec_stream`. The frame decoder (`src/audio/codecs/wma.cpp`) and the ASF reader (`codecs/dec_wma.cpp`) are our own code; the number tables come from FFmpeg's LGPL
+tree ([THIRD_PARTY_AUDIO.md](THIRD_PARTY_AUDIO.md)). The transform and the Huffman reader are shared with XMA (`codecs/wma_common.hpp`).
+
+* The compressed file is not held in memory. Opening reads the header and a few packets at both ends (about 135 KB of a 10 MB song), because the packets carry times that give the exact
+  frame number; a seek reads a few packets around the target. A file without usable times is read once when it is opened. `read` and `seek` do not allocate.
+* The length is whole frames (up to 2048 samples), as FFmpeg reports it: the encoder's delay at the start is removed, its padding at the end is not. For a gapless loop set loop points.
+* A damaged or missing packet is silence and `NUE_ERR_CORRUPT`, and the song goes on at the right time.
+* Low bit rates replace high bands by noise. Its values repeat after a seek unless the file has blocks without any data; the level is always right.
+* Rejected (`NUE_ERR_UNSUPPORTED`): WMA Pro, lossless, voice, encrypted files, more than 2 channels, rates above 48 kHz. Tags (title, artist) are not read. xWMA (`RIFF XWMA`) is not done.
+* Tests make their own files (`tests/audio/wma_writer.hpp`): every block size, both envelope codings, bit reservoir, mid / side, noise, all payload forms of ASF, damage.
+* Checked once by hand against ffmpeg 9.1 (not in the repository). The 115 songs of a commercial game (WMA 2, 44.1 kHz stereo, 160 kbit/s, 8.8 hours): same length, largest difference
+  0.024 of one 16-bit step, and 60 random seeks in each give exactly the samples of the straight decode. 84 files made by FFmpeg's encoder (WMA 1 and 2, 8 to 48 kHz, mono and stereo) and 35 made
+  by the test writer: largest difference 0.013. Real WMA 1 files, and files from other encoders than FFmpeg's and Microsoft's, have not been tried.
+* Cost on a desktop x64 CPU: about 40 us per stereo frame of 2048 samples at 160 kbit/s, 0.08 % of one core per song. **Not measured on ARM64** (NEON code compiled only).
 
 Known gaps: EA container parsing (SCHl, ABK) belongs to nue_assets; EA-XA "PCM frames" (0xEE) belong to that parser; only mono EA-XA is streamed; Opus mapping family 255
 (ambisonics) and chained Ogg streams are rejected; no MP3 / AAC / ATRAC (no vendored decoder yet: minimp3 is public domain and the next candidate).
@@ -139,14 +158,14 @@ step back up when there is room.
 
 ## Tests
 
-`ctest --preset <name>` runs `nue_audio_test_codec`, `_formats`, `_dsp`, `_spatial`, `_perf`, `_fx`, `_xma`: null backend only, no device, deterministic. Fixtures: `tests/audio/gen_adpcm_vectors.py`
+`ctest --preset <name>` runs `nue_audio_test_codec`, `_formats`, `_dsp`, `_spatial`, `_perf`, `_fx`, `_xma`, `_wma`: null backend only, no device, deterministic. Fixtures: `tests/audio/gen_adpcm_vectors.py`
 (independent reference decoders, run with plain Python) and `gen_fixtures.py` (needs `pip install soundfile numpy`; Vorbis / Opus / FLAC files made with libsndfile).
 
 ## Status
 
 | Item | State |
 |---|---|
-| 1 codecs and streaming (ADPCM families, WAV, FLAC, Vorbis, Opus, MP3, LC3, XMA) | implemented and tested |
+| 1 codecs and streaming (ADPCM families, WAV, FLAC, Vorbis, Opus, MP3, LC3, XMA, WMA) | implemented and tested |
 | 2 resampler / converter | implemented and tested |
 | 3 dynamics, loudness, DRC modes | implemented and tested |
 | 4 reverb (FDN, convolution), EFX / I3DL2 / EAX model, 113 EFX / EAX presets | implemented and tested |

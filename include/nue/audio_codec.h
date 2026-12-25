@@ -8,22 +8,22 @@
  *      tools (nue_assets converting game audio, legacy layers decoding sample banks on load).
  *
  *   2. Streaming decoder (nue_adec): one object per sound. Opens a container (RIFF WAVE with PCM / float / IMA / MS ADPCM / Xbox
- *      ADPCM / Xbox 360 XMA, FLAC, Ogg Vorbis, Ogg Opus) or a RAW stream described by the caller (PlayStation VAG, GameCube/Wii DSP, EA XAS,
+ *      ADPCM / Xbox 360 XMA, ASF with WMA 1 / 2, FLAC, Ogg Vorbis, Ogg Opus) or a RAW stream described by the caller (PlayStation VAG, GameCube/Wii DSP, EA XAS,
  *      headerless IMA / MS / Xbox ADPCM, XMA or PCM), and delivers PCM frames with seek and loop points.
  *
  * Threading: a decoder object is used by one thread at a time. nue_adec_read_* on a MEMORY source never allocates, never blocks and
  * is safe on the audio thread (e.g. as the `pull` of a NUE_VOICE_CALLBACK voice, see nue_adec_pull_s16). A decoder over a callback or
  * file source does I/O inside read; feed those to the mixer through nue_adec_stream (prefetch thread + ring) instead.
  *
- * Determinism: the integer codecs (PCM, IMA, MS, Xbox, XAS, VAG, DSP) are bit exact on every platform. Vorbis, Opus, XMA and FLAC follow
- * their reference decoders (FLAC is exact; Vorbis, Opus and XMA are float and may differ in the last bit between compilers).
+ * Determinism: the integer codecs (PCM, IMA, MS, Xbox, XAS, VAG, DSP) are bit exact on every platform. Vorbis, Opus, XMA, WMA and FLAC follow
+ * their reference decoders (FLAC is exact; Vorbis, Opus, XMA and WMA are float and may differ in the last bit between compilers).
  */
 #ifndef NUE_AUDIO_CODEC_H
 #define NUE_AUDIO_CODEC_H
 
 /* Version of the audio API group (audio_codec.h, audio_dsp.h, audio_spatial.h share it); see docs/ABI.md 3.2. */
 #ifndef NUE_AUDIO_API_VERSION
-#define NUE_AUDIO_API_VERSION 8u
+#define NUE_AUDIO_API_VERSION 9u
 #endif
 
 #include "nue/base.h"
@@ -203,7 +203,9 @@ typedef enum nue_acodec {
     NUE_ACODEC_EA_XAS_V0,               /* mono, 0x13-byte frames, see nue_adpcm_ea_xas_v0_decode_frame */
     NUE_ACODEC_MP3,                     /* MPEG-1/2/2.5 layer 1-3, mono or stereo, gapless when the file has a Xing / LAME tag */
     NUE_ACODEC_XMA1,                    /* Xbox 360: packets of 2048 bytes, see nue_xma_*. More than 2 channels = streams of 2 (the last one may be mono) */
-    NUE_ACODEC_XMA2                     /* same; raw_desc.block_size = bytes per XMA2 block (needed with more than 2 channels, 0 = one block) */
+    NUE_ACODEC_XMA2,                    /* same; raw_desc.block_size = bytes per XMA2 block (needed with more than 2 channels, 0 = one block) */
+    NUE_ACODEC_WMA1,                    /* Windows Media Audio 1 (format tag 0x0160) in ASF files, mono or stereo up to 48 kHz. Not as a raw stream */
+    NUE_ACODEC_WMA2                     /* Windows Media Audio 2 (0x0161), same. WMA Pro, lossless, voice and encrypted files are rejected */
 } nue_acodec;
 
 /* A random access byte source. `read` fills up to `size` bytes at `offset` and stores how many were read (short reads only at the end).
@@ -253,7 +255,7 @@ typedef struct nue_adec_info {
 
 NUE_API const char* NUE_CALL nue_acodec_name(nue_acodec codec);
 
-/* Open a container and detect it (RIFF WAVE, fLaC, OggS with Vorbis or Opus). The memory is NOT copied: it must stay valid until
+/* Open a container and detect it (RIFF WAVE, ASF with WMA 1 or 2, fLaC, OggS with Vorbis or Opus, MP3). The memory is NOT copied: it must stay valid until
  * nue_adec_destroy. */
 NUE_API nue_result NUE_CALL nue_adec_open_memory(const void* data, size_t size, nue_adec* out);
 /* Same over a source (file, pack entry...); takes ownership of the source (close runs on destroy or on failure). */

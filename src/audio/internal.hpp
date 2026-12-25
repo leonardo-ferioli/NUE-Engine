@@ -85,6 +85,7 @@ std::unique_ptr<Backend> open_flac(ByteSource* src);
 std::unique_ptr<Backend> open_vorbis(ByteSource* src);
 std::unique_ptr<Backend> open_opus(ByteSource* src);
 std::unique_ptr<Backend> open_mp3(ByteSource* src);
+std::unique_ptr<Backend> open_wma(ByteSource* src);                                                 // ASF with WMA 1 or 2
 
 // XMA data inside some container.
 struct XmaParams {

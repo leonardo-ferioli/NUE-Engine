@@ -23,7 +23,7 @@
 
 /* Version of the audio API group (audio_codec.h, audio_dsp.h, audio_spatial.h share it); see docs/ABI.md 3.2. */
 #ifndef NUE_AUDIO_API_VERSION
-#define NUE_AUDIO_API_VERSION 8u
+#define NUE_AUDIO_API_VERSION 9u
 #endif
 
 #include "nue/base.h"

@@ -50,7 +50,8 @@ public:
     XmaUnit(const XmaUnit&) = delete;
     XmaUnit& operator=(const XmaUnit&) = delete;
 
-    void set_context_array(uint32_t physical_address);                 // same as writing kRegContextArray
+    // The physical address as a plain number (the register holds it little-endian). 0 means "no array yet": kicks do nothing until there is an address, so the array must not be at physical address 0.
+    void set_context_array(uint32_t physical_address);
 
     // `bits`: bit n = context 32 * group + n.
     void kick(uint32_t group, uint32_t bits);       // let the unit work on these contexts
@@ -58,7 +59,7 @@ public:
     void clear(uint32_t group, uint32_t bits);      // lock, then empty: input and output invalid, offsets at the start, decoder reset
 
     // The registers as the recompiled code accesses them. `value` is what PPC_MM_STORE_U32 receives (before its byte swap); read_register returns what
-    // PPC_MM_LOAD_U32 should return. The kick / lock / clear words are little-endian for the console, the context array address is not; this is handled here.
+    // PPC_MM_LOAD_U32 should return. All of them are little-endian for the console (stwbrx, lwbrx); this is handled here.
     bool write_register(uint32_t address, uint32_t value);             // false: not a register of the unit that does something
     uint32_t read_register(uint32_t address) const;                    // 0 for everything but the context array: the unit is never busy with a locked context
 
