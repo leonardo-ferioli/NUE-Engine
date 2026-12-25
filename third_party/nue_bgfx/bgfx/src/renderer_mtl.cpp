@@ -14,6 +14,7 @@
 
 #include "renderer_mtl.h"
 #include "video_mtl.h"
+#include "nue_native_p.h" // NUE-PATCH:mtl-include
 #include "renderer.h"
 #include <bx/macros.h>
 #include <bx/pixelformat.h>
@@ -4659,6 +4660,29 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 		BX_UNUSED(_chunk, _size);
 	}
 
+	// NUE-PATCH:mtl-texture: resource = MTL::Texture* (an id<MTLTexture>), format = MTLPixelFormat, state = MTLTextureUsage bits (ShaderRead, ShaderWrite, RenderTarget...)
+	bool nueTextureInfo(TextureHandle _handle, nue::NativeTextureInfo* _info)
+	{
+		if (NULL == s_renderMtl)
+		{
+			return false;
+		}
+
+		const TextureMtl& texture = s_renderMtl->m_textures[_handle.idx];
+
+		if (NULL == texture.m_ptr)
+		{
+			return false;
+		}
+
+		_info->resource = uint64_t(uintptr_t(texture.m_ptr) );
+		_info->format   = uint32_t(texture.m_ptr->pixelFormat() );
+		_info->state    = uint32_t(texture.m_ptr->usage() );
+		_info->width    = texture.m_width;
+		_info->height   = texture.m_height;
+		return true;
+	}
+
 	uint32_t ChunkedScratchBufferMtl::currentFrameInFlight() const
 	{
 		return s_renderMtl->m_bufferIndex;
@@ -8202,6 +8226,28 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 					submitUniformCache(ucs, view);
 					submitBlit(bs, view);
 
+					{ // NUE-PATCH:mtl-view
+						const uint32_t nueNextOrder = _render->m_viewOrder[key.m_view];
+
+						if (viewChanged
+						&&  nue::hasDuePass(_render, nueNextOrder) )
+						{
+							endEncoding(); // MetalFX and friends encode into the command buffer themselves: no encoder may be open
+
+							if (NULL == m_commandBuffer)
+							{
+								m_commandBuffer = m_cmd.alloc();
+							}
+
+							nue::NativePassInfo nueInfo = {};
+							nueInfo.type        = RendererType::Metal;
+							nueInfo.device      = m_device;
+							nueInfo.commandList = m_commandBuffer;
+							nueInfo.queue       = m_cmd.m_commandQueue;
+							nue::runDuePasses(_render, nueNextOrder, nueInfo, uint32_t(_render->m_frameNum) );
+						}
+					}
+
 					if (!isCompute)
 					{
 						const FrameBufferHandle viewFbh = renderView->m_fbh;
@@ -9288,6 +9334,23 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
 			}
 
 			profiler.blit(this, bs, BGFX_CONFIG_MAX_VIEWS, _render->m_numRenderItems);
+			if (nue::hasDuePass(_render, UINT32_MAX) )
+			{ // NUE-PATCH:mtl-end
+				endEncoding();
+
+				if (NULL == m_commandBuffer)
+				{
+					m_commandBuffer = m_cmd.alloc();
+				}
+
+				nue::NativePassInfo nueInfo = {};
+				nueInfo.type        = RendererType::Metal;
+				nueInfo.device      = m_device;
+				nueInfo.commandList = m_commandBuffer;
+				nueInfo.queue       = m_cmd.m_commandQueue;
+				nue::runDuePasses(_render, UINT32_MAX, nueInfo, uint32_t(_render->m_frameNum) );
+			}
+
 			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);
 
 			if (0 < _render->m_numRenderItems)

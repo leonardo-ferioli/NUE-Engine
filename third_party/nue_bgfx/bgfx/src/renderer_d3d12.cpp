@@ -8,6 +8,7 @@
 #if BGFX_CONFIG_RENDERER_DIRECT3D12
 #	include "renderer_d3d12.h"
 #	include "video_d3d12.h"
+#	include "nue_native_p.h" // NUE-PATCH:d3d12-include
 #	include <bx/pixelformat.h>
 
 #if !BX_PLATFORM_WINDOWS && !BX_PLATFORM_LINUX
@@ -5733,6 +5734,29 @@ namespace bgfx { namespace d3d12
 	};
 
 	static RendererContextD3D12* s_renderD3D12;
+
+	// NUE-PATCH:d3d12-texture
+	bool nueTextureInfo(TextureHandle _handle, nue::NativeTextureInfo* _info)
+	{
+		if (NULL == s_renderD3D12)
+		{
+			return false;
+		}
+
+		const TextureD3D12& texture = s_renderD3D12->m_textures[_handle.idx];
+
+		if (NULL == texture.m_ptr)
+		{
+			return false;
+		}
+
+		_info->resource = uint64_t(uintptr_t(texture.m_ptr) );
+		_info->format   = uint32_t(s_textureFormat[texture.m_textureFormat].m_fmt);
+		_info->state    = uint32_t(texture.m_state);
+		_info->width    = texture.m_width;
+		_info->height   = texture.m_height;
+		return true;
+	}
 
 	static bool reportDeviceLost(HRESULT _hr)
 	{
@@ -11691,6 +11715,7 @@ namespace bgfx { namespace d3d12
 
 					const bool firstView = UINT16_MAX == view;
 					if (firstView
+					||  nue::hasDuePass(_render, _render->m_viewOrder[key.m_view]) // NUE-PATCH:d3d12-view: a native pass starts with an empty command list
 					||  ++viewsSinceKick >= kViewsPerKick)
 					{
 						kick();
@@ -11698,6 +11723,19 @@ namespace bgfx { namespace d3d12
 					}
 
 					commandListChanged = true;
+
+					{ // NUE-PATCH:d3d12-view
+						nue::NativePassInfo nueInfo = {};
+						nueInfo.type        = RendererType::Direct3D12;
+						nueInfo.device      = m_device;
+						nueInfo.commandList = m_commandList;
+						nueInfo.queue       = m_cmd.m_commandQueue;
+
+						if (nue::runDuePasses(_render, _render->m_viewOrder[key.m_view], nueInfo, uint32_t(_render->m_frameNum) ) )
+						{
+							commandListChanged = true; // root signature, heaps and pipeline state are set again before the next draw
+						}
+					}
 
 					view = key.m_view;
 					renderView = &_render->view(view);
@@ -12570,6 +12608,15 @@ namespace bgfx { namespace d3d12
 			}
 
 			profiler.blit(this, bs, BGFX_CONFIG_MAX_VIEWS, _render->m_numRenderItems);
+			{ // NUE-PATCH:d3d12-end
+				nue::NativePassInfo nueInfo = {};
+				nueInfo.type        = RendererType::Direct3D12;
+				nueInfo.device      = m_device;
+				nueInfo.commandList = m_commandList;
+				nueInfo.queue       = m_cmd.m_commandQueue;
+				nue::runDuePasses(_render, UINT32_MAX, nueInfo, uint32_t(_render->m_frameNum) );
+			}
+
 			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);
 			m_transientPos = UINT16_MAX;
 

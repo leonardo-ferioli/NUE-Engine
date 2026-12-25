@@ -8,6 +8,7 @@
 #if BGFX_CONFIG_RENDERER_DIRECT3D11
 #	include "renderer_d3d11.h"
 #	include "video_d3d11.h"
+#	include "nue_native_p.h" // NUE-PATCH:d3d11-include
 #	include <bx/pixelformat.h>
 
 namespace bgfx { namespace d3d11
@@ -4366,6 +4367,29 @@ namespace bgfx { namespace d3d11
 
 	static RendererContextD3D11* s_renderD3D11;
 
+	// NUE-PATCH:d3d11-texture
+	bool nueTextureInfo(TextureHandle _handle, nue::NativeTextureInfo* _info)
+	{
+		if (NULL == s_renderD3D11)
+		{
+			return false;
+		}
+
+		const TextureD3D11& texture = s_renderD3D11->m_textures[_handle.idx];
+
+		if (NULL == texture.m_ptr)
+		{
+			return false;
+		}
+
+		_info->resource = uint64_t(uintptr_t(texture.m_ptr) );
+		_info->format   = uint32_t(s_textureFormat[texture.m_textureFormat].m_fmt);
+		_info->state    = 0;
+		_info->width    = texture.m_width;
+		_info->height   = texture.m_height;
+		return true;
+	}
+
 	const ProgramD3D11& videoGetProgram(RendererContextD3D11* _renderer, ProgramHandle _handle)
 	{
 		return _renderer->m_program[_handle.idx];
@@ -7596,6 +7620,21 @@ namespace bgfx { namespace d3d11
 
 				if (viewChanged)
 				{
+					{ // NUE-PATCH:d3d11-view
+						nue::NativePassInfo nueInfo = {};
+						nueInfo.type        = RendererType::Direct3D11;
+						nueInfo.device      = m_device;
+						nueInfo.commandList = m_deviceCtx;
+
+						if (nue::runDuePasses(_render, _render->m_viewOrder[key.m_view], nueInfo, uint32_t(_render->m_frameNum) ) )
+						{
+							// the pass may have changed any binding: render target, viewport, topology, shaders and compute state are set again
+							fbh.idx = BGFX_CONFIG_MAX_FRAME_BUFFERS;
+							prim    = s_primInfo[Topology::Count];
+							invalidateCompute();
+						}
+					}
+
 					view = key.m_view;
 					renderView = &_render->view(view);
 					viewState.setView(*renderView);
@@ -8441,6 +8480,14 @@ namespace bgfx { namespace d3d11
 			}
 
 			profiler.blit(this, bs, BGFX_CONFIG_MAX_VIEWS, _render->m_numRenderItems);
+			{ // NUE-PATCH:d3d11-end
+				nue::NativePassInfo nueInfo = {};
+				nueInfo.type        = RendererType::Direct3D11;
+				nueInfo.device      = m_device;
+				nueInfo.commandList = m_deviceCtx;
+				nue::runDuePasses(_render, UINT32_MAX, nueInfo, uint32_t(_render->m_frameNum) );
+			}
+
 			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);
 
 			if (0 < _render->m_numRenderItems)

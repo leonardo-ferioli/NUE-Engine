@@ -21,6 +21,7 @@
 #endif // BX_CONFIG_DEBUG
 
 #include <bgfx/bgfx.h>
+#include <bgfx/nue_native.h> // NUE-PATCH:p-include
 #include "config.h"
 
 #include <inttypes.h>
@@ -4582,6 +4583,7 @@ namespace bgfx
 			m_numRenderBinds = 0;
 			m_numBlitItems   = 0;
 			m_numBlitRepack  = 0;
+			m_nueNumPasses   = 0; // NUE-PATCH:frame-start
 			m_transientIb.reset();
 			m_transientVb.reset();
 			m_iboffset = 0;
@@ -4691,6 +4693,8 @@ namespace bgfx
 
 		ViewId m_viewRemap[BGFX_CONFIG_MAX_VIEWS];
 		ViewId m_viewOrder[BGFX_CONFIG_MAX_VIEWS+1]; //!< Inverse of m_viewRemap.
+		nue::PassSlot m_nuePasses[nue::kMaxNativePasses]; // NUE-PATCH:frame-fields
+		uint32_t      m_nueNumPasses;
 		bx::ArrayT<TransientLifetime> m_transientLifetimes{g_allocatorHandle};
 		float m_colorPalette[BGFX_CONFIG_MAX_COLOR_PALETTE][4];
 		FrameArenaT<View, kViewBlock> m_view;

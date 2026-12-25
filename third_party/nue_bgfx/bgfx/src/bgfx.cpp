@@ -6,6 +6,7 @@
 #include <bx/platform.h>
 
 #include "bgfx_p.h"
+#include "nue_native_p.h" // NUE-PATCH:include
 #include <bgfx/embedded_shader.h>
 #include <bx/file.h>
 #include <bx/mutex.h>
@@ -3170,6 +3171,7 @@ namespace bgfx
 			m_submit->resetUsedViews();
 		}
 
+		nue::takePending(m_submit->m_nuePasses, &m_submit->m_nueNumPasses, m_viewOrder); // NUE-PATCH:take
 		m_submit->m_capture = 0 != (_flags & BGFX_FRAME_DEBUG_CAPTURE);
 		m_submit->m_flush   = 0 != (_flags & BGFX_FRAME_FLUSH);
 

@@ -9,6 +9,7 @@
 #	include <bx/pixelformat.h>
 #	include "renderer_vk.h"
 #	include "video_vk.h"
+#	include "nue_native_p.h" // NUE-PATCH:vk-include
 
 #if BX_PLATFORM_OSX
 #	import <Cocoa/Cocoa.h>
@@ -7323,6 +7324,30 @@ VK_IMPORT_DEVICE
 
 	static RendererContextVK* s_renderVK;
 
+	// NUE-PATCH:vk-texture
+	bool nueTextureInfo(TextureHandle _handle, nue::NativeTextureInfo* _info)
+	{
+		if (NULL == s_renderVK)
+		{
+			return false;
+		}
+
+		const TextureVK& texture = s_renderVK->m_textures[_handle.idx];
+
+		if (VK_NULL_HANDLE == texture.m_textureImage)
+		{
+			return false;
+		}
+
+		_info->resource = 0;
+		bx::memCopy(&_info->resource, &texture.m_textureImage, sizeof(VkImage) ); // a pointer on 64-bit targets, a uint64_t on 32-bit ones
+		_info->format   = uint32_t(texture.m_format);
+		_info->state    = uint32_t(texture.m_currentImageLayout);
+		_info->width    = texture.m_width;
+		_info->height   = texture.m_height;
+		return true;
+	}
+
 	bool videoIsExtensionSupported(RendererContextVK* _renderer, const char* _name)
 	{
 		BX_UNUSED(_renderer);
@@ -14171,6 +14196,33 @@ VK_DESTROY
 
 				if (viewChanged)
 				{
+					{ // NUE-PATCH:vk-view
+						const uint32_t nueNextOrder = _render->m_viewOrder[key.m_view];
+
+						if (nue::hasDuePass(_render, nueNextOrder) )
+						{
+							if (beginRenderPass)
+							{
+								vkCmdEndRenderPass(m_commandBuffer); // the SDKs record compute work: no render pass may be open
+								beginRenderPass = false;
+							}
+
+							nue::NativePassInfo nueInfo = {};
+							nueInfo.type             = RendererType::Vulkan;
+							nueInfo.device           = (void*)m_device;
+							nueInfo.commandList      = (void*)m_commandBuffer;
+							nueInfo.queue            = (void*)m_globalQueue;
+							nueInfo.vkInstance       = (void*)m_instance;
+							nueInfo.vkPhysicalDevice = (void*)m_physicalDevice;
+							nueInfo.vkQueueFamily    = m_globalQueueFamily;
+							nue::runDuePasses(_render, nueNextOrder, nueInfo, m_cmd.m_currentFrameInFlight);
+
+							currentPipeline      = VK_NULL_HANDLE;
+							currentDescriptorSet = VK_NULL_HANDLE;
+							currentBindHash      = 0;
+						}
+					}
+
 					view = key.m_view;
 					renderView = &_render->view(view);
 					viewState.setView(*renderView);
@@ -15155,6 +15207,19 @@ VK_DESTROY
 			}
 
 			profiler.blit(this, bs, BGFX_CONFIG_MAX_VIEWS, _render->m_numRenderItems);
+			if (nue::hasDuePass(_render, UINT32_MAX) )
+			{ // NUE-PATCH:vk-end
+				nue::NativePassInfo nueInfo = {};
+				nueInfo.type             = RendererType::Vulkan;
+				nueInfo.device           = (void*)m_device;
+				nueInfo.commandList      = (void*)m_commandBuffer;
+				nueInfo.queue            = (void*)m_globalQueue;
+				nueInfo.vkInstance       = (void*)m_instance;
+				nueInfo.vkPhysicalDevice = (void*)m_physicalDevice;
+				nueInfo.vkQueueFamily    = m_globalQueueFamily;
+				nue::runDuePasses(_render, UINT32_MAX, nueInfo, m_cmd.m_currentFrameInFlight);
+			}
+
 			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);
 			m_transientPos = UINT16_MAX;
 
