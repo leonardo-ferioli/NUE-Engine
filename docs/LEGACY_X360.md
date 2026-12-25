@@ -65,7 +65,7 @@ _xstart(ctx, memory->base());
 | Runtime image loading | `loader/` is part of the tools; a game needs a loader without the GPL disassembler |
 | Graphics | the console's Direct3D is linked into each game; shaders, EDRAM and tiled textures |
 | Audio | XMA decoding |
-| arm64 | `ppc_context.h` has arm64 code; not built or run by us |
+| arm64 | the recompiled test guest compiles with the Android NDK; not run by us |
 
 ## Tests
 
@@ -91,5 +91,6 @@ same totals as ReXenon published (139,525 pass). Most failures involve NaN input
 ## Changes from ReXenon so far
 
 - `ppc_half_to_float` exists. ReXenon emits calls to it for 16-bit float unpacks and leaves the definition to each port.
+- Reading FPSCR on arm64 gives the right rounding mode. ReXenon reads "up" as "down" and the other way round, because arm64 numbers them opposite to x64.
 - A missing or unknown input file is an error message instead of a crash.
 - Own names, build files and tests; the instruction test runner has no fixed paths.

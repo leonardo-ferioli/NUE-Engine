@@ -70,6 +70,25 @@ int main(int argc, char** argv) {
             const uint16_t expected = (h & 0x7C00) ? uint16_t(h) : uint16_t(h & 0x8000);
             if (ppc_float_to_xenos_half(ppc_half_to_float(uint16_t(h))) != expected) { CHECK(!"round trip"); break; }
         }
+    } else if (test == "rounding") {
+        // each guest mode really rounds that way on this host, and reads back as itself (mffs / mtfsf)
+        const uint32_t host = ctx.fpscr.csr;
+        volatile double one = 1.0, minus_one = -1.0, three = 3.0;
+        volatile double third[4], minus_third[4];   // volatile: the divisions stay between the mode changes
+        uint32_t read_back[4];
+        for (uint32_t mode = 0; mode < 4; ++mode) {
+            ctx.fpscr.storeFromGuest(mode);
+            third[mode] = one / three;
+            minus_third[mode] = minus_one / three;
+            read_back[mode] = ctx.fpscr.loadFromHost();
+        }
+        ctx.fpscr.setcsr(host);
+        for (uint32_t mode = 0; mode < 4; ++mode) CHECK(read_back[mode] == mode);
+        const double low = 0x1.5555555555555p-2, high = 0x1.5555555555556p-2;   // the doubles around 1/3; the nearest is the low one
+        CHECK(third[PPC_ROUND_NEAREST] == low && minus_third[PPC_ROUND_NEAREST] == -low);
+        CHECK(third[PPC_ROUND_TOWARD_ZERO] == low && minus_third[PPC_ROUND_TOWARD_ZERO] == -low);
+        CHECK(third[PPC_ROUND_UP] == high && minus_third[PPC_ROUND_UP] == -low);
+        CHECK(third[PPC_ROUND_DOWN] == low && minus_third[PPC_ROUND_DOWN] == -high);
     } else if (test == "layout") {
         x360::ImageLayout bad = layout;
         bad.function_table = bad.image_base;   // over the image
