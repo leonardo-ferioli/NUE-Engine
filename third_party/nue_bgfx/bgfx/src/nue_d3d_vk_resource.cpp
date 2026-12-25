@@ -507,7 +507,7 @@ namespace bgfx { namespace nue { namespace d3d
 		uint32_t layers = desc.layers;
 
 		if (ViewKind::Color != desc.kind && ViewKind::Depth != desc.kind && multisampled != wantsMs) { return VK_NULL_HANDLE; }
-		if ( (is3d && !slices) != (Dim::Tex3D == _dim) )                                           { return VK_NULL_HANDLE; }
+		if (!slices && is3d != (Dim::Tex3D == _dim) )                                              { return VK_NULL_HANDLE; }
 		if (is1d != (Dim::Tex1D == _dim || Dim::Tex1DArray == _dim) )                              { return VK_NULL_HANDLE; }
 
 		switch (_dim)
@@ -558,7 +558,7 @@ namespace bgfx { namespace nue { namespace d3d
 		VkImageViewUsageCreateInfo ivuci = { VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO, NULL, usage };
 		ivci.pNext            = &ivuci;
 		ivci.image            = texture->image;
-		ivci.viewType         = viewType(_dim);
+		ivci.viewType         = slices && Dim::Tex3D == _dim ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : viewType(_dim);
 		ivci.format           = _view->format;
 		ivci.subresourceRange = { aspect, desc.mip, desc.mips, is3d && !slices ? 0 : desc.layer, is3d && !slices ? 1 : layers };
 
@@ -625,6 +625,17 @@ namespace bgfx { namespace nue { namespace d3d
 			desc.format   = Format::Unknown == desc.format ? td.format : desc.format;
 			view->format  = vkFormat(desc.format);
 			view->numeric = formatDesc(desc.format).numeric;
+			if (desc.format != td.format && desc.format != formatDesc(td.format).srgbTwin && 0 == (td.flags & TextureFlag::OtherFormats) )
+			{
+				message("createView: another format needs TextureFlag::OtherFormats");
+				return NULL;
+			}
+			const FormatInfo has = getFormatInfo(td.format), wants = getFormatInfo(desc.format);
+			if (has.blockBytes != wants.blockBytes || has.blockWidth != wants.blockWidth || has.blockHeight != wants.blockHeight)
+			{
+				message("createView: format %d has another size than the texture's", desc.format);
+				return NULL;
+			}
 		}
 		else
 		{

@@ -176,6 +176,7 @@ namespace bgfx { namespace nue { namespace d3d
 		uint32_t mipWidth(uint32_t _mip)  const { return max1(desc.width  >> _mip); }
 		uint32_t mipHeight(uint32_t _mip) const { return max1(desc.height >> _mip); }
 		uint32_t mipDepth(uint32_t _mip)  const { return max1(desc.depth  >> _mip); }
+		uint32_t barrierLayers(uint32_t _layers) const { return Dim::Tex3D == desc.dim ? VK_REMAINING_ARRAY_LAYERS : _layers; } //!< all slices are one layer there
 		static uint32_t max1(uint32_t _value) { return 0 == _value ? 1 : _value; }
 	};
 

@@ -341,7 +341,7 @@ namespace bgfx { namespace nue { namespace d3d
 		// Before the list, as in updateBuffer.
 		const uint32_t mips = _dst->desc.mips;
 		VkImageMemoryBarrier imb = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, NULL, 0, VK_ACCESS_TRANSFER_WRITE_BIT, _dst->home, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-			, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, _dst->image, { _dst->aspect, _dstSubresource % mips, 1, _dstSubresource / mips, 1 } };
+			, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, _dst->image, { _dst->aspect, _dstSubresource % mips, 1, _dstSubresource / mips, _dst->barrierLayers(1) } };
 		const VkCommandBuffer cmd = _list->recording->pre;
 		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &imb);
 		const VkBufferImageCopy copy = bufferImageCopy(_dst, _dstSubresource, _box, memory.offset, size.rowBytes, size.rowBytes * size.rows, copyAspect(_dst, 0) );

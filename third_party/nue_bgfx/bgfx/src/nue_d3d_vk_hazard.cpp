@@ -114,7 +114,7 @@ namespace bgfx { namespace nue { namespace d3d
 			, VkImageLayout _from, VkImageLayout _to, const Wait& _wait, const AccessState& _now, const Need& _need)
 		{
 			Batch& batch = _list->batch;
-			const VkImageSubresourceRange range = { _entry->texture->aspect, _mip, _mips, _layer, _layers };
+			const VkImageSubresourceRange range = { _entry->texture->aspect, _mip, _mips, _layer, _entry->texture->barrierLayers(_layers) };
 
 			for (VkImageMemoryBarrier& other : batch.images)
 			{
