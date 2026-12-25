@@ -30,8 +30,9 @@ foreach(kind system console)
     endforeach()
     file(CONFIGURE OUTPUT "${dir}/system.def" CONTENT "${definition}" @ONLY)
     file(CONFIGURE OUTPUT "${dir}/missing.def" CONTENT "LIBRARY absent.dll\nEXPORTS\n  not_there\n" @ONLY)
-    set(dependencies "${source}/title.c" "${source}/imports.h" "${source}/helper.c" "${source}/helper.def" "${dir}/system.def")
-    add_custom_command(OUTPUT "${dir}/title.exe" "${dir}/helper.dll" "${dir}/missing.exe"
+    set(dependencies "${source}/cxx.cpp" "${source}/support.c" "${source}/runtime.def" "${source}/title.c" "${source}/imports.h" "${source}/helper.c" "${source}/helper.def" "${dir}/system.def")
+    add_custom_command(OUTPUT "${dir}/title.exe" "${dir}/helper.dll" "${dir}/missing.exe" "${dir}/cxx.exe"
+        COMMAND "${NUE_XONE_LLD}" /lib /nologo /machine:x64 "/def:${source}/runtime.def" "/out:${dir}/runtime.lib"
         COMMAND "${NUE_XONE_LLD}" /lib /nologo /machine:x64 "/def:${dir}/system.def" "/out:${dir}/system.lib"
         COMMAND "${NUE_XONE_LLD}" /lib /nologo /machine:x64 "/def:${dir}/missing.def" "/out:${dir}/missing.lib"
         COMMAND ${compile} "${source}/helper.c" -o "${dir}/helper.obj"
@@ -40,15 +41,18 @@ foreach(kind system console)
         COMMAND ${compile} -DTITLE_MISSING=1 "${source}/title.c" -o "${dir}/missing.obj"
         COMMAND ${link} /entry:title_entry /stack:0x200000 "/out:${dir}/title.exe" "${dir}/title.obj" "${dir}/helper.lib" "${dir}/system.lib"
         COMMAND ${link} /entry:title_entry "/out:${dir}/missing.exe" "${dir}/missing.obj" "${dir}/helper.lib" "${dir}/system.lib" "${dir}/missing.lib"
+        COMMAND ${compile} "${source}/support.c" -o "${dir}/support.obj"
+        COMMAND ${compile} -std=c++17 -fexceptions -fcxx-exceptions -fms-extensions "${source}/cxx.cpp" -o "${dir}/cxx.obj"
+        COMMAND ${link} /entry:cxx_entry "/out:${dir}/cxx.exe" "${dir}/cxx.obj" "${dir}/support.obj" "${dir}/system.lib" "${dir}/runtime.lib"
         DEPENDS ${dependencies} VERBATIM)
-    list(APPEND outputs "${dir}/title.exe" "${dir}/helper.dll" "${dir}/missing.exe")
+    list(APPEND outputs "${dir}/title.exe" "${dir}/helper.dll" "${dir}/missing.exe" "${dir}/cxx.exe")
 endforeach()
 if(NUE_XONE_RECOMPILER)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     get_filename_component(recompiler_dir "${NUE_XONE_RECOMPILER}" DIRECTORY)
     set(NUE_XONE_TITLE_INCLUDE "${recompiler_dir}/include" "${NUE_XONE_TITLE_DIR}/code")
     set(NUE_XONE_TITLE_SOURCES "${recompiler_dir}/src/x64_exceptions.cpp")
-    foreach(program title.exe helper.dll missing.exe)
+    foreach(program title.exe helper.dll missing.exe cxx.exe)
         get_filename_component(name "${program}" NAME_WE)
         set(code "${NUE_XONE_TITLE_DIR}/code/${name}_0000.cpp" "${NUE_XONE_TITLE_DIR}/code/${name}_table.cpp")
         add_custom_command(OUTPUT ${code}

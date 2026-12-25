@@ -1,0 +1,16 @@
+sorted 6
+caught in the middle of qsort, code 7
+type struct Problem, alive 1
+alive 0
+rethrown 57, alive 0
+changing first
+then second 2
+alive 0
+kept, alive 1
+other thread: kept for later, alive 2
+thread 77
+one left, alive 1
+alive 0
+area 1360, squares 10100
+names 10, 32
+end

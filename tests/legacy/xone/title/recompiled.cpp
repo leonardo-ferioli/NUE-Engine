@@ -1,10 +1,12 @@
-// title.exe recompiled: loads both images, runs from the entry point, and its report must be the one the same source writes on Windows (first argument: that
-// program; without it, or on another system, the report is compared with expected.txt).
+// A test program recompiled: loads its images, runs from the entry point, and its report must be the one the same source writes on Windows (second argument:
+// that program; without it, or on another system, the report is compared with <name>_expected.txt).   recompiled title|cxx|missing [<program>]
 #include "x64_exceptions.h"
+#include "cxx.h"
 #include "helper.h"
 #include "missing.h"
 #include "title.h"
 
+#include "nue_legacy/xone/exceptions.hpp"
 #include "nue_legacy/xone/library.hpp"
 #include "nue_legacy/xone/loader.hpp"
 #include "nue_legacy/xone/system.hpp"
@@ -40,7 +42,8 @@ static void stopped(const char* text) { g_stop = text; std::printf("  stopped: %
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    const bool missing = argc > 1 && std::string(argv[1]) == "missing";
+    const std::string which = argc > 1 ? argv[1] : "title";
+    const bool missing = which == "missing", cxx = which == "cxx";
     const auto folder = std::filesystem::temp_directory_path() / ("nue_xone_title_" + std::to_string(xone::rdtsc()));
     std::filesystem::create_directories(folder / "layer");
     std::filesystem::create_directories(folder / "system");
@@ -49,21 +52,27 @@ int main(int argc, char** argv) {
     config.drives = {{'G', (folder / "layer").generic_string() + "/", true}};
     xone::configure(config);
     xone::set_guest_call(&x64_call_guest, &x64_start_guest);
+    xone::set_exception_hooks({&x64_cxx_throw, [](X64Context& c, xone::CaughtException* out) {
+        const X64Caught* e = x64_current_exception(c);
+        if (e) *out = {e->code, e->object, e->throw_info, e->image};
+        return e != nullptr;
+    }});
     if (missing) xone::set_fatal_handler(stopped);
-    const xone::Image* helper = load("helper.dll", helper_module);
-    const xone::Image* title = missing ? load("missing.exe", missing_module) : load("title.exe", title_module);
-    if (!helper || !title) return 1;
+    const xone::Image* helper = cxx ? nullptr : load("helper.dll", helper_module);
+    const xone::Image* title = missing ? load("missing.exe", missing_module) : cxx ? load("cxx.exe", cxx_module) : load("title.exe", title_module);
+    if ((!helper && !cxx) || !title) return 1;
     CHECK(xone::start_title(*title));
     int code = 0;
     CHECK(xone::wait_title(30000, &code));
     if (missing) { std::printf("  FAIL the program ended without calling what is missing\n"); return 1; }
-    CHECK_EQ(code, 123);
+    const int expected = cxx ? 45 : 123;
+    CHECK_EQ(code, expected);
     const std::string ours = read_lines(folder / "layer" / "report.txt");
-    std::string real = read_lines(NUE_XONE_EXPECTED);
+    std::string real = read_lines(std::filesystem::path(NUE_XONE_EXPECTED) / (which + "_expected.txt"));
 #if defined(_WIN32)
-    if (argc > 1) {
-        const std::string command = "cd /d \"" + (folder / "system").string() + "\" && \"" + std::filesystem::path(argv[1]).make_preferred().string() + "\"";
-        CHECK_EQ(std::system(command.c_str()), 123);
+    if (argc > 2) {
+        const std::string command = "cd /d \"" + (folder / "system").string() + "\" && \"" + std::filesystem::path(argv[2]).make_preferred().string() + "\"";
+        CHECK_EQ(std::system(command.c_str()), expected);
         real = read_lines(folder / "system" / "report.txt");
     }
 #endif
