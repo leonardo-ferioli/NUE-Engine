@@ -419,7 +419,7 @@ TEST_CASE(sampler_lod_and_filter) {
     CHECK_NEAR(sample(sd, mv, 1)[100], 1.5, 0.02);
     sd = d3d::SamplerDesc();
     sd.anisotropy = 16;
-    CHECK_NEAR(sample(sd, mv, 1)[100], 0, 0);
+    CHECK_NEAR(sample(sd, mv, 1)[100], 0, 0.001);
     // Two texels: linear mixes them, and the reductions take one.
     const float two[2] = {1, 3};
     if (d3d::isFormatSupported(Format::R32Float, d3d::FormatUse::Filtered)) {

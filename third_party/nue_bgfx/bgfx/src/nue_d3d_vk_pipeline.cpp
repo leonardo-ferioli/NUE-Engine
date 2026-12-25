@@ -607,8 +607,8 @@ namespace bgfx { namespace nue { namespace d3d
 				blends[ii].srcAlphaBlendFactor = blendFactor(tb.srcAlpha);
 				blends[ii].dstAlphaBlendFactor = blendFactor(tb.dstAlpha);
 				blends[ii].alphaBlendOp        = s_ops[tb.opAlpha];
-				// a target the shader has no output for keeps what it has (without independent blending they must all be equal)
-				blends[ii].colorWriteMask      = 0 != (outputs & (1u << ii) ) || !has(Feature::IndependentBlend) ? tb.writeMask : 0;
+				// A target the shader has no output for keeps what it has. Without independent blending they must all be equal: only when it has none at all.
+				blends[ii].colorWriteMask      = 0 != (outputs & (has(Feature::IndependentBlend) ? 1u << ii : (1u << _key.formats.num) - 1) ) ? tb.writeMask : 0;
 			}
 
 			static const VkLogicOp s_logic[] =

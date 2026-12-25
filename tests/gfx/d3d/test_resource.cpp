@@ -378,7 +378,11 @@ TEST_CASE(clears_and_discard) {
     s.rect({0, 0, 1, 1}, {1, 1, 1, 1});
     CHECK(run(s.list));
     CHECK_EQ(differ(read<uint32_t>(t), 8, [](uint32_t x, uint32_t y) { return x < 4 ? 0xffff0000u : y < 4 ? 0xffffffffu : 0xff00ff00u; }), 0);
-    CHECK_EQ(differ(read<uint32_t>(big), 16, [](uint32_t, uint32_t) { return 0xff00ff00u; }), 0);       // the shader has one output
+    const bool kept = d3d::getCaps().features & Feature::IndependentBlend;           // the shader has one output: without it what the draw covers in the other target is not defined
+    const std::vector<uint32_t> px = read<uint32_t>(big);
+    int wrong = 0;
+    for (uint32_t i = 0; i < 256; ++i) wrong += px[i] != 0xff00ff00u && (kept || i % 16 >= 8 || i / 16 >= 8);
+    CHECK_EQ(wrong, 0);
 }
 
 static void cases() {
