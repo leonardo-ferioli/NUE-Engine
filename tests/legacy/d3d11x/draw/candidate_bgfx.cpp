@@ -11,6 +11,7 @@ bool Candidate::open(std::string* why) {
     bgfx::nue::d3d::Options o;
     o.validation = std::getenv("NUE_D3D11X_VALIDATION") != nullptr;
     o.robustBuffers = true;
+    o.minimumLimits = std::getenv("NUE_D3D11X_MINIMUM") != nullptr;     // the least a phone may have
     bgfx::nue::d3d::setOptions(o);
     bgfx::renderFrame();   // this thread renders
     bgfx::Init i;
@@ -23,7 +24,9 @@ bool Candidate::open(std::string* why) {
 }
 const char* Candidate::name() const { return "NUE's bgfx (Vulkan)"; }
 bool Candidate::strict() const { return true; }
-nue::d3d11x::Gpu& Candidate::fresh(std::function<void(const std::string&)> log) { gpu_ = nue::d3d11x::create_bgfx_gpu({[](bgfx::nue::d3d::Texture*, uint32_t) { bgfx::frame(); }, std::move(log)}); return *gpu_; }
+nue::d3d11x::Gpu& Candidate::fresh(std::function<void(const std::string&)> log) {
+    const char* r = std::getenv("NUE_D3D11X_UNIFORM_RANGE");   // 16: every constant buffer as a storage buffer
+    gpu_ = nue::d3d11x::create_bgfx_gpu({[](bgfx::nue::d3d::Texture*, uint32_t) { bgfx::frame(); }, std::move(log), r ? uint32_t(std::atoi(r)) : 65536}); return *gpu_; }
 void Candidate::done() { gpu_.reset(); bgfx::frame(); }
 void Candidate::close() {
     bgfx::nue::d3d::Stats s{};

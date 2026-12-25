@@ -127,7 +127,7 @@ ARM64 is the first target. Where the game asks for more than phones promise:
 | Asked | Phones | What happens |
 |---|---|---|
 | up to 36 resources in a stage | Vulkan guarantees 16; current GPUs give far more | a shader over `GpuCaps::max_stage_resources` is reported in the log and left to the renderer to accept or refuse; no fallback written yet |
-| constant buffers of 32 KB | 16 KB guaranteed, 64 KB common | the translator can make them storage buffers (`max_uniform_range`); **the renderer has no binding for that yet**, so the shader is refused with a message |
+| constant buffers of 32 KB | 16 KB guaranteed, 64 KB common | constant buffers larger than the device shows at once are read as storage buffers. `BgfxGpuDesc::max_uniform_range` lowers the limit by hand |
 | BC textures | Adreno has some, Mali none | refused with a message; they have to be converted first (ASTC, `nue_texture`) |
 | geometry shaders | often missing | refused with a message; no fallback yet |
 | D24S8 | varies | D32S8 |
@@ -147,11 +147,12 @@ ctest --test-dir build/d3d11x -R legacy_d3d11x
 | `format`, `shaders`, `context`, `lists`, `objects` | no GPU: null adapter and translator, with shaders of our own (`shaders/*.hlsl`, compiled into `fixtures.inc` by `make_fixtures.py`) |
 | `draw` | Windows: the same Level A calls on the PC's Direct3D 11 and on NUE's bgfx, images compared. Without the fork it compares the driver with WARP, which checks the drawings |
 | `game_shaders` | translates every shader of a pack; skipped without one |
-| `game_draw` | Windows: runs the shaders of a pack with made-up inputs on both. Every shader is tried on WARP first, so one that does not end never reaches the GPU |
+| `game_draw` | Windows: runs the shaders of a pack with made-up inputs on both. Every shader is tried on WARP first, so one that does not end never reaches the GPU, and WARP has the casting vote when the driver of Direct3D 11 and NUE do not agree: under load that driver sometimes draws half the points of one shader |
 
 A pack is a file the user makes from their own copy of a game: repeated `{u32 size, 12 bytes of name, DXBC}`. `NUE_D3D11X_SHADER_PACK` names it and
 `NUE_D3D11X_SHADER_STEP` takes every n-th shader. Packs never enter the repository. `NUE_D3D11X_VALIDATION=1` turns on the Vulkan validation layer where it is
-installed (`VK_ADD_LAYER_PATH`); its errors fail the test. `NUE_D3D11X_DUMP`, `NUE_D3D11X_REFERENCE=warp` and `NUE_D3D11X_GAME_ONLY` help to look at one case.
+installed (`VK_ADD_LAYER_PATH`); its errors fail the test. `NUE_D3D11X_MINIMUM=1` keeps the renderer to the least
+Vulkan allows a device to have and `NUE_D3D11X_UNIFORM_RANGE=16` reads every constant buffer as a storage buffer. `NUE_D3D11X_DUMP`, `NUE_D3D11X_REFERENCE=warp` and `NUE_D3D11X_GAME_ONLY` help to look at one case.
 
 Results on 2026-12-25 (AMD integrated GPU, Windows 11, no validation errors):
 
@@ -159,5 +160,8 @@ Results on 2026-12-25 (AMD integrated GPU, Windows 11, no validation errors):
 * 6,115 shaders of a game: 6,114 translated, and SPIRV-Tools finds all of them valid. The other one uses `sample_pos`.
 * `game_draw`: 111 pixel shaders, 248 vertex shaders and 10 vertex and pixel shader pairs that fit each other, a sample over the whole pack: no value more than
   1/255 away. 15 pixel shaders and 11 pairs were left out because WARP does not finish them with made-up inputs, 4 because they write neither colour nor depth.
+* The same with every constant buffer read as a storage buffer: 12 drawings, 64 pixel shaders, 118 vertex shaders and 9 pairs, all equal (one vertex shader by WARP's vote).
+* With the least Vulkan allows a device to have (`NUE_D3D11X_MINIMUM=1`): what fits is equal; 27 of 64 pixel shaders and 1 of 118 vertex shaders are refused with a message,
+  for their textures or storage buffers.
 
 Not covered by these: compute and geometry shaders of a game (translated, not run), speed, long runs.

@@ -13,6 +13,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <d3dcompiler.h>
 
 using namespace d3d11x_test;
@@ -368,14 +369,15 @@ int main() {
     const char *what = std::getenv("NUE_D3D11X_GAME_DRAW"), *only = std::getenv("NUE_D3D11X_GAME_ONLY");
     std::string error;
     const auto log = [&](const std::string& s) { if (s.find("warning") == std::string::npos) error = s; };
-    struct Total { size_t skipped = 0, run = 0, exact = 0, close = 0, bad = 0, failed = 0, blank = 0; } total;
+    struct Total { size_t skipped = 0, run = 0, exact = 0, close = 0, bad = 0, failed = 0, blank = 0, outvoted = 0; } total;
     std::map<std::string, size_t> errors;
     std::unique_ptr<Gpu> software;
+    Images voter;   // what WARP drew
     Watchdog watchdog;
     const auto ends = [&](const Case& c, const std::string& name) {   // tried on the CPU first
         if (!software) software = create_d3d11_gpu(true, nullptr);
         watchdog.set(name, true);
-        { Device x(*software); c(x); }
+        { Device x(*software); voter = c(x); }
         watchdog.set(name, false);
         if (d3d11_lost(*software)) { software.reset(); ++errors["does not end in time on WARP: not given to the GPU"]; ++total.skipped; return false; }
         return true;
@@ -394,8 +396,17 @@ int main() {
         total.blank += covered(a) == 0;
         size_t values = 0, different = 0;
         double worst = 0;
-        for (size_t i = 0; i < a.size(); ++i) { const Difference d = compare(a[i], b[i], 1.0); values += d.values; different += d.different; worst = std::max(worst, d.worst); }
-        const bool good = different * 200 <= values;   // up to half a percent of the values may be off by more than 1/255: discontinuities
+        const auto measure = [&] {
+            values = different = 0; worst = 0;
+            for (size_t i = 0; i < a.size(); ++i) { const Difference d = compare(a[i], b[i], 1.0); values += d.values; different += d.different; worst = std::max(worst, d.worst); }
+            return different * 200 <= values;   // up to half a percent of the values may be off by more than 1/255: discontinuities
+        };
+        bool good = measure();
+        if (!good && candidate.strict()) {   // The driver of Direct3D 11 sometimes loses primitives under load: Microsoft's own renderer has the casting vote.
+            const Images driver = std::exchange(a, voter);
+            if (measure()) { ++total.outvoted; std::printf("  %s: the driver stands alone, %zu pixels covered against %zu\n", name.c_str(), covered(driver), covered(a)); good = true; }
+            else { a = driver; good = measure(); }
+        }
         ++(worst < 0.01 ? total.exact : good ? total.close : total.bad);
         if (!good || verbose) std::printf("  %s: %zu of %zu values differ, worst %.3g, %zu pixels covered\n", name.c_str(), different, values, worst, covered(a));
         if (const char* folder = std::getenv("NUE_D3D11X_DUMP"); folder && (!good || verbose)) for (size_t i = 0; i < a.size(); ++i) for (const auto* x : {&a[i], &b[i]}) {
@@ -405,7 +416,7 @@ int main() {
     };
     const auto wanted = [&](const char* w, size_t n) { return (!what || !std::strcmp(what, w)) && (!only || size_t(std::atoi(only)) == n); };
     const auto report = [&](const char* w) {
-        std::printf("%s: %zu run (%zu skipped): %zu the same, %zu close, %zu different, %zu refused; %zu drew nothing\n", w, total.run, total.skipped, total.exact, total.close, total.bad, total.failed, total.blank);
+        std::printf("%s: %zu run (%zu skipped): %zu the same, %zu close, %zu different, %zu refused; %zu drew nothing, %zu decided by WARP\n", w, total.run, total.skipped, total.exact, total.close, total.bad, total.failed, total.blank, total.outvoted);
         for (const auto& [e, n] : errors) std::printf("    %zu x %s\n", n, e.c_str());
         CHECK(!total.failed); if (candidate.strict()) CHECK(total.bad * 100 <= total.run);
         total = {}; errors.clear();

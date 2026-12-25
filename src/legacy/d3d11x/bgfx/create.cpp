@@ -27,7 +27,7 @@ BgfxGpuImpl::~BgfxGpuImpl() {
 
 GpuCaps BgfxGpuImpl::caps() const {
     GpuCaps c;
-    c.max_uniform_range = std::min(65536u, caps_.maxConstantBufferSize);
+    c.max_uniform_range = std::min(desc_.max_uniform_range, caps_.maxConstantBufferSize);
     c.draw_parameters = caps_.features & d3d::Feature::DrawParameters;
     c.geometry_shader = caps_.features & d3d::Feature::GeometryShader;
     c.max_stage_resources = caps_.maxTexturesPerStage;
@@ -108,14 +108,10 @@ bool BgfxGpuImpl::create_shader(ShaderId id, const TranslatedShader& s, std::spa
     std::vector<d3d::Binding> bindings;
     NativeShader n;
     for (const ShaderBinding& b : s.bindings) {
-        if (b.kind == BindingKind::ConstantBufferStorage) {   // the library has no binding for constants in a storage buffer yet
-            log("shader: constant buffer b" + std::to_string(b.slot) + " of " + std::to_string(b.size) + " bytes is larger than this device can show at once");
-            return false;
-        }
         bindings.push_back(convert(b, 0));
         const uint8_t slot = uint8_t(b.slot);
         switch (b.kind) {
-            case BindingKind::ConstantBuffer: n.constants.push_back(slot); break;
+            case BindingKind::ConstantBuffer: case BindingKind::ConstantBufferStorage: n.constants.push_back(slot); break;
             case BindingKind::Texture: case BindingKind::TexelBuffer: case BindingKind::StorageRead: n.resources.push_back(slot); break;
             case BindingKind::Sampler: n.samplers.push_back(slot); break;
             default: n.storage.push_back(slot); break;

@@ -13,6 +13,7 @@ namespace nue::d3d11x {
 struct BgfxGpuDesc {
     std::function<void(bgfx::nue::d3d::Texture* image, uint32_t interval)> present;   // called after the frame's work was submitted
     std::function<void(const std::string&)> log;
+    uint32_t max_uniform_range = 65536;   // constant buffers larger than this, or than the device allows, are read as storage buffers
 };
 
 class BgfxGpu : public Gpu {
