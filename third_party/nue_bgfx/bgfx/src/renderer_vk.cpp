@@ -9,6 +9,10 @@
 #	include <bx/pixelformat.h>
 #	include "renderer_vk.h"
 #	include "video_vk.h"
+
+#	if BX_PLATFORM_ANDROID
+#		include <android/native_window.h> // NUE-PATCH:vk-android-window-include
+#	endif // BX_PLATFORM_ANDROID
 #	include "nue_native_p.h" // NUE-PATCH:vk-include
 
 #if BX_PLATFORM_OSX
@@ -139,6 +143,29 @@ namespace bgfx { namespace vk
 		bool             vsync;
 		const char*      name;
 	};
+
+	// NUE-PATCH:vk-android-window: a swap chain's own reference on its ANativeWindow (nothing on other platforms)
+	inline void nueHoldWindow(void* _old, void* _new)
+	{
+#if BX_PLATFORM_ANDROID
+		if (_old == _new)
+		{
+			return;
+		}
+
+		if (NULL != _new)
+		{
+			ANativeWindow_acquire( (ANativeWindow*)_new);
+		}
+
+		if (NULL != _old)
+		{
+			ANativeWindow_release( (ANativeWindow*)_old);
+		}
+#else
+		BX_UNUSED(_old, _new);
+#endif // BX_PLATFORM_ANDROID
+	}
 
 	static const PresentMode s_presentMode[] =
 	{
@@ -4154,6 +4181,13 @@ VK_IMPORT_DEVICE
 				}
 
 				return suspended;
+			}
+
+			if (suspended) // NUE-PATCH:vk-suspended-swapchain
+			{
+				// The window may be gone (Android destroys the surface of an app that leaves the foreground): a suspended renderer leaves the swap chain alone.
+				// What changed meanwhile (size, flags, a surface or swap chain to create again) is still pending when it resumes.
+				return true;
 			}
 
 			uint32_t maskFlags = ~(0
@@ -10808,6 +10842,7 @@ VK_DESTROY
 			return result;
 		}
 
+		nueHoldWindow(m_nwh, _nwh); // NUE-PATCH:vk-android-window-hold
 		m_nwh   = _nwh;
 		m_desc  = _desc;
 		m_vsync = !!(s_renderVK->m_reset & BGFX_RESET_VSYNC);
@@ -10931,6 +10966,7 @@ VK_DESTROY
 			s_renderVK->kick(true);
 		}
 
+		nueHoldWindow(m_nwh, NULL); // NUE-PATCH:vk-android-window-release
 		m_nwh = NULL;
 	}
 
@@ -10974,6 +11010,7 @@ VK_DESTROY
 			|| recreateSwapchain
 			;
 
+		nueHoldWindow(m_nwh, _nwh); // NUE-PATCH:vk-android-window-hold
 		m_nwh   = _nwh;
 		m_desc  = _desc;
 		m_vsync = vsync;
