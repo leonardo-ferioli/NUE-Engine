@@ -30,7 +30,7 @@ Caps::hostMemoryAlign                                  // 0: the device cannot
 ```
 
 `VK_EXT_external_memory_host`: the GPU reads the game's own memory, so vertices, indices and constants that the game wrote need no copy at all. The GPU of the development machine has
-it (alignment 4096); many phones do not, there the layer copies as now. The caller keeps the memory until the buffer is destroyed and the GPU is done with it. Best gain for the
+it (alignment 4096); many phones do not, there the layer copies as now. The alignment is the device's and at least a memory page, which is 16 KB on newer ARM64 systems: never a constant. The caller keeps the memory until the buffer is destroyed and the GPU is done with it. Best gain for the
 least work, and nothing in the interface depends on it.
 
 ## Step 2: heaps, for targets that take turns
