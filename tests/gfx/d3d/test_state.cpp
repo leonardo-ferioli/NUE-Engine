@@ -312,6 +312,43 @@ TEST_CASE(read_only_depth) {
     CHECK_EQ(wrong, 0);
 }
 
+// Light volumes: many draws that test and read the depth, some also write the stencil, in few passes.
+TEST_CASE(read_only_depth_passes) {
+    Scene s;
+    Shader fetch(SHADER(Pixel, fetch_frag, {bind(BindingType::ConstantBuffer, 0, 0), bind(BindingType::Texture, 4, 1)}));
+    Texture a(target(Format::RGBA32Float, 8, 8)), b(target(Format::RGBA32Float, 8, 8)), d(target(Format::D24S8, 8, 8));
+    View av(view(a, ViewKind::Color)), bv(view(b, ViewKind::Color)), dv(view(d, ViewKind::Depth)), sv(view(d, ViewKind::Sampled));
+    d3d::ViewDesc vd;
+    vd.kind = ViewKind::Depth; vd.readOnlyDepth = true;
+    View depth_only(d3d::createView(d, vd));
+    vd.readOnlyStencil = true;
+    View both(d3d::createView(d, vd));
+    d3d::DepthDesc dd;
+    dd.stencilEnable = true; dd.front.pass = StencilOp::Incr;                       // the depth write is on: the view says no
+    Depths count(d3d::createDepthState(dd));
+    s.begin({av}, dv, 8, 8);
+    d3d::clearDepth(s.list, dv, d3d::ClearFlag::Depth | d3d::ClearFlag::Stencil, 0.75f, 0);
+    d3d::setShader(s.list, Stage::Pixel, fetch);
+    d3d::View* i = sv;
+    d3d::setTextures(s.list, Stage::Pixel, 4, 1, &i);
+    d3d::setDepthState(s.list, count);
+    const IVec4 zero = {0, 0, 0, 0};
+    constants(s.list, Stage::Pixel, 0, &zero, sizeof(zero));
+    d3d::Stats before, after;
+    d3d::getStats(&before);
+    d3d::View* targets[2] = {av, bv};
+    for (uint32_t pass = 0; pass < 6; ++pass) {
+        d3d::setTargets(s.list, 1, &targets[pass % 2], pass < 4 ? both : depth_only);
+        for (uint32_t k = 0; k < 10; ++k) s.rect(kLeft, 0.5f);
+    }
+    d3d::getStats(&after);
+    CHECK_EQ(after.renderPasses - before.renderPasses, uint64_t(7));                 // and one for the clear, which a read-only view cannot do
+    CHECK(run(s.list));
+    CHECK_EQ(differ(read<uint8_t>(d, 0, d3d::ClearFlag::Stencil), 8, [](uint32_t x, uint32_t) { return x < 4 ? 20 : 0; }), 0);
+    CHECK_NEAR(read<Vec4>(a)[0].x, 0.75, 1e-6);
+    CHECK_NEAR(read<Vec4>(b)[0].x, 0.75, 1e-6);
+}
+
 TEST_CASE(comparison_sampler) {
     Scene s;
     Shader shadow(SHADER(Pixel, shadow_frag, {bind(BindingType::ConstantBuffer, 0, 0), bind(BindingType::Texture, 0, 1), bind(BindingType::Sampler, 15, 2)}));
@@ -443,6 +480,7 @@ static void cases() {
     RUN(culling_scissor_viewport);
     RUN(sample_mask);
     RUN(read_only_depth);
+    RUN(read_only_depth_passes);
     RUN(comparison_sampler);
     RUN(sampler_lod_and_filter);
     RUN(defaults_and_topologies);

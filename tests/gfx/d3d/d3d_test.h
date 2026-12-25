@@ -215,7 +215,8 @@ using namespace d3d_test;
 // Cases: a function that runs them. The setups after the first are smaller GPUs.
 #define D3D_TEST_MAIN(cases) \
     TEST_MAIN_BEGIN \
-    static const d3d_test::Setup setups[] = {{"as it is", 0, false}, {"robust buffers", 0, true}, {"no null descriptors, no divisors", Feature::NullDescriptors | Feature::InstanceStepRate, false}}; \
+    static const d3d_test::Setup setups[] = {{"as it is", 0, false}, {"robust buffers", 0, true}, {"no null descriptors, no divisors", Feature::NullDescriptors | Feature::InstanceStepRate, false}, \
+        {"a small phone", 0xffffffffu, false}}; \
     for (const d3d_test::Setup& setup : setups) { \
         std::printf("== %s\n", setup.name); \
         if (!d3d_test::start(setup)) { std::printf("no Vulkan GPU for nue::d3d: skipped\n"); break; } \
