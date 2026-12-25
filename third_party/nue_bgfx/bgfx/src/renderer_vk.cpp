@@ -4953,6 +4953,12 @@ VK_IMPORT_DEVICE
 					colorAr[numColorAr].attachment = ii;
 					ad[numColorAr].loadOp = 0 != (_clearFlags & BGFX_CLEAR_COLOR) ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
 
+					if (0 == (_clearFlags & BGFX_CLEAR_COLOR)
+					&&  0 != (_clearFlags & nue::kLoadDontCareColor) ) // NUE-PATCH:vk-load-dontcare-color
+					{
+						ad[numColorAr].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+					}
+
 					const bool transient = NULL != _transient && _transient[ii];
 
 					if (transient
@@ -4992,6 +4998,12 @@ VK_IMPORT_DEVICE
 					ad[ii].storeOp        = 0 != (_clearFlags & BGFX_CLEAR_DISCARD_DEPTH)   ? VK_ATTACHMENT_STORE_OP_DONT_CARE : VK_ATTACHMENT_STORE_OP_STORE;
 					ad[ii].stencilLoadOp  = 0 != (_clearFlags & BGFX_CLEAR_STENCIL)         ? VK_ATTACHMENT_LOAD_OP_CLEAR      : VK_ATTACHMENT_LOAD_OP_LOAD;
 					ad[ii].stencilStoreOp = 0 != (_clearFlags & BGFX_CLEAR_DISCARD_STENCIL) ? VK_ATTACHMENT_STORE_OP_DONT_CARE : VK_ATTACHMENT_STORE_OP_STORE;
+
+					if (0 != (_clearFlags & nue::kLoadDontCareDepthStencil) ) // NUE-PATCH:vk-load-dontcare-depth
+					{
+						ad[ii].loadOp        = VK_ATTACHMENT_LOAD_OP_LOAD == ad[ii].loadOp        ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : ad[ii].loadOp;
+						ad[ii].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_LOAD == ad[ii].stencilLoadOp ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : ad[ii].stencilLoadOp;
+					}
 					ad[ii].initialLayout  = layout;
 					ad[ii].finalLayout    = layout;
 
@@ -14426,6 +14438,7 @@ VK_DESTROY
 		rpbi.pClearValues    = NULL;
 
 		bool beginRenderPass = false;
+		bool nueSwapChainSeen[BGFX_CONFIG_MAX_FRAME_BUFFERS + 1] = {}; // NUE-PATCH:vk-swapchain-seen: the swap chains (index: framebuffer, last = the main window) a pass of this frame was begun on
 
 		Profiler<TimerQueryVK> profiler(
 			  _render
@@ -14538,7 +14551,7 @@ VK_DESTROY
 
 					if (beginRenderPass && (false
 					||  renderView->m_fbh.idx != fbh.idx
-					|| !renderView->m_rect.isEqual(viewState.m_rect)
+					|| false // NUE-PATCH:vk-rect-merge-break: a view rectangle change continues the pass
 					||  profiler.m_enabled
 					   ) )
 					{
@@ -14732,6 +14745,119 @@ VK_DESTROY
 								++mrt;
 							}
 
+							bool     nuePartialClear = false;
+							uint16_t nuePassFlags    = clr.m_flags;
+							uint16_t nueResolve      = 0;
+
+							{ // NUE-PATCH:vk-pass-merge
+								uint16_t nueFlags = clr.m_flags & ~(nue::kLoadDontCareColor | nue::kLoadDontCareDepthStencil);
+
+								// The views after this one that stay in this pass (same framebuffer; no blit, compute, native pass or transient texture that starts to live in
+								// between; with the profiler on every view is a pass of its own): depth that one of them says the pass
+								// does not need to keep is not written back. For a swap chain the search goes on to the end of the frame: is there another pass on it?
+								const bool nueSwapChain = NULL != fb.m_nwh;
+								bool nueRun   = !profiler.m_enabled;
+								bool nueLater = false;
+								SortKey nueKey;
+
+								for (uint32_t jj = rii.m_next; jj < _render->m_numRenderItems; ++jj)
+								{
+									const bool nueCompute = nueKey.decode(_render->m_sortKeys[jj], _render->m_viewRemap);
+									const ViewId nueView = nueKey.m_view;
+
+									if (nueView == view)
+									{
+										continue;
+									}
+
+									const View& nueViewData = _render->view(nueView);
+									const bool nueSameFb = nueViewData.m_fbh.idx == renderView->m_fbh.idx;
+
+									if (nueRun)
+									{
+										if (!nueCompute
+										&&  nueSameFb
+										&&  !bs.hasItem(nueView)
+										&&  transientNextFirst() > _render->m_viewOrder[nueView]
+										&&  !nue::hasDuePass(_render, _render->m_viewOrder[nueView]) )
+										{
+											nueFlags |= nueViewData.m_clear.m_flags & (BGFX_CLEAR_DISCARD_DEPTH | BGFX_CLEAR_DISCARD_STENCIL);
+											continue;
+										}
+
+										nueRun = false;
+									}
+
+									if (!nueSwapChain)
+									{
+										break;
+									}
+
+									if (!nueCompute
+									&&  nueSameFb)
+									{
+										nueLater = true;
+										break;
+									}
+								}
+
+								// A swap chain (the window): its image comes back from the present in an undefined layout, so there is no picture to load in the first pass of
+								// the frame, and nothing can read the depth the swap chain owns after the last pass of the frame. The first pass loads nothing it does not
+								// clear, the last one does not write the depth back: on a tile based GPU each of those is a full read or write of the window's pixels.
+								// Between two passes of one frame the depth is kept as before.
+								uint16_t nueLoad = 0;
+
+								if (nueSwapChain)
+								{
+									const bool nueOwnDepth = !isValid(fb.m_swapChain.m_desc.depth);
+									const uint32_t nueIdx  = isValid(fbh) ? fbh.idx : BGFX_CONFIG_MAX_FRAME_BUFFERS;
+
+									if (!nueSwapChainSeen[nueIdx])
+									{
+										nueSwapChainSeen[nueIdx] = true;
+										nueLoad = nue::kLoadDontCareColor | (nueOwnDepth ? nue::kLoadDontCareDepthStencil : 0);
+									}
+
+									if (!nueLater
+									&&  nueOwnDepth)
+									{
+										nueFlags |= BGFX_CLEAR_DISCARD_DEPTH | BGFX_CLEAR_DISCARD_STENCIL;
+									}
+								}
+
+								const bool nueCovers = true
+									&& 0 == renderArea.m_x
+									&& 0 == renderArea.m_y
+									&& renderArea.m_width  == nueFbWidth
+									&& renderArea.m_height == nueFbHeight
+									;
+
+								rpbi.renderArea.offset.x      = 0;
+								rpbi.renderArea.offset.y      = 0;
+								rpbi.renderArea.extent.width  = fb.m_width;
+								rpbi.renderArea.extent.height = fb.m_height;
+
+								const uint16_t nueClearMask = BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH | BGFX_CLEAR_STENCIL;
+
+								if (!nueCovers
+								&&  0 != (clr.m_flags & nueClearMask) )
+								{
+									// a clear of a part of the target: load, then clear the rectangle with a quad (the pass covers the whole target)
+									nuePassFlags    = (nueFlags & ~nueClearMask) | nueLoad;
+									nuePartialClear = true;
+								}
+								else
+								{
+									nuePassFlags = (partialColorClear ? nueFlags & ~BGFX_CLEAR_COLOR : nueFlags) | nueLoad;
+								}
+
+								// the pass covers the whole target: what is resolved inside it follows from the final flags (attachments that cannot be lose their discard flag)
+								const Rect nueTarget(0, 0, bx::narrowCast<uint16_t>(fb.m_width), bx::narrowCast<uint16_t>(fb.m_height) );
+								nueResolve       = getResolveMask(fb, nueTarget, nuePassFlags);
+								rpbi.renderPass  = fb.getRenderPass(nuePassFlags, nueResolve);
+								rpbi.framebuffer = getFrameBuffer(m_fbh).getFramebuffer(nueResolve);
+							}
+
 							rpbi.clearValueCount = mrt;
 							rpbi.pClearValues = clearValues;
 
@@ -14739,7 +14865,7 @@ VK_DESTROY
 							{
 								for (uint8_t ii = 0; ii < fb.m_numTh; ++ii)
 								{
-									if (0 != (resolve & (1<<ii) ) )
+									if (0 != (nueResolve & (1<<ii) ) )
 									{
 										TextureVK& texture = m_textures[fb.m_attachment[ii].handle.idx];
 										texture.setState(
@@ -14752,13 +14878,28 @@ VK_DESTROY
 									}
 								}
 
-								getFrameBuffer(m_fbh).m_resolved = resolve;
+								getFrameBuffer(m_fbh).m_resolved = nueResolve;
 							}
 
 							vkCmdBeginRenderPass(m_commandBuffer, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
 							beginRenderPass = true;
 
-							if (partialColorClear)
+							if (nuePartialClear) // NUE-PATCH:vk-pass-merge-clear
+							{
+								clearQuad(renderArea, clr, _render->m_colorPalette);
+							}
+
+							{ // NUE-PATCH:vk-stats-begin
+								const VkImageAspectFlags nueAspect = NULL == fb.m_nwh
+									? (isValid(fb.m_depth) ? m_textures[fb.m_depth.idx].m_aspectFlags : 0)
+									: fb.m_swapChain.m_depthStencilAspect
+									;
+								nue::statsPassBegin(uint16_t(fbh.idx), rpbi.renderArea.extent.width, rpbi.renderArea.extent.height, 0 != numMrt
+									, 0 != (nueAspect & VK_IMAGE_ASPECT_DEPTH_BIT), 0 != (nueAspect & VK_IMAGE_ASPECT_STENCIL_BIT), nuePassFlags);
+							}
+
+							if (partialColorClear
+							&&  !nuePartialClear)
 							{
 								Clear colorClr = clr;
 								colorClr.m_flags &= ~(BGFX_CLEAR_DEPTH|BGFX_CLEAR_STENCIL);
@@ -15487,6 +15628,8 @@ VK_DESTROY
 				nueInfo.vkQueueFamily    = m_globalQueueFamily;
 				nue::runDuePasses(_render, UINT32_MAX, nueInfo, m_cmd.m_currentFrameInFlight);
 			}
+
+			nue::statsFrameEnd(); // NUE-PATCH:vk-stats-end
 
 			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);
 			m_transientPos = UINT16_MAX;
