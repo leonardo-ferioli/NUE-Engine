@@ -135,9 +135,10 @@ Bool PostQueuedCompletionStatus(Handle handle, uint32_t bytes, uint64_t key, voi
 }
 
 // ---------------------------------------------------------------------------------------------------- overlapped operations
+static std::atomic<uint64_t>& status_word(Overlapped& o) { return reinterpret_cast<std::atomic<uint64_t>&>(o.internal); }        // the guest waits for it to change
 void begin_io(IoObject& object, Overlapped& o) {
     o.internal_high = 0;
-    std::atomic_ref(o.internal).store(kStatusPending, std::memory_order_release);
+    status_word(o).store(kStatusPending, std::memory_order_release);
     const Handle event = o.event & ~Handle(1);              // an odd handle: "do not use the completion port for this one"
     if (event) { if (const Ref<Object> e = find_object(event); e && e->kind == Kind::Event) reset_event(static_cast<Event&>(*e)); }
     std::lock_guard lock(dispatcher());
@@ -147,7 +148,7 @@ void end_io(IoObject& object, Overlapped& o, uint32_t error, uint32_t bytes) {
     const Handle handle = o.event;
     const Ref<Object> event = handle & ~Handle(1) ? find_object(handle & ~Handle(1)) : Ref<Object>();
     o.internal_high = bytes;
-    std::atomic_ref(o.internal).store(status_of(error), std::memory_order_release);
+    status_word(o).store(status_of(error), std::memory_order_release);
     // From here on the guest may reuse `o`.
     std::lock_guard lock(dispatcher());
     object.signaled = true;
@@ -157,13 +158,13 @@ void end_io(IoObject& object, Overlapped& o, uint32_t error, uint32_t bytes) {
 }
 
 Bool GetOverlappedResultEx(Handle file, Overlapped* o, uint32_t* bytes, uint32_t milliseconds, Bool alertable) {
-    uint64_t status = std::atomic_ref(o->internal).load(std::memory_order_acquire);
+    uint64_t status = status_word(*o).load(std::memory_order_acquire);
     if (status == kStatusPending) {
         if (!milliseconds) return fail(ERROR_IO_INCOMPLETE_);
         const uint32_t waited = WaitForSingleObjectEx(o->event & ~Handle(1) ? o->event & ~Handle(1) : file, milliseconds, alertable);
         if (waited == kWaitTimeout) return fail(WAIT_TIMEOUT_);
         if (waited) return 0;
-        status = std::atomic_ref(o->internal).load(std::memory_order_acquire);
+        status = status_word(*o).load(std::memory_order_acquire);
     }
     *bytes = uint32_t(o->internal_high);
     const uint32_t error = error_of(status);

@@ -4,7 +4,7 @@
 #   loader/   PE images, modules, start of the title                       include/nue_legacy/xone/loader.hpp
 #   system/   configuration, tables of libraries                           include/nue_legacy/xone/system.hpp, library.hpp
 #   kernel/   kernelx: threads, fibers, synchronisation, memory, files, completion ports, time, text
-#   com/      combase: strings, contexts, streams; bcrypt, etwplus     include/nue_legacy/xone/combase.hpp
+#   com/      combase: strings, contexts, streams; bcrypt, etwplus        include/nue_legacy/xone/combase.hpp
 #   crt/      msvcr110: the C runtime                                    include/nue_legacy/xone/exceptions.hpp
 get_filename_component(NUE_XONE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -22,6 +22,11 @@ if(WIN32)
     target_link_libraries(nue_legacy_xone PRIVATE synchronization)
 endif()
 set_target_properties(nue_legacy_xone PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+if(NOT CMAKE_CROSSCOMPILING)
+    add_executable(nue_xone_imports "${CMAKE_CURRENT_LIST_DIR}/tools/imports.cpp")       # what a program imports and the layer has
+    target_link_libraries(nue_xone_imports PRIVATE nue_legacy_xone)
+endif()
 
 if(NUE_INSTALL)
     include(GNUInstallDirs)

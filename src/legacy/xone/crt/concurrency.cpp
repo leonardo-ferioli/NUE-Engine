@@ -50,6 +50,7 @@ void spin_destroy(Spin* s) { s->flag->store(0, std::memory_order_release); }
 
 uint64_t* inline_depth() { thread_local uint64_t depth = 0; return &depth; }
 void oversubscribe(bool) {}
+void wait(uint32_t milliseconds) { kernel::Sleep(milliseconds); }
 
 #define E1(name, function) NUE_CRT_AS(name, function, Done, "")
 #define MISSING(name) Export{name, 0, nullptr, Status::Missing, "task scheduler"}
@@ -59,6 +60,7 @@ const Export kExports[] = {
     E1("??0event@Concurrency@@QEAA@XZ", event_new), E1("??1event@Concurrency@@QEAA@XZ", lock_destroy), E1("?set@event@Concurrency@@QEAAXXZ", event_set), E1("?reset@event@Concurrency@@QEAAXXZ", event_reset),
     E1("?wait@event@Concurrency@@QEAA_KI@Z", event_wait), E1("??0_SpinLock@details@Concurrency@@QEAA@AECJ@Z", spin_new), E1("??1_SpinLock@details@Concurrency@@QEAA@XZ", spin_destroy),
     E1("?_GetCurrentInlineDepth@_StackGuard@details@Concurrency@@CAAEA_KXZ", inline_depth), NUE_CRT_AS("?_Oversubscribe@_Context@details@Concurrency@@SAX_N@Z", oversubscribe, Accepted, "a hint for the scheduler"),
+    E1("?wait@Concurrency@@YAXI@Z", wait),
     MISSING("?_Cancel@_CancellationTokenState@details@Concurrency@@QEAAXXZ"), MISSING("?_Cancel@_TaskCollection@details@Concurrency@@QEAAXXZ"),
     MISSING("?_DeregisterCallback@_CancellationTokenState@details@Concurrency@@QEAAXPEAV_CancellationTokenRegistration@23@@Z"),
     MISSING("?_NewCollection@_AsyncTaskCollection@details@Concurrency@@SAPEAV123@PEAV_CancellationTokenState@23@@Z"), MISSING("?_NewTokenState@_CancellationTokenState@details@Concurrency@@SAPEAV123@XZ"),

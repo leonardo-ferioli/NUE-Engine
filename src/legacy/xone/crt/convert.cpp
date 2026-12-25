@@ -109,7 +109,7 @@ const Export kExports[] = {
     AS("atoi", ato<int32_t, char>), AS("atol", ato<int32_t, char>), AS("_atoi64", ato<int64_t, char>), AS("_wtoi", ato<int32_t, char16_t>), AS("_wtol", ato<int32_t, char16_t>), AS("_wtoi64", ato<int64_t, char16_t>),
     AS("_itoa", itoa_<int32_t, char>), AS("_ltoa", itoa_<int32_t, char>), AS("_ultoa", itoa_<uint32_t, char>), AS("_i64toa", itoa_<int64_t, char>), AS("_ui64toa", itoa_<uint64_t, char>), AS("_itow", itoa_<int32_t, char16_t>),
     AS("_itoa_s", itoa_s<int32_t, char>), AS("_ltoa_s", itoa_s<int32_t, char>), AS("_ultoa_s", itoa_s<uint32_t, char>), AS("_i64toa_s", itoa_s<int64_t, char>), AS("_ui64toa_s", itoa_s<uint64_t, char>),
-    AS("_itow_s", itoa_s<int32_t, char16_t>), AS("_i64tow_s", itoa_s<int64_t, char16_t>), AS("_ui64tow_s", itoa_s<uint64_t, char16_t>),
+    AS("_itow_s", itoa_s<int32_t, char16_t>), AS("_ultow_s", itoa_s<uint32_t, char16_t>), AS("_i64tow_s", itoa_s<int64_t, char16_t>), AS("_ui64tow_s", itoa_s<uint64_t, char16_t>),
     AS("strtod", strtod_), AS("atof", atof_),
 };
 }  // namespace

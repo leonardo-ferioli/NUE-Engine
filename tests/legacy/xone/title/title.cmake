@@ -2,8 +2,8 @@
 #   system/   linked with kernel32.dll: runs on Windows          console/   linked with kernelx.dll: for the layer
 # With NUE_XONE_RECOMPILER (path of x64recomp.py, which is not part of NUE) also the recompiled C++: NUE_XONE_TITLE_SOURCES, NUE_XONE_TITLE_INCLUDE.
 set(NUE_XONE_RECOMPILER "" CACHE FILEPATH "x64recomp.py: builds the test that runs a recompiled program from its entry point (docs/LEGACY_XONE.md)")
-find_program(NUE_XONE_CLANG NAMES clang)
-find_program(NUE_XONE_LLD NAMES lld-link)
+find_program(NUE_XONE_CLANG NAMES clang NO_CMAKE_FIND_ROOT_PATH)
+find_program(NUE_XONE_LLD NAMES lld-link NO_CMAKE_FIND_ROOT_PATH)
 if(NOT NUE_XONE_CLANG OR NOT NUE_XONE_LLD)
     message(STATUS "legacy_xone: clang or lld-link not found, the tests of the loader are left out")
     return()

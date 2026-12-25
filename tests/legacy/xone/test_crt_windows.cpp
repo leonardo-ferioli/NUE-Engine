@@ -2,6 +2,7 @@
 // convention on our side. Skipped without it.
 #include "dll.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <random>
 using namespace both;
@@ -168,6 +169,7 @@ template <class S> void numbers(Log& log) {
         line("_ui64toa_s", S::template call<int>("_ui64toa_s", uint64_t(v), static_cast<char*>(t), uint64_t(80), base)); line("_itoa_s small", S::template call<int>("_itoa_s", int32_t(v), static_cast<char*>(t), uint64_t(4), base));
         S::template call<char*>("_itoa", int32_t(v), static_cast<char*>(t), base); log("_itoa %s", t);
         S::template call<int>("_itow_s", int32_t(v), static_cast<char16_t*>(w), uint64_t(80), base); log("_itow_s %s", shown(w, len(w, 80)).c_str());
+        const int r = S::template call<int>("_ultow_s", uint32_t(v), static_cast<char16_t*>(w), uint64_t(80), base); log("_ultow_s %d %s", r, shown(w, len(w, 80)).c_str());
     }
     char t[8] = "zz";
     log("base 1: %d", S::template call<int>("_itoa_s", 5, static_cast<char*>(t), uint64_t(8), 1)); log("%s %d", t, g_invalid);
@@ -327,6 +329,10 @@ template <class S> void time_and_memory(Log& log) {
         log("%lld: %d %d-%d-%d %d:%d:%d %d %d %d invalid %d", (long long)t, r, tm[5], tm[4], tm[3], tm[2], tm[1], tm[0], tm[6], tm[7], tm[8], g_invalid);
     }
     log("time %d", int(S::template call<int64_t>("_time64", uint64_t(0)) - int64_t(std::time(nullptr))) <= 1);
+    for (const char* name : {"??2@YAPEAX_K@Z", "_malloc_crt"}) { void* m = S::template call<void*>(name, uint64_t(0)); log("%s %d", name, m != nullptr); S::template call<void>("??3@YAXPEAX@Z", m); }
+    const auto before = std::chrono::steady_clock::now();
+    S::template call<void>("?wait@Concurrency@@YAXI@Z", 30u);
+    log("waited %d", std::chrono::steady_clock::now() - before >= std::chrono::milliseconds(28));
     auto* p = S::template call<uint8_t*>("calloc", uint64_t(10), uint64_t(7));
     log("aligned %d zero %d", int(uint64_t(p) & 15), p[69]);
     p[69] = 5;

@@ -29,6 +29,11 @@ void terminate_(X64Context&) { fatal("xone: the title called terminate()"); }
 void amsg_exit(int number) { fatal("xone: the title's runtime could not start (R6%03d)", number); }
 
 // ---- memory
+void* new_(uint64_t bytes) {
+    void* p = allocate(bytes);
+    if (!p) fatal("xone: operator new(%llu): no memory left", (unsigned long long)bytes);        // std::bad_alloc is a type of the library's, which only recompiled code can throw
+    return p;
+}
 void* malloc_(uint64_t bytes) { void* p = allocate(bytes); if (!p) error() = ENOMEM_; return p; }
 void* calloc_(uint64_t count, uint64_t size) {
     if (size && count > ~0ull / size) { error() = ENOMEM_; return nullptr; }
@@ -94,6 +99,7 @@ int g_fmode = 0, g_commode = 0;
 void set_app_type(int) {}
 void set_user_math_error(uint64_t) {}
 int configthreadlocale(int) { return 2; }                       // _DISABLE_PER_THREAD_LOCALE: there is only "C"
+void clean_names(void*) {}
 int xcpt_filter(uint32_t, const void*) { return 0; }            // EXCEPTION_CONTINUE_SEARCH: whoever looks for handlers says that nobody has one
 
 kernel::CriticalSection* locks() {
@@ -132,14 +138,15 @@ int gmtime64_s(X64Context& c, Tm* out, const int64_t* in) { return to_tm(c, out,
 #define E1(name, function) NUE_CRT_AS(name, function, Done, "")
 const Export kExports[] = {
     E1("_errno", errno_), E1("_set_invalid_parameter_handler", set_invalid_parameter_handler), E1("_set_purecall_handler", set_purecall_handler), E1("_purecall", purecall), E1("?terminate@@YAXXZ", terminate_),
-    E1("_amsg_exit", amsg_exit), E1("malloc", malloc_), E1("calloc", calloc_), E1("_calloc_crt", calloc_), E1("realloc", realloc_), E1("free", release), E1("_msize", msize),
+    E1("_amsg_exit", amsg_exit), E1("malloc", malloc_), E1("_malloc_crt", malloc_), E1("??3@YAXPEAX@Z", release), NUE_CRT_AS("??2@YAPEAX_K@Z", new_, Done, "without memory the program stops, instead of std::bad_alloc"), E1("calloc", calloc_), E1("_calloc_crt", calloc_), E1("realloc", realloc_), E1("free", release), E1("_msize", msize),
     E1("?Alloc@Concurrency@@YAPEAX_K@Z", malloc_), E1("?Free@Concurrency@@YAXPEAX@Z", release),
     E1("_initterm", initterm), E1("_initterm_e", initterm_e), E1("_onexit", onexit), E1("__dllonexit", dllonexit), E1("_cexit", cexit), E1("exit", exit_), E1("_exit", quick_exit_), E1("__getmainargs", getmainargs),
     {"_acmdln", 0, [] { return reinterpret_cast<uint64_t>(&arguments().pointer); }, Status::Done, "SystemConfig::command_line"},
     {"_fmode", 0, [] { return reinterpret_cast<uint64_t>(&g_fmode); }, Status::Accepted, "files opened without \"t\" or \"b\" are text"},
     {"_commode", 0, [] { return reinterpret_cast<uint64_t>(&g_commode); }, Status::Accepted, ""},
     NUE_CRT_AS("__set_app_type", set_app_type, Accepted, ""), NUE_CRT_AS("__setusermatherr", set_user_math_error, Accepted, "mathematics never call it"),
-    NUE_CRT_AS("_configthreadlocale", configthreadlocale, Accepted, "the locale is always \"C\""), NUE_CRT_AS("_XcptFilter", xcpt_filter, Accepted, "\"continue the search\""),
+    NUE_CRT_AS("_configthreadlocale", configthreadlocale, Accepted, "the locale is always \"C\""), NUE_CRT_AS("_XcptFilter", xcpt_filter, Accepted, "\"continue the search\""), NUE_CRT_AS("__CppXcptFilter", xcpt_filter, Accepted, "\"continue the search\""),
+    NUE_CRT_AS("__clean_type_info_names_internal", clean_names, Accepted, "the names belong to the layer"),
     E1("_lock", lock), E1("_unlock", unlock), E1("rand", rand_), E1("srand", srand_), E1("_time64", time64), E1("_localtime64_s", localtime64_s), E1("_gmtime64_s", gmtime64_s),
 };
 }  // namespace

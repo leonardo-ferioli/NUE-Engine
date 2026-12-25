@@ -1,5 +1,6 @@
 #include "kernel/api.hpp"
 
+#include <chrono>
 #include <ctime>
 
 namespace nue::legacy::xone::kernel {
@@ -36,9 +37,8 @@ uint64_t GetTickCount64() { return uint64_t(nue_time_ns() / 1'000'000); }
 uint32_t GetTickCount() { return uint32_t(GetTickCount64()); }
 
 void GetSystemTimeAsFileTime(FileTime* out) {
-    timespec t{};
-    std::timespec_get(&t, TIME_UTC);
-    *out = file_time(uint64_t(kEpoch + int64_t(t.tv_sec) * 10'000'000 + t.tv_nsec / 100));
+    using Ticks = std::chrono::duration<int64_t, std::ratio<1, 10'000'000>>;        // since 1970
+    *out = file_time(uint64_t(kEpoch + std::chrono::duration_cast<Ticks>(std::chrono::system_clock::now().time_since_epoch()).count()));
 }
 void GetSystemTime(SystemTime* out) { FileTime t; GetSystemTimeAsFileTime(&t); FileTimeToSystemTime(&t, out); }
 Bool SystemTimeToFileTime(const SystemTime* in, FileTime* out) {
