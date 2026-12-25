@@ -24,7 +24,7 @@ public:
     bool create_depth(DepthId, const DepthDesc&) override;
     bool create_raster(RasterId, const RasterDesc&) override;
     bool create_layout(LayoutId, std::span<const Attribute>) override;
-    bool create_shader(ShaderId, const TranslatedShader&) override;
+    bool create_shader(ShaderId, const TranslatedShader&, std::span<const std::byte>) override;
     bool create_query(QueryId, QueryType) override;
     void destroy(ObjectKind::Value, uint32_t) override;
     void draw(const PipelineState&, uint32_t, const DrawArgs&) override;

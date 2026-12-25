@@ -37,3 +37,13 @@ Out ps(float4 position : SV_Position, float3 n : NORMAL, float2 uv : TEXCOORD0, 
     o.depth = position.z * position.w + shadow.CalculateLevelOfDetail(point_clamp, uv);
     return o;
 }
+
+struct Mid { float4 position : SV_Position; float3 n : NORMAL; float2 uv : TEXCOORD0; noperspective float4 np : TEXCOORD3; };
+Mid vs(uint id : SV_VertexID) {   // one triangle over everything, at an angle
+    Mid m;
+    float2 c = float2(id == 1 ? 3 : -1, id == 2 ? 3 : -1);
+    float w = 1 + 0.25 * id;
+    m.position = float4(c * w, 0.5 * w, w);
+    m.n = normalize(float3(c, 1.5)); m.uv = c * 0.5 + 0.5; m.np = float4(c, id, 1);
+    return m;
+}

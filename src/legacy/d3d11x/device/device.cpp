@@ -149,7 +149,7 @@ ShaderId Device::create_shader(std::span<const std::byte> dxbc) {
     for (const ShaderBinding& b : s.bindings) resources += b.kind == BindingKind::Texture || b.kind == BindingKind::TexelBuffer || b.kind == BindingKind::StorageRead;
     if (impl_->caps.max_stage_resources && resources > impl_->caps.max_stage_resources)
         impl_->reject("shader: reads " + std::to_string(resources) + " resources, the renderer allows " + std::to_string(impl_->caps.max_stage_resources));   // a warning: the renderer may have another way
-    return impl_->create<ShaderId>(impl_->objects.shaders, s, "shader", [&](ShaderId id) { return impl_->gpu.create_shader(id, s); });
+    return impl_->create<ShaderId>(impl_->objects.shaders, s, "shader", [&](ShaderId id) { return impl_->gpu.create_shader(id, s, dxbc); });
 }
 QueryId Device::create_query(QueryType t) { return impl_->create<QueryId>(impl_->objects.queries, t, "query", [&](QueryId id) { return impl_->gpu.create_query(id, t); }); }
 

@@ -38,8 +38,9 @@ struct PipelineState {
     const StageState& stage(Stage s) const { return stages[size_t(s)]; }
 };
 // Which parts changed since the last draw (bits). Stages: DirtyStage << stage.
-// A dispatch depends on the compute stage and the storage bits only: an adapter leaves the others alone, they come again with the next draw.
-enum Dirty : uint32_t { DirtyTargets = 1, DirtyVertexInput = 2, DirtyFixed = 4, DirtyViewports = 8, DirtyStorage = 16, DirtyStage = 256, DirtyAll = 0xffffffff };
+// Each bit is reported until the kind of work it matters to has seen it: the compute stage and DirtyComputeStorage by dispatches, all the others by draws. Work also
+// gets bits of the other kind; it ignores them.
+enum Dirty : uint32_t { DirtyTargets = 1, DirtyVertexInput = 2, DirtyFixed = 4, DirtyViewports = 8, DirtyPixelStorage = 16, DirtyComputeStorage = 32, DirtyStage = 256, DirtyAll = 0xffffffff };
 
 struct ObjectKind { enum Value : uint32_t { Resource, View, Sampler, Blend, Depth, Raster, Layout, Shader, Query, Count }; };
 
@@ -57,7 +58,7 @@ public:
     virtual bool create_depth(DepthId id, const DepthDesc& d) = 0;
     virtual bool create_raster(RasterId id, const RasterDesc& d) = 0;
     virtual bool create_layout(LayoutId id, std::span<const Attribute> attributes) = 0;
-    virtual bool create_shader(ShaderId id, const TranslatedShader& s) = 0;
+    virtual bool create_shader(ShaderId id, const TranslatedShader& s, std::span<const std::byte> dxbc) = 0;   // dxbc: what it was made from, for a renderer that takes it as it is
     virtual bool create_query(QueryId id, QueryType type) = 0;
     virtual void destroy(ObjectKind::Value kind, uint32_t id) = 0;
 

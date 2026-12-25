@@ -5,6 +5,7 @@
 namespace nue::d3d11x {
 
 static uint32_t dirty_stage(Stage s) { return DirtyStage << uint32_t(s); }
+static constexpr uint32_t kComputeBits = DirtyStage << uint32_t(Stage::Compute) | DirtyComputeStorage;   // the bits a dispatch clears, and a draw leaves
 static bool empty_box(const Box* b) { return b && (b->left >= b->right || b->top >= b->bottom || b->front >= b->back); }
 
 // Values past the last slot are dropped, as the runtime does. Setting what is already there does not make the state dirty.
@@ -21,8 +22,11 @@ void ImmediateContext::set_constant_buffers(Stage s, uint32_t first, std::span<c
 void ImmediateContext::set_shader_resources(Stage s, uint32_t first, std::span<const ViewId> v) { bind(s_.stage(s).resources, first, v, dirty_stage(s)); }
 void ImmediateContext::set_samplers(Stage s, uint32_t first, std::span<const SamplerId> v) { bind(s_.stage(s).samplers, first, v, dirty_stage(s)); }
 void ImmediateContext::set_unordered_views(Stage s, uint32_t first, std::span<const ViewId> v, std::span<const uint32_t> counters) {
-    bind(s == Stage::Compute ? s_.compute_storage : s_.pixel_storage, first, v, DirtyStorage);
-    for (size_t i = 0; i < counters.size() && i < v.size(); ++i) if (v[i] && counters[i] != kAll) gpu_.set_counter(v[i], counters[i]);
+    if (s == Stage::Compute) bind(s_.compute_storage, first, v, DirtyComputeStorage); else bind(s_.pixel_storage, first, v, DirtyPixelStorage);
+    for (size_t i = 0; i < counters.size() && i < v.size(); ++i) if (v[i] && counters[i] != kAll) {
+        gpu_.set_counter(v[i], counters[i]);
+        dirty_ |= s == Stage::Compute ? DirtyComputeStorage : DirtyPixelStorage;   // the same view bound again with a new counter
+    }
 }
 void ImmediateContext::inherit(BindingClass what, Stage s, uint32_t slot, Stage from, uint32_t from_slot) {
     const StageState& o = (depth_ ? outer_ : s_).stage(from);
@@ -69,27 +73,28 @@ void ImmediateContext::draw(const DrawArgs& a) {
     if (!a.count || !a.instances || !ready_to_draw()) return;
     if (a.indexed && !s_.index_buffer) return reject();
     ++counters_.draws;
-    gpu_.draw(s_, std::exchange(dirty_, 0), a);
+    gpu_.draw(s_, dirty_, a);
+    dirty_ &= kComputeBits;
 }
 void ImmediateContext::draw_indirect(ResourceId r, uint32_t offset, bool indexed) {
     if (!r || (indexed && !s_.index_buffer)) return reject();
     if (!ready_to_draw()) return;
     ++counters_.draws;
-    gpu_.draw_indirect(s_, std::exchange(dirty_, 0), r, offset, indexed);
+    gpu_.draw_indirect(s_, dirty_, r, offset, indexed);
+    dirty_ &= kComputeBits;
 }
-// Draws and dispatches share the dirty bits: a dispatch clears only the bit of its own stage.
 void ImmediateContext::dispatch(uint32_t x, uint32_t y, uint32_t z) {
     if (!x || !y || !z) return;
     if (!s_.stage(Stage::Compute).shader) return reject();
     ++counters_.dispatches;
     gpu_.dispatch(s_, dirty_, x, y, z);
-    dirty_ &= ~dirty_stage(Stage::Compute);
+    dirty_ &= ~kComputeBits;
 }
 void ImmediateContext::dispatch_indirect(ResourceId r, uint32_t offset) {
     if (!r || !s_.stage(Stage::Compute).shader) return reject();
     ++counters_.dispatches;
     gpu_.dispatch_indirect(s_, dirty_, r, offset);
-    dirty_ &= ~dirty_stage(Stage::Compute);
+    dirty_ &= ~kComputeBits;
 }
 
 bool ImmediateContext::is_view(ViewId v, ViewKind k) {

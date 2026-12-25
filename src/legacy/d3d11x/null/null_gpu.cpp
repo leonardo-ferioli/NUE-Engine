@@ -148,7 +148,7 @@ bool NullGpu::create_layout(LayoutId id, std::span<const Attribute> a) {
     for (const Attribute& x : a) impl_->h.add(x.location, uint32_t(x.format), x.slot, x.offset, x.per_instance, x.step);
     return true;
 }
-bool NullGpu::create_shader(ShaderId id, const TranslatedShader& s) {
+bool NullGpu::create_shader(ShaderId id, const TranslatedShader& s, std::span<const std::byte>) {
     impl_->shaders[id.id] = s.bindings;
     impl_->call(9, id.id, uint32_t(s.kind), uint32_t(s.bindings.size()));
     impl_->h.bytes(std::as_bytes(std::span(s.spirv)));

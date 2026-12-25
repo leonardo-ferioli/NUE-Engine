@@ -57,6 +57,30 @@ TEST_CASE(maps_updates_and_copies) {
     CHECK_EQ(mip[5], 100u); CHECK_EQ(mip[6], 101u); CHECK_EQ(mip[9], 104u); CHECK_EQ(mip[4], 0u); CHECK_EQ(mip[7], 0u);
 }
 
+// Counts how often each dirty bit reaches the renderer: a draw must not swallow what only a dispatch needs, and the other way round.
+struct DirtySpy : NullGpu {
+    uint32_t drawn = 0, dispatched = 0;
+    void draw(const PipelineState&, uint32_t dirty, const DrawArgs&) override { drawn = dirty; }
+    void dispatch(const PipelineState&, uint32_t dirty, uint32_t, uint32_t, uint32_t) override { dispatched = dirty; }
+};
+TEST_CASE(dirty_bits_reach_both_kinds_of_work) {
+    DirtySpy gpu;
+    Device device(gpu);
+    Scene s(device);
+    s.scene();
+    Context& c = device.immediate();
+    const uint32_t compute = DirtyStage << uint32_t(Stage::Compute), pixel = DirtyStage << uint32_t(Stage::Pixel);
+    c.set_shader(Stage::Compute, device.create_shader(bytes(k_compute_cs)));
+    c.draw({3}); c.dispatch(1, 1, 1); c.draw({3}); c.dispatch(1, 1, 1);
+    CHECK(!(gpu.drawn & (pixel | DirtyTargets | DirtyPixelStorage))); CHECK(!(gpu.dispatched & (compute | DirtyComputeStorage)));
+    const ViewId v{12345};
+    c.set_shader_resources(Stage::Compute, 0, {&v, 1}); c.set_unordered_views(Stage::Compute, 0, {&v, 1}, {}); c.set_shader_resources(Stage::Pixel, 3, {&v, 1});
+    c.draw({3}); CHECK(gpu.drawn & pixel);
+    c.dispatch(1, 1, 1); CHECK((gpu.dispatched & (compute | DirtyComputeStorage)) == (compute | DirtyComputeStorage));
+    c.set_topology(Topology::LineList); c.dispatch(1, 1, 1); c.draw({3}); CHECK(gpu.drawn & DirtyFixed);
+    c.draw({3}); CHECK(!(gpu.drawn & (DirtyFixed | pixel)));
+}
+
 TEST_CASE(hints_are_counted_and_dropped) {
     World w;
     const uint64_t before = w.gpu.hash();
@@ -97,6 +121,7 @@ RUN(same_calls_same_hash);
 RUN(stale_bindings_do_not_count);
 RUN(draws_that_cannot_run);
 RUN(maps_updates_and_copies);
+RUN(dirty_bits_reach_both_kinds_of_work);
 RUN(hints_are_counted_and_dropped);
 RUN(fences_and_queries);
 RUN(clears_need_the_right_view);

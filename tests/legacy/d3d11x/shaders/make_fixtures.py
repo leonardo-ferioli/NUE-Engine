@@ -5,7 +5,7 @@ Run it on Windows after changing a shader: python make_fixtures.py"""
 import ctypes, pathlib, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-SHADERS = [("textured", "vs", "vs_5_0"), ("textured", "ps", "ps_5_0"), ("stress", "ps", "ps_5_0"), ("compute", "cs", "cs_5_0"), ("points", "gs", "gs_5_0")]
+SHADERS = [("textured", "vs", "vs_5_0"), ("textured", "ps", "ps_5_0"), ("stress", "vs", "vs_5_0"), ("stress", "ps", "ps_5_0"), ("quad", "vs", "vs_5_0"), ("quad", "ps", "ps_5_0"), ("compute", "cs", "cs_5_0"), ("points", "gs", "gs_5_0")]
 
 
 def compile_shader(source, entry, profile):

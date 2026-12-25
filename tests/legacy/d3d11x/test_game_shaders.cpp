@@ -1,29 +1,15 @@
-// Translates every shader of a pack the user made from their own copy of a game: repeated { u32 size, 12 bytes of name, the DXBC container }.
-//   NUE_D3D11X_SHADER_PACK=<file> [NUE_D3D11X_SHADER_STEP=<every n-th shader>]
+// Translates every shader of a pack (pack.hpp). Skipped without one.
 #include "common.hpp"
+#include "pack.hpp"
 #include <atomic>
-#include <fstream>
-#include <iterator>
 #include <map>
 #include <mutex>
 #include <thread>
 
 int main() {
-    const char* path = std::getenv("NUE_D3D11X_SHADER_PACK");
-    if (!path) { std::printf("skipped: NUE_D3D11X_SHADER_PACK is not set\n"); return 77; }
-    std::ifstream f(path, std::ios::binary);
-    if (!f) { std::printf("cannot read %s\n", path); return 1; }
-    const std::vector<char> all((std::istreambuf_iterator<char>(f)), {});
-    const char* s = std::getenv("NUE_D3D11X_SHADER_STEP");
-    const size_t step = s && std::atoi(s) > 0 ? size_t(std::atoi(s)) : 1;
-    std::vector<std::span<const std::byte>> shaders;
-    for (size_t at = 0, n = 0; at + 16 <= all.size(); ++n) {
-        uint32_t size;
-        std::memcpy(&size, all.data() + at, 4);
-        if (size > all.size() - at - 16) break;
-        if (n % step == 0) shaders.push_back(std::as_bytes(std::span(all.data() + at + 16, size)));
-        at += 16 + size;
-    }
+    Pack pack;
+    if (!pack.load()) { std::printf("skipped: NUE_D3D11X_SHADER_PACK does not name a pack\n"); return 77; }
+    const auto& shaders = pack.shaders;
     std::atomic<size_t> next{0}, done{0}, broken{0};
     std::map<std::string, size_t> errors;
     std::mutex mutex;
