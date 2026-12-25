@@ -203,6 +203,54 @@ TEST_CASE(sdl3_gamepad_api_without_devices) {
     pump_for(20);
 }
 
+#if defined(NUE_TEST_SDL_TOUCH)
+// A pad of NUE's own list (src/core/internal/known_pads.h) that SDL maps by itself with analogue triggers, as on Linux and Android: an SDL virtual pad.
+TEST_CASE(sdl3_known_pad_is_an_xbox_360_pad) {
+    SdlEngine e;
+    for (const bool known : {true, false}) {
+        SDL_VirtualJoystickDesc vd;
+        SDL_INIT_INTERFACE(&vd);
+        vd.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        vd.vendor_id = 0x2dc8; vd.product_id = known ? 0x2101 : 0x7fff;
+        vd.naxes = SDL_GAMEPAD_AXIS_COUNT; vd.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        vd.name = "virtual pad";
+        const SDL_JoystickID id = SDL_AttachVirtualJoystick(&vd);
+        CHECK(id != 0);
+        SDL_Joystick* js = SDL_OpenJoystick(id);
+        CHECK(js != nullptr);
+        if (!js) return;
+        pump_for(20);
+        nue_gamepad_info info;
+        NUE_STRUCT_INIT(&info);
+        CHECK_EQ(nue_gamepad_get_info(id, &info), NUE_OK);
+        CHECK_EQ(info.type == NUE_PAD_TYPE_XBOX360, known);
+        CHECK_EQ(info.glyphs == NUE_GLYPHS_XBOX, known);
+        // the travel of the triggers in per cent -> what the application gets: 65 % is a full press of the known pad
+        for (const int percent : {0, 30, 64, 66, 100}) {
+            const int travel = percent * 32767 / 100;
+            SDL_SetJoystickVirtualAxis(js, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, Sint16(travel * 2 - 32768 + percent / 100));
+            SDL_SetJoystickVirtualAxis(js, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, Sint16(travel * 2 - 32768 + percent / 100));
+            int event_value = -1;
+            for (int i = 0; i < 10; ++i) {
+                nue_pump_events();
+                nue_event ev;
+                while (nue_poll_event(&ev)) if (ev.type == NUE_EVENT_GAMEPAD_AXIS && ev.payload.gamepad.gamepad_id == id && ev.payload.gamepad.control == NUE_PAD_AXIS_RIGHT_TRIGGER) event_value = ev.payload.gamepad.value;
+            }
+            nue_gamepad_state st;
+            NUE_STRUCT_INIT(&st);
+            CHECK_EQ(nue_gamepad_get_state(id, &st), NUE_OK);
+            const int want = !known ? travel : percent >= 66 ? 32767 : travel * 255 / 166;
+            CHECK(std::abs(st.axes[NUE_PAD_AXIS_LEFT_TRIGGER] - want) <= 4);
+            CHECK(std::abs(st.axes[NUE_PAD_AXIS_RIGHT_TRIGGER] - want) <= 4);
+            if (percent) CHECK_EQ(event_value, int(st.axes[NUE_PAD_AXIS_RIGHT_TRIGGER]));
+        }
+        SDL_CloseJoystick(js);
+        SDL_DetachVirtualJoystick(id);
+        pump_for(20);
+    }
+}
+#endif
+
 TEST_CASE(sdl3_keyboard_and_text_input_state) {
     SdlEngine e;
     nue_window_desc wd;
@@ -402,6 +450,9 @@ TEST_MAIN_BEGIN
     RUN(sdl3_audio_devices_and_a_callback_stream_run_on_the_dummy_driver);
     RUN(sdl3_mixer_renders_through_a_real_sdl_stream);
     RUN(sdl3_gamepad_api_without_devices);
+#if defined(NUE_TEST_SDL_TOUCH)
+    RUN(sdl3_known_pad_is_an_xbox_360_pad);
+#endif
     RUN(sdl3_keyboard_and_text_input_state);
 TEST_MAIN_END
 
