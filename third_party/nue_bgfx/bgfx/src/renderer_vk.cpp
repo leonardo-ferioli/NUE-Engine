@@ -167,6 +167,100 @@ namespace bgfx { namespace vk
 #endif // BX_PLATFORM_ANDROID
 	}
 
+	// NUE-PATCH:vk-prerotate-helpers
+	static VkShaderModule s_nueRotModule[BGFX_CONFIG_MAX_SHADERS][3]; // per shader: the vertex shader that turns gl_Position by 90, 180, 270 degrees
+	static bool s_nueTransformMatched = false; // the last swap chain took the surface's own transform: "suboptimal" then means that the rotation changed
+
+	// 0: not rotated, 1 = 90, 2 = 180, 3 = 270 degrees clockwise
+	inline uint32_t nueRotationOf(const SwapChainVK& _swapChain)
+	{
+		const uint32_t simulated = nue::prerotateSimulated();
+
+		if (0 != simulated)
+		{
+			return simulated;
+		}
+
+		switch (_swapChain.m_sci.preTransform)
+		{
+		case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR:  return 1;
+		case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR: return 2;
+		case VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR: return 3;
+		default:                                      break;
+		}
+
+		return 0;
+	}
+
+	inline uint32_t nueRotationOf(const FrameBufferVK& _frameBuffer)
+	{
+		return NULL != _frameBuffer.m_nwh
+			? nueRotationOf(_frameBuffer.m_swapChain)
+			: 0
+			;
+	}
+
+	// a rectangle of the logical picture -> the rectangle of the swap chain image (m_width x m_height of a swap chain framebuffer is the image)
+	inline void nueRotate(const FrameBufferVK& _frameBuffer, VkRect2D& _rc)
+	{
+		const uint32_t rot = nueRotationOf(_frameBuffer);
+
+		if (0 == rot)
+		{
+			return;
+		}
+
+		const int32_t imageWidth  = int32_t(_frameBuffer.m_width);
+		const int32_t imageHeight = int32_t(_frameBuffer.m_height);
+		int32_t xx = _rc.offset.x;
+		int32_t yy = _rc.offset.y;
+		int32_t ww = int32_t(_rc.extent.width);
+		int32_t hh = int32_t(_rc.extent.height);
+		nue::rotateRect<int32_t>(rot, imageWidth, imageHeight, xx, yy, ww, hh);
+
+		if (xx < 0)
+		{
+			ww += xx;
+			xx  = 0;
+		}
+
+		if (yy < 0)
+		{
+			hh += yy;
+			yy  = 0;
+		}
+
+		ww = bx::max<int32_t>(0, bx::min<int32_t>(ww, imageWidth  - xx) );
+		hh = bx::max<int32_t>(0, bx::min<int32_t>(hh, imageHeight - yy) );
+
+		_rc.offset.x      = xx;
+		_rc.offset.y      = yy;
+		_rc.extent.width  = uint32_t(ww);
+		_rc.extent.height = uint32_t(hh);
+	}
+
+	// bgfx's viewport is flipped (y = bottom edge, height negative); it stays flipped in the image
+	inline void nueRotate(const FrameBufferVK& _frameBuffer, VkViewport& _vp)
+	{
+		const uint32_t rot = nueRotationOf(_frameBuffer);
+
+		if (0 == rot)
+		{
+			return;
+		}
+
+		float ww = _vp.width;
+		float hh = -_vp.height;
+		float xx = _vp.x;
+		float yy = _vp.y - hh;
+		nue::rotateRect<float>(rot, float(_frameBuffer.m_width), float(_frameBuffer.m_height), xx, yy, ww, hh);
+
+		_vp.x      = xx;
+		_vp.y      = yy + hh;
+		_vp.width  = ww;
+		_vp.height = -hh;
+	}
+
 	static const PresentMode s_presentMode[] =
 	{
 		{ VK_PRESENT_MODE_FIFO_KHR,         true,  "VK_PRESENT_MODE_FIFO_KHR"         },
@@ -5867,6 +5961,7 @@ VK_IMPORT_DEVICE
 			murmur.add(_slopeScale);
 			murmur.add(_biasClamp);
 			murmur.add(frameBuffer.m_renderPassHashKey);
+			murmur.add(nueRotationOf(frameBuffer) ); // NUE-PATCH:vk-prerotate-pipeline-hash
 			const uint32_t hash = murmur.end();
 
 			VkPipeline pipeline = m_pipelineStateCache.find(hash);
@@ -6073,6 +6168,16 @@ VK_IMPORT_DEVICE
 			shaderStages[0].flags = 0;
 			shaderStages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
 			shaderStages[0].module = program.m_vsh->m_module;
+
+			{ // NUE-PATCH:vk-prerotate-pipeline
+				const uint32_t nueRot = nueRotationOf(frameBuffer);
+
+				if (0 != nueRot
+				&&  VK_NULL_HANDLE != s_nueRotModule[m_shaders.indexOf(*program.m_vsh)][nueRot - 1])
+				{
+					shaderStages[0].module = s_nueRotModule[m_shaders.indexOf(*program.m_vsh)][nueRot - 1];
+				}
+			}
 			shaderStages[0].pName  = "main";
 			shaderStages[0].pSpecializationInfo = NULL;
 
@@ -6808,6 +6913,7 @@ VK_IMPORT_DEVICE
 			rect[0].rect.offset.y      = clearRect.m_y;
 			rect[0].rect.extent.width  = clearRect.m_width;
 			rect[0].rect.extent.height = clearRect.m_height;
+			nueRotate(getFrameBuffer(m_fbh), rect[0].rect); // NUE-PATCH:vk-prerotate-clear
 			rect[0].baseArrayLayer = 0;
 			rect[0].layerCount     = 1;
 
@@ -8504,6 +8610,32 @@ VK_DESTROY
 			, &m_module
 			) );
 
+		{ // NUE-PATCH:vk-prerotate-shader
+			VkShaderModule* nueModules = s_nueRotModule[s_renderVK->m_shaders.indexOf(*this)];
+			nueModules[0] = nueModules[1] = nueModules[2] = VK_NULL_HANDLE;
+
+			if (VK_SHADER_STAGE_VERTEX_BIT == shaderStage
+			&& (nue::prerotateEnabled() || 0 != nue::prerotateSimulated() ) )
+			{
+				for (uint32_t rot = 1; rot <= 3; ++rot)
+				{
+					std::vector<uint32_t> nueCode;
+
+					if (nue::spirvRotatePosition( (const uint32_t*)shaderCode->data, shaderCode->size / 4, rot, nueCode) )
+					{
+						VkShaderModuleCreateInfo nueSmci = smci;
+						nueSmci.codeSize = nueCode.size() * sizeof(uint32_t);
+						nueSmci.pCode    = nueCode.data();
+						VK_CHECK(vkCreateShaderModule(s_renderVK->m_device, &nueSmci, s_renderVK->m_allocatorCb, &nueModules[rot - 1]) );
+					}
+					else
+					{
+						BX_TRACE("NUE: vertex shader without a position the pre-rotation can turn: it draws unrotated on the swap chain.");
+					}
+				}
+			}
+		}
+
 		release(shaderCode);
 
 		bx::memSet(m_attrMask,  0, sizeof(m_attrMask) );
@@ -8634,6 +8766,16 @@ VK_DESTROY
 		if (VK_NULL_HANDLE != m_module)
 		{
 			vkDestroy(m_module);
+
+			for (uint32_t rot = 0; rot < 3; ++rot) // NUE-PATCH:vk-prerotate-shader-destroy
+			{
+				VkShaderModule& nueModule = s_nueRotModule[s_renderVK->m_shaders.indexOf(*this)][rot];
+
+				if (VK_NULL_HANDLE != nueModule)
+				{
+					vkDestroy(nueModule);
+				}
+			}
 		}
 	}
 
@@ -11579,6 +11721,41 @@ VK_DESTROY
 		m_sci.imageColorSpace    = surfaceColorSpace;
 		m_sci.imageExtent.width  = width;
 		m_sci.imageExtent.height = height;
+
+		{ // NUE-PATCH:vk-prerotate-swapchain
+			const VkSurfaceTransformFlagsKHR nueRotated = 0
+				| VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR
+				| VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR
+				| VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR
+				;
+			const bool nueReal = nue::prerotateEnabled() && 0 == nue::prerotateSimulated();
+
+			if (!BX_ENABLED(BX_PLATFORM_NX) )
+			{
+				m_sci.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+
+				if (nueReal
+				&&  0 != (surfaceCapabilities.currentTransform & nueRotated)
+				&&  0 != (surfaceCapabilities.supportedTransforms & surfaceCapabilities.currentTransform) )
+				{
+					m_sci.preTransform = surfaceCapabilities.currentTransform;
+				}
+			}
+
+			s_nueTransformMatched = nueReal && m_sci.preTransform == surfaceCapabilities.currentTransform;
+
+			const uint32_t nueRot = nueRotationOf(*this);
+
+			if (0 != (nueRot & 1) )
+			{
+				// the image has the panel's orientation: the size the app asked for (the logical one), turned
+				m_sci.imageExtent.width  = bx::clamp<uint32_t>(m_desc.height, surfaceCapabilities.minImageExtent.width,  surfaceCapabilities.maxImageExtent.width);
+				m_sci.imageExtent.height = bx::clamp<uint32_t>(m_desc.width,  surfaceCapabilities.minImageExtent.height, surfaceCapabilities.maxImageExtent.height);
+			}
+
+			nue::prerotateReport(nueRot);
+			BX_TRACE("NUE: swap chain pre-rotation %d degrees (surface transform 0x%x, image %dx%d).", nueRot * 90, surfaceCapabilities.currentTransform, m_sci.imageExtent.width, m_sci.imageExtent.height);
+		}
 		m_sci.imageUsage         = imageUsage;
 		m_sci.compositeAlpha     = compositeAlpha;
 		m_sci.presentMode        = s_presentMode[presentModeIdx].mode;
@@ -12382,7 +12559,7 @@ VK_DESTROY
 				return false;
 
 			case VK_SUBOPTIMAL_KHR:
-				m_needToRecreateSwapchain = !BX_ENABLED(BX_PLATFORM_ANDROID);
+				m_needToRecreateSwapchain = !BX_ENABLED(BX_PLATFORM_ANDROID) || s_nueTransformMatched; // NUE-PATCH:vk-prerotate-suboptimal: it had the surface's transform, so the rotation changed
 				break;
 
 			case VK_ERROR_OUT_OF_DATE_KHR:
@@ -12497,7 +12674,7 @@ VK_DESTROY
 				break;
 
 			case VK_SUBOPTIMAL_KHR:
-				m_needToRecreateSwapchain = !BX_ENABLED(BX_PLATFORM_ANDROID);
+				m_needToRecreateSwapchain = !BX_ENABLED(BX_PLATFORM_ANDROID) || s_nueTransformMatched; // NUE-PATCH:vk-prerotate-suboptimal: it had the surface's transform, so the rotation changed
 				break;
 
 			case VK_ERROR_OUT_OF_DATE_KHR:
@@ -14414,11 +14591,15 @@ VK_DESTROY
 						viewState.m_rect = renderView->m_rect;
 						const Rect& rect = renderView->m_rect;
 
+						// NUE-PATCH:vk-prerotate-view: the size the app draws in (a pre-rotated swap chain image is that size turned)
+						const uint32_t nueFbWidth  = 0 != (nueRotationOf(fb) & 1) ? fb.m_height : fb.m_width;
+						const uint32_t nueFbHeight = 0 != (nueRotationOf(fb) & 1) ? fb.m_width  : fb.m_height;
+
 						const Rect framebufferRect(
 							  0
 							, 0
-							, bx::narrowCast<uint16_t>(fb.m_width)
-							, bx::narrowCast<uint16_t>(fb.m_height)
+							, bx::narrowCast<uint16_t>(nueFbWidth) // NUE-PATCH:vk-prerotate-view-width
+							, bx::narrowCast<uint16_t>(nueFbHeight) // NUE-PATCH:vk-prerotate-view-height
 							);
 
 						Rect renderArea;
@@ -14455,6 +14636,7 @@ VK_DESTROY
 						vp.height   = -float(rect.m_height);
 						vp.minDepth = renderView->m_minDepth;
 						vp.maxDepth = renderView->m_maxDepth;
+						nueRotate(fb, vp); // NUE-PATCH:vk-prerotate-viewport
 						vkCmdSetViewport(m_commandBuffer, 0, 1, &vp);
 
 						VkRect2D rc;
@@ -14462,7 +14644,7 @@ VK_DESTROY
 						rc.offset.y      = rii.m_viewScissorRect.m_y;
 						rc.extent.width  = rii.m_viewScissorRect.m_width;
 						rc.extent.height = rii.m_viewScissorRect.m_height;
-						vkCmdSetScissor(m_commandBuffer, 0, 1, &rc);
+						nueRotate(getFrameBuffer(m_fbh), rc), vkCmdSetScissor(m_commandBuffer, 0, 1, &rc); // NUE-PATCH:vk-prerotate-scissor
 
 						if (!beginRenderPass)
 						{
@@ -14998,7 +15180,7 @@ VK_DESTROY
 								rc.offset.y      = rii.m_viewScissorRect.m_y;
 								rc.extent.width  = rii.m_viewScissorRect.m_width;
 								rc.extent.height = rii.m_viewScissorRect.m_height;
-								vkCmdSetScissor(m_commandBuffer, 0, 1, &rc);
+								nueRotate(getFrameBuffer(m_fbh), rc), vkCmdSetScissor(m_commandBuffer, 0, 1, &rc); // NUE-PATCH:vk-prerotate-scissor
 							}
 						}
 						else
@@ -15012,7 +15194,7 @@ VK_DESTROY
 							rc.offset.y      = scissorRect.m_y;
 							rc.extent.width  = scissorRect.m_width;
 							rc.extent.height = scissorRect.m_height;
-							vkCmdSetScissor(m_commandBuffer, 0, 1, &rc);
+							nueRotate(getFrameBuffer(m_fbh), rc), vkCmdSetScissor(m_commandBuffer, 0, 1, &rc); // NUE-PATCH:vk-prerotate-scissor
 						}
 					}
 
