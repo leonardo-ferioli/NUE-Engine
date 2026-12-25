@@ -57,9 +57,7 @@
 		uint64_t stencil;
 		uint32_t rgba;
 		uint32_t sampleMask;
-		int32_t  depthConstant;
-		uint32_t depthSlope;
-		uint32_t depthBiasClamp;
+		uint32_t depthBias; //!< with or without; the values are set while drawing
 		uint16_t program;
 		uint16_t framebuffer;
 		uint32_t numInstanceData;
@@ -69,11 +67,42 @@
 		{
 			uint64_t h = (layout ^ state) * UINT64_C(0x9e3779b97f4a7c15);
 			h = (h ^ h >> 32 ^ stencil ^ uint64_t(program) << 32 ^ uint64_t(framebuffer) << 48 ^ rgba) * UINT64_C(0xd6e8feb86659fd93);
-			h = (h ^ h >> 32 ^ uint32_t(depthConstant) ^ uint64_t(depthSlope) << 32 ^ sampleMask ^ uint64_t(depthClamp) << 40) * UINT64_C(0x9e3779b97f4a7c15);
+			h = (h ^ h >> 32 ^ sampleMask ^ uint64_t(depthClamp) << 40 ^ uint64_t(depthBias) << 41) * UINT64_C(0x9e3779b97f4a7c15);
 			return h ^ h >> 32;
 		}
 	};
-	static_assert(56 == sizeof(NuePipelineKey), "compared with memCmp: no hidden padding");
+	static_assert(48 == sizeof(NuePipelineKey), "compared with memCmp: no hidden padding");
+
+	static bool nueHasDepthBias(int32_t _constant, float _slope, float _clamp)
+	{
+		return 0 != _constant || 0.0f != _slope || 0.0f != _clamp;
+	}
+
+	/// The dynamic depth bias of the command buffer. Known only since the last pipeline bind.
+	struct NueDepthBias
+	{
+		int32_t constant;
+		float   slope;
+		float   clamp;
+		bool    known;
+
+		bool change(int32_t _constant, float _slope, float _clamp)
+		{
+			if (known
+			&&  constant == _constant
+			&&  slope    == _slope
+			&&  clamp    == _clamp)
+			{
+				return false;
+			}
+
+			constant = _constant;
+			slope    = _slope;
+			clamp    = _clamp;
+			known    = true;
+			return true;
+		}
+	};
 
 	/// Values by key, for one frame: a new frame number empties it.
 	template<typename KeyT, typename ValueT>
@@ -258,6 +287,7 @@
 	static NueFrameTable<NuePipelineKey, ::VkPipeline> s_nuePipelines;
 	static NueBound        s_nueBound;
 	static NueBufferCopies s_nueCopies;
+	static NueDepthBias    s_nueDepthBias;
 	static nue::DrawStats  s_nueCount;
 	static NueView         s_nueView[BGFX_CONFIG_MAX_TEXTURES];
 	static NueSampler      s_nueSampler[256];
