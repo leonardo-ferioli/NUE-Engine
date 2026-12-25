@@ -74,7 +74,7 @@ tree ([THIRD_PARTY_AUDIO.md](THIRD_PARTY_AUDIO.md)). The transform and the Huffm
 * The compressed file is not held in memory. Opening reads the header and a few packets at both ends (about 135 KB of a 10 MB song), because the packets carry times that give the exact
   frame number; a seek reads a few packets around the target. A file without usable times is read once when it is opened. `read` and `seek` do not allocate.
 * The length is whole frames (up to 2048 samples), as FFmpeg reports it: the encoder's delay at the start is removed, its padding at the end is not. For a gapless loop set loop points.
-* A damaged or missing packet is silence and `NUE_ERR_CORRUPT`, and the song goes on at the right time.
+* A damaged or missing packet is silence and `NUE_ERR_CORRUPT`, and the song goes on at the right time. So does `nue_adec_stream`, for every codec.
 * Low bit rates replace high bands by noise. Its values repeat after a seek unless the file has blocks without any data; the level is always right.
 * Rejected (`NUE_ERR_UNSUPPORTED`): WMA Pro, lossless, voice, encrypted files, more than 2 channels, rates above 48 kHz. Tags (title, artist) are not read. xWMA (`RIFF XWMA`) is not done.
 * Tests make their own files (`tests/audio/wma_writer.hpp`): every block size, both envelope codings, bit reservoir, mid / side, noise, all payload forms of ASF, damage.
