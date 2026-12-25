@@ -6,6 +6,7 @@
 #include <bgfx/bgfx.h>
 #include <bgfx/nue_d3d.h>
 
+#include <cmath>
 #include <cstdarg>
 #include <initializer_list>
 #include <string>
