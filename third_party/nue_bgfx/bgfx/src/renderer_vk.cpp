@@ -14,6 +14,7 @@
 #		include <android/native_window.h> // NUE-PATCH:vk-android-window-include
 #	endif // BX_PLATFORM_ANDROID
 #	include "nue_native_p.h" // NUE-PATCH:vk-include
+#	include "nue_d3d_vk_host.h" // NUE-PATCH:vk-d3d-include
 
 #if BX_PLATFORM_OSX
 #	import <Cocoa/Cocoa.h>
@@ -960,6 +961,8 @@ VK_IMPORT_DEVICE
 			return VK_FALSE;
 		}
 
+		nue::d3d::vulkanMessage(_flags, _message); // NUE-PATCH:vk-d3d-message
+
 		BX_TRACE("%c%c%c%c%c %19s, %s, %d: %s"
 			, 0 != (_flags & VK_DEBUG_REPORT_INFORMATION_BIT_EXT        ) ? 'I' : '-'
 			, 0 != (_flags & VK_DEBUG_REPORT_WARNING_BIT_EXT            ) ? 'W' : '-'
@@ -1755,12 +1758,12 @@ VK_IMPORT
 			}
 
 			{
-				s_layer[Layer::VK_LAYER_LUNARG_standard_validation].m_device.m_initialize   = _init.debug;
-				s_layer[Layer::VK_LAYER_LUNARG_standard_validation].m_instance.m_initialize = _init.debug;
-				s_layer[Layer::VK_LAYER_KHRONOS_validation        ].m_device.m_initialize   = _init.debug;
-				s_layer[Layer::VK_LAYER_KHRONOS_validation        ].m_instance.m_initialize = _init.debug;
+				s_layer[Layer::VK_LAYER_LUNARG_standard_validation].m_device.m_initialize   = _init.debug || nue::d3d::vulkanWantsValidation(); // NUE-PATCH:vk-d3d-validation
+				s_layer[Layer::VK_LAYER_LUNARG_standard_validation].m_instance.m_initialize = _init.debug || nue::d3d::vulkanWantsValidation(); // NUE-PATCH:vk-d3d-validation
+				s_layer[Layer::VK_LAYER_KHRONOS_validation        ].m_device.m_initialize   = _init.debug || nue::d3d::vulkanWantsValidation(); // NUE-PATCH:vk-d3d-validation
+				s_layer[Layer::VK_LAYER_KHRONOS_validation        ].m_instance.m_initialize = _init.debug || nue::d3d::vulkanWantsValidation(); // NUE-PATCH:vk-d3d-validation
 
-				s_extension[Extension::EXT_debug_report].m_initialize = _init.debug;
+				s_extension[Extension::EXT_debug_report].m_initialize = _init.debug || nue::d3d::vulkanWantsValidation(); // NUE-PATCH:vk-d3d-validation
 				s_extension[Extension::EXT_validation_features].m_initialize = true
 					&& _init.debug
 					&& 0 != (_init.diagnostics & (BGFX_DIAGNOSTIC_GPU_VALIDATION | BGFX_DIAGNOSTIC_SYNC_VALIDATION) )
@@ -2627,6 +2630,11 @@ VK_IMPORT_INSTANCE
 						: 0)
 					;
 
+				if (NULL == g_platformData.context) // NUE-PATCH:vk-d3d-features
+				{
+					nue::d3d::vulkanChooseFeatures(nueD3dHost(), supportedFeatures, m_deviceFeatures, nextFeatures);
+				}
+
 				const uint32_t maxAttachments = bx::min<uint32_t>(
 					  m_deviceProperties.limits.maxFragmentOutputAttachments
 					, m_deviceProperties.limits.maxColorAttachments
@@ -2886,6 +2894,7 @@ VK_IMPORT_INSTANCE
 				}
 
 				nueAddExtraExtensions(m_physicalDevice, true, enabledExtension, numEnabledExtensions, Extension::Count + 3 + 16); // NUE-PATCH:vk-ext-device
+				nue::d3d::vulkanAddExtensions(enabledExtension, numEnabledExtensions, Extension::Count + 3 + 16); // NUE-PATCH:vk-d3d-extensions
 
 				BX_TRACE("Enabled device extensions:");
 
@@ -3232,6 +3241,12 @@ VK_IMPORT_DEVICE
 			}
 
 			g_internalData.context = m_device;
+
+			if (NULL == m_externalDevice) // NUE-PATCH:vk-d3d-attach
+			{
+				nue::d3d::vulkanAttach(nueD3dHost(), m_borderColorSupport, s_extension[Extension::EXT_shader_viewport_index_layer].m_supported || shaderOutputLayer, s_extension[Extension::KHR_draw_indirect_count].m_supported);
+			}
+
 			return true;
 
 		error:
@@ -3296,9 +3311,16 @@ VK_IMPORT_DEVICE
 		}
 
 
+		nue::d3d::VulkanHost nueD3dHost() const // NUE-PATCH:vk-d3d-host
+		{
+			return { vkGetInstanceProcAddr, m_instance, m_instanceApiVersion, m_physicalDevice, m_device, m_globalQueue, m_globalQueueFamily, m_allocatorCb, m_deviceFeatures
+				, s_layer[Layer::VK_LAYER_KHRONOS_validation].m_instance.m_supported && s_layer[Layer::VK_LAYER_KHRONOS_validation].m_instance.m_initialize };
+		}
+
 		void shutdown()
 		{
-			VK_CHECK(vkDeviceWaitIdle(m_device) );
+			{ nue::d3d::VulkanQueueScope scope; VK_CHECK(vkDeviceWaitIdle(m_device) ); } // NUE-PATCH:vk-d3d-queue
+			nue::d3d::vulkanDetach(); // NUE-PATCH:vk-d3d-detach
 
 			if (m_timerQuerySupport)
 			{
@@ -9955,6 +9977,7 @@ VK_DESTROY
 			bx::memCopy(&m_textureImage, &_external, sizeof(VkImage) );
 			m_textureDeviceMem = {};
 			m_flags |= BGFX_SAMPLER_INTERNAL_SHARED;
+			m_currentImageLayout = nue::d3d::vulkanIsShared(m_textureImage) ? VK_IMAGE_LAYOUT_GENERAL : m_currentImageLayout; // NUE-PATCH:vk-d3d-shared
 
 			s_renderVK->m_cmd.addExternal({ s_renderVK->m_textures.indexOf(*this) });
 		}
@@ -11822,7 +11845,7 @@ VK_DESTROY
 		// upon resizing the window quickly. See:
 		//  - https://github.com/mpv-player/mpv/issues/8360
 		//  - https://github.com/bkaradzic/bgfx/issues/3227
-		result = vkDeviceWaitIdle(device);
+		{ nue::d3d::VulkanQueueScope scope; result = vkDeviceWaitIdle(device); } // NUE-PATCH:vk-d3d-queue
 		BX_WARN(VK_SUCCESS == result, "Create swapchain error: vkDeviceWaitIdle() failed: %d: %s", result, getName(result) );
 
 		VkSurfaceCapabilitiesKHR surfaceCapabilities;
@@ -12950,6 +12973,7 @@ VK_DESTROY
 				BGFX_PROFILER_SCOPE("vkQueuePresentHKR", kColorFrame);
 				LowLatencyScope lowLatencyScope(*this);
 
+				nue::d3d::VulkanQueueScope scope; // NUE-PATCH:vk-d3d-queue
 				result = vkQueuePresentKHR(m_queue, &pi);
 			}
 
@@ -13669,6 +13693,7 @@ VK_DESTROY
 			{
 				BGFX_PROFILER_SCOPE("vkQueueSubmit", kColorDraw);
 
+				nue::d3d::VulkanQueueScope scope(true); // NUE-PATCH:vk-d3d-queue
 				VkResult result = vkQueueSubmit(m_queue, 1, &si, m_completedFence);
 
 				if (!s_renderVK->handleDeviceLost(result) )

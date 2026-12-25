@@ -8,6 +8,7 @@
 #if BGFX_CONFIG_RENDERER_VULKAN
 #	include "renderer_vk.h"
 #	include "video_vk.h"
+#	include "nue_d3d_vk_host.h" // NUE-PATCH:vk-d3d-include
 
 #	if BGFX_CONFIG_VIDEO_VULKAN
 #		include "video_vk.h"
@@ -1146,6 +1147,7 @@ namespace bgfx { namespace vk
 
 		void waitForIdle()
 		{
+			nue::d3d::VulkanQueueScope scope; // NUE-PATCH:vk-d3d-queue
 			vkQueueWaitIdle(s_videoVK.videoDecodeQueue);
 			vkQueueWaitIdle(s_videoVK.globalQueue);
 			m_haveCopyInFlight = false;
@@ -1797,6 +1799,7 @@ namespace bgfx { namespace vk
 			VkDevice device = s_videoVK.device;
 			const VkAllocationCallbacks* allocCb = s_videoVK.allocCb;
 
+			nue::d3d::VulkanQueueScope scope; // NUE-PATCH:vk-d3d-queue
 			vkDeviceWaitIdle(device);
 
 			if (VK_NULL_HANDLE != m_videoFence)
@@ -2951,7 +2954,7 @@ namespace bgfx { namespace vk
 			};
 
 			vkResetFences(device, 1, &m_videoFence);
-			const VkResult sres = vkQueueSubmit(s_videoVK.videoDecodeQueue, 1, &submit, m_videoFence);
+			const VkResult sres = [&] { nue::d3d::VulkanQueueScope scope; return vkQueueSubmit(s_videoVK.videoDecodeQueue, 1, &submit, m_videoFence); }(); // NUE-PATCH:vk-d3d-queue
 
 			if (VK_SUCCESS != sres)
 			{
@@ -3347,7 +3350,7 @@ namespace bgfx { namespace vk
 				.signalSemaphoreCount = 0,
 				.pSignalSemaphores    = NULL,
 			};
-			const VkResult cres = vkQueueSubmit(s_videoVK.globalQueue, 1, &copySubmit, copyFence);
+			const VkResult cres = [&] { nue::d3d::VulkanQueueScope scope; return vkQueueSubmit(s_videoVK.globalQueue, 1, &copySubmit, copyFence); }(); // NUE-PATCH:vk-d3d-queue
 
 			if (VK_SUCCESS != cres)
 			{

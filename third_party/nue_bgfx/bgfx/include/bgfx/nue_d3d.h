@@ -29,7 +29,7 @@ namespace nue
 namespace d3d
 {
 	/// Increased when a declaration below changes its meaning or its layout.
-	constexpr uint32_t kInterfaceVersion = 1;
+	constexpr uint32_t kInterfaceVersion = 2;
 
 	// ---- Slots. These are the sizes of the binding tables, not of the hardware: see Caps.
 
@@ -164,7 +164,7 @@ namespace d3d
 			RobustBuffers        = 0x100000, //!< reads past the end of a buffer give zero, writes are dropped
 			ResourceIndexing     = 0x200000, //!< arrays of textures indexed by a value that is the same for the whole draw
 			SampleRateShading    = 0x400000,
-			FillRectangle        = 0x800000,
+			MinMaxFilter         = 0x800000, //!< SamplerDesc::reduction
 		};
 	};
 
@@ -299,7 +299,8 @@ namespace d3d
 	void     getDesc(const Texture* _texture, TextureDesc* _desc); //!< `data` is NULL, `mips` is the real number
 
 	/// The same image as a bgfx texture, for bgfx views, nue_gfx and the like. Shared textures only; call it on the API thread. The handle belongs to the caller
-	/// (bgfx::destroy it before the texture). Only read it there; what bgfx::frame() shows is the picture after the last submit() before it.
+	/// (bgfx::destroy it before the texture). Only read it there. A frame sees every submit() made before its bgfx::frame(); bgfx renders on its own thread, so work submitted
+	/// right after bgfx::frame() may show in that frame too: use two textures in turn, or bgfx::renderFrame on one thread, when that matters.
 	TextureHandle getBgfxTexture(Texture* _texture);
 
 	/// Direct3D's subresource number.
@@ -364,6 +365,7 @@ namespace d3d
 		float         minLod     = 0.0f;
 		float         maxLod     = 1000.0f;
 		float         border[4]  = { 0.0f, 0.0f, 0.0f, 0.0f };
+		Reduction::Enum reduction = Reduction::Average; //!< Feature::MinMaxFilter
 	};
 	Sampler* createSampler(const SamplerDesc& _desc);
 	void     destroy(Sampler* _sampler);
@@ -625,7 +627,8 @@ namespace d3d
 	/// Everything; the two have the same size, mips and layers.
 	void copyResource(CommandList* _list, Texture* _dst, Texture* _src);
 
-	/// `_aspect`: ClearFlag::Depth or Stencil for a depth-stencil texture, 0 otherwise. Depth is copied as D16 (2 bytes) or a 32-bit float; stencil as one byte.
+	/// `_aspect`: ClearFlag::Depth or Stencil for a depth-stencil texture, 0 otherwise. Depth is copied as D16 (2 bytes), as a 32-bit float (D32, D32S8), or for D24S8 as
+	/// 24 bits in the low part of 32 (a float where D24S8 has become D32S8: isFormatSupported(Format::D24S8, FormatUse::DepthTarget) is false there); stencil as one byte.
 	void copyBufferToTexture(CommandList* _list, Texture* _dst, uint32_t _dstSubresource, const Box* _box, Buffer* _src, uint32_t _offset, uint32_t _rowPitch, uint32_t _slicePitch, uint32_t _aspect = 0);
 	void copyTextureToBuffer(CommandList* _list, Buffer* _dst, uint32_t _offset, uint32_t _rowPitch, uint32_t _slicePitch, Texture* _src, uint32_t _srcSubresource, const Box* _box = NULL, uint32_t _aspect = 0);
 
@@ -676,13 +679,22 @@ namespace d3d
 		uint64_t descriptorSets;    //!< written
 		uint64_t submits;
 		uint64_t gpuMemory;         //!< bytes allocated from the driver now
-		uint32_t validationErrors;  //!< messages of the Vulkan validation layer about anything, when Debug validation is on
+		uint32_t validationErrors;  //!< messages of the Vulkan validation layer about anything, when Options::validation is on
 	};
 	void getStats(Stats* _stats);
 
-	/// Before bgfx::init: `_enable` asks for the Vulkan validation layer (VK_LAYER_KHRONOS_validation) whatever the build of bgfx is; the messages go to bgfx's callback
-	/// (traceVargs) and are counted in Stats. Without the layer on the machine nothing happens; validationActive tells after bgfx::init.
-	void setValidation(bool _enable);
+	struct Options
+	{
+		/// Ask for the Vulkan validation layer (VK_LAYER_KHRONOS_validation) whatever the build of bgfx is; the messages go to bgfx's callback (traceVargs) and errors are
+		/// counted in Stats. Without the layer on the machine nothing happens; validationActive tells after bgfx::init.
+		bool     validation      = false;
+		/// Reads past the end of a buffer give zero and writes there are dropped, as in Direct3D (Feature::RobustBuffers). It also costs bgfx's own draws a little.
+		bool     robustBuffers   = false;
+		/// Features to do without although the device has them (Feature), to see what a smaller device would do.
+		uint32_t disableFeatures = 0;
+	};
+	/// Before bgfx::init.
+	void setOptions(const Options& _options);
 	bool validationActive();
 
 } // namespace d3d
