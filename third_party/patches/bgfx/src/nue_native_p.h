@@ -46,6 +46,12 @@ namespace nue
 	uint32_t prerotateSimulated();
 	void     prerotateReport(uint32_t _rot); //!< the renderer created a swap chain with this rotation
 
+	/// Is gl_VertexIndex (SV_VertexID) or the base vertex read? Then the first vertex of a draw cannot move from the buffer binding to the draw call. True when in doubt.
+	bool spirvReadsVertexIndex(const uint32_t* _code, uint32_t _numWords);
+
+	/// Render thread, once per frame: the counters of the frame.
+	void statsDraws(const DrawStats& _stats);
+
 	/// A copy of a SPIR-V vertex shader whose entry point turns gl_Position before it returns, in bgfx's clip space (y up; the renderer flips the viewport):
 	/// 90: (x, y) -> (y, -x), 180: (-x, -y), 270: (-y, x). False when the module has no vertex entry point or no Position output (the caller keeps the original).
 	bool spirvRotatePosition(const uint32_t* _code, uint32_t _numWords, uint32_t _rot, std::vector<uint32_t>& _out);
