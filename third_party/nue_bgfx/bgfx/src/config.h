@@ -117,12 +117,7 @@
 #	endif // BGFX_CONFIG_RENDERER_VULKAN
 
 #	ifndef BGFX_CONFIG_RENDERER_WEBGPU
-#		define BGFX_CONFIG_RENDERER_WEBGPU (0     \
-					/*|| BX_PLATFORM_EMSCRIPTEN*/ \
-					|| BX_PLATFORM_LINUX          \
-					|| BX_PLATFORM_OSX            \
-					|| BX_PLATFORM_WINDOWS        \
-					? 1 : 0)
+#		define BGFX_CONFIG_RENDERER_WEBGPU 0 // NUE: Dawn's headers are not in the fork
 #	endif // BGFX_CONFIG_RENDERER_WEBGPU
 
 #else
