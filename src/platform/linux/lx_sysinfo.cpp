@@ -358,7 +358,7 @@ std::vector<ThermalReading> read_thermal(const IFileSystem& fs) {
             const std::string base = "/sys/class/hwmon/" + d.name + "/";
             std::string name = fs.read_line(base + "name");
             // Disks: their temperature does not slow the CPU or the GPU down, and the kernel asks the drive itself for it (an NVMe or SMART command).
-            // That can block the reader for seconds: a virtual NVMe disk on Azure kept nue_pump_events waiting for more than half a minute.
+            // That can be slow: on some CI machines each read of a virtual NVMe disk took half a second, and nue_pump_events did it every frame.
             if (name == "nvme" || name == "drivetemp") continue;
             std::vector<DirEntry> files;
             if (!fs.list_dir(base, files)) continue;
