@@ -53,6 +53,7 @@ option(NUE_WITH_LEGACY_XONE "Build the Xbox One system layer (src/legacy/xone: l
 option(NUE_WITH_LEGACY_XONE_AUDIO "Build the sound of Xbox One titles (src/legacy/xone_audio: WASAPI and the console's audio processor over NUE's audio); needs NUE_WITH_LEGACY_XONE" OFF)
 option(NUE_WITH_LEGACY_XONE_NET "Build the network of Xbox One titles (src/legacy/xone_net: ws2_32 over the sockets of the host); needs NUE_WITH_LEGACY_XONE" OFF)
 option(NUE_WITH_LEGACY_XONE_XBOX "Build the console's own classes for Xbox One titles (src/legacy/xone_xbox: Windows.Xbox users, controllers, saves); needs NUE_WITH_LEGACY_XONE" OFF)
+option(NUE_WITH_LEGACY_D3D11X "Build the legacy Direct3D 11.X layer of Xbox One games (src/legacy/d3d11x: Level A library, DXBC to SPIR-V translator, null adapter)" OFF)
 option(NUE_STATIC_CRT "MSVC/clang-cl/Windows: link the C runtime statically (no redistributable next to the game)" OFF)
 option(NUE_INSTALL "Generate install and package-config rules" ${NUE_IS_TOP_LEVEL})
 option(NUE_WARNINGS_AS_ERRORS "Treat warnings as errors in the engine's own sources" OFF)
@@ -386,6 +387,12 @@ endif()
 # The console's own classes (Windows.Xbox): a module of its own (owner: legacy-xone-xbox). Tests in tests/legacy/xone_xbox.
 if(NUE_WITH_LEGACY_XONE_XBOX)
     add_subdirectory(src/legacy/xone_xbox)
+endif()
+
+# ---------------------------------------------------------------------------------------------------- legacy ABI: Direct3D 11.X (owner: legacy-d3d11x)
+# Needs only nue::nue; with NUE_WITH_LEGACY_XONE it also builds the console's interface. Registers its own tests (tests/legacy/d3d11x) when NUE_BUILD_TESTS is on.
+if(NUE_WITH_LEGACY_D3D11X)
+    add_subdirectory(src/legacy/d3d11x)
 endif()
 
 # ---------------------------------------------------------------------------------------------------- legacy ABI: the consoles of docs/ROADMAP.md, steps 4 to 9
