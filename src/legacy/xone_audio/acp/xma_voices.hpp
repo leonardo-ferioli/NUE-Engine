@@ -14,7 +14,7 @@ class XmaVoices {
 public:
     XmaVoices();
     ~XmaVoices();
-    bool start(uint32_t i);                                 // the title filled context i. false: there is no such context, or no memory
+    bool start(uint32_t i);                                 // the title filled context i. false: it is empty, there is no such context, or no memory
     bool input(uint32_t i, uint32_t which);                 // it filled one of the two input buffers
     uint32_t channels(uint32_t i) const;                    // 0: not started
     bool read(uint32_t i, float* const* out);               // the next 128 samples per channel; false: the input ended

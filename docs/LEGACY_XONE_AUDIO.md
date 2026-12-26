@@ -39,7 +39,7 @@ Titles send it commands and it answers with messages (`acp/hal.cpp`). One thread
 |---|---|
 | 1 | Run a flowgraph: a list of 64-bit commands in audio memory, for 128 samples at 48 kHz |
 | 2 | Which messages the title wants |
-| 7 | An XMA context is filled: start it |
+| 7 | An XMA context is filled: start it. An empty one (no input, no ring) is only cleared, and nothing is written to it |
 | 16 | The title took blocks from a DMA ring |
 | 19 | The title filled one of the two input buffers of an XMA context |
 

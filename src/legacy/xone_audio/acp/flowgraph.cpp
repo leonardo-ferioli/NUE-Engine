@@ -9,7 +9,7 @@
 namespace nue::legacy::xone::audio::acp {
 
 void Shape::start_xma(uint32_t i) {
-    if (!voices_.start(i)) return;
+    if (!voices_.start(i)) { if (i < sources_.size()) sources_[i].reset(); return; }                       // cleared: nothing of the last sound is left
     if (sources_.size() <= i) sources_.resize(i + 1);
     if (!sources_[i]) sources_[i] = std::make_unique<Resampler>();
     sources_[i]->reset(voices_.channels(i));

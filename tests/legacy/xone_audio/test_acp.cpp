@@ -232,6 +232,31 @@ TEST_CASE(many) {
     CHECK_EQ(t.src_blocked + t.dma_blocked + t.errors, 0u);
 }
 
+TEST_CASE(cleared) {                                        // a title starts an empty context to clear it, and fills it before the processor gets there
+    Title t;
+    const auto s = tone(1, 12, 500);
+    std::vector<float> first;
+    {
+        Voice v(t, 3, s, 1.0f);
+        const uint32_t n = v.commands(t.list, 7);
+        for (uint32_t block = 0; block < 3; ++block) { t.run(n, 4); v.take(); }
+        std::memset(&t.xma(3), 0, sizeof(acp::XmaContext));
+        t.wait(t.order(7, 3));
+        for (const uint32_t w : t.xma(3).word) CHECK_EQ(w, 0u);
+        const uint32_t blocked = t.src_blocked;
+        t.run(n, 4);
+        v.take();
+        CHECK_EQ(t.src_blocked, blocked + 4);               // the last sound is gone, with what was left of it
+        for (size_t x = v.out[0].size() - 512; x < v.out[0].size(); ++x) CHECK(v.out[0][x] == 0.0f);
+        first.assign(v.out[0].begin(), v.out[0].begin() + 1536);
+    }
+    Voice v(t, 3, s, 1.0f);                                 // the same context again: the sound from its start
+    const uint32_t n = v.commands(t.list, 7), blocked = t.src_blocked;
+    for (uint32_t block = 0; block < 3; ++block) { t.run(n, 4); v.take(); }
+    CHECK(v.out[0] == first);
+    CHECK_EQ(t.src_blocked, blocked);
+}
+
 TEST_CASE(limits) {
     Title t;
     const auto s = tone(1, 6, 500);
@@ -265,5 +290,6 @@ TEST_MAIN_BEGIN
     RUN(sound);
     RUN(speeds);
     RUN(many);
+    RUN(cleared);
     RUN(limits);
 TEST_MAIN_END

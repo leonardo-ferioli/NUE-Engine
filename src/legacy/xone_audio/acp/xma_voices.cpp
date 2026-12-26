@@ -49,6 +49,8 @@ bool XmaVoices::start(uint32_t i) {
     const XmaContext& c = *xma(i);
     g->unit->clear(0, 1u << slot);                          // the decoder forgets the last sound
     for (uint32_t w = 0; w < kWords; ++w) g->set(slot, w, load(c.word[w]));
+    // Titles start an empty context to clear it, and fill it without waiting: nothing may be written back to it now.
+    if (!g->get(slot, kXmaValid[0]) && !g->get(slot, kXmaValid[1]) && !g->get(slot, kXmaRing)) { g->channels[slot] = 0; return false; }
     g->channels[slot] = g->get(slot, kXmaStereo) + 1;
     // The unit takes addresses as they come: only those of the title's memory are for it.
     for (const uint32_t b : {0u, 1u}) if (g->get(slot, kXmaValid[b]) && !apu::from_apu(g->get(slot, kXmaInput[b]), uint64_t(g->get(slot, kXmaPackets[b])) * 2048)) g->set(slot, kXmaValid[b], 0);
