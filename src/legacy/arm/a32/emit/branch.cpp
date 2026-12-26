@@ -62,8 +62,8 @@ bool emit_branch(Writer& w, const Instr& i) {
     if (i.loads()) {
         w.line("const uint32_t a = {};", i.pre ? w.address(i) : w.base_register(i));
         if (i.writeback) w.line("c.r[{}] = {};", i.rn, i.pre ? "a" : w.address(i));
-        w.line("const uint32_t to = A32_LDR(a);");
-        go(w, i, *site, to_key(w, i, "to"));
+        w.line("const uint32_t loaded = A32_LDR(a);");
+        go(w, i, *site, to_key(w, i, "loaded"));
         return true;
     }
     // mov pc, lr; add pc, pc, r0, lsl #2; subs pc, lr, #4: the value without its flags

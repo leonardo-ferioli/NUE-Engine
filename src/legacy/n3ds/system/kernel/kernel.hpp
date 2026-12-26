@@ -122,7 +122,7 @@ public:
     virtual void set_process(Process& process) = 0;
     virtual void start(const Title& title) = 0;
     virtual void run(Tick until) = 0;
-    virtual bool ended() const = 0;
+    virtual bool over() const = 0;                                                          // the title is
 };
 
 }  // namespace nue::legacy::n3ds::kernel

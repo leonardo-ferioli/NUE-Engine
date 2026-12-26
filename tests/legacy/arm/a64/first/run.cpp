@@ -44,7 +44,8 @@ TEST_CASE(everything) {
     CHECK_EQ(a64_call<uint64_t>(c, at("block")), 0x1234u);
     CHECK_EQ(a64_call<uint64_t>(c, at("narrow")), 0xFFFFFFFEu);
     CHECK_EQ(c.x[31], sp);
-    CHECK_STR(code.describe(at("fold")).c_str(), "guest+0x10");
+    const std::string described = code.describe(at("fold"));
+    CHECK_STR(described.c_str(), "guest+0x10");
 }
 
 int main(int argc, char** argv) {
