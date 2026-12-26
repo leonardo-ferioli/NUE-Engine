@@ -108,5 +108,5 @@ private:
 };
 void* suspending_arguments(std::shared_ptr<Suspension> state);
 
-void add_window(); void add_application();
+void add_window(); void add_application(); void add_package();
 }  // namespace nue::legacy::xone::app

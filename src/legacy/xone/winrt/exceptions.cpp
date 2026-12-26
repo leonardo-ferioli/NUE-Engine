@@ -107,6 +107,7 @@ Exception::Exception(uint32_t kind, HResult code) : kind_(kind) {
 
 void* allocate_exception(uint64_t bytes) {
     auto* p = static_cast<uint8_t*>(crt::allocate(bytes + kBefore));
+    if (p) std::memset(p, 0, bytes + kBefore);
     if (!p) fatal("xone: no memory left for an exception");
     std::memset(p, 0, kBefore);
     return p + kBefore;

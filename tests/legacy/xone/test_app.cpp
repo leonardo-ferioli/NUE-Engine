@@ -220,6 +220,15 @@ void results(X64Context& c) {
     CHECK(a->complete(c, S_Ok, [](X64Context&, void* out) { *static_cast<int32_t*>(out) = 7; return S_Ok; }) && !a->complete(c, S_Ok));
     CHECK(value<int32_t>(c, a->guest(), 8) == 7);
 }
+
+void package(X64Context& c) {
+    const GuestRef current = object(c, factory(c, u"Windows.ApplicationModel.Package", Guid{0x4E534BDF, 0x2960, 0x4878, {0x97, 0xA4, 0x96, 0x24, 0xDE, 0xB7, 0x2F, 0x2D}}).get(), 6);
+    const GuestRef id = object(c, current.get(), 6);
+    CHECK(string(c, id.get(), 6) == "Example" && string(c, id.get(), 11) == "8wekyb3d8bbwe" && string(c, id.get(), 12) == "Example_1.2.3.4_x64__8wekyb3d8bbwe" && string(c, id.get(), 13) == "Example_8wekyb3d8bbwe");
+    CHECK(value<uint64_t>(c, id.get(), 7) == 0x0004000300020001ull);
+    const GuestRef transfer = object(c, factory(c, u"Windows.Xbox.Management.Deployment.PackageTransferManager", Guid{0xD6CF4CAE, 0x9EB1, 0x4CBE, {0xB4, 0x26, 0x7E, 0x75, 0xD4, 0x29, 0xF8, 0x46}}).get(), 6);
+    CHECK(value<bool>(c, transfer.get(), 7, 1000u) && value<int32_t>(c, transfer.get(), 10) == 2);
+}
 }  // namespace
 
 int main() {
@@ -227,12 +236,15 @@ int main() {
     SystemConfig config;
     config.window_width = 1280; config.window_height = 720;
     config.launch_arguments = "-test";
+    config.package_name = "Example"; config.package_family = "Example_8wekyb3d8bbwe";
+    for (uint16_t i = 0; i < 4; ++i) config.package_version[i] = uint16_t(i + 1);
     config.on_restart = [](const std::string& arguments) { CHECK(arguments == "again"); };
     config.on_exit = [](int code) { ended = true; CHECK(code == 0); std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures()); std::fflush(stdout); std::_Exit(nue_test::failures() ? 1 : 0); };
     configure(config);
     add_builtin_libraries();
     X64Context& c = current();
     results(c);
+    package(c);
     life(c);                                                                                    // first: it sees the window for the first time
     left_for_the_window(c);
     const GuestRef restart = factory(c, u"Windows.ApplicationModel.Core.CoreApplication", Guid{0x55C3AA69, 0x234F, 0x48A7, {0xAD, 0xBB, 0x23, 0x6B, 0x4E, 0x4F, 0x7F, 0xB0}});

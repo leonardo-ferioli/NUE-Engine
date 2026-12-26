@@ -290,6 +290,16 @@ template <class S> void small(Log& log) {
     std::memset(p, 7, 1000);
     S::template call<void>("?Free@Heap@Details@Platform@@SAXPEAX@Z", p);
     S::template call<void>("?Free@Heap@Details@Platform@@SAXPEAX@Z", static_cast<void*>(nullptr));
+    for (const char* f : {"?Allocate@Heap@Details@Platform@@SAPEAX_K@Z", "?AllocateException@Heap@Details@Platform@@SAPEAX_K@Z"}) {      // zeros, also where something was before
+        int dirty = 0;
+        for (int i = 0; i < 200; ++i) {
+            auto* q = static_cast<uint8_t*>(S::template call<void*>(f, uint64_t(0x88)));
+            for (int k = 0; k < 0x88; ++k) dirty += q[k] != 0;
+            std::memset(q, 0xEE, 0x88);
+            S::template call<void>(f[9] == 'E' ? "?FreeException@Heap@Details@Platform@@SAXPEAX@Z" : "?Free@Heap@Details@Platform@@SAXPEAX@Z", q);
+        }
+        log("dirty %d", dirty);
+    }
     log("too much %s", thrown([] { S::template call<void*>("?Allocate@Heap@Details@Platform@@SAPEAX_K@Z", uint64_t(1) << 60); }).c_str());
     const Guid from[2] = {kPrintable, kEquatable};
     for (const int32_t n : {2, 0}) {

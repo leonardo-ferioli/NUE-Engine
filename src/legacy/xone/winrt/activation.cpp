@@ -7,11 +7,12 @@
 #include <algorithm>
 #include <array>
 #include <mutex>
+#include <set>
 #include <vector>
 
 namespace nue::legacy::xone {
 namespace {
-struct Classes { std::mutex mutex; std::vector<std::pair<std::string, RuntimeClassFactory>> list; };
+struct Classes { std::mutex mutex; std::vector<std::pair<std::string, RuntimeClassFactory>> list; std::set<std::string> missed; };
 Classes& classes() { static auto* c = new Classes; return *c; }
 
 std::array<uint8_t, 20> sha1(const std::vector<uint8_t>& data) {
@@ -90,6 +91,7 @@ HResult get_activation_factory(X64Context& c, std::u16string_view name, const Gu
         const GuestRef owned = GuestRef::take(made);
         return query_interface(c, made, iid, out);
     }
+    { Classes& k = classes(); std::lock_guard lock(k.mutex); if (!k.missed.insert(wanted).second) return RegDb_E_ClassNotReg; }      // said once: some ask all the time
     NUE_LOGW("xone", "the title asked for the class %s, which is not there", wanted.c_str());
     return RegDb_E_ClassNotReg;
 }

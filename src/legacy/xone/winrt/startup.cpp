@@ -20,7 +20,7 @@ char16_t** arguments(int32_t* count) {
     if (count) *count = int32_t(all->first.size());
     return const_cast<char16_t**>(all->second.data());
 }
-void* allocate(X64Context& c, uint64_t bytes) { void* p = crt::allocate(bytes); if (!p) raise(c, E_OutOfMemory); return p; }
+void* allocate(X64Context& c, uint64_t bytes) { void* p = crt::allocate(bytes); if (!p) raise(c, E_OutOfMemory); return std::memset(p, 0, bytes); }      // compiled classes count on it
 void deallocate(void* p) { if (p) crt::release(p); }
 HResult factory_by_name(X64Context& c, const char16_t* name, const Guid* iid, void** out) {
     void* made = nullptr;
