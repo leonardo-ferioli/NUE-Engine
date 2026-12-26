@@ -140,33 +140,71 @@ def body_of(src, rel):
             out.append("<p>%s</p>" % inline(text, src, rel))
             if question: question[1].append(plain(text))
             i = j
-    return "\n".join(out), [(q, " ".join(a)) for q, a in faq if a]
+    parts, opened = [], False
+    for block in out:                      # every h2 opens a panel; the first figure stays above them
+        if block.startswith("<h2"):
+            parts.append("</section>\n<section>" if opened else "<section>")
+            opened = True
+        parts.append(block)
+    if opened: parts.append("</section>")
+    return "\n".join(parts), [(q, " ".join(a)) for q, a in faq if a]
 
 
-CSS = """:root{--bg:#0b0a09;--panel:#121110;--line:#2c2924;--mute:#8f877a;--soft:#cfc8b8;--ink:#ece6d8;--amber:#ffa51f;
+CSS = """:root{--bg:#0b0a09;--panel:#121110;--line:#2c2924;--dim:#4d4840;--mute:#8f877a;--soft:#cfc8b8;--ink:#ece6d8;--amber:#ffa51f;
 --text:Charter,'Bitstream Charter','Iowan Old Style','Palatino Linotype','Noto Serif','Songti SC','Hiragino Mincho ProN',Georgia,serif;
---mono:ui-monospace,SFMono-Regular,'SF Mono','Cascadia Mono',Menlo,Consolas,'Liberation Mono',monospace}
-*{box-sizing:border-box}html{background:var(--bg);color:var(--ink);font:18px/1.6 var(--text);-webkit-text-size-adjust:100%}
-body{margin:0 auto;max-width:908px;padding:0 24px 96px}
+--mono:ui-monospace,SFMono-Regular,'SF Mono','Cascadia Mono',Menlo,Consolas,'Liberation Mono','PingFang SC','Hiragino Sans','Microsoft YaHei',monospace;
+--dots:linear-gradient(90deg,#000 76%,transparent 76%),linear-gradient(#000 76%,transparent 76%)}
+*{box-sizing:border-box}
+html{background:var(--bg) radial-gradient(#23211c 1px,transparent 1.3px) 0 0/20px 20px;color:var(--ink);font:18px/1.6 var(--text);-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0 auto;max-width:940px;padding:0 20px 80px}
 a{color:var(--ink);text-decoration-color:var(--amber);text-underline-offset:.18em}a:hover{color:var(--amber)}
 a:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
-header{padding:56px 0 8px}
-header h1{font:700 1rem/1 var(--mono);letter-spacing:.34em;margin:0 0 28px;color:var(--amber)}
-header .say{font-size:clamp(1.9rem,5.2vw,3.1rem);line-height:1.12;margin:0 0 22px;max-width:17em;letter-spacing:-.01em}
-header .say span{display:block;color:var(--mute)}
-nav{font:.78rem/1.9 var(--mono);display:flex;flex-wrap:wrap;gap:0 22px;margin:0 0 6px}
-nav.lang{color:var(--mute);margin-top:18px}nav.lang b{color:var(--ink);font-weight:400;border-bottom:1px solid var(--amber)}
-main>p,main>ul,main>h2,main>h3,main>pre{max-width:38rem}
-h2{font-size:1.7rem;line-height:1.2;margin:88px 0 14px;letter-spacing:-.01em}h3{font-size:1.12rem;margin:38px 0 6px}
-p,ul{margin:0 0 16px}ul{padding-left:1.15em}li{margin:0 0 4px}li::marker{color:var(--amber)}
-code{font:.84em var(--mono);color:var(--soft)}pre{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:16px 18px;overflow:auto;margin:0 0 20px}
-pre code{font-size:.78rem;line-height:1.7}
-main>p.figure{max-width:none;margin:28px 0}.figure img{display:block;width:100%;height:auto}
+/* the dot matrix of the figures: heavy letters seen through a grid of square holes */
+.dm{font-family:var(--mono);font-weight:800;text-transform:uppercase;letter-spacing:.05em;-webkit-mask-image:var(--dots);mask-image:var(--dots);
+-webkit-mask-size:4px 4px;mask-size:4px 4px;-webkit-mask-composite:source-in;mask-composite:intersect}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 26px;padding:18px 0;font:.74rem/1.6 var(--mono);letter-spacing:.06em;border-bottom:1px solid var(--line)}
+.bar h1{font:700 .8rem/1 var(--mono);letter-spacing:.34em;margin:0 auto 0 0;color:var(--amber);display:flex;align-items:center;gap:12px}
+.bar h1::before,li::marker{color:var(--amber)}
+.bar h1::before{content:"";width:8px;height:8px;background:var(--amber);animation:blink 4s steps(1) infinite}
+.bar nav{display:flex;flex-wrap:wrap;gap:2px 18px}.bar nav.lang{color:var(--mute)}
+.bar nav.lang b{color:var(--ink);font-weight:400;border-bottom:1px solid var(--amber)}
+.bar a{text-decoration:none;color:var(--soft)}.bar a:hover{color:var(--amber)}
+header{position:relative;padding:64px 0 34px}
+header .say{font-size:clamp(1.35rem,4.5vw,2.85rem);line-height:1.22;margin:0 0 26px}
+header .say span{display:block;color:var(--amber)}
+header .lead{font-size:1.16rem;max-width:34rem;color:var(--soft);margin:0 0 30px}
+.go{display:flex;flex-wrap:wrap;gap:10px;margin:0;font:.76rem/1 var(--mono);letter-spacing:.08em;text-transform:uppercase}
+.go a{position:relative;display:block;padding:13px 16px 12px;border:1px solid var(--line);border-radius:3px;background:var(--bg);text-decoration:none;color:var(--ink)}
+.go a::before{content:"";position:absolute;left:-1px;top:-1px;width:13px;height:11px;border:solid var(--amber);border-width:2px 0 0 2px;border-top-left-radius:3px}
+.go a:first-child{color:var(--amber);border-color:var(--amber)}.go a:hover{border-color:var(--amber);color:var(--amber)}
+/* one signal runs along the rule under the header, as in the figures */
+.signal{height:1px;margin-top:44px;background:linear-gradient(90deg,transparent 0,transparent 46%,var(--amber) 50%,transparent 54%,transparent 100%) 0 0/300% 100%,var(--dim);
+animation:run 5s linear infinite}
+main>p.figure{margin:30px 0 26px}
+section{position:relative;margin:26px 0;padding:38px 36px 26px;border:1px solid var(--line);border-radius:12px;background:rgba(15,14,13,.88)}
+section::before,section::after{content:"";position:absolute;width:22px;height:22px;border:solid var(--amber);pointer-events:none}
+section::before{left:-1px;top:-1px;border-width:2px 0 0 2px;border-top-left-radius:12px}
+section::after{right:-1px;bottom:-1px;border-width:0 2px 2px 0;border-bottom-right-radius:12px}
+section p,section ul,section pre{max-width:38rem}
+h2{font-size:clamp(1.05rem,3.1vw,1.55rem);line-height:1.3;margin:0 0 22px;font-family:var(--mono);font-weight:800;text-transform:uppercase;letter-spacing:.05em;
+-webkit-mask-image:var(--dots);mask-image:var(--dots);-webkit-mask-size:3px 3px;mask-size:3px 3px;-webkit-mask-composite:source-in;mask-composite:intersect}
+h3{font-size:1.14rem;line-height:1.35;margin:36px 0 8px;padding-left:16px;border-left:2px solid var(--amber);max-width:38rem}
+p,ul{margin:0 0 16px}ul{padding-left:1.15em}li{margin:0 0 4px}
+strong{color:#fff8e8}
+code{font:.82em var(--mono);color:var(--amber)}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:16px 18px;overflow:auto;margin:0 0 20px}
+pre code{font-size:.76rem;line-height:1.75;color:var(--soft)}
+section p.figure{max-width:none;margin:26px -14px}.figure img{display:block;width:100%;height:auto}
 .table{overflow-x:auto;margin:22px 0 26px}table{border-collapse:collapse;width:100%;font-size:.9rem;line-height:1.5}
-th{font:400 .72rem var(--mono);letter-spacing:.06em;color:var(--mute);text-align:left;padding:0 18px 9px 0;border-bottom:1px solid var(--line);vertical-align:bottom}
-td{padding:11px 18px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}td:first-child{min-width:9em}th:last-child,td:last-child{padding-right:0}
-footer{margin-top:96px;padding-top:20px;border-top:1px solid var(--line);font:.76rem/1.9 var(--mono);color:var(--mute);display:flex;flex-wrap:wrap;gap:0 22px}
-@media (max-width:600px){html{font-size:16.5px}header{padding-top:36px}h2{margin-top:64px}}
+th{font:400 .7rem var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--amber);text-align:left;padding:0 18px 10px 0;border-bottom:1px solid var(--dim);vertical-align:bottom}
+td{padding:12px 18px 12px 0;border-bottom:1px solid var(--line);vertical-align:top}td:first-child{min-width:9em;color:var(--ink)}td{color:var(--soft)}
+th:last-child,td:last-child{padding-right:0}tr:last-child td{border-bottom:0}
+footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font:.74rem/1.9 var(--mono);letter-spacing:.06em;color:var(--mute);display:flex;flex-wrap:wrap;gap:0 22px}
+footer a{color:var(--mute);text-decoration:none}footer a:hover{color:var(--amber)}
+@keyframes blink{0%,60%{opacity:1}61%,100%{opacity:.25}}
+@keyframes run{from{background-position:100% 0,0 0}to{background-position:0 0,0 0}}
+@media (max-width:640px){html{font-size:16.5px}body{padding:0 14px 60px}header{padding:40px 0 26px}section{padding:28px 18px 16px}section p.figure{margin:22px -8px}.signal{margin-top:32px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}
 """
 
 
@@ -175,6 +213,7 @@ def page(lang, src, folder, hreflang, name, title, desc, labels):
     url = SITE + folder
     body, faq = body_of(src, rel)
     say = re.search(r'<h3 align="center">(.*?)<br>(.*?)</h3>', read(src))
+    lead = re.search(r'</h3>\s*<p align="center">\s*(.*?)\s*</p>', read(src), re.S).group(1)
     alts = "".join('<link rel="alternate" hreflang="%s" href="%s">' % (h, SITE + f) for _, _, f, h, *_ in LANGS)
     alts += '<link rel="alternate" hreflang="x-default" href="%s">' % SITE
     project = {"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "NUE Engine", "description": desc, "url": url,
@@ -198,10 +237,11 @@ def page(lang, src, folder, hreflang, name, title, desc, labels):
             '<meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><meta property="og:locale" content="%s">'
             '<meta name="twitter:card" content="summary_large_image">\n<meta name="color-scheme" content="dark"><meta name="theme-color" content="#0b0a09">\n'
             '<link rel="icon" type="image/svg+xml" href="%sicon.svg">\n<link rel="stylesheet" href="%sstyle.css">\n%s\n</head>\n<body>\n'
-            '<header>\n<h1>NUE ENGINE</h1>\n<p class="say">%s<span>%s</span></p>\n<nav>%s</nav>\n<nav class="lang" aria-label="Language">%s</nav>\n</header>\n'
+            '<div class="bar"><h1>NUE ENGINE</h1><nav class="lang" aria-label="Language">%s</nav></div>\n'
+            '<header>\n<p class="say dm">%s<span>%s</span></p>\n<p class="lead">%s</p>\n<p class="go">%s</p>\n<div class="signal"></div>\n</header>\n'
             '<main>\n%s\n</main>\n<footer>%s</footer>\n</body>\n</html>\n'
             % (hreflang, e(title), e(desc), url, alts, e(title), e(desc), url, SITE, hreflang.replace("-", "_"), rel, rel, ld,
-               say.group(1), say.group(2), nav, switch, body, nav)), len(faq)
+               switch, say.group(1), say.group(2), lead, nav, body, nav)), len(faq)
 
 
 def main():
