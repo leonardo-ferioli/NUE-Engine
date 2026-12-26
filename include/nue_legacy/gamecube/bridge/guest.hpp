@@ -7,7 +7,7 @@
 
 namespace nue::legacy::gamecube {
 
-dol::GuestDesc guest_desc();
+inline dol::GuestDesc guest_desc() { return {}; }
 std::unique_ptr<dol::Guest> make_guest(const dol::GuestDesc& desc, std::string* error);      // the registers as the boot ROM leaves them
 inline constexpr const char* kRecompilerOptions = "slow_above = 0xC0000000\ngather_pipe = 0xCC008000\npoll_loops = true\n";      // what the game's configuration needs
 

@@ -3,7 +3,7 @@
 #include "nue_test.h"
 
 TEST_CASE(contract) {
-    const nue::legacy::ps3::ConsoleDesc desc;
+    const nue::legacy::ps3::ConsoleDesc desc{};
     CHECK(desc.pads == nullptr);
 }
 
