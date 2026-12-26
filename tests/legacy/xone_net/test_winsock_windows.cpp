@@ -409,12 +409,19 @@ template <class S> void options(Log& log) {
         const int r = check<S>(S::template call<int>("getsockopt", s, level, name, p(v), p(n)));
         Line{log, "%s: %d, %d, size %d", what, r, r ? 0 : v, r ? 0 : n};
     };
+    // What a buffer measures before anyone sets it is this Windows' own choice: 65536 on Windows 11, 131072 on Server 2025. The layer has to say 65536 everywhere.
+    const auto first_size = [&](const char* what, uint64_t s, int name) {
+        int32_t v = 0, n = 4;
+        const int r = check<S>(S::template call<int>("getsockopt", s, 0xFFFF, name, p(v), p(n)));
+        if constexpr (!std::is_same_v<S, OurSystem>) if (v == 131072) v = 65536;
+        Line{log, "%s: %d, %d, size %d", what, r, r ? 0 : v, r ? 0 : n};
+    };
     const auto set = [&](const char* what, uint64_t s, int level, int name, int32_t v, int room = 4) {
         Line{log, "set %s: %d", what, check<S>(S::template call<int>("setsockopt", s, level, name, p(v), room))};
         get(what, s, level, name, room);
     };
     get("type", tcp, 0xFFFF, 0x1008); get("type", udp, 0xFFFF, 0x1008); get("error", tcp, 0xFFFF, 0x1007); get("listens", tcp, 0xFFFF, 2);
-    get("send buffer", udp, 0xFFFF, 0x1001); get("receive buffer", udp, 0xFFFF, 0x1002);
+    first_size("send buffer", udp, 0x1001); first_size("receive buffer", udp, 0x1002);
     get("receive timeout", tcp, 0xFFFF, 0x1006); get("largest", udp, 0xFFFF, 0x2003); get("largest", tcp, 0xFFFF, 0x2003);
     set("receive buffer", udp, 0xFFFF, 0x1002, 100000);
     set("send buffer", tcp, 0xFFFF, 0x1001, 30000);
