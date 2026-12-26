@@ -34,9 +34,9 @@
 </p>
 
 <p align="center">
-  <img alt="Funciona en Windows, Linux, Steam Deck, Android, iOS y macOS" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20Linux%20%7C%20Steam%20Deck%20%7C%20Android%20%7C%20iOS%20%7C%20macOS-555?style=flat-square">
-  <img alt="API en C con un wrapper de C++" src="https://img.shields.io/badge/API-C%20%2B%20C%2B%2B%20wrapper-555?style=flat-square">
-  <img alt="Construido sobre SDL3 y bgfx" src="https://img.shields.io/badge/base-SDL3%20%2B%20bgfx-555?style=flat-square">
+  <img alt="Funciona en Windows, Linux, Steam Deck, Android, iOS y macOS" src="../../assets/badge-runs-on.svg" height="28">
+  <img alt="API en C con un wrapper de C++" src="../../assets/badge-api.svg" height="28">
+  <img alt="Construido sobre SDL3 y bgfx" src="../../assets/badge-base.svg" height="28">
 </p>
 
 <p align="center">

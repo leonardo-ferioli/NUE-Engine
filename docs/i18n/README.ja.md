@@ -34,9 +34,9 @@
 </p>
 
 <p align="center">
-  <img alt="Windows、Linux、Steam Deck、Android、iOS、macOS で動作" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20Linux%20%7C%20Steam%20Deck%20%7C%20Android%20%7C%20iOS%20%7C%20macOS-555?style=flat-square">
-  <img alt="C API と C++ ラッパー" src="https://img.shields.io/badge/API-C%20%2B%20C%2B%2B%20wrapper-555?style=flat-square">
-  <img alt="SDL3 と bgfx の上に構築" src="https://img.shields.io/badge/base-SDL3%20%2B%20bgfx-555?style=flat-square">
+  <img alt="Windows、Linux、Steam Deck、Android、iOS、macOS で動作" src="../../assets/badge-runs-on.svg" height="28">
+  <img alt="C API と C++ ラッパー" src="../../assets/badge-api.svg" height="28">
+  <img alt="SDL3 と bgfx の上に構築" src="../../assets/badge-base.svg" height="28">
 </p>
 
 <p align="center">

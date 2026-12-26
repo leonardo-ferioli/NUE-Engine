@@ -435,5 +435,35 @@ def upscaling():
            "One upscaling and frame generation API in front of AMD FSR, NVIDIA DLSS and RTX Remix, Intel XeSS, Qualcomm Snapdragon GSR, Arm ASR and Apple MetalFX")
 
 
+# --------------------------------------------------------------------------------------------------------- badges
+
+def badge(name, label, value):
+    """A small plate for the row under the title: amber label, bone value. textLength pins the widths, whatever monospace
+    font the reader's system has."""
+    lw, vw, h = len(label) * 6.7 - 1.6, len(value) * 6.2, 28
+    div = 24 + lw + 11
+    w = round(div + 11 + vw + 12)
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d" role="img" aria-label="%s" font-family="%s">'
+        '<style>@keyframes blink{0%%,60%%{opacity:1}61%%,100%%{opacity:.25}}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>'
+        '<rect x="0.5" y="0.5" width="%d" height="%d" rx="3" fill="%s" stroke="%s"/>'
+        '<path d="M0.7 11V3.5a2.8 2.8 0 0 1 2.8-2.8H14" fill="none" stroke="%s" stroke-width="1.4"/>'
+        '<rect x="11" y="%s" width="5" height="5" fill="%s" style="animation:blink 4s steps(1) infinite"/>'
+        '<text x="24" y="18" font-size="9" font-weight="700" fill="%s" textLength="%s" lengthAdjust="spacing">%s</text>'
+        '<path d="M%s 7V%d" stroke="%s"/>'
+        '<text x="%s" y="18" font-size="10" fill="%s" textLength="%s" lengthAdjust="spacing">%s</text></svg>\n'
+        % (w, h, w, h, esc(label + ": " + value), MONO, w - 1, h - 1, BG, LINE, AMBER, n(h / 2 - 2.5), AMBER,
+           AMBER, n(lw), esc(label), n(div), h - 7, DIM, n(div + 11), INK, n(vw), esc(value)))
+    with open(os.path.join(OUT, name), "w", encoding="utf-8", newline="\n") as f:
+        f.write(svg)
+    print("%-26s %6d bytes  %d x %d" % (name, len(svg.encode("utf-8")), w, h))
+
+
+def badges():
+    badge("badge-runs-on.svg", "RUNS ON", "WINDOWS · LINUX · STEAM DECK · ANDROID · iOS · macOS")
+    badge("badge-api.svg", "API", "C + C++ WRAPPER")
+    badge("badge-base.svg", "BASE", "SDL3 + bgfx")
+
+
 if __name__ == "__main__":
-    hero(); pipeline(); legacy_layers(); platforms(); stack(); upscaling(); flow(); reverse_engineering()
+    hero(); badges(); pipeline(); legacy_layers(); platforms(); stack(); upscaling(); flow(); reverse_engineering()
