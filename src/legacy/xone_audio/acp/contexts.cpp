@@ -40,9 +40,8 @@ DmaContext* dma(uint32_t i) { return at<DmaContext>(kDma, i); }
 XmaContext* xma(uint32_t i) { return at<XmaContext>(kXma, i); }
 
 void change(uint32_t& word, uint32_t mask, uint32_t value) {
-    std::atomic_ref<uint32_t> w(word);
-    uint32_t old = w.load(std::memory_order_relaxed);
-    while (!w.compare_exchange_weak(old, (old & ~mask) | (value & mask), std::memory_order_acq_rel, std::memory_order_relaxed)) {}
+    uint32_t old = __atomic_load_n(&word, __ATOMIC_RELAXED);
+    while (!__atomic_compare_exchange_n(&word, &old, (old & ~mask) | (value & mask), true, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {}
 }
 
 }  // namespace nue::legacy::xone::audio::acp

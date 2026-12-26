@@ -7,7 +7,7 @@ Needs Docker with arm64 emulation, and both builds made. The Windows programs ru
 import concurrent.futures, glob, os, pathlib, shutil, subprocess, sys, tarfile, tempfile, time
 
 TESTS = {"xone": "app bridge loader combase_windows crt_windows files_windows memory_windows msvcp_windows sync_windows text_time_windows vccorlib_windows recompiled:title recompiled:cxx recompiled:missing",
-         "xone_net": "network winsock_windows"}                # the modules next to the layer, each with its library over the layer's
+         "xone_net": "network winsock_windows", "xone_audio": "acp activation media_windows sound wasapi_windows"}                # the modules next to the layer, each with its library over the layer's
 HERE = pathlib.Path(__file__).resolve().parent
 
 
@@ -34,6 +34,8 @@ def link(arm, out, module, name):
     folder = arm / "src/legacy"
     objects = sorted((folder / module / f"tests/CMakeFiles/nue_test_legacy_{module}_{name}.dir").rglob("*.o"))
     libraries = [folder / m / f"libnue_legacy_{m}.a" for m in dict.fromkeys((module, "xone"))]
+    if module == "xone_audio":
+        libraries.append(arm / "src/audio/libnue_audio.a")
     run(tool("clang++"), "--target=aarch64-linux-android29", "-static", "-Wl,--gc-sections", "-s", "-o", out / name, *objects, *libraries, arm / "libnue.a",
         f"-L{out}", "-landroid", "-llog", "-lEGL", "-lGLESv3", "-lm")
 
@@ -54,7 +56,7 @@ def main():
         (out / "tmp").mkdir()
         for library in ("android", "log", "EGL", "GLESv3"):
             run(tool("llvm-ar"), "rc", out / f"lib{library}.a")
-        compared = [n for n in names if n.endswith("_windows")]
+        compared = [n for n in names if n.endswith("_windows") or n == "acp"]               # acp: the streams that it plays, slow to make
         for n in compared:                                      # one folder each: the names of their scripts repeat
             (out / "recorded" / n).mkdir()
         list(pool.map(lambda n: run(windows / f"src/legacy/{module}/tests/nue_test_legacy_{module}_{n}.exe", env={**os.environ, **({} if n == "text_time_windows" else {"TZ": zone(n)}), "NUE_XONE_RECORD": str(out / "recorded" / n)}), compared))

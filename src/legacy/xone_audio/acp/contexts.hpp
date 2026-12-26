@@ -40,8 +40,8 @@ SrcContext* src(uint32_t i);                                // nullptr: there is
 DmaContext* dma(uint32_t i);
 XmaContext* xma(uint32_t i);
 
-inline uint32_t load(const uint32_t& word) { return std::atomic_ref<uint32_t>(const_cast<uint32_t&>(word)).load(std::memory_order_acquire); }
-inline void store(uint32_t& word, uint32_t value) { std::atomic_ref<uint32_t>(word).store(value, std::memory_order_release); }
+inline uint32_t load(const uint32_t& word) { return __atomic_load_n(&word, __ATOMIC_ACQUIRE); }
+inline void store(uint32_t& word, uint32_t value) { __atomic_store_n(&word, value, __ATOMIC_RELEASE); }
 void change(uint32_t& word, uint32_t mask, uint32_t value);  // only those bits, whatever the title does to the rest
 
 }  // namespace nue::legacy::xone::audio::acp

@@ -14,6 +14,9 @@
 #include "apu/heap.hpp"
 
 #include <chrono>
+#include <cstdlib>
+#include <fstream>
+#include <string>
 #include <thread>
 using namespace nue::legacy::xone;
 using namespace nue::legacy::xone::audio;
@@ -122,9 +125,33 @@ struct Voice {
     }
 };
 
-xma_test::Stream tone(uint32_t channels, uint32_t frames, double hz) {
+xma_test::Stream make_tone(uint32_t channels, uint32_t frames, double hz) {
     xma_test::Options o; o.channels = channels; o.frames = frames;
     return xma_test::encode(o, [hz](uint32_t c, int64_t at) { return 0.4 * std::sin(2 * xma_test::kPi * hz * (c + 1) * double(at) / 48000); });
+}
+// The writer of streams is slow (minutes in an emulated ARM64): NUE_XONE_RECORD keeps what it makes in that folder, NUE_XONE_RECORDED takes it from there.
+xma_test::Stream tone(uint32_t channels, uint32_t frames, double hz) {
+    const char *keep = std::getenv("NUE_XONE_RECORD"), *kept = std::getenv("NUE_XONE_RECORDED");
+    const std::string name = "/tone_" + std::to_string(channels) + "_" + std::to_string(frames) + "_" + std::to_string(int(hz));
+    xma_test::Stream s;
+    if (kept) if (std::ifstream f{kept + name, std::ios::binary}) {
+        uint32_t n[2] = {};
+        f.read(reinterpret_cast<char*>(n), sizeof n);
+        s.channels = channels; s.frames = frames;
+        s.packets.resize(n[0]);
+        s.frame_bit.resize(n[1]);
+        f.read(reinterpret_cast<char*>(s.packets.data()), n[0]);
+        f.read(reinterpret_cast<char*>(s.frame_bit.data()), std::streamsize(n[1] * sizeof s.frame_bit[0]));
+        CHECK(f.good());
+        return s;
+    }
+    s = make_tone(channels, frames, hz);
+    if (keep) {
+        std::ofstream f(keep + name, std::ios::binary);
+        const uint32_t n[2] = {uint32_t(s.packets.size()), uint32_t(s.frame_bit.size())};
+        f.write(reinterpret_cast<const char*>(n), sizeof n).write(reinterpret_cast<const char*>(s.packets.data()), n[0]).write(reinterpret_cast<const char*>(s.frame_bit.data()), std::streamsize(n[1] * sizeof s.frame_bit[0]));
+    }
+    return s;
 }
 // How far `v` is from a sine of that frequency (its best amplitude and phase), as a part of its size.
 double wrong(const std::vector<float>& v, size_t from, size_t to, double hz) {
@@ -193,15 +220,15 @@ TEST_CASE(speeds) {
 TEST_CASE(many) {
     Title t;
     std::vector<xma_test::Stream> sounds;
-    for (uint32_t i = 0; i < 40; ++i) sounds.push_back(tone(1 + i % 2, 40, 200 + 50 * i));
+    for (uint32_t i = 0; i < 8; ++i) sounds.push_back(tone(1 + i % 2, 40, 200 + 250 * i));
     std::vector<std::unique_ptr<Voice>> voices;
     uint32_t n = 0, buffer = 0;
-    for (uint32_t i = 0; i < 40; ++i) { voices.push_back(std::make_unique<Voice>(t, i, sounds[i], 1.0f)); n += voices[i]->commands(t.list + n, buffer); buffer += voices[i]->channels; }
+    for (uint32_t i = 0; i < 40; ++i) { voices.push_back(std::make_unique<Voice>(t, i, sounds[i % 8], 1.0f)); n += voices[i]->commands(t.list + n, buffer); buffer += voices[i]->channels; }
     const auto start = std::chrono::steady_clock::now();
     for (uint32_t block = 0; block < 36; ++block) { t.run(n, 4); for (auto& v : voices) v->take(); }
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     std::printf("  40 sounds, %.0f ms of each in %.1f ms\n", 36 * 512 / 48.0, ms);
-    for (uint32_t i = 0; i < 40; ++i) for (uint32_t k = 0; k < voices[i]->channels; ++k) CHECK(wrong(voices[i]->out[k], 1024, voices[i]->out[k].size(), (200.0 + 50 * i) * (k + 1)) < 0.01);
+    for (uint32_t i = 0; i < 40; ++i) for (uint32_t k = 0; k < voices[i]->channels; ++k) CHECK(wrong(voices[i]->out[k], 1024, voices[i]->out[k].size(), (200.0 + 250 * (i % 8)) * (k + 1)) < 0.01);
     CHECK_EQ(t.src_blocked + t.dma_blocked + t.errors, 0u);
 }
 

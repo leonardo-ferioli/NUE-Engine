@@ -127,7 +127,7 @@ void Stream::position(uint64_t& frames, uint64_t& when) const {
     const int64_t now = nue_time_ns();
     const uint64_t counter = nue_time_counter(), second = nue_time_counter_frequency();
     when = counter / second * 10000000 + counter % second * 10000000 / second;
-    const uint64_t heard = started_ ? std::min(end, start + uint64_t(std::max<int64_t>(now - block_time_.load(std::memory_order_relaxed), 0)) * samples.rate / 1000000000ull) : end;
+    const uint64_t heard = started_ ? std::min<uint64_t>(end, start + uint64_t(std::max<int64_t>(now - block_time_.load(std::memory_order_relaxed), 0)) * samples.rate / 1000000000ull) : end;
     frames = told_ = std::max(told_, heard);                // never back, although the three numbers above are not read at once
 }
 int64_t Stream::latency() const { return output_->latency(); }

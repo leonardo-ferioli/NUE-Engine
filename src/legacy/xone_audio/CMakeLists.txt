@@ -4,6 +4,7 @@
 #   wasapi/    mmdevapi.dll and the objects a title gets from it           include/nue_legacy/xone_audio/audio.hpp
 #   apu/       memory that the console's audio processor sees
 #   acp/       acphal.dll: the audio processor itself
+#   media/     mfplat.dll and mfreadwrite.dll
 get_filename_component(NUE_XONE_AUDIO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 if(NOT TARGET nue_legacy_xone)
     message(FATAL_ERROR "NUE_WITH_LEGACY_XONE_AUDIO needs NUE_WITH_LEGACY_XONE")
