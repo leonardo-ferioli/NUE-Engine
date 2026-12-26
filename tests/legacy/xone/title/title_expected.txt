@@ -1,0 +1,31 @@
+title
+tls callbacks at start 1
+helper attached 1
+local 1000
+wait 0
+thread 1005
+thread 1006
+thread 1007
+thread 4000
+shared 4000
+local of the first thread 1000
+tls callbacks of threads 404
+helper heard 404
+mix 147000
+apply 285
+callbacks 10
+two three
+ordinal 16
+data 55
+looked up 31
+one
+not exported 0
+error 127
+fiber 15
+hash 2543623621
+free 1
+pi 3141582653589
+switch 2322342
+wide 4
+letter 241
+end

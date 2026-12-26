@@ -1,0 +1,23 @@
+LIBRARY msvcr110.dll
+EXPORTS
+  qsort
+  malloc
+  free
+  sprintf_s
+  strtoul
+  _CxxThrowException
+  __CxxFrameHandler3
+  __RTDynamicCast
+  __RTtypeid
+  ?terminate@@YAXXZ
+  ??8type_info@@QEBA_NAEBV0@@Z
+  ?_name_internal_method@type_info@@QEBAPEBDPEAU__type_info_node@@@Z
+  ??0exception@std@@QEAA@AEBQEBD@Z
+  ??0exception@std@@QEAA@AEBV01@@Z
+  ??1exception@std@@UEAA@XZ
+  ?what@exception@std@@UEBAPEBDXZ
+  ?__ExceptionPtrCreate@@YAXPEAX@Z
+  ?__ExceptionPtrDestroy@@YAXPEAX@Z
+  ?__ExceptionPtrCopy@@YAXPEAXPEBX@Z
+  ?__ExceptionPtrCurrentException@@YAXPEAX@Z
+  ?__ExceptionPtrRethrow@@YAXPEBX@Z

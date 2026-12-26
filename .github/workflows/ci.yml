@@ -135,6 +135,150 @@ jobs:
       - name: Test
         run: ctest --preset ${{ matrix.preset }} -R nue_test_legacy_x360 --no-tests=error --output-on-failure
 
+  # ---- Xbox One system layer and the modules beside it (owner: legacy-xone). No game data, no SDL. They live on branches of their own until they are merged: this first job
+  # looks which ones the tree has, so that one text serves those branches and main. Without the layer its jobs show as skipped, not as passed.
+  # Direct3D 11.X has a workflow of its own (legacy-d3d11x.yml).
+  legacy-xone-layers:
+    name: legacy-xone-layers
+    runs-on: ubuntu-latest
+    outputs:
+      xone: ${{ steps.look.outputs.xone }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which layers this tree has
+        id: look
+        shell: bash
+        run: |
+          xone=""
+          for layer in xone xone_audio xone_net xone_xbox; do
+            if [ -f "src/legacy/$layer/CMakeLists.txt" ]; then xone="$xone $layer"; fi
+          done
+          echo "xone=${xone# }" | tee -a "$GITHUB_OUTPUT"
+
+  # The tests called *_windows compare the layer with the libraries of this Windows. What those answer is kept for the Linux job.
+  legacy-xone-windows:
+    name: windows-x64-xone
+    needs: legacy-xone-layers
+    if: needs.legacy-xone-layers.outputs.xone != ''
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PRESET: windows-x64
+      LAYERS: ${{ needs.legacy-xone-layers.outputs.xone }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the clang of Visual Studio (see the desktop job)
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
+          if (-not $vs) { throw "No Visual Studio with the VC.Llvm.Clang component on this runner" }
+          $bin = Join-Path $vs 'VC\Tools\Llvm\x64\bin'
+          if (-not (Test-Path (Join-Path $bin 'clang++.exe'))) { throw "No clang++.exe in $bin" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          & (Join-Path $bin 'clang++.exe') --version
+      # The runner does not have it, and without it the tests of msvcr110, msvcp110 and vccorlib110 (4 of 13) are skipped, here and in the Linux job
+      - name: Visual C++ 2012 runtime, the libraries that the layer is compared with
+        shell: pwsh
+        run: |
+          choco install vcredist2012 --version 11.0.61031.20230518 -y --no-progress
+          if ($LASTEXITCODE -notin 0, 3010) { throw "choco: $LASTEXITCODE" }
+          foreach ($dll in 'msvcr110.dll', 'msvcp110.dll', 'vccorlib110.dll') {
+            if (-not (Test-Path "$env:SystemRoot\System32\$dll")) { throw "$dll is not installed" }
+          }
+          exit 0
+      - name: Configure
+        shell: bash
+        run: |
+          options=()
+          for layer in $LAYERS; do options+=("-DNUE_WITH_LEGACY_${layer^^}=ON"); done
+          cmake --preset "$PRESET" -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF "${options[@]}"
+      - name: Build
+        id: build
+        run: cmake --build --preset ${{ env.PRESET }}
+      - name: Test
+        shell: bash
+        run: |
+          # CMake leaves the loader's tests out without lld-link, and a renamed option builds nothing: neither may pass
+          for layer in $LAYERS; do
+            tests="nue_test_legacy_${layer}_"
+            if [ "$layer" = xone ]; then tests=nue_test_legacy_xone_loader; fi
+            listed="$(ctest --preset "$PRESET" -N -R "^$tests")"
+            case "$listed" in *"Total Tests: 0"*) echo "::error title=$layer::no test called $tests*"; exit 1 ;; esac
+          done
+          ctest --preset "$PRESET" -R legacy --no-tests=error --output-on-failure
+      - name: Record what Windows answers (docs/LEGACY_XONE.md, "Tests")
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          failed=""
+          for t in $(ctest --preset "$PRESET" -N -R '^nue_test_legacy_xone.*_windows$' | tr -d '\r' | sed -n 's/^ *Test *#[0-9]*: //p'); do
+            # a folder for each: the names of their scripts repeat. TZ as in tests/legacy/xone/run_arm64.py
+            mkdir -p "recorded/$t"
+            export NUE_XONE_RECORD="$GITHUB_WORKSPACE/recorded/$t" TZ=UTC0
+            case "$t" in *text_time*) unset TZ ;; esac
+            ctest --preset "$PRESET" -R "^$t\$" --output-on-failure || failed="$failed $t"
+          done
+          if [ -n "$failed" ]; then echo "::error title=recording failed::$failed"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: legacy-xone-recorded
+          path: recorded/
+          if-no-files-found: error
+          retention-days: 1
+
+  legacy-xone-linux:
+    name: linux-x64-xone
+    needs: [legacy-xone-layers, legacy-xone-windows]
+    if: ${{ !cancelled() && needs.legacy-xone-layers.outputs.xone != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PRESET: linux-x64
+      LAYERS: ${{ needs.legacy-xone-layers.outputs.xone }}
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux dependencies (clang and lld-link make the test programs, which are PE files)
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang lld
+      - name: Configure
+        shell: bash
+        run: |
+          options=()
+          for layer in $LAYERS; do options+=("-DNUE_WITH_LEGACY_${layer^^}=ON"); done
+          cmake --preset "$PRESET" -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF "${options[@]}"
+      - name: Build
+        id: build
+        run: cmake --build --preset ${{ env.PRESET }}
+      - name: Test
+        shell: bash
+        run: |
+          # CMake leaves the loader's tests out without lld-link, and a renamed option builds nothing: neither may pass
+          for layer in $LAYERS; do
+            tests="nue_test_legacy_${layer}_"
+            if [ "$layer" = xone ]; then tests=nue_test_legacy_xone_loader; fi
+            listed="$(ctest --preset "$PRESET" -N -R "^$tests")"
+            case "$listed" in *"Total Tests: 0"*) echo "::error title=$layer::no test called $tests*"; exit 1 ;; esac
+          done
+          ctest --preset "$PRESET" -R legacy --no-tests=error --output-on-failure
+      - uses: actions/download-artifact@v4
+        with:
+          name: legacy-xone-recorded
+          path: recorded
+      - name: Compare with what Windows answered (the *_windows tests, which the step before skips)
+        shell: bash
+        run: |
+          compared=0 failed=""
+          for t in $(ctest --preset "$PRESET" -N -R '^nue_test_legacy_xone.*_windows$' | sed -n 's/^ *Test *#[0-9]*: //p'); do
+            if [ ! -d "recorded/$t" ]; then echo "::warning title=$t::not compared, the Windows job recorded nothing for it"; continue; fi
+            export NUE_XONE_RECORDED="$GITHUB_WORKSPACE/recorded/$t" TZ=UTC0
+            ctest --preset "$PRESET" -R "^$t\$" --output-on-failure || failed="$failed $t"
+            compared=$((compared + 1))
+          done
+          if [ -n "$failed" ]; then echo "::error title=differs from Windows::$failed"; exit 1; fi
+          if [ "$compared" = 0 ]; then echo "::error title=legacy_xone::nothing was compared"; exit 1; fi
+
   gfx-android:
     name: android-arm64-gfx
     runs-on: ubuntu-latest
