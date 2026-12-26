@@ -40,7 +40,7 @@ struct Tables {
     Imdct imdct[kSizes];                                           // 512, 256, 128
     float win[kSizes][2][kHalf];                                   // rising / falling halves of the sine windows of 512, 256, 128 samples
     static constexpr int kGainMin = -400, kGainMax = 600;
-    float gain[kGainMax - kGainMin + 1];                           // 10^(n / 20)
+    float gain[kGainMax - kGainMin + 1];                           // 10^(n / 20) / 32768
     Tables() {
         sf.build(kSfSym, kSfLen, uint32_t(sizeof(kSfLen)), -60);
         sf_run.build(kSfRunSym, kSfRunLen, uint32_t(sizeof(kSfRunLen)), 0);
@@ -84,7 +84,7 @@ struct Tables {
                 win[s][0][i] = float(std::sin(a)); win[s][1][i] = float(std::cos(a));
             }
         }
-        for (int i = kGainMin; i <= kGainMax; ++i) gain[i - kGainMin] = float(std::pow(10.0, i / 20.0));
+        for (int i = kGainMin; i <= kGainMax; ++i) gain[i - kGainMin] = float(std::pow(10.0, i / 20.0)) * (1.0f / 32768.0f);
     }
     float gain_of(int e) const { return gain[std::min(std::max(e, kGainMin), kGainMax) - kGainMin]; }
 };
@@ -128,8 +128,8 @@ struct nue_xma_decoder_s {
     bool parse(Bits& b, uint64_t end, Work& w, nue_xma_frame& info);
     bool subframe(Bits& b, uint64_t end, Work& w, const uint32_t* who, uint32_t n, uint32_t offset, uint32_t len);
     const int32_t* scale_factors(Bits& b, Channel& c, uint32_t size, bool first, bool& have) const;
-    void coefficients(Bits& b, float* out, uint32_t len, uint32_t vec_count, bool vec_explicit) const;
-    void runs(Bits& b, float* out, uint32_t at, uint32_t len, uint32_t set) const;
+    NUEA_NOINLINE Bits coefficients(Bits b, float* out, uint32_t len, uint32_t vec_count, bool vec_explicit) const;
+    NUEA_NOINLINE Bits runs(Bits b, float* out, uint32_t at, uint32_t len, uint32_t set) const;
     void synth(const Work& w, float* out);
     void tail(float* out) const;
 };
@@ -169,8 +169,7 @@ static uint32_t escape_value(Bits& b) {
     return b.get(n);
 }
 
-void nue_xma_decoder_s::coefficients(Bits& bits, float* out, uint32_t len, uint32_t vec_count, bool vec_explicit) const {
-    Bits b = bits;                                                 // a copy that can live in registers
+Bits nue_xma_decoder_s::coefficients(Bits b, float* out, uint32_t len, uint32_t vec_count, bool vec_explicit) const {
     const uint32_t set = b.bit();
     uint32_t at = 0, zeros = 0;
     bool to_runs = false;
@@ -203,15 +202,13 @@ void nue_xma_decoder_s::coefficients(Bits& bits, float* out, uint32_t len, uint3
         b.skip(used);
         at += 4;
     }
-    if (at < len) {
-        std::memset(out + at, 0, (len - at) * sizeof(float));
-        runs(b, out, at, len, set);
-    }
-    bits = b;
+    if (at >= len) return b;
+    std::memset(out + at, 0, (len - at) * sizeof(float));
+    return runs(b, out, at, len, set);
 }
 
 // The rest of a subframe as pairs of a run of zeros and a level.
-void nue_xma_decoder_s::runs(Bits& b, float* out, uint32_t at, uint32_t len, uint32_t set) const {
+Bits nue_xma_decoder_s::runs(Bits b, float* out, uint32_t at, uint32_t len, uint32_t set) const {
     const RunLevel& quick = t->quick[set];
     const uint32_t run_bits = log2u(len - 1) + 1;
     while (at < len) {
@@ -224,26 +221,27 @@ void nue_xma_decoder_s::runs(Bits& b, float* out, uint32_t at, uint32_t len, uin
             out[at + uint32_t(e.step[0]) - 1] = float(e.level[0]);
             out[next - 1] = float(e.level[1]);
             at = next; used += e.bits; w <<= e.bits;
-            if (at == len) { b.skip(used); return; }
+            if (at == len) { b.skip(used); return b; }
         }
         b.skip(used);
         continue;
     other:
         b.skip(used);
         const int code = t->coef[set].get(b);
-        if (code == 1) return;                                     // nothing but zeros left
+        if (code == 1) return b;                                   // nothing but zeros left
         float f;
         if (code > 1) { at += (set ? kCoef1Run : kCoef0Run)[code]; f = float((set ? kCoef1Level : kCoef0Level)[code]); }
         else {
             f = float(escape_value(b));
             if (b.bit()) {
-                if (b.bit()) { if (b.bit()) return; at += b.get(run_bits) + 4; }
+                if (b.bit()) { if (b.bit()) return b; at += b.get(run_bits) + 4; }
                 else at += b.get(2) + 1;
             }
         }
         if (at < len) out[at] = with_sign(f, b.bit() ^ 1);
         ++at;
     }
+    return b;
 }
 
 // Reads the scale factors of one channel, or carries the last ones over from another subframe size. `have`: a set was already transmitted in this frame.
@@ -326,7 +324,7 @@ bool nue_xma_decoder_s::subframe(Bits& b, uint64_t end, Work& w, const uint32_t*
     }
     for (uint32_t i = 0; i < n; ++i) {
         float* c = w.coef[who[i]] + offset;
-        if (coded[i] && b.pos() < end) coefficients(b, c, len, vec_count[i], vec_explicit);
+        if (coded[i] && b.pos() < end) b = coefficients(b, c, len, vec_count[i], vec_explicit);
         else std::memset(c, 0, len * sizeof(float));
         w.silent[who[i]][w.done[who[i]]] = !coded[i] && !join;
     }
@@ -350,7 +348,7 @@ bool nue_xma_decoder_s::subframe(Bits& b, uint64_t end, Work& w, const uint32_t*
         float* c = w.coef[who[i]] + offset;
         const int32_t sf_step = int32_t(ch[who[i]].sf_step), top = *std::max_element(sf[i], sf[i] + band_count);
         for (uint32_t k = 0; k < band_count; ++k) {
-            const f32x4 g = v_set1(t->gain_of(quant[i] - (top - sf[i][k]) * sf_step) * (1.0f / 32768.0f));
+            const f32x4 g = v_set1(t->gain_of(quant[i] - (top - sf[i][k]) * sf_step));
             for (uint32_t q = edge[k]; q < edge[k + 1]; q += 4) v_store(c + q, v_mul(v_load(c + q), g));
         }
     }

@@ -10,6 +10,15 @@
 #include <utility>
 #include <vector>
 
+// The hot loops are functions of their own: inlined into one big one they would compete for registers.
+#if defined(_MSC_VER) && !defined(__clang__)
+#define NUEA_NOINLINE __declspec(noinline)
+#define NUEA_UNLIKELY(x) (x)
+#else
+#define NUEA_NOINLINE __attribute__((noinline))
+#define NUEA_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#endif
+
 namespace nuea {
 namespace {
 
@@ -27,20 +36,16 @@ public:
     // The next bits, first one on top; at least 57 are valid. Past the end of the data they read as zero.
     uint64_t window() const {
         const uint64_t at = pos_ >> 3;
+        if (NUEA_UNLIKELY(at + 8 > bytes_)) return window_at_end();
         uint64_t v;
-        if (at + 8 <= bytes_) {
-            std::memcpy(&v, p_ + at, 8);
+        std::memcpy(&v, p_ + at, 8);
 #if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
 #if defined(_MSC_VER) && !defined(__clang__)
-            v = _byteswap_uint64(v);
+        v = _byteswap_uint64(v);
 #else
-            v = __builtin_bswap64(v);
+        v = __builtin_bswap64(v);
 #endif
 #endif
-        } else {
-            v = 0;
-            for (uint32_t i = 0; i < 8; ++i) v = (v << 8) | (at + i < bytes_ ? p_[at + i] : 0);
-        }
         return v << (pos_ & 7);
     }
     uint32_t get(uint32_t n) {                                     // 0..32 bits
@@ -51,6 +56,11 @@ public:
     }
     uint32_t bit() { return get(1); }
 private:
+    NUEA_NOINLINE uint64_t window_at_end() const {
+        uint64_t v = 0;
+        for (uint64_t i = pos_ >> 3, n = i + 8; i < n; ++i) v = (v << 8) | (i < bytes_ ? p_[i] : 0);
+        return v << (pos_ & 7);
+    }
     const uint8_t* p_;
     size_t bytes_;
     uint64_t pos_;
@@ -72,25 +82,26 @@ public:
         t_.clear();
         table(codes.data(), codes.data() + n, 0, kRoot);
     }
-    int get(Bits& b, uint64_t w) const {
-        int at = 0, bits = kRoot, used = 0;
-        for (;;) {
-            const VlcEntry e = t_[size_t(at) + size_t((w << used) >> (64 - bits))];
-            if (e.bits >= 0) { b.skip(uint32_t(used + e.bits)); return e.value; }
-            used += bits; at = e.value; bits = -e.bits;
-        }
+    int get(Bits& b) const {
+        uint64_t w = b.window();
+        uint32_t used = 0;
+        const int v = take(w, used);
+        b.skip(used);
+        return v;
     }
-    int get(Bits& b) const { return get(b, b.window()); }
     // For loops that take several fields from one window: moves the window on and counts the bits.
     int take(uint64_t& w, uint32_t& used) const {
-        int at = 0, bits = kRoot;
-        for (;;) {
-            const VlcEntry e = t_[size_t(at) + size_t(w >> (64 - bits))];
-            const int n = e.bits >= 0 ? e.bits : bits;
-            w <<= n; used += uint32_t(n);
-            if (e.bits >= 0) return e.value;
-            at = e.value; bits = -e.bits;
+        VlcEntry e = t_[size_t(w >> (64 - kRoot))];
+        if (NUEA_UNLIKELY(e.bits < 0)) {
+            int bits = kRoot;
+            do {
+                w <<= bits; used += uint32_t(bits);
+                bits = -e.bits;
+                e = t_[size_t(e.value) + size_t(w >> (64 - bits))];
+            } while (e.bits < 0);
         }
+        w <<= e.bits; used += uint32_t(e.bits);
+        return e.value;
     }
 private:
     struct Code { uint32_t code; int len; int16_t value; };
@@ -180,7 +191,7 @@ struct Imdct {
     }
     static void radix2(Cx* x) { const Cx a = x[0], b = x[1]; x[0] = {v_add(a.r, b.r), v_add(a.i, b.i)}; x[1] = {v_sub(a.r, b.r), v_sub(a.i, b.i)}; }
 
-    void run(const float* x, float* out) const {
+    NUEA_NOINLINE void run(const float* x, float* out) const {
         const uint32_t m = len / 2;
         alignas(16) float buf[4 * (kMaxLen / 2)];
         float *re = buf, *im = buf + m, *tr = buf + 2 * m, *ti = buf + 3 * m;

@@ -458,7 +458,7 @@ bool Decoder::coefficients(Bits& b, const CoefCode& code, float* out, uint32_t c
         // one window is enough: a code has up to 22 bits, an escape 24 more, and the sign
         uint64_t w = b.window();
         const uint64_t before = b.pos();
-        const int sym = code.vlc.get(b, w);
+        const int sym = code.vlc.get(b);
         if (sym == 1) return true;
         w <<= b.pos() - before;
         float v;
