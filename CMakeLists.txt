@@ -50,6 +50,7 @@ option(NUE_WITH_LEGACY_DSOUND "Build the legacy DirectSound layer (src/legacy/ds
 option(NUE_WITH_LEGACY_WIN32 "Build the legacy Win32 subset and DirectInput layers (src/legacy/win32, src/legacy/dinput: Level A libraries and the platform interfaces they use)" OFF)
 option(NUE_WITH_LEGACY_X360 "Build the Xbox 360 module (src/legacy/x360: static recompiler tools, headers for the recompiled code); needs clang and a 64-bit host" OFF)
 option(NUE_WITH_LEGACY_XONE "Build the Xbox One system layer (src/legacy/xone: loader, kernelx and the other system libraries of a recompiled x86-64 title); needs a 64-bit host" OFF)
+option(NUE_WITH_LEGACY_XONE_NET "Build the network of Xbox One titles (src/legacy/xone_net: ws2_32 over the sockets of the host); needs NUE_WITH_LEGACY_XONE" OFF)
 option(NUE_STATIC_CRT "MSVC/clang-cl/Windows: link the C runtime statically (no redistributable next to the game)" OFF)
 option(NUE_INSTALL "Generate install and package-config rules" ${NUE_IS_TOP_LEVEL})
 option(NUE_WARNINGS_AS_ERRORS "Treat warnings as errors in the engine's own sources" OFF)
@@ -369,6 +370,10 @@ endif()
 # Needs only nue::nue. Registers its own tests (tests/legacy/xone) when NUE_BUILD_TESTS is on.
 if(NUE_WITH_LEGACY_XONE)
     add_subdirectory(src/legacy/xone)
+endif()
+# Its network: a module of its own (owner: legacy-xone-net). Tests in tests/legacy/xone_net.
+if(NUE_WITH_LEGACY_XONE_NET)
+    add_subdirectory(src/legacy/xone_net)
 endif()
 
 # ---------------------------------------------------------------------------------------------------- install / package config (find_package(nue))
