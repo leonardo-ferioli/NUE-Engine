@@ -63,6 +63,7 @@ struct ResourceDesc {
     uint32_t bind = 0, cpu_access = 0, misc = 0;
     uint32_t stride = 0;           // structured buffer
 };
+uint32_t mip_count(const ResourceDesc& d);               // with 0 resolved
 uint32_t subresource_count(const ResourceDesc& d);
 struct SubresourceLayout { size_t offset = 0; uint32_t row_pitch = 0, slice_pitch = 0, rows = 0, width = 0, height = 0, depth = 0; size_t size = 0; };
 SubresourceLayout subresource_layout(const ResourceDesc& d, uint32_t subresource);   // tightly packed, subresources one after the other (all mips of layer 0, then layer 1 ...)

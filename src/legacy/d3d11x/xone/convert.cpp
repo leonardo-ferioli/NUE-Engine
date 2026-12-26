@@ -34,6 +34,15 @@ ResourceDesc convert(const Texture3DDescAbi& d) {
     return r;
 }
 
+BufferDescAbi resolved(BufferDescAbi d) { return d; }
+Texture1DDescAbi resolved(Texture1DDescAbi d) { d.mips = mip_count(convert(d)); d.layers = std::max(1u, d.layers); return d; }
+Texture2DDescAbi resolved(Texture2DDescAbi d) { d.mips = mip_count(convert(d)); d.layers = std::max(1u, d.layers); d.samples = std::max(1u, d.samples); return d; }
+Texture3DDescAbi resolved(Texture3DDescAbi d) { d.mips = mip_count(convert(d)); return d; }
+BlendDescAbi resolved(BlendDescAbi d) {
+    if (!d.independent) std::fill(d.targets + 1, d.targets + 8, d.targets[0]);
+    return d;
+}
+
 // D3D11_*_VIEW_DIMENSION: the three lists number most dimensions alike; depth views have no buffers and no volumes, and count from 1.
 bool convert(ViewKind kind, const void* desc, const ResourceDesc& res, ViewDesc& v) {
     v = {};

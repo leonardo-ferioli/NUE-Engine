@@ -36,7 +36,15 @@ ResourceDesc convert(const Texture1DDescAbi&);
 ResourceDesc convert(const Texture2DDescAbi&);
 ResourceDesc convert(const Texture3DDescAbi&);
 bool convert(ViewKind kind, const void* desc, const ResourceDesc& resource, ViewDesc& out);
-void describe(const ViewDesc& v, ViewDescAbi& out);          // the other way, for GetDesc of a view made without a description
+void describe(const ViewDesc& v, ViewDescAbi& out);          // the other way, for GetDesc
+// What GetDesc answers where the title left something for Direct3D to fill in.
+BufferDescAbi resolved(BufferDescAbi);
+Texture1DDescAbi resolved(Texture1DDescAbi);
+Texture2DDescAbi resolved(Texture2DDescAbi);
+Texture3DDescAbi resolved(Texture3DDescAbi);
+BlendDescAbi resolved(BlendDescAbi);
+inline const DepthDescAbi& resolved(const DepthDescAbi& d) { return d; }
+inline const RasterDescAbi& resolved(const RasterDescAbi& d) { return d; }
 BlendDesc convert(const BlendDescAbi&);
 DepthDesc convert(const DepthDescAbi&);
 RasterDesc convert(const RasterDescAbi&);

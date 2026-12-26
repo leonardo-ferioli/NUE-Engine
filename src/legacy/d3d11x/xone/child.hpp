@@ -49,7 +49,7 @@ private:
     Kind kind_;
 };
 
-class Resource final : public Child {       // the four kinds; `text` is the description as the title gave it
+class Resource final : public Child {       // the four kinds; the description is the resolved one
 public:
     template <class D> Resource(Kind kind, ResourceId id, const D& d) : Child(kind, id.id), size_(sizeof d) { std::memcpy(abi_, &d, sizeof d); }
     void GetType(uint32_t* out);

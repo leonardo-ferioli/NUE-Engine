@@ -34,7 +34,7 @@ endif()
 
 # The console's interface, called through the bridge of legacy_xone.
 if(TARGET nue_legacy_d3d11x_xone)
-    foreach(module start frame)
+    foreach(module start frame descriptions)
         add_executable(nue_test_legacy_d3d11x_xone_${module} "${CMAKE_CURRENT_LIST_DIR}/xone/test_${module}.cpp")
         target_link_libraries(nue_test_legacy_d3d11x_xone_${module} PRIVATE nue_legacy_d3d11x_xone)
         target_include_directories(nue_test_legacy_d3d11x_xone_${module} PRIVATE "${CMAKE_CURRENT_LIST_DIR}" "${CMAKE_CURRENT_LIST_DIR}/../.." "${NUE_D3D11X_ROOT}/src/legacy/d3d11x")

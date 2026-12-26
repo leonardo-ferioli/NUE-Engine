@@ -169,6 +169,7 @@ Done: works and is compared with Direct3D 11, unless the note says otherwise.
 |---|---|
 | Buffers, 1D / 2D / 3D / cube / array / multisampled textures, all views | done |
 | Dynamic, staging, UpdateSubresource, copies, CopyStructureCount, resolve, GenerateMips | done |
+| `GetDesc`: the number of mips, "all of them" and the format of a view, the targets of a blend state that is not independent | resolved as on Windows; fields Windows resets because the state ignores them come back as given |
 | Vertex, pixel, geometry and compute shaders of model 4 and 5 | done; see the limits below |
 | Blend, depth, stencil, raster state, scissors, 8 targets, storage views with hidden counters | done; wireframe and line drawing not compared |
 | Draw, DrawIndexed, instanced, indirect; Dispatch, indirect | done |

@@ -25,7 +25,7 @@ template <class D> static HResult make_resource(Kind kind, const char* name, con
     if (!out) return abi::S_False;                                                             // only asks whether the description is good
     const ResourceId id = live().device.create_resource(desc, parts);
     if (!id) refused(name);
-    return give(new Resource(kind, id, *d), out);
+    return give(new Resource(kind, id, resolved(*d)), out);
 }
 // Titles reach what the GPU notes about a depth texture (HTILE: 4 bytes for 8 x 8 pixels) with a raw buffer that lies in the same ESRAM, and never write it themselves.
 // Depth is not compressed here, so the only true note is "read the depth itself": it is what such a buffer holds until somebody writes it. Its content would be undefined
@@ -57,7 +57,7 @@ template <class D> static HResult make_placed(Kind kind, const char* name, const
     }
     const ResourceId id = live().device.create_placed(desc, {{static_cast<std::byte*>(memory), memory ? size_t(bytes) : 0}, tile_mode, pitch});
     if (!id) refused(name);
-    return give(new Resource(kind, id, *d), out);
+    return give(new Resource(kind, id, resolved(*d)), out);
 }
 HResult DeviceObject::CreatePlacementBuffer(const BufferDescAbi* d, void* memory, void** out) { return make_placed(Kind::Buffer, "ID3D11DeviceX::CreatePlacementBuffer", d, 0, 0, memory, out); }
 HResult DeviceObject::CreatePlacementTexture1D(const Texture1DDescAbi* d, uint32_t mode, uint32_t pitch, void* memory, void** out) { return make_placed(Kind::Texture1D, "ID3D11DeviceX::CreatePlacementTexture1D", d, mode, pitch, memory, out); }
@@ -77,7 +77,12 @@ static HResult make_view(Kind kind, ViewKind view, const char* name, Resource* r
         if (res && convert(view, &abi_desc, *res, v)) id = device.create_view(r->handle(), v);
     } else if (res) {
         id = device.create_view(r->handle(), view);
-        if (const ViewDesc* v = device.describe(id)) describe(*v, abi_desc);
+    }
+    if (const ViewDesc* v = device.describe(id)) {   // with "all of them" and "the format of the resource" resolved
+        ViewDescAbi whole{};
+        describe(*v, whole);
+        if (d) { whole.dim = abi_desc.dim; if (abi_desc.format) whole.format = abi_desc.format; }
+        abi_desc = whole;
     }
     if (!id) refused(name);
     return give(new View(kind, id, r, abi_desc), out);
@@ -116,7 +121,7 @@ template <class S, class D, class Make> static HResult make_state(const char* na
     if (!d || !out) return abi::E_InvalidArg;
     const auto id = make(convert(*d));
     if (!id) refused(name);
-    return give(new S(id, *d), out);
+    return give(new S(id, resolved(*d)), out);
 }
 HResult DeviceObject::CreateBlendState(const BlendDescAbi* d, void** out) { return make_state<BlendState>("ID3D11Device::CreateBlendState", d, out, [](const BlendDesc& x) { return live().device.create_blend(x); }); }
 HResult DeviceObject::CreateDepthStencilState(const DepthDescAbi* d, void** out) { return make_state<DepthState>("ID3D11Device::CreateDepthStencilState", d, out, [](const DepthDesc& x) { return live().device.create_depth(x); }); }

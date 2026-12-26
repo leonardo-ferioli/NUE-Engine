@@ -53,7 +53,7 @@ static uint32_t plane(const ResourceDesc& d, uint32_t mode, uint32_t block, uint
 bool compute(const ResourceDesc& desc, uint32_t mode, Layout& out, uint32_t pitch, bool htile) {
     out = {};
     ResourceDesc d = desc;
-    d.mips = std::max(1u, d.mips);
+    d.mips = mip_count(d);
     const FormatInfo f = format_info(d.format);
     if (!valid(mode) || !f.bytes || !std::has_single_bit(f.bytes) || d.kind == ResourceKind::Buffer || !d.width) return false;
     out.levels = std::min(d.mips, kMaxLevels);

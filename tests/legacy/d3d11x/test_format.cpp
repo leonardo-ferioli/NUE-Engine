@@ -30,6 +30,8 @@ TEST_CASE(subresources_follow_each_other) {
     ResourceDesc v;
     v.kind = ResourceKind::Texture3D; v.width = v.height = v.depth = 8; v.mips = 2; v.format = Format::R8G8B8A8_UNORM;
     CHECK_EQ(subresource_layout(v, 0).size, size_t(2048)); CHECK_EQ(subresource_layout(v, 1).size, size_t(256));
+    d.mips = v.mips = 0;                            // the full chain
+    CHECK_EQ(mip_count(d), 5u); CHECK_EQ(subresource_count(d), 15u); CHECK_EQ(subresource_layout(d, 4).size, size_t(8)); CHECK_EQ(mip_count(v), 4u);
 }
 
 TEST_MAIN_BEGIN

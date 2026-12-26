@@ -1,6 +1,7 @@
 // Formats and the layout of subresources in memory.
 #include "nue_legacy/d3d11x/types.hpp"
 #include <algorithm>
+#include <bit>
 
 namespace nue::d3d11x {
 
@@ -26,12 +27,17 @@ FormatInfo format_info(Format f) {
     return i;
 }
 
-uint32_t subresource_count(const ResourceDesc& d) { return d.kind == ResourceKind::Buffer ? 1 : std::max(1u, d.mips) * std::max(1u, d.layers); }
+uint32_t mip_count(const ResourceDesc& d) {
+    if (d.kind == ResourceKind::Buffer) return 1;
+    if (d.mips) return d.mips;
+    return uint32_t(std::bit_width(std::max({1u, d.width, d.kind == ResourceKind::Texture1D ? 1u : d.height, d.kind == ResourceKind::Texture3D ? d.depth : 1u})));
+}
+uint32_t subresource_count(const ResourceDesc& d) { return d.kind == ResourceKind::Buffer ? 1 : mip_count(d) * std::max(1u, d.layers); }
 
 SubresourceLayout subresource_layout(const ResourceDesc& d, uint32_t subresource) {
     if (d.kind == ResourceKind::Buffer) return {0, d.width, d.width, 1, d.width, 1, 1, d.width};
     const FormatInfo f = format_info(d.format);
-    const uint32_t mips = std::max(1u, d.mips), mip = subresource % mips, layer = subresource / mips;
+    const uint32_t mips = mip_count(d), mip = subresource % mips, layer = subresource / mips;
     const auto level = [&](uint32_t m) {
         SubresourceLayout s;
         s.width = std::max(1u, d.width >> m); s.height = std::max(1u, d.height >> m); s.depth = std::max(1u, d.depth >> m);

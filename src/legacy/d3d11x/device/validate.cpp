@@ -1,6 +1,5 @@
 #include "device/validate.hpp"
 #include <algorithm>
-#include <bit>
 #include <cctype>
 
 namespace nue::d3d11x {
@@ -19,7 +18,9 @@ std::string complete(ResourceDesc& d) {
     if (d.width > 16384 || d.height > 16384 || d.depth > 2048 || d.layers > 2048) return "texture too large";
     if (!format_info(d.format).bytes) return "unknown format " + std::to_string(uint32_t(d.format));
     if ((d.misc & MiscTextureCube) && (d.layers % 6 || d.width != d.height)) return "cube texture that is not a cube";
-    const uint32_t chain = uint32_t(std::bit_width(std::max({d.width, d.height, d.depth})));
+    ResourceDesc whole = d;
+    whole.mips = 0;
+    const uint32_t chain = mip_count(whole);
     if (!d.mips) d.mips = chain;
     if (d.mips > chain) return "more mips than the size allows";
     if (d.samples > 1 && d.mips != 1) return "multisampled texture with mips";
