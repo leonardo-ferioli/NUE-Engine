@@ -82,31 +82,29 @@ the Steam Deck, Android, iOS and macOS, on x86-64 and arm64. A phone gets its th
 gamescope and GameMode, a PC gets its own audio and display stack. The game sees one API everywhere.
 
 <p align="center">
-  <img alt="Native services NUE uses on Windows, Linux and SteamOS, Android, iOS and macOS" src="assets/platforms.svg" width="860">
+  <img alt="Native services NUE uses on Windows, Linux and SteamOS, Android, iOS and macOS" src="assets/native-systems.svg" width="860">
 </p>
 
 ## What does NUE give a game?
 
+A console is a processor, a graphics chip, a sound chip, controllers and a system. A recompiled game still expects every one of
+them. NUE puts the device's own in their place.
+
 <p align="center">
-  <img alt="The NUE Engine stack: the recompiled game on top of the legacy ABI, the native ABI and the platform layers" src="assets/stack.svg" width="860">
+  <img alt="The NUE Engine stack: the recompiled game on top of one legacy layer per console, the native ABI and the platform layers" src="assets/runtime-stack.svg" width="860">
 </p>
 
-| Part | What it does |
+| The console had | NUE gives the game |
 |---|---|
-| Graphics | NUE's own bgfx renders through Vulkan, Direct3D 11, Direct3D 12, Metal and OpenGL ES, with Direct3D 11 style rendering on Vulkan for console titles. |
-| Direct3D 9 | A full translation layer with a shader translator (shader model 1 to 3 into SPIR-V, HLSL, MSL and GLSL). It also builds as a drop-in `d3d9.dll`. |
-| Upscaling | One API for FSR 1, FSR 2, FidelityFX CAS, NVIDIA Image Scaling, Snapdragon GSR 1 and 2 and Arm ASR. The game draws small and the upscaler fills the screen. |
-| Audio | Devices, streams and a mixer with 3D sound, HRTF, reverb with EAX and EFX presets, loudness and dynamics. |
-| Game audio formats | Decoders for what games shipped: Xbox 360 XMA, WMA, PlayStation, GameCube, Xbox and EA ADPCM, Ogg Vorbis, Opus, FLAC, MP3 and WAV. |
-| Windows APIs | DirectSound (also a drop-in `dsound.dll`), DirectInput 8 and the Win32 subset a game calls. |
-| Xbox 360 | A static recompiler from PowerPC to C++ and the console's XMA audio hardware. |
-| Guest memory | The address space the game expects, 32-bit or big-endian, inside a 64-bit host. |
-| Input | Keyboard, mouse, touch, sensors and gamepads, with the right button glyphs for the pad in your hands. |
-| Storage | A virtual file system with case-insensitive paths, mounts, async reads, packs and game data import. |
-| Textures | BC/DXT, ETC, ASTC and PVRTC. NUE checks what the GPU samples, transcodes the rest and caches the result. |
-| Power and lifecycle | Game mode, thermal and battery state, pause, resume and low memory as events, the same on every system. |
-| Two ways in | The legacy layers for recompiled code, and a stable native C API with a C++ wrapper for new games and tools. |
-| Tools and SDK | `nue_pack`, `nue_texconv`, `nue_audio`, `nue_x360_recomp` and `nue_replay`, and an SDK that a game finds with `find_package(nue)`. |
+| **A processor.** PowerPC, x86, MIPS, ARM, SuperH, the 8-bit chip of the Game Boy. | Its code recompiled for the device, inside the memory it expects: 32-bit, big-endian, the console's own map. |
+| **A graphics chip.** Direct3D on Windows and every Xbox. The GPU, GS, RSX, GE and GNM of PlayStation. The RDP, GX, GX2 and NVN of Nintendo and the chips of its handhelds. The VDP and PowerVR of Sega. | One renderer on Vulkan, Direct3D 12, Direct3D 11, Metal and OpenGL ES. The game's draw calls and shaders are translated and its textures transcoded for the GPU in the device. |
+| **A sound chip.** DirectSound and XAudio, XMA, the SPU of PlayStation, the DSP of GameCube and Wii, the channels of the Game Boy, SCSP and AICA. | One mixer with 3D sound, HRTF and reverb, and a decoder for each format games shipped: XMA, WMA, the ADPCM of PlayStation, GameCube, Xbox and EA, Vorbis, Opus, FLAC and MP3. |
+| **Controllers.** | Any gamepad, keyboard, mouse or touch screen, with the button glyphs of the pad in your hands. |
+| **A system.** A kernel, a disc, a memory card. | Files, saves, threads, clocks, power and lifecycle, the same on every device. |
+| **A fixed screen.** | Any resolution and refresh rate, upscaled with FSR 1, FSR 2, FidelityFX CAS, NVIDIA Image Scaling, Snapdragon GSR or Arm ASR. |
+
+New games and tools reach the same runtime directly, through a stable C API with a C++ wrapper. NUE comes with its tools (`nue_pack`,
+`nue_texconv`, `nue_audio`, `nue_x360_recomp`, `nue_replay`) and installs as an SDK that a project finds with `find_package(nue)`.
 
 This is how one call travels through it:
 

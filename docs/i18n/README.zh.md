@@ -82,33 +82,29 @@ NUE 为每一台曾有游戏为之编写的机器而建。每台机器对应一�
 游戏的代码为设备而编译，NUE 在那里与它会合，带来该系统真正提供的东西：Windows、Linux、Steam Deck 上的 SteamOS、Android、iOS 和 macOS，运行在 x86-64 和 arm64 上。手机得到它的温控和帧节奏服务，Steam Deck 得到 gamescope 和 GameMode，PC 得到它自己的音频和显示栈。无论在哪里，游戏看到的都是同一套 API。
 
 <p align="center">
-  <img alt="NUE 在 Windows、Linux 与 SteamOS、Android、iOS 和 macOS 上使用的原生服务" src="../../assets/platforms.svg" width="860">
+  <img alt="NUE 在 Windows、Linux 与 SteamOS、Android、iOS 和 macOS 上使用的原生服务" src="../../assets/native-systems.svg" width="860">
 </p>
 
 <a name="what-does-nue-give-a-game"></a>
 
-## NUE 为游戏提供什么？
+## NUE 给游戏提供什么？
+
+一台主机就是处理器、图形芯片、声音芯片、手柄和系统。重编译后的游戏仍然需要其中每一样。NUE 用设备自己的来顶替它们。
 
 <p align="center">
-  <img alt="NUE Engine 的分层栈：重编译后的游戏位于 legacy ABI、原生 ABI 和平台层之上" src="../../assets/stack.svg" width="860">
+  <img alt="NUE Engine 的层次结构：重编译的游戏位于每台主机各自的 legacy 层之上，其下是原生 ABI 和平台层" src="../../assets/runtime-stack.svg" width="860">
 </p>
 
-| 部分 | 作用 |
+| 主机原有的 | NUE 给游戏的 |
 |---|---|
-| 图形 | NUE 自己的 bgfx 通过 Vulkan、Direct3D 11、Direct3D 12、Metal 和 OpenGL ES 渲染，并在 Vulkan 上为主机游戏提供 Direct3D 11 风格的渲染。 |
-| Direct3D 9 | 完整的转译层，带着色器转译器（shader model 1 到 3 转为 SPIR-V、HLSL、MSL 和 GLSL）。它也能构建为可直接替换的 `d3d9.dll`。 |
-| 超分辨率 | 一套 API 覆盖 FSR 1、FSR 2、FidelityFX CAS、NVIDIA Image Scaling、Snapdragon GSR 1 和 2 以及 Arm ASR。游戏画得小，超分算法铺满屏幕。 |
-| 音频 | 设备、流和混音器，带 3D 音效、HRTF、含 EAX 与 EFX 预设的混响、响度和动态处理。 |
-| 游戏音频格式 | 游戏发行时所用格式的解码器：Xbox 360 XMA、WMA，PlayStation、GameCube、Xbox 和 EA 的 ADPCM，以及 Ogg Vorbis、Opus、FLAC、MP3 和 WAV。 |
-| Windows API | DirectSound（同时也是可直接替换的 `dsound.dll`）、DirectInput 8，以及游戏会调用的 Win32 子集。 |
-| Xbox 360 | 从 PowerPC 到 C++ 的静态重编译器，以及这台主机的 XMA 音频硬件。 |
-| 客户机内存 | 游戏期望的地址空间，无论 32 位还是大端序，都位于 64 位宿主之内。 |
-| 输入 | 键盘、鼠标、触摸、传感器和手柄，并配有与你手中手柄相符的按键图标。 |
-| 存储 | 虚拟文件系统，带大小写不敏感的路径、挂载、异步读取、资源包和游戏数据导入。 |
-| 纹理 | BC/DXT、ETC、ASTC 和 PVRTC。NUE 检查 GPU 能采样什么，把其余的转码，并缓存结果。 |
-| 电源与生命周期 | 游戏模式、温度与电池状态、暂停、恢复和低内存都以事件形式提供，在每个系统上都一样。 |
-| 两个入口 | 给重编译代码的 legacy 层，以及给新游戏和工具的稳定原生 C API 及其 C++ 封装。 |
-| 工具与 SDK | `nue_pack`、`nue_texconv`、`nue_audio`、`nue_x360_recomp` 和 `nue_replay`，以及游戏用 `find_package(nue)` 就能找到的 SDK。 |
+| **处理器。** PowerPC、x86、MIPS、ARM、SuperH，以及 Game Boy 的 8 位芯片。 | 为设备重编译的游戏代码，运行在它所期望的内存里：32 位、大端序、主机自己的内存映射。 |
+| **图形芯片。** Windows 和每一代 Xbox 上的 Direct3D。PlayStation 的 GPU、GS、RSX、GE 和 GNM。任天堂的 RDP、GX、GX2 和 NVN，以及其掌机的芯片。世嘉的 VDP 和 PowerVR。 | 一个渲染器，运行在 Vulkan、Direct3D 12、Direct3D 11、Metal 和 OpenGL ES 上。游戏的绘制调用和着色器被转译，纹理被转码成设备 GPU 可用的格式。 |
+| **声音芯片。** DirectSound 和 XAudio、XMA、PlayStation 的 SPU、GameCube 和 Wii 的 DSP、Game Boy 的声道、SCSP 和 AICA。 | 一个混音器，带 3D 音效、HRTF 和混响，并为游戏用过的每种格式配有解码器：XMA、WMA，PlayStation、GameCube、Xbox 和 EA 的 ADPCM，Vorbis、Opus、FLAC 和 MP3。 |
+| **手柄。** | 任何手柄、键盘、鼠标或触摸屏，并显示你手中手柄对应的按键图标。 |
+| **系统。** 内核、光盘、记忆卡。 | 文件、存档、线程、时钟、电源和生命周期，在每台设备上都一样。 |
+| **固定的屏幕。** | 任意分辨率和刷新率，由 FSR 1、FSR 2、FidelityFX CAS、NVIDIA Image Scaling、Snapdragon GSR 或 Arm ASR 进行超分。 |
+
+新游戏和工具通过带 C++ 封装的稳定 C API 直接使用同一个运行时。NUE 自带工具（`nue_pack`、`nue_texconv`、`nue_audio`、`nue_x360_recomp`、`nue_replay`），并可安装为 SDK，项目用 `find_package(nue)` 即可找到。
 
 一次调用是这样穿过它的：
 

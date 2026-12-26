@@ -216,26 +216,29 @@ def slab(x, y, w, h, idx, title, sub, stroke=LINE, dashed=False, title_fill=INK)
 
 
 def stack():
-    h, x, w = 478, 170, 650
+    h, x, w = 540, 170, 650
     b = []
     b.append(slab(x, 88, w, 38, "L3", "RECOMPILED GAME", "the game's code as C or C++, and its own patches", dashed=True))
-    b.append(slab(x, 142, w, 92, "L2", "LEGACY ABI", "one layer per console"))
-    c, _ = chips(x + 14, 174, ["DIRECT3D 9", "WIN32", "DIRECTSOUND", "DIRECTINPUT", "XBOX 360"]); b.append(c)
-    c, _ = chips(x + 14, 202, ["GUEST MEMORY", "RECOMPILERS", "+ THE NEXT CONSOLE"], special="+ THE NEXT CONSOLE"); b.append(c)
-    b.append(slab(x, 250, w, 92, "L1", "NATIVE ABI", "stable C API with a C++ wrapper"))
-    c, _ = chips(x + 14, 282, ["CORE", "WINDOW", "INPUT", "AUDIO", "STORAGE", "POWER", "MEMORY"]); b.append(c)
-    c, _ = chips(x + 14, 310, ["GRAPHICS", "UPSCALING", "TEXTURES", "LIFECYCLE", "DIAGNOSTICS"]); b.append(c)
-    b.append(slab(x, 358, w, 64, "L0", "PLATFORM LAYERS", "native on each system"))
-    c, _ = chips(x + 14, 388, ["WINDOWS", "LINUX + STEAMOS", "ANDROID", "iOS", "macOS"]); b.append(c)
-    b.append(mono(x + w / 2, 452, "SDL3  ·  bgfx  ·  THE OPERATING SYSTEM", 8.5, MUTE, "middle", ls=2.4))
-    b.append(line("M%d 438H%d" % (x, x + w), LINE, extra='stroke-dasharray="2 5"'))
+    b.append(slab(x, 142, w, 152, "L2", "LEGACY ABI", "one layer per console"))
+    c, _ = chips(x + 14, 174, ["WINDOWS", "XBOX", "XBOX 360", "XBOX ONE", "PLAYSTATION", "PS2", "PS3", "PS4", "PSP"]); b.append(c)
+    c, _ = chips(x + 14, 202, ["N64", "GAMECUBE", "WII", "WII U", "SWITCH", "GAME BOY", "GBC", "GBA", "DS", "3DS"]); b.append(c)
+    c, _ = chips(x + 14, 230, ["SATURN", "DREAMCAST", "+ THE NEXT ONE"], special="+ THE NEXT ONE"); b.append(c)
+    b.append(mono(x + 14, 277, "EVERY LAYER SHARES", 8.5, MUTE, ls=1.6))
+    c, _ = chips(x + 140, 262, ["GUEST MEMORY", "RECOMPILERS", "TRACE AND REPLAY"], stroke=DIM, fill=MUTE); b.append(c)
+    b.append(slab(x, 310, w, 92, "L1", "NATIVE ABI", "stable C API with a C++ wrapper"))
+    c, _ = chips(x + 14, 342, ["CORE", "WINDOW", "INPUT", "AUDIO", "STORAGE", "POWER", "MEMORY"]); b.append(c)
+    c, _ = chips(x + 14, 370, ["GRAPHICS", "UPSCALING", "TEXTURES", "LIFECYCLE", "DIAGNOSTICS"]); b.append(c)
+    b.append(slab(x, 418, w, 64, "L0", "PLATFORM LAYERS", "native on each system"))
+    c, _ = chips(x + 14, 448, ["WINDOWS", "LINUX", "STEAM DECK", "ANDROID", "iOS", "macOS"]); b.append(c)
+    b.append(line("M%d 498H%d" % (x, x + w), LINE, extra='stroke-dasharray="2 5"'))
+    b.append(mono(x + w / 2, 513, "SDL3  ·  bgfx  ·  THE OPERATING SYSTEM", 8.5, MUTE, "middle", ls=2.4))
     # who owns what
     b.append(line("M150 88h-8v38h8", DIM)); b.append(mono(134, 105, "YOUR", 8.5, MUTE, "end", ls=2)); b.append(mono(134, 116, "PROJECT", 8.5, MUTE, "end", ls=2))
-    b.append(line("M150 142h-8v280h8", AMBER)); b.append(mono(134, 278, "NUE", 8.5, AMBER, "end", weight=700, ls=2)); b.append(mono(134, 290, "ENGINE", 8.5, AMBER, "end", weight=700, ls=2))
+    b.append(line("M150 142h-8v340h8", AMBER)); b.append(mono(134, 308, "NUE", 8.5, AMBER, "end", weight=700, ls=2)); b.append(mono(134, 320, "ENGINE", 8.5, AMBER, "end", weight=700, ls=2))
     # a call going down
-    b.append(pulse("M%d 88V438" % (x + w + 16), 3.2, 0, 350))
-    b.append(pulse("M%d 88V438" % (x + w + 16), 3.2, 1.6, 350))
-    figure("stack.svg", h, "".join(b), "THE STACK", "FIG.02 / RUNTIME", "The NUE Engine stack: the recompiled game on top of the legacy ABI, the native ABI and the platform layers")
+    b.append(pulse("M%d 88V498" % (x + w + 16), 3.4, 0, 410))
+    b.append(pulse("M%d 88V498" % (x + w + 16), 3.4, 1.7, 410))
+    figure("runtime-stack.svg", h, "".join(b), "THE STACK", "FIG.02 / RUNTIME", "The NUE Engine stack: the recompiled game on top of one legacy layer per console, the native ABI and the platform layers")
 
 
 # ----------------------------------------------------------------------------------------------------- platforms
@@ -261,7 +264,7 @@ def platforms():
             yy = y + 84 + k * 17
             b.append('<rect x="%d" y="%d" width="4" height="4" fill="%s" style="animation:blink 4s steps(1) %ss infinite"/>' % (x + 16, yy - 6, AMBER, n((i * 4 + k) * 0.31)))
             b.append(mono(x + 28, yy, it, 10, SOFT, ls=0.2))
-    figure("platforms.svg", h, "".join(b), "NATIVE ON EVERY SYSTEM", "FIG.03 / TARGETS", "Native services NUE uses on Windows, Linux, Steam Deck, Android, iOS and macOS")
+    figure("native-systems.svg", h, "".join(b), "NATIVE ON EVERY SYSTEM", "FIG.03 / TARGETS", "Native services NUE uses on Windows, Linux, Steam Deck, Android, iOS and macOS")
 
 
 # -------------------------------------------------------------------------------------------------- legacy layers

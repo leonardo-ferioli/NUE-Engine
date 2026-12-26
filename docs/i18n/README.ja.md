@@ -88,33 +88,29 @@ NUE は、ゲームが書かれてきたすべてのマシンのために作ら�
 ゲームから見える API は、どこでも 1 つです。
 
 <p align="center">
-  <img alt="NUE が Windows、Linux と SteamOS、Android、iOS、macOS で使うネイティブサービス" src="../../assets/platforms.svg" width="860">
+  <img alt="NUE が Windows、Linux と SteamOS、Android、iOS、macOS で使うネイティブサービス" src="../../assets/native-systems.svg" width="860">
 </p>
 
 <a name="what-does-nue-give-a-game"></a>
 
 ## NUE はゲームに何を提供しますか？
 
+ゲーム機とは、プロセッサ、グラフィックスチップ、サウンドチップ、コントローラー、そしてシステムです。リコンパイルされたゲームは、今もそのすべてを必要とします。NUE は、デバイス自身のものをその場所に据えます。
+
 <p align="center">
-  <img alt="NUE Engine のスタック：リコンパイルされたゲームが、レガシー ABI、ネイティブ ABI、プラットフォームレイヤーの上に載る" src="../../assets/stack.svg" width="860">
+  <img alt="NUE Engine のスタック：リコンパイルされたゲームの下に、ゲーム機ごとのレガシーレイヤー、ネイティブ ABI、プラットフォームレイヤーが並ぶ" src="../../assets/runtime-stack.svg" width="860">
 </p>
 
-| 構成要素 | 役割 |
+| ゲーム機にあったもの | NUE がゲームに与えるもの |
 |---|---|
-| グラフィックス | NUE 独自の bgfx が Vulkan、Direct3D 11、Direct3D 12、Metal、OpenGL ES で描画。ゲーム機タイトル向けには Vulkan 上で Direct3D 11 スタイルのレンダリング。 |
-| Direct3D 9 | シェーダートランスレーター（シェーダーモデル 1〜3 を SPIR-V、HLSL、MSL、GLSL へ）を備えた完全な変換レイヤー。ドロップインの `d3d9.dll` としてもビルド可能。 |
-| アップスケーリング | FSR 1、FSR 2、FidelityFX CAS、NVIDIA Image Scaling、Snapdragon GSR 1 / 2、Arm ASR を 1 つの API で提供。ゲームは小さく描画、アップスケーラーが画面全体に拡大。 |
-| オーディオ | デバイス、ストリーム、および 3D サウンド、HRTF、EAX / EFX プリセット付きリバーブ、ラウドネス、ダイナミクスを備えたミキサー。 |
-| ゲームオーディオ形式 | ゲームが実際に使ってきた形式のデコーダー：Xbox 360 の XMA、WMA、PlayStation / ゲームキューブ / Xbox / EA の各 ADPCM、Ogg Vorbis、Opus、FLAC、MP3、WAV。 |
-| Windows API | DirectSound（ドロップインの `dsound.dll` としても利用可能）、DirectInput 8、ゲームが呼び出す Win32 のサブセット。 |
-| Xbox 360 | PowerPC から C++ への静的リコンパイラーと、本体の XMA オーディオハードウェア。 |
-| ゲストメモリ | ゲームが想定する 32 ビットやビッグエンディアンのアドレス空間を、64 ビットホストの内側に提供。 |
-| 入力 | キーボード、マウス、タッチ、センサー、ゲームパッド。ボタングリフは手元のパッドに合ったもの。 |
-| ストレージ | 大文字小文字を区別しないパス、マウント、非同期読み込み、パック、ゲームデータのインポートを備えた仮想ファイルシステム。 |
-| テクスチャ | BC/DXT、ETC、ASTC、PVRTC。GPU がサンプリングできる形式を NUE が確認し、それ以外はトランスコードして結果をキャッシュ。 |
-| 電源とライフサイクル | ゲームモード、熱状態とバッテリー状態、一時停止、再開、メモリ不足を、どのシステムでも同じイベントとして提供。 |
-| 2 つの入口 | リコンパイルされたコードにはレガシーレイヤー、新しいゲームやツールには C++ ラッパー付きの安定したネイティブ C API。 |
-| ツールと SDK | `nue_pack`、`nue_texconv`、`nue_audio`、`nue_x360_recomp`、`nue_replay`、およびゲームが `find_package(nue)` で見つけられる SDK。 |
+| **プロセッサ。** PowerPC、x86、MIPS、ARM、SuperH、ゲームボーイの 8 ビットチップ。 | デバイス向けにリコンパイルされたコードと、それが期待するメモリ。32 ビット、ビッグエンディアン、ゲーム機固有のメモリマップ。 |
+| **グラフィックスチップ。** Windows とすべての Xbox の Direct3D。PlayStation の GPU、GS、RSX、GE、GNM。任天堂の RDP、GX、GX2、NVN と携帯機のチップ。セガの VDP と PowerVR。 | Vulkan、Direct3D 12、Direct3D 11、Metal、OpenGL ES 上の単一のレンダラー。ゲームの描画コールとシェーダーは変換され、テクスチャはデバイスの GPU 向けにトランスコードされます。 |
+| **サウンドチップ。** DirectSound と XAudio、XMA、PlayStation の SPU、ゲームキューブと Wii の DSP、ゲームボーイのチャンネル、SCSP と AICA。 | 3D サウンド、HRTF、リバーブを備えた単一のミキサーと、ゲームが採用した各フォーマットのデコーダー。XMA、WMA、PlayStation・ゲームキューブ・Xbox・EA の ADPCM、Vorbis、Opus、FLAC、MP3。 |
+| **コントローラー。** | あらゆるゲームパッド、キーボード、マウス、タッチスクリーン。手にしているパッドに合ったボタングリフ付き。 |
+| **システム。** カーネル、ディスク、メモリーカード。 | ファイル、セーブデータ、スレッド、クロック、電源、ライフサイクル。どのデバイスでも同じ。 |
+| **固定の画面。** | 任意の解像度とリフレッシュレート。FSR 1、FSR 2、FidelityFX CAS、NVIDIA Image Scaling、Snapdragon GSR、Arm ASR でアップスケール。 |
+
+新しいゲームやツールは、C++ ラッパー付きの安定した C API を通じて、同じランタイムを直接利用します。NUE にはツール（`nue_pack`、`nue_texconv`、`nue_audio`、`nue_x360_recomp`、`nue_replay`）が付属し、プロジェクトが `find_package(nue)` で見つけられる SDK としてインストールされます。
 
 1 つの呼び出しは、次のように NUE の中を通ります。
 

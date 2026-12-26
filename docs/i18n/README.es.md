@@ -88,33 +88,29 @@ la Steam Deck, Android, iOS y macOS, en x86-64 y arm64. Un teléfono recibe sus 
 gamescope y GameMode, una PC recibe su propia pila de audio y de pantalla. El juego ve una sola API en todas partes.
 
 <p align="center">
-  <img alt="Servicios nativos que NUE usa en Windows, Linux y SteamOS, Android, iOS y macOS" src="../../assets/platforms.svg" width="860">
+  <img alt="Servicios nativos que NUE usa en Windows, Linux y SteamOS, Android, iOS y macOS" src="../../assets/native-systems.svg" width="860">
 </p>
 
 <a name="what-does-nue-give-a-game"></a>
 
 ## ¿Qué le da NUE a un juego?
 
+Una consola es un procesador, un chip gráfico, un chip de sonido, controles y un sistema. Un juego recompilado sigue esperando cada uno de ellos. NUE pone en su lugar los del dispositivo.
+
 <p align="center">
-  <img alt="La pila de NUE Engine: el juego recompilado sobre la ABI legacy, la ABI nativa y las capas de plataforma" src="../../assets/stack.svg" width="860">
+  <img alt="La pila de NUE Engine: el juego recompilado sobre una capa legacy por consola, la ABI nativa y las capas de plataforma" src="../../assets/runtime-stack.svg" width="860">
 </p>
 
-| Parte | Qué hace |
+| La consola tenía | NUE le da al juego |
 |---|---|
-| Gráficos | El bgfx propio de NUE renderiza a través de Vulkan, Direct3D 11, Direct3D 12, Metal y OpenGL ES, con renderizado al estilo de Direct3D 11 sobre Vulkan para títulos de consola. |
-| Direct3D 9 | Una capa de traducción completa con un traductor de shaders (shader model 1 a 3 hacia SPIR-V, HLSL, MSL y GLSL). También se compila como un `d3d9.dll` de reemplazo directo. |
-| Reescalado | Una sola API para FSR 1, FSR 2, FidelityFX CAS, NVIDIA Image Scaling, Snapdragon GSR 1 y 2 y Arm ASR. El juego dibuja en pequeño y el reescalador llena la pantalla. |
-| Audio | Dispositivos, flujos y un mezclador con sonido 3D, HRTF, reverberación con preajustes EAX y EFX, sonoridad y dinámica. |
-| Formatos de audio de juegos | Decodificadores para lo que los juegos traían: XMA de Xbox 360, WMA, ADPCM de PlayStation, GameCube, Xbox y EA, Ogg Vorbis, Opus, FLAC, MP3 y WAV. |
-| API de Windows | DirectSound (también como `dsound.dll` de reemplazo directo), DirectInput 8 y el subconjunto de Win32 que llama un juego. |
-| Xbox 360 | Un recompilador estático de PowerPC a C++ y el hardware de audio XMA de la consola. |
-| Memoria del invitado | El espacio de direcciones que el juego espera, de 32 bits o big-endian, dentro de un anfitrión de 64 bits. |
-| Entrada | Teclado, mouse, pantalla táctil, sensores y gamepads, con los glifos de botones correctos para el control que tienes en las manos. |
-| Almacenamiento | Un sistema de archivos virtual con rutas que no distinguen mayúsculas de minúsculas, montajes, lecturas asíncronas, paquetes e importación de datos de juego. |
-| Texturas | BC/DXT, ETC, ASTC y PVRTC. NUE comprueba qué muestrea la GPU, transcodifica el resto y guarda el resultado en caché. |
-| Energía y ciclo de vida | Modo de juego, estado térmico y de batería, pausa, reanudación y poca memoria como eventos, iguales en todos los sistemas. |
-| Dos puertas de entrada | Las capas legacy para código recompilado, y una API nativa estable en C con un wrapper de C++ para juegos y herramientas nuevos. |
-| Herramientas y SDK | `nue_pack`, `nue_texconv`, `nue_audio`, `nue_x360_recomp` y `nue_replay`, y un SDK que un juego encuentra con `find_package(nue)`. |
+| **Un procesador.** PowerPC, x86, MIPS, ARM, SuperH, el chip de 8 bits de la Game Boy. | Su código recompilado para el dispositivo, dentro de la memoria que espera: 32 bits, big-endian, el mapa propio de la consola. |
+| **Un chip gráfico.** Direct3D en Windows y en todas las Xbox. La GPU, el GS, el RSX, el GE y GNM de PlayStation. El RDP, GX, GX2 y NVN de Nintendo y los chips de sus portátiles. El VDP y PowerVR de Sega. | Un solo renderizador sobre Vulkan, Direct3D 12, Direct3D 11, Metal y OpenGL ES. Las llamadas de dibujo y los shaders del juego se traducen, y sus texturas se transcodifican para la GPU del dispositivo. |
+| **Un chip de sonido.** DirectSound y XAudio, XMA, la SPU de PlayStation, el DSP de GameCube y Wii, los canales de la Game Boy, SCSP y AICA. | Un solo mezclador con sonido 3D, HRTF y reverberación, y un decodificador para cada formato que traían los juegos: XMA, WMA, el ADPCM de PlayStation, GameCube, Xbox y EA, Vorbis, Opus, FLAC y MP3. |
+| **Controles.** | Cualquier gamepad, teclado, mouse o pantalla táctil, con los glifos de botones del control que tienes en las manos. |
+| **Un sistema.** Un kernel, un disco, una tarjeta de memoria. | Archivos, partidas guardadas, hilos, relojes, energía y ciclo de vida, iguales en todos los dispositivos. |
+| **Una pantalla fija.** | Cualquier resolución y frecuencia de refresco, reescalada con FSR 1, FSR 2, FidelityFX CAS, NVIDIA Image Scaling, Snapdragon GSR o Arm ASR. |
+
+Los juegos y las herramientas nuevos llegan al mismo runtime directamente, a través de una API estable en C con un wrapper de C++. NUE trae sus herramientas (`nue_pack`, `nue_texconv`, `nue_audio`, `nue_x360_recomp`, `nue_replay`) y se instala como un SDK que un proyecto encuentra con `find_package(nue)`.
 
 Así lo atraviesa una llamada:
 
