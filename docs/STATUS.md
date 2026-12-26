@@ -12,7 +12,7 @@ Where NUE is going is in [ROADMAP.md](ROADMAP.md). The licence is AGPL-3.0-only 
 |---|---|---|
 | Windows games (Direct3D 9, DirectSound, Win32, DirectInput) | the first game, a recompilation of *Need for Speed: Underground 2*, is drawn by the Direct3D 9 layer on Direct3D 11 and Vulkan, and its 64-bit port has run on an Android phone (Mali-G615), at 2K by the user's report of 2026-12-26 | the game's sound through the DirectSound layer; the Win32 and DirectInput layers with a real game |
 | Xbox 360 | static recompiler (PowerPC to C++) and the console's XMA audio unit, in CI on Windows and Linux | kernel, threads and graphics; a port supplies them today |
-| Xbox One | on its branches, not on `main`: system layer, Direct3D 11.X, audio and console services; the first game reaches its first scene that can be driven | merging to `main`; a game played from start to end |
+| Xbox One | system layer, audio, network and console classes, in CI on Windows and Linux; with Direct3D 11.X, which is still on its branch, the first game reaches its first scene that can be driven | merging Direct3D 11.X to `main`; a game played from start to end |
 | Native runtime (window, input, audio, storage, power, memory) | tested on Windows and Linux with no window, sound card or GPU | runs on real devices outside Windows |
 | Graphics and upscaling | NUE's own bgfx on Direct3D 11, Direct3D 12, Vulkan and OpenGL on Windows; ten upscalers checked on a GPU | frame generation; DLSS, FSR 3 and later; Metal |
 | Audio | mixer, 3D sound, reverb and the decoders of the formats games shipped, XMA and WMA included | platform spatial sound |
@@ -93,7 +93,7 @@ All of these are built and tested in the default presets unless the row names an
 
 ## Legacy layers
 
-All are off by default. CI builds the Direct3D 9 layer (`*-gfx` presets) and the Xbox 360 module; **it does not build the DirectSound, Win32 and DirectInput layers**, which are tested on the development machine only.
+All are off by default. CI builds the Direct3D 9 layer (`*-gfx` presets), the Xbox 360 module and the Xbox One layers other than Direct3D 11.X; **it does not build the DirectSound, Win32 and DirectInput layers**, which are tested on the development machine only.
 
 | Layer | Option | State | Not done or not verified | Details |
 |---|---|---|---|---|
@@ -102,7 +102,7 @@ All are off by default. CI builds the Direct3D 9 layer (`*-gfx` presets) and the
 | Win32 subset | `NUE_WITH_LEGACY_WIN32` | tested headless and compared with real Windows | not run with a real game; the facade stays in the game's project | `LEGACY_WIN32.md` |
 | DirectInput 8 | `NUE_WITH_LEGACY_WIN32` | device model tested headless | controller action maps are unmapped | `LEGACY_WIN32.md` |
 | Xbox 360 | `NUE_WITH_LEGACY_X360` | recompiler and memory bridge work on a synthetic guest, tested in CI on Windows and Linux; 1476 of 1478 Xenia instruction tests pass (142,292 of 170,464 in the larger xenia-canary set); the console's XMA unit (`XmaUnit`) passes its own tests, and in one game's port a minute of play decoded 202,345 frames with none damaged (reported by the port, 2026-12-24) | kernel, threads, graphics, the XAudio driver calls, a run on arm64; **no game runs on NUE alone**: a port supplies what is missing | `LEGACY_X360.md` |
-| Xbox One | `NUE_WITH_LEGACY_XONE` | **not on `main`**: on the branches `claude/legacy-xone-*` and `claude/legacy-d3d11x-*`. System layer (image, imports, threads), Direct3D 11.X on NUE's own bgfx, audio, console classes and network; the first game reaches its first scene that can be driven (`LEGACY_D3D11X.md` on its branch) | the merge to `main`; no game played from start to end; nothing run on a phone, on Linux or on another GPU | `LEGACY_XONE.md`, `LEGACY_D3D11X.md` on those branches |
+| Xbox One | `NUE_WITH_LEGACY_XONE`, and `_AUDIO`, `_NET` and `_XBOX` after it for each module | system layer (image, imports, threads), audio, network and console classes, tested in CI on Windows and Linux; on Linux most of the tests that ask the real Windows compare with the answers recorded in the Windows job | **Direct3D 11.X is not on `main`**: it is on the branches `claude/legacy-d3d11x-*`, with `LEGACY_D3D11X.md`. With it the first game reaches its first scene that can be driven; no game played from start to end, nothing run on a phone or on another GPU. In CI the WASAPI comparison is skipped, and the collections test compares nothing on Linux | `LEGACY_XONE.md`, `LEGACY_XONE_AUDIO.md`, `LEGACY_XONE_NET.md`, `LEGACY_XONE_XBOX.md` |
 
 ## Platforms
 

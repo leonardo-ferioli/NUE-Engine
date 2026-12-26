@@ -195,12 +195,12 @@ which could not work otherwise after a complete installation; no document says i
 - In `msvcr110`, what the parallel algorithms, agents and schedulers of a title's own need: only `Concurrency::task` is there. In `vccorlib110`, the two
   functions that a library with activatable classes uses to list them (`ModuleBase`).
 - Of the Windows Runtime: JSON, `Uri` and others. The console's own classes (`Windows.Xbox`: users, controllers, connected storage and so on)
-  are a module of their own on its branch: `docs/LEGACY_XONE_XBOX.md`.
-- Network (`ws2_32`: `docs/LEGACY_XONE_NET.md`) and audio (`mmdevapi`, `acphal`, `mfplat`, `mfreadwrite`: `docs/LEGACY_XONE_AUDIO.md`) are modules of their own, each
-  on its branch: a program adds those that its title needs.
+  are a module of their own: `docs/LEGACY_XONE_XBOX.md`.
+- Network (`ws2_32`: `docs/LEGACY_XONE_NET.md`) and audio (`mmdevapi`, `acphal`, `mfplat`, `mfreadwrite`: `docs/LEGACY_XONE_AUDIO.md`) are modules of their own:
+  a program adds those that its title needs.
 - Graphics are another module's (`d3d11_x`, `xg_x`).
 - The tests run on ARM64 in a container under emulation (below), not yet on a device, and not on one with 16 KiB pages: those are only simulated on Windows.
-  A Linux build with a desktop toolchain has not been made.
+  On Linux x64 CI builds the layer and runs its tests (job `linux-x64-xone`).
 
 ## Imports of a large title
 
