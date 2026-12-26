@@ -1,47 +1,43 @@
-# Temporary: repeats two tests that fail now and then until they do, to see why. Removed once the causes are known.
+# Temporary: repeats a test that fails now and then, with the fix and without it on the same machine. Removed once the cause is known.
 name: diag
 on:
   push:
     branches: ["claude/ci-repairs-*"]
     paths: [".github/workflows/diag.yml"]
 jobs:
-  sdl3-hang:
+  x86-dump:
     strategy:
       fail-fast: false
-      matrix:
-        ref: [""]
-        copy: [1, 2, 3, 4, 5, 6]
-    runs-on: ubuntu-latest
+      matrix: { copy: [1, 2, 3, 4] }
+    runs-on: windows-latest
     env: { SDL_VIDEODRIVER: dummy, SDL_AUDIODRIVER: dummy }
     steps:
       - uses: actions/checkout@v4
-        with: { submodules: recursive, ref: "${{ matrix.ref }}" }
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y gdb ninja-build libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxss-dev libxfixes-dev libxtst-dev libwayland-dev libxkbcommon-dev libdbus-1-dev libudev-dev
-          cmake --preset linux-x64 -DCMAKE_CXX_FLAGS=-g -DCMAKE_C_FLAGS=-g
-          cmake --build --preset linux-x64 --target nue_test_sdl3
-      - name: Repeat until it hangs
+        with: { submodules: recursive, fetch-depth: 0 }
+      - shell: pwsh
         run: |
-          for f in /sys/class/hwmon/hwmon*/temp*_input; do n=$(cat "$(dirname "$f")/name"); a=$(date +%s%N); timeout 60 cat "$f"; echo "$n $f took $((($(date +%s%N) - a) / 1000000)) ms"; done || true
-          exe="$(find "$PWD/build" -name nue_test_sdl3 -type f | head -1)"
-          worker() {
-            local end=$((SECONDS + 300)) n=0
-            while [ $SECONDS -lt $end ] && [ ! -e hung ]; do
-              "$exe" > "w$1.log" 2>&1 & local p=$!
-              local t=0
-              while kill -0 $p 2>/dev/null && [ $t -lt 450 ]; do sleep 0.1; t=$((t + 1)); done
-              if kill -0 $p 2>/dev/null; then
-                touch hung
-                { echo "=== worker $1 run $n hung"; cat "w$1.log"; sudo gdb -p $p -batch -ex "set pagination off" -ex "info threads" -ex "thread apply all bt full"; } > "hang$1.txt" 2>&1
-                kill -9 $p
-              fi
-              wait $p; local rc=$?
-              [ $rc -ne 0 ] && { echo "worker $1 run $n exit $rc"; tail -5 "w$1.log"; }
-              n=$((n + 1))
-            done
-            echo "worker $1: $n runs"
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $vs 'VC\Tools\Llvm\x64\bin')
+      - run: cmake --preset windows-x86
+      - name: Build with and without the fix
+        shell: pwsh
+        run: |
+          cmake --build --preset windows-x86 --target platform_glue_tests
+          $exe = (Get-ChildItem build -Recurse -Filter platform_glue_tests.exe | Select-Object -First 1).FullName
+          Copy-Item $exe with.exe
+          git checkout 9983b3e -- src/platform/windows/diag.cpp
+          cmake --build --preset windows-x86 --target platform_glue_tests
+          Copy-Item $exe without.exe
+      - name: Repeat and count failures
+        shell: pwsh
+        run: |
+          $n = @{}; $bad = @{ with = 0; without = 0 }; $end = (Get-Date).AddMinutes(8); $runs = 0
+          while ((Get-Date) -lt $end) {
+            $runs++
+            foreach ($k in 'with', 'without') {
+              $out = & ".\$k.exe" 2>&1
+              if ($LASTEXITCODE -ne 0) { $bad[$k]++; if ($k -eq 'with') { $out | Select-String 'FAIL' | ForEach-Object { Write-Host "  $k $_" } } }
+            }
           }
-          for w in 1 2 3 4 5 6 7 8; do worker $w & done
-          wait
-          cat hang*.txt 2>/dev/null || echo "no hang"
+          Write-Host "RESULT $runs runs each: with the fix $($bad.with) failures, without it $($bad.without)"
+          exit 0
