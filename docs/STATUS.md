@@ -104,6 +104,58 @@ All are off by default. CI builds the Direct3D 9 layer (`*-gfx` presets), the Xb
 | Xbox 360 | `NUE_WITH_LEGACY_X360` | recompiler and memory bridge work on a synthetic guest, tested in CI on Windows and Linux; 1476 of 1478 Xenia instruction tests pass (142,292 of 170,464 in the larger xenia-canary set); the console's XMA unit (`XmaUnit`) passes its own tests, and in one game's port a minute of play decoded 202,345 frames with none damaged (reported by the port, 2026-12-24) | kernel, threads, graphics, the XAudio driver calls, a run on arm64; **no game runs on NUE alone**: a port supplies what is missing | `LEGACY_X360.md` |
 | Xbox One | `NUE_WITH_LEGACY_XONE`, and `_AUDIO`, `_NET` and `_XBOX` after it for each module | system layer (image, imports, threads), audio, network and console classes, tested in CI on Windows and Linux; on Linux most of the tests that ask the real Windows compare with the answers recorded in the Windows job | **Direct3D 11.X is not on `main`**: it is on the branches `claude/legacy-d3d11x-*`, with `LEGACY_D3D11X.md`. With it the first game reaches its first scene that can be driven; no game played from start to end, nothing run on a phone or on another GPU. In CI the WASAPI comparison is skipped, and the collections test compares nothing on Linux | `LEGACY_XONE.md`, `LEGACY_XONE_AUDIO.md`, `LEGACY_XONE_NET.md`, `LEGACY_XONE_XBOX.md` |
 
+## Consoles of the roadmap, steps 4 to 9
+
+All off by default. One table per processor family, kept by the team of that family; a cell says **tested**, **written**, **skeleton** or **-** as in the legend at the top. The recompiler is one per family and is shared by its consoles.
+
+### x86-64 (step 4)
+
+| Console | Recompiler | Loader | Bridge | System | Graphics | Audio | Input | Network | Not done or not verified | Details |
+|---|---|---|---|---|---|---|---|---|---|---|
+| PlayStation 4 | - | - | - | - | - | - | - | - | | |
+
+### PowerPC (step 5)
+
+| Console | Recompiler | Loader | Bridge | System | Graphics | Audio | Input | Network | Not done or not verified | Details |
+|---|---|---|---|---|---|---|---|---|---|---|
+| PlayStation 3 | - | - | - | - | - | - | - | - | | |
+| Wii U | - | - | - | - | - | - | - | - | | |
+| Wii | - | - | - | - | - | - | - | - | | |
+| GameCube | - | - | - | - | - | - | - | - | | |
+
+### x86 (step 6)
+
+| Console | Recompiler | Loader | Bridge | System | Graphics | Audio | Input | Network | Not done or not verified | Details |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Xbox | - | - | - | - | - | - | - | - | | |
+
+### MIPS (step 7)
+
+| Console | Recompiler | Loader | Bridge | System | Graphics | Audio | Input | Network | Not done or not verified | Details |
+|---|---|---|---|---|---|---|---|---|---|---|
+| PlayStation | - | - | - | - | - | - | - | - | | |
+| PlayStation 2 | - | - | - | - | - | - | - | - | | |
+| PSP | - | - | - | - | - | - | - | - | | |
+| Nintendo 64 | - | - | - | - | - | - | - | - | | |
+
+### ARM (step 8)
+
+| Console | Recompiler | Loader | Bridge | System | Graphics | Audio | Input | Network | Not done or not verified | Details |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Switch | - | - | - | - | - | - | - | - | | |
+| Nintendo 3DS | - | - | - | - | - | - | - | - | | |
+| Nintendo DS | - | - | - | - | - | - | - | - | | |
+| Game Boy Advance | - | - | - | - | - | - | - | - | | |
+
+### SuperH and 8-bit (step 9)
+
+| Console | Recompiler | Loader | Bridge | System | Graphics | Audio | Input | Network | Not done or not verified | Details |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Dreamcast | - | - | - | - | - | - | - | - | | |
+| Saturn | - | - | - | - | - | - | - | - | | |
+| Game Boy | - | - | - | - | - | - | - | - | | |
+| Game Boy Color | - | - | - | - | - | - | - | - | | |
+
 ## Platforms
 
 | Platform | Layer | Status |

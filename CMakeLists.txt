@@ -388,6 +388,16 @@ if(NUE_WITH_LEGACY_XONE_XBOX)
     add_subdirectory(src/legacy/xone_xbox)
 endif()
 
+# ---------------------------------------------------------------------------------------------------- legacy ABI: the consoles of docs/ROADMAP.md, steps 4 to 9
+# One file per processor family, src/legacy/<family>/consoles.cmake, kept by the team of that family. It declares the options of its modules, all OFF by
+# default, and adds the folders of the ones that are switched on. A family adds a module there, not here. They are read in alphabetical order, after the
+# layers above, which some of them build on.
+file(GLOB NUE_LEGACY_CONSOLE_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/legacy/*/consoles.cmake")
+list(SORT NUE_LEGACY_CONSOLE_FILES)
+foreach(NUE_LEGACY_CONSOLE_FILE IN LISTS NUE_LEGACY_CONSOLE_FILES)
+    include("${NUE_LEGACY_CONSOLE_FILE}")
+endforeach()
+
 # ---------------------------------------------------------------------------------------------------- install / package config (find_package(nue))
 # `cmake --install <build> --prefix <dir>` writes the SDK:
 #   include/nue, include/nuepp (+ include/nue_legacy when built)   headers
