@@ -1,0 +1,67 @@
+// The object manager: objects with a type, a count of references, handles, and names in directories. An object's body lies in guest memory, behind the 16 bytes of the
+// kernel's OBJECT_HEADER, because the game may hold a pointer to it (ObReferenceObjectByHandle) and wait on it; what only the host knows of it is kept here.
+#pragma once
+#include "nue_legacy/xbox/kernel_types.hpp"
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+
+namespace nue::legacy::xbox::system {
+
+class Kernel;
+
+// By the variable the kernel exports for each: ExEventObjectType and so on. The game passes the address of that variable.
+enum class ObjectType : uint32_t { Any = 0, Event = 16, Mutant = 22, Semaphore = 30, Timer = 31, IoCompletion = 64, Device = 70, File = 71, Directory = 240, SymbolicLink = 249, Thread = 259 };
+
+class Objects {
+public:
+    explicit Objects(Kernel& kernel) : kernel_(kernel) {}
+
+    // A new object with one reference, the caller's; its body is zeroed. `host` lives as long as the object.
+    uint32_t create(ObjectType type, uint32_t body_bytes, std::shared_ptr<void> host = nullptr);
+    // Makes an object of a body that is there already, as threads have (Processor::create). It is not freed at the end.
+    void adopt(ObjectType type, uint32_t body, std::shared_ptr<void> host = nullptr);
+    template <class T> T* host(uint32_t body) { const auto o = objects_.find(body); return o == objects_.end() ? nullptr : static_cast<T*>(o->second.host.get()); }
+    ObjectType type(uint32_t body) const;                                       // Any: not an object
+    uint32_t type_address(ObjectType type);                                     // of the exported variable
+    ObjectType type_at(uint32_t address);                                       // the other way round
+
+    void reference(uint32_t body);
+    void dereference(uint32_t body);                                            // the last one ends it
+    std::function<void(ObjectType, uint32_t body)> on_delete;                   // before the memory goes
+
+    // ---- handles: multiples of 4. The pseudo handle 0xFFFFFFFE is the current thread
+    uint32_t open(uint32_t body);                                               // a new handle, which has a reference of its own
+    NtStatus find(uint32_t handle, ObjectType type, uint32_t& body);            // without a reference: for the time of a call
+    NtStatus close(uint32_t handle);
+
+    // ---- names. Paths begin with '\' and ignore case; `\??\` is the directory of the drive letters
+    // Inserts an object under the name in the attributes and gives a handle. Without a name: only the handle. kStatusObjectNameExists with OBJ_OPENIF (0x80) when an object
+    // of that type has the name: `body` is then that one. The caller's reference is consumed.
+    NtStatus insert(uint32_t& body, const ObjectAttributes* attributes, uint32_t& handle);
+    NtStatus insert_path(uint32_t body, std::string_view path);                 // for the kernel's own. Takes a reference
+    NtStatus remove_path(std::string_view path);
+    // Resolves symbolic links on the way. When a part of the path is a device or a file system, `rest` is what follows it.
+    NtStatus find_path(std::string_view path, ObjectType type, uint32_t& body, std::string* rest = nullptr);
+    std::string full_path(const ObjectAttributes& attributes);                  // with its root directory: a handle, -3 (`\??\`) or -4 (`\BaseNamedObjects\`)
+    std::string name_of(uint32_t body) const;
+    const std::map<std::string, uint32_t>& names() const { return names_; }     // by path in lower case: for listing a directory
+
+private:
+    struct Object { ObjectType type; uint32_t references; std::shared_ptr<void> host; std::string path; bool owned; };
+    static constexpr uint32_t kHeader = 16;
+    Kernel& kernel_;
+    std::unordered_map<uint32_t, Object> objects_;                              // by body
+    std::unordered_map<uint32_t, uint32_t> handles_;
+    std::map<std::string, uint32_t> names_;
+    uint32_t next_handle_ = 4;
+};
+
+// The host side of a symbolic link.
+struct SymbolicLink { std::string target; };
+
+}  // namespace nue::legacy::xbox::system

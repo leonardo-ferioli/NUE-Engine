@@ -1,0 +1,6 @@
+# What nue_x86_recomp has to know of the console: put this in every title's configuration, after its [main].
+[memory]
+high = 0xF0000000           # from here on an address may be a chip's register, or
+alias = 0xF0000000          # RAM again, the view that the console's Direct3D uses
+alias_size = 0x08000000
+alias_to = 0x80000000

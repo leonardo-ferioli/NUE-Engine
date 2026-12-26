@@ -1,0 +1,48 @@
+# Third-party code in the x86 family (`src/legacy/x86`)
+
+What the recompiler of 32-bit x86 and its run time take from other projects. The consoles have registers of their own: [THIRD_PARTY_XBOX.md](THIRD_PARTY_XBOX.md).
+
+## Copied into the tree
+
+| Component | Where | Origin | Licence | In a game? |
+|---|---|---|---|---|
+| Zydis (decoder, encoder, formatter) | `src/legacy/x64/third_party/zydis`, one copy for the two x86 families | [zydis](https://github.com/zyantific/zydis) `a2278f1d254e492f6a6b39f6cb5d1f5d515659dc` (v4.1.1), untouched | MIT | no (tool and tests) |
+| Zycore | `src/legacy/x64/third_party/zycore` | [zycore-c](https://github.com/zyantific/zycore-c) `0b2432ced0884fd152b471d97ecf0258ff4d859f`, untouched | MIT | no (tool and tests) |
+
+Used from the Xbox 360 module's folder, one copy in the tree ([THIRD_PARTY_X360.md](THIRD_PARTY_X360.md)): fmt and toml++ (tool), simde (MIT, **in a game** once SSE and
+MMX use it).
+
+The commit "x86: the outside code its modules start from, untouched" is the untouched copy.
+
+`runtime/fiber.cpp` and `include/nue_legacy/x86/fiber.hpp` are NUE's own, after `src/legacy/xone/kernel/fiber_switch`. The CMake functions follow those of
+`src/legacy/ppc/cmake`.
+
+## To be brought or adapted by the packages
+
+Each gets a row above when it is in the tree.
+
+| Repository | Commit | Licence | For |
+|---|---|---|---|
+| [XboxXBERecomp](https://github.com/TGP482/XboxXBERecomp) | `5698638aed5cdd76975d1d3071adb2d395d1a8e5` | MIT | jump tables, functions only pointers name, `FuncInfo` (`tools/recomp/analysis.cpp`) |
+| [x86recomp](https://github.com/Awis13/x86recomp) | `1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e` | MIT | flag helpers, the method of comparing instructions with the processor |
+| [XboxRecomp2](https://github.com/Sewer56/XboxRecomp2) | `79656dba7b2dc69dae8f3dd288dc1b5ea926ace9` | MIT in each crate | speed passes (Rust: the ideas) |
+| [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) | `e71693bb389e604cefd2f39dc35cc18b1a8ff5c2` | MIT, except files listed in its `NOTICE` | rounding to 24 bits |
+| [FEX](https://github.com/FEX-Emu/FEX) | `1a5f14aa06f4afc078faaf7ac24455f6da3680b3` | MIT | 260 tests in 32-bit assembly, read from a checkout |
+| [80386](https://github.com/SingleStepTests/80386), [moo](https://github.com/dbalsom/moo) | `96d4dca7dca4111928391204e0bec7b15ebae757`, `c10d0ec4bdced76b23907dd295ec4c79680df31c` | data public domain, software MIT | recorded instruction tests, downloaded by a job |
+
+## Read, not copied
+
+Cxbx-Reloaded (GPL-2.0), xemu and QEMU (GPL-2.0), Bochs (LGPL-2.1), SSX3-recomp (GPL-2.0), ngbrecomp (GPL-3.0): what a processor or a title does, never their code.
+
+## Licence doubts
+
+| Component | Doubt |
+|---|---|
+| XboxRecomp2 | the licence file at the root is the MIT text with year and name not filled in; the files of the crates are complete |
+| CORE-MATH (if a package brings it for `sin`, `cos` and the like) | MIT according to a project that uses it; its own licence file was not read |
+| Recomp-Framework | a sentence after the MIT text asks not to redistribute code made from a game. Nothing of it is used |
+
+## Pending for the owner
+
+The last bits of `rcpps`, `rsqrtps` and the x87 transcendental functions as a Pentium III gives them exist only in Bochs (LGPL-2.1). NUE gives the correctly rounded or the
+accurate value instead.

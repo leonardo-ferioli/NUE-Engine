@@ -1,0 +1,96 @@
+# legacy_x86: 32-bit x86 translated to C++
+
+The processor of the Xbox (a Pentium III: integer core, x87, MMX, SSE) as a static recompiler and the run time its output needs. It knows no console: a loader
+turns an executable into a program folder, and what the machine around the processor does is a class that the console's bridge writes.
+
+```
+ loader of a console -> program/ (program.txt, image.bin) + recomp.toml -> nue_x86_recomp -> C++ -> compiled with the game, linked with nue::legacy_x86
+```
+
+Option `NUE_WITH_LEGACY_X86`; needs clang and a 64-bit host. Origin of what is not ours: [docs/THIRD_PARTY_X86.md](../../../docs/THIRD_PARTY_X86.md).
+
+| Folder | What it is |
+|---|---|
+| `include/nue_legacy/x86/` | the contract: `context.h` (registers), `flags.h`, `memory.h`, `calls.h`, `resume.hpp`, one header of helpers per family of instructions, all reached by `code.h`; `machine.hpp` (hardware, ports, faults), `function_table.hpp`, `module.h`; `host_call.hpp` (host functions with the guest's conventions, and calls the other way); `fiber.hpp`; `program.hpp` |
+| `runtime/` | the library `nue::legacy_x86` |
+| `analyse/` | Zydis behind one class, functions and their bodies, jump tables, functions only a pointer names, exception tables, which flags are read |
+| `recomp/` | the configuration, the emitter with a file for each family of instructions, the files it writes |
+| `tool/` | `nue_x86_recomp` |
+| `tests/legacy/x86/` | an assembler over Zydis's encoder (`asm.hpp`), a bare machine for recompiled functions (`guest_host.hpp`), and a folder per guest |
+
+## Recompile
+
+```
+nue_x86_recomp recomp.toml
+```
+
+```toml
+[main]
+program = "program"         # folders, relative to this file
+out = "code"
+files = 16                  # the code is cut by address into so many files
+comments = true             # the guest's instruction above each statement
+allow_unresolved = false    # true: what cannot be translated stops the game when it gets there, instead of the tool
+report = "found.toml"       # what the analysis found, to be frozen or corrected
+seen = "seen.txt"           # addresses that a run called and nobody knew (BridgeConfig::seen)
+
+[memory]                    # of the console: its bridge has the values
+high = 0xF0000000           # from here on an address may be hardware
+no_hardware = [[0x11000, 0x200000]]     # code that never touches it through a register: faster
+
+[analysis]
+pointers = true             # functions that only data names
+gaps = true
+data = [[0x34000, 0x34100]] # inside a code section
+host_functions = [0x51230]  # replaced by the port: Exports::callback, or FunctionTable::set at that address
+no_return = [0x60010]
+resume = []                 # places to go on at after an exception, if the tables do not say
+setjmp = [0x61000]
+
+[speed]
+live_flags = true
+registers_as_locals = false
+
+[[function]]
+address = 0x12340
+[[jump_table]]
+at = 0x12380
+targets = [0x12390, 0x123A0]
+[[x87]]                     # takes or leaves values on the x87 stack
+address = 0x70000
+entry = 1
+exit = 0
+```
+
+The tool ends with an error when an instruction or a jump could not be translated, and lists each one.
+
+## How it works
+
+- One C++ function per guest function, `void game_00012340(X86Context& ctx, uint8_t* base)`. A guest address is `base + address`, computed in 32 bits first.
+- **Return addresses are real**: a call pushes one on the guest's stack and calls the host function; `ret` pops and returns. Code that reads or moves them
+  (`__SEH_prolog`, `_alloca_probe`, `call $+5`) works as it is.
+- Registers live in the context, flags in locals. Between functions the flags pass through `ctx.eflags`.
+- Calls through pointers, imports and functions the port replaces go through one table of addresses.
+- An address from `high` on goes to `Machine::read` and `write`, or to the second view of memory.
+- Control that does not nest (`__except`, `catch`, `longjmp`) is a C++ exception that the owner of the place catches: `resume.hpp`.
+- At each backward branch the compiler reads memory again, and the machine may run something else (`X86_SAFEPOINT`).
+
+## Coverage
+
+| Part | State |
+|---|---|
+| `mov movzx movsx lea xchg(registers) cbw cwde cwd cdq bswap nop`, `add adc sub sbb cmp inc dec neg`, `and or xor not test`, `call jmp jcc ret setcc cmovcc`, `push pop leave` | implemented |
+| Everything else | missing: the tool names it and fails |
+| Functions from the entry point, direct calls, the configuration | implemented |
+| Jump tables, functions only pointers name, exception tables, live flags, the report | missing |
+
+## Differences from the processor
+
+- AF after a logic instruction is 0; the processor leaves it undefined.
+- `cpuid` answers as the console's Pentium III on every host, `rdtsc` counts 733,333,333 per second of the host's clock.
+- Code that writes code is not followed.
+
+## Tests
+
+`ctest -R nue_test_legacy_x86`. `runtime`: function table, conventions, resuming, fibers, program folder. `tool`: bodies of functions, what is refused.
+`first`: a guest assembled by the test, recompiled, compiled and run.

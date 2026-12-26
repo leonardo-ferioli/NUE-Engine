@@ -1,0 +1,62 @@
+# Third-party code in the Xbox modules (`src/legacy/xbox`)
+
+The processor's part is in [THIRD_PARTY_X86.md](THIRD_PARTY_X86.md).
+
+## Copied into the tree
+
+| Component | Where | Origin | Licence | In a game? |
+|---|---|---|---|---|
+| List of the kernel's exports | `loader/third_party/nxdk/xboxkrnl.exe.def`; `include/nue_legacy/xbox/loader/kernel_exports.inc` is written from it | [nxdk](https://github.com/XboxDev/nxdk) `112f0f4a52076a6db1f8f67c6ca7b118cc9341e9`, untouched | CC0-1.0 | yes (the table) |
+| Vertex program decoder and interpreter | `gfx/third_party/nv2a_vsh_cpu` | [nv2a_vsh_cpu](https://github.com/xemu-project/nv2a_vsh_cpu) `1115255708c10c4841b65dcd2223262e7a316598`, untouched | Unlicense; the disassembler has Mesa's MIT notice in the file (Brian Paul, VMware) | yes |
+
+The commit "x86: the outside code its modules start from, untouched" is the untouched copy.
+
+## Written from the files of others
+
+| What | From | Licence |
+|---|---|---|
+| structures in `include/nue_legacy/xbox/kernel_types.hpp` | nxdk `lib/xboxkrnl/xboxkrnl.h` | CC0-1.0 |
+| most numbers in `gfx/kelvin/methods.hpp`, under names of ours | [envytools](https://github.com/envytools/envytools) `f102b82381f3f11cee113d16374c87091db039d9`, `rnndb/graph/*.xml` | MIT |
+| the XBE format in `loader/parse.cpp` | [pyxbe](https://github.com/XboxDev/pyxbe) `d0351587aad929d6a1576b1c0094b362e95b1533` as the description | MIT |
+
+## To be brought or adapted by the packages
+
+Each gets a row above when it is in the tree.
+
+| Repository | Commit | Licence | For |
+|---|---|---|---|
+| [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) | `e71693bb389e604cefd2f39dc35cc18b1a8ff5c2` | MIT, except the files its `NOTICE` lists (LGPL-2.1-or-later, from xemu): those are not copied | USB controller and gamepad (`src/usb`), register combiners (`src/kernel/nv2a_combiner.c`), notes on what titles need |
+| [nxdk](https://github.com/XboxDev/nxdk) | `112f0f4a52076a6db1f8f67c6ca7b118cc9341e9` | by file: `lib/hal`, `lib/pbkit/pbkit.c`, `lib/usb/libusbohci_xbox/xid_driver.*`, `lib/net/nvnetdrv/nvnetdrv.c` are MIT | how a program without the SDK drives each chip: what the tests do |
+| [nxdk_pgraph_tests](https://github.com/abaire/nxdk_pgraph_tests) | `693d4b3ddeafb87df160f7f38e26fc635e71ffe7` | MIT | drawings of the 3D class as sequences of methods |
+
+## Read, not copied
+
+| Repository | Licence | For |
+|---|---|---|
+| Cxbx-Reloaded | GPL-2.0-or-later | the kernel's behaviour |
+| nboxkrnl | GPL-2.0-or-later by file | the same, function by function |
+| xbox_kernel_test_suite | GPL-3.0 | which answers of the kernel matter |
+| xemu, `hw/xbox` | LGPL-2.0-or-later, GPL-2.0 for some files | registers and arithmetic of the chips |
+| ShadowRecomp | GPL-3.0 | what a finished port configures |
+
+Numbers and behaviour are taken as facts, under names of ours. Nothing of these is in the tree.
+
+## Licence doubts
+
+| Component | Doubt |
+|---|---|
+| nxdk | no licence for the whole. `lib/pbkit/{nv_regs.h,nv_objects.h,outer.h,nv20_shader.h}` and `lib/net/nvnetdrv/nvnetdrv_regs.h` carry no licence line; the names of the last one are those of a GPL driver. Their numbers are used, not the files |
+| xboxrecomp | two MIT files (`src/d3d/d3d8_swizzle.h`, `d3d8_combiners.h`) say "independently implemented" after xemu |
+| nv2a_vsh_cpu | Unlicense for a disassembler that descends from Mesa code: Mesa's notice stays in the file |
+| Numbers of the audio processor, and 60 of the 219 methods of the 3D class | only xemu has them. They are facts of the hardware, but the source is one LGPL project |
+
+## Pending for the owner
+
+| What | Why |
+|---|---|
+| [XbSymbolDatabase](https://github.com/Cxbx-Reloaded/XbSymbolDatabase): signatures of the SDK's functions by build | the data are ODbL-1.0, which is in neither list, and are fingerprints of SDK code. NUE's layer does not need them: it answers the console's hardware. A port that wants to replace an SDK function would |
+| Golden pictures of [nxdk_pgraph_tests](https://github.com/abaire/nxdk_pgraph_tests_golden_results) | CC0-1.0, taken from a console. Not stored in NUE; a test may fetch them |
+
+## Keys
+
+NUE has no key of the console or of a title. The kernel's key exports are zeros, or what the host program supplies.

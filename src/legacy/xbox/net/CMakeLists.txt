@@ -1,0 +1,5 @@
+# legacy_xbox_net: nue_legacy_xbox_net (static library)
+nue_x86_part(xbox_net)
+if(WIN32)
+    target_link_libraries(nue_legacy_xbox_net PRIVATE ws2_32)
+endif()
