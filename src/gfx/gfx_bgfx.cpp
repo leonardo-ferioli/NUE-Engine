@@ -49,6 +49,8 @@ struct Callback final : bgfx::CallbackI {
     void captureBegin(uint32_t, uint32_t, uint32_t, bgfx::TextureFormat::Enum, bool) override {}
     void captureEnd() override {}
     void captureFrame(const void*, uint32_t) override {}
+    std::vector<uint8_t> cached;                // the cache entry cacheReadSize found, for the cacheRead that follows
+    uint64_t cached_id = 0;
 };
 
 struct Impl {
@@ -66,6 +68,7 @@ struct Impl {
     double st_gpu_sum = 0, st_gpu_max = 0, st_render_sum = 0, st_render_max = 0, st_api_sum = 0, st_api_max = 0, st_wait_render_sum = 0, st_wait_submit_sum = 0;
     uint64_t st_draws = 0, st_gpu_frames = 0;
     uint64_t st_passes = 0, st_same = 0, st_cload = 0, st_cclear = 0, st_dload = 0, st_dstored = 0, st_kpix = 0, st_sload = 0;      // Vulkan render passes (bgfx patch), sums
+    uint64_t st_draw_work[13] = {};                                     // bgfx::nue::DrawStats, sums, in the order of its fields
     bool prerotate = false;                                             // config gfx.vk_prerotate: Vulkan swap chain in the panel's orientation (bgfx patch)
     uint32_t prerotate_sim = 0;                                         // config gfx.vk_prerotate_simulate (90, 180, 270): tests on a surface that is never rotated
     uint32_t rotation_logged = 0;
@@ -106,25 +109,24 @@ std::string cache_path(Impl* o, uint64_t id) {
     return shader_cache_file(o->g, name);
 }
 
+// bgfx asks for the size and then for the data, on its render thread: the file is read at the first question and handed over at the second, so it is opened once.
 uint32_t Callback::cacheReadSize(uint64_t id) {
+    cached.clear();
     const std::string p = cache_path(owner, id);
     if (p.empty()) return 0;
     std::FILE* f = std::fopen(p.c_str(), "rb");
     if (!f) return 0;
-    std::fseek(f, 0, SEEK_END);
-    const long size = std::ftell(f);
+    uint8_t buffer[16384];
+    while (const size_t got = std::fread(buffer, 1, sizeof buffer, f)) cached.insert(cached.end(), buffer, buffer + got);
     std::fclose(f);
-    return size > 0 ? uint32_t(size) : 0;
+    cached_id = id;
+    return uint32_t(cached.size());
 }
 
 bool Callback::cacheRead(uint64_t id, void* data, uint32_t size) {
-    const std::string p = cache_path(owner, id);
-    if (p.empty()) return false;
-    std::FILE* f = std::fopen(p.c_str(), "rb");
-    if (!f) return false;
-    const size_t got = std::fread(data, 1, size, f);
-    std::fclose(f);
-    return got == size;
+    if (cached.empty() || cached_id != id || cached.size() != size) return false;
+    std::memcpy(data, cached.data(), size);
+    return true;
 }
 
 void Callback::cacheWrite(uint64_t id, const void* data, uint32_t size) {
@@ -276,8 +278,8 @@ nue_result be_init(nue_gfx g, nue_renderer r, std::string& error) {
     init.swapChain.flags = impl->swap_flags;
     init.platformData.type = nw.kind == NUE_NATIVE_WAYLAND_SURFACE ? bgfx::NativeWindowHandleType::Wayland : bgfx::NativeWindowHandleType::Default;
     init.reset = global_reset_flags(g);
-    if (g->desc.transient_vertex_mb) init.limits.maxTransientVbSize = g->desc.transient_vertex_mb << 20;
-    if (g->desc.transient_index_mb) init.limits.maxTransientIbSize = g->desc.transient_index_mb << 20;
+    if (g->desc.transient_vertex_mb) init.limits.minTransientVbSize = g->desc.transient_vertex_mb << 20;
+    if (g->desc.transient_index_mb) init.limits.minTransientIbSize = g->desc.transient_index_mb << 20;
     if (g->desc.max_draw_calls) init.limits.numDrawCalls = g->desc.max_draw_calls;
     init.callback = &impl->callback;
     g->impl = impl;                                                     // the callback may fire during init
@@ -420,6 +422,9 @@ uint32_t be_frame(nue_gfx g) {
             impl->st_draws += st->numDraw;
             bgfx::nue::PassStats ps;
             if (bgfx::nue::getPassStats(&ps)) { impl->st_passes += ps.passes; impl->st_same += ps.sameTarget; impl->st_cload += ps.colorLoaded; impl->st_cclear += ps.colorCleared; impl->st_dload += ps.depthLoaded; impl->st_dstored += ps.depthStored; impl->st_kpix += ps.pixels; impl->st_sload += ps.stencilLoaded; }
+            bgfx::nue::DrawStats ds;
+            static_assert(sizeof ds == 13 * sizeof(uint32_t), "st_draw_work has one sum per field");
+            if (bgfx::nue::getDrawStats(&ds)) { uint32_t v[13]; std::memcpy(v, &ds, sizeof ds); for (int i = 0; i < 13; ++i) impl->st_draw_work[i] += v[i]; }
         }
         if (impl->pass_times) {                                             // one frame of pass times, if a new one came back
             bgfx::nue::PassTime times[96];
@@ -445,6 +450,10 @@ uint32_t be_frame(nue_gfx g) {
                      impl->st_render_sum / f, impl->st_render_max, impl->st_api_sum / f, impl->st_api_max, impl->st_wait_render_sum / f, impl->st_wait_submit_sum / f, double(impl->st_draws) / f);
             if (impl->st_passes) NUE_LOGI("gfx", "render passes per frame (Vulkan): %.1f begun, %.1f of them again on the same target as the pass before (rectangle change, blit, compute), colour loaded %.1f / cleared %.1f, depth loaded %.1f, stencil loaded under a cleared depth %.1f, depth written back %.1f, %.1f Mpixels of attachments", double(impl->st_passes) / f, double(impl->st_same) / f, double(impl->st_cload) / f, double(impl->st_cclear) / f, double(impl->st_dload) / f, double(impl->st_sload) / f, double(impl->st_dstored) / f, double(impl->st_kpix) / f / 1000.0);
             if (g->renderer == NUE_RENDERER_VULKAN) {
+                const uint64_t* w = impl->st_draw_work;
+                NUE_LOGI("gfx", "draw work per frame (Vulkan): constants %.0f blocks written (%.2f MB), %.0f used again; descriptor sets %.0f made, %.0f bound; %.0f vertex buffer binds, %.0f pipeline binds, %.0f depth bias changes; %.1f buffer updates with %.1f barriers between them; in this interval: %llu pipelines made (%llu new to the shader cache), %llu texture views made",
+                         double(w[0]) / f, double(w[2]) / f / 1e6, double(w[1]) / f, double(w[3]) / f, double(w[4]) / f, double(w[5]) / f, double(w[6]) / f, double(w[7]) / f, double(w[11]) / f, double(w[12]) / f,
+                         (unsigned long long)w[8], (unsigned long long)w[9], (unsigned long long)w[10]);
                 bgfx::nue::SwapChainInfo sc = {};
                 bgfx::nue::getSwapChainInfo(&sc);
                 static const char* const kPresentMode[] = {"immediate", "mailbox", "FIFO", "FIFO relaxed"};
@@ -462,6 +471,7 @@ uint32_t be_frame(nue_gfx g) {
             impl->stats_frames = 0; impl->st_gpu_sum = impl->st_gpu_max = impl->st_render_sum = impl->st_render_max = impl->st_api_sum = impl->st_api_max = 0;
             impl->st_wait_render_sum = impl->st_wait_submit_sum = 0; impl->st_draws = 0; impl->st_gpu_frames = 0;
             impl->st_passes = impl->st_same = impl->st_cload = impl->st_cclear = impl->st_dload = impl->st_dstored = impl->st_kpix = impl->st_sload = 0;
+            std::memset(impl->st_draw_work, 0, sizeof impl->st_draw_work);
         }
     }
     return n;
@@ -610,7 +620,7 @@ nue_result be_request_capture(nue_gfx g, nue_gfx_capture_fn fn, void* ud) {
     return NUE_OK;
 }
 
-// ---- native access (needs the bgfx patch, cmake/NueBgfxPatch.cmake; Direct3D 11, Direct3D 12 and Vulkan) -----------------------------------
+// ---- native access (<bgfx/nue_native.h>, which only NUE's bgfx has; Direct3D 11, Direct3D 12 and Vulkan) -----------------------------------
 
 bool native_renderer_type(bgfx::RendererType::Enum t) {
     return t == bgfx::RendererType::Direct3D11 || t == bgfx::RendererType::Direct3D12 || t == bgfx::RendererType::Vulkan || t == bgfx::RendererType::Metal;

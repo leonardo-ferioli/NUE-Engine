@@ -13,7 +13,7 @@ ctest --preset windows-x64
 ```
 
 Presets: `windows-x86`, `windows-x64`, `linux-x64`, `android-arm64`, `ios-arm64`. Tests use the null and dummy backends, so no
-window, sound card or GPU is needed. The Direct3D 9 layer needs `-DNUE_WITH_LEGACY_D3D9=ON` and `third_party/bgfx.cmake`.
+window, sound card or GPU is needed. The Direct3D 9 layer needs `-DNUE_WITH_LEGACY_D3D9=ON` and `third_party/nue_bgfx`.
 
 ## Rules of the road
 

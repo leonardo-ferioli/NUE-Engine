@@ -17,7 +17,7 @@ decisions it takes with the real driver; the device and everything it draws are 
 
 ```
 # in the nue-engine repository (this module is src/legacy/d3d9, the engine's legacy_d3d9); bgfx comes from the submodule:
-git submodule update --init --recursive --depth 1 third_party/bgfx.cmake
+git submodule update --init --depth 1 third_party/nue_bgfx
 # 32-bit (the game is x86): static C runtime (the preset sets NUE_STATIC_CRT=ON); the result is build/windows-x86/src/legacy/d3d9/d3d9.dll
 cmake --preset windows-x86 -B build/windows-x86 -DNUE_WITH_LEGACY_D3D9=ON
 cmake --build build/windows-x86
@@ -143,7 +143,7 @@ worker-thread branch; this section adds the details it does not list. Nothing wa
 
 **Build**
 
-* `src/legacy/d3d9/CMakeLists.txt` builds bgfx and SPIRV-Cross from `NUE_BGFX_CMAKE_DIR` (default: the repository's `third_party/bgfx.cmake`;
+* `src/legacy/d3d9/CMakeLists.txt` builds bgfx and SPIRV-Cross from `NUE_BGFX_CMAKE_DIR` (default: the repository's `third_party/nue_bgfx`;
   bgfx's vendored SPIRV-Cross; the translator writes SPIR-V itself, no glslang), and adds bgfx only when no other module of the engine has. The
   engine's root `CMakeLists.txt` adds it with `-DNUE_WITH_LEGACY_D3D9=ON` (off by default). Nothing of the game repository is compiled into the dll.
 * 32-bit dll: clang targeting `i686-pc-windows-msvc` (preset `windows-x86`), `-msse4.2` (added by the module), `NUE_STATIC_CRT=ON`; `dll/x86_stdcall_fix.h` undoes bx's `#define __stdcall` (wrong COM calling convention on
