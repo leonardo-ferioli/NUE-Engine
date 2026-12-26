@@ -4,6 +4,7 @@
 #include "nue/core.h"
 
 #include <cerrno>
+#include <map>
 #include <mutex>
 
 namespace nue::legacy::ps4 {
@@ -19,6 +20,26 @@ uint64_t process_time() { const int64_t start = started_ns(); return uint64_t(nu
 uint64_t tsc() { const uint64_t ns = uint64_t(nue_time_ns()); return ns + ns / 1000 * 594 + ns % 1000 * 594 / 1000; }         // 1.594 GHz
 void sleep_until(uint64_t us) { const int64_t start = started_ns(); nue_sleep_until_ns(start + int64_t(us) * 1000, NUE_SLEEP_PRECISE); }
 bool no_path(const char*, bool, std::string&) { return false; }
+
+struct Table { std::mutex mutex; std::map<int32_t, Descriptor> numbers; };
+Table& descriptors() { static auto* t = new Table; return *t; }
+int32_t add_descriptor(const Descriptor& d) {          // the lowest free number, as on the console; 0 to 2 are its own
+    Table& t = descriptors();
+    std::lock_guard lock(t.mutex);
+    int32_t n = 3;
+    while (t.numbers.count(n)) ++n;
+    t.numbers[n] = d;
+    return n;
+}
+bool find_descriptor(int32_t n, Descriptor& out) {
+    Table& t = descriptors();
+    std::lock_guard lock(t.mutex);
+    const auto it = t.numbers.find(n);
+    if (it == t.numbers.end()) return false;
+    out = it->second;
+    return true;
+}
+void remove_descriptor(int32_t n) { Table& t = descriptors(); std::lock_guard lock(t.mutex); t.numbers.erase(n); }
 void system_call(X64Context& c) { x64::fatal("ps4: system call %llu, and nobody answers system calls", static_cast<unsigned long long>(c.r[x64::RAX])); }
 
 Services defaults() {
@@ -30,9 +51,13 @@ Services defaults() {
     s.tsc = &tsc;
     s.sleep_until_us = &sleep_until;
     s.resolve_path = &no_path;
+    s.add_descriptor = &add_descriptor;
+    s.find_descriptor = &find_descriptor;
+    s.remove_descriptor = &remove_descriptor;
     s.set_errno = [](int32_t v) { t_errno = v; };
     s.get_errno = [] { return t_errno; };
     s.initial_user = []() -> int32_t { return 1; };
+    s.in_background = [] { return false; };
     s.system_call = &system_call;
     return s;
 }
@@ -50,9 +75,11 @@ void set_services(const Services& n) {
     if (n.tsc) s.tsc = n.tsc;
     if (n.sleep_until_us) s.sleep_until_us = n.sleep_until_us;
     if (n.resolve_path) s.resolve_path = n.resolve_path;
+    if (n.add_descriptor && n.find_descriptor && n.remove_descriptor) { s.add_descriptor = n.add_descriptor; s.find_descriptor = n.find_descriptor; s.remove_descriptor = n.remove_descriptor; }
     if (n.set_errno) s.set_errno = n.set_errno;
     if (n.get_errno) s.get_errno = n.get_errno;
     if (n.initial_user) s.initial_user = n.initial_user;
+    if (n.in_background) s.in_background = n.in_background;
     if (n.system_call) s.system_call = n.system_call;
     table() = s;
 }

@@ -18,6 +18,7 @@ target_include_directories(nue_legacy_x64 SYSTEM PUBLIC "$<BUILD_INTERFACE:${NUE
 target_compile_features(nue_legacy_x64 PUBLIC cxx_std_20)
 target_link_libraries(nue_legacy_x64 PUBLIC nue::nue)
 set_target_properties(nue_legacy_x64 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+include("${NUE_X64_DIR}/third_party/softfloat/sources.cmake" OPTIONAL)     # exact 80-bit arithmetic for the x87 unit, if it is brought: compiled into the run time
 if(NUE_INSTALL)
     include(GNUInstallDirs)
     set_target_properties(nue_legacy_x64 PROPERTIES EXPORT_NAME legacy_x64)

@@ -22,6 +22,16 @@ static_assert(sizeof(KernelEvent) == 32);
 enum EventFilter : int16_t { kFilterRead = -1, kFilterWrite = -2, kFilterTimer = -7, kFilterUser = -11, kFilterVideoOut = -13, kFilterGraphics = -14, kFilterHighResolutionTimer = -15 };
 enum EventFlag : uint16_t { kEventAdd = 1, kEventDelete = 2, kEventOneShot = 0x10, kEventClear = 0x20 };
 
+// Something that is not a file and has a number among the descriptors all the same: a socket. libkernel's read, write, close, fcntl, select and poll reach it here.
+struct Descriptor {
+    void* object = nullptr;
+    int64_t (*read)(void* object, void* to, uint64_t bytes) = nullptr;                 // how many, or minus an errno
+    int64_t (*write)(void* object, const void* from, uint64_t bytes) = nullptr;
+    int32_t (*poll)(void* object, int32_t wanted, int64_t timeout_us) = nullptr;       // of 1 readable, 4 writable (8 error, 16 hung up are always told); timeout -1: for ever
+    int32_t (*control)(void* object, int32_t command, int64_t argument) = nullptr;     // fcntl: F_GETFL 3, F_SETFL 4
+    void (*close)(void* object) = nullptr;
+};
+
 struct Services {
     // ---- event queues (libkernel). `queue`: the title's handle. 0 or a kernel error
     int32_t (*add_event)(uint64_t queue, const KernelEvent& event);                    // kEventAdd: from now on trigger_event with this ident and filter wakes the queue
@@ -33,11 +43,16 @@ struct Services {
     void (*sleep_until_us)(uint64_t process_time_us);                                  // in the same units; returns early only for a title that is ending
     // ---- files: "/app0/data.bin" as a path of NUE's virtual file system. False: no such root
     bool (*resolve_path)(const char* guest_path, bool for_writing, std::string& out);
+    // ---- descriptors of what is not a file. The number, or minus an errno; false: nobody has that number, or it is a file
+    int32_t (*add_descriptor)(const Descriptor& descriptor);
+    bool (*find_descriptor)(int32_t number, Descriptor& out);
+    void (*remove_descriptor)(int32_t number);                                         // without calling its close
     // ---- the thread's errno, FreeBSD's numbers
     void (*set_errno)(int32_t value);
     int32_t (*get_errno)();
-    // ---- the local user
+    // ---- the local user, and whether the title is in the background (it gets no input then)
     int32_t (*initial_user)();
+    bool (*in_background)();
     // ---- the `syscall` instruction
     void (*system_call)(X64Context& c);
 };

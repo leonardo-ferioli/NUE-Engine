@@ -12,6 +12,9 @@ void close_title() { g_closing = true; }
 
 namespace nue::legacy::ps4::system {
 
-void add_service(Services& s) { s.initial_user = [] { return system_configuration().user_id; }; }
+void add_service(Services& s) {
+    s.initial_user = [] { return system_configuration().user_id; };
+    s.in_background = [] { return g_background.load(); };
+}
 
 }  // namespace nue::legacy::ps4::system

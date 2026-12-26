@@ -40,6 +40,7 @@ struct UnwindFunction {
     Extent extent;
     uint64_t handler_data = kNone;   // PE: RVA of the UNWIND_INFO. ELF: RVA of the language-specific data area, when there is one
     bool fragment = false;           // PE: an entry chained to another; it is a part of that function (a cold block), not a function
+    uint64_t parent = kNone;         // of a fragment: where the function starts that it belongs to
 };
 
 // An address inside a function that control reaches without a jump of that function: the dispatch at the top of the generated function has a case for it.

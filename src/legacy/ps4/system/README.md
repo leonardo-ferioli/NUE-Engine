@@ -11,7 +11,7 @@ shape: functions with their real names and the console's types, a table, `add_<f
 | `memory/` `threads/` `sync/` `files/` `process/` `exceptions/` | libkernel, libScePosix, libSceSysmodule | missing |
 | `fiber/` | libSceFiber, libSceUlt | missing |
 | `libc/` | libSceLibcInternal | missing |
-| `service/` | libSceSystemService, libSceUserService | the local user's number; the rest missing |
+| `service/` | libSceSystemService, libSceUserService | the local user, and whether the title is in the background; the functions missing |
 | `save_data/` `app/` `dialogs/` | libSceSaveData, libSceAppContent, libScePlayGo, the dialogs | missing |
 
 A function that is missing stops the title with its name when it is called.
