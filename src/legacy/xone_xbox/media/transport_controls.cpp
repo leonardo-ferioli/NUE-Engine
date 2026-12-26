@@ -14,11 +14,14 @@ public:
     static constexpr Guid kIids[] = {kIidNotKnown, {0xF5BA60D7, 0x9303, 0x44CD, {0xAC, 0x0C, 0x4E, 0x53, 0x27, 0x02, 0xCD, 0x00}}};
     Controls() {
         Interface<IControls>::vtable = vtable_partial<Interface<IControls>, 40, NUE_XONE_IINSPECTABLE(Controls)>("IGameTransportControls");
-        Interface<IControlsUsed>::vtable = vtable_partial<Interface<IControlsUsed>, 40, NUE_XONE_IINSPECTABLE(Controls), Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{},
-            &Controls::get_Enabled, &Controls::put_Enabled, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, &Controls::add_ButtonPressed, &Controls::remove_ButtonPressed>("IGameTransportControls2");
+        using C = Controls;
+        Interface<IControlsUsed>::vtable = vtable_partial<Interface<IControlsUsed>, 40, NUE_XONE_IINSPECTABLE(C), Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{},
+                                                          &C::get_Enabled, &C::put_Enabled, Unseen{}, &C::put_Button, Unseen{}, &C::put_Button, Unseen{}, &C::put_Button, Unseen{}, &C::put_Button,
+                                                          Unseen{}, &C::put_Button, &C::add_ButtonPressed, &C::remove_ButtonPressed>("IGameTransportControls2");
     }
     HResult get_Enabled(bool* out) { return give_value(enabled_.load(std::memory_order_acquire), out); }           // the title turns it on and off, and looks first how it is;
     HResult put_Enabled(bool on) { enabled_.store(on, std::memory_order_release); return S_Ok; }                    // the name is a guess
+    HResult put_Button(bool) { return S_Ok; }              // five of them, whether a button is of use now; no button is ever pressed here
     HResult add_ButtonPressed(void* handler, int64_t* token) { return pressed_.add(handler, token); }
     HResult remove_ButtonPressed(int64_t token) { return pressed_.remove(token); }
 private:

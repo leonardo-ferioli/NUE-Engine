@@ -113,6 +113,7 @@ int main() {
     CHECK(!value<bool>(c, controls.get(), 13));
     CHECK(method(c, controls.get(), 14, true) == S_Ok && value<bool>(c, controls.get(), 13));
     CHECK(method(c, controls.get(), 14, false) == S_Ok && !value<bool>(c, controls.get(), 13));
+    for (const int place : {16, 18, 20, 22, 24}) CHECK(method(c, controls.get(), place, true) == S_Ok);
     event(c, controls.get(), 25);
     none = &none;
     CHECK(method(c, factory(c, u"Windows.Xbox.Speech.Recognition.SpeechRecognizerFactory", {0x9D99295C, 0xECD0, 0x44E5, {0x9F, 0x3D, 0x61, 0x30, 0xAC, 0xFF, 0x3A, 0x18}}).get(), 6, uint16_t(0x0C0A), &none) == S_Ok && !none);

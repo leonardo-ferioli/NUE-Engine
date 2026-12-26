@@ -82,6 +82,7 @@ Places count from 0, with the six of `IInspectable` first.
 | The code for a template that is not in the manifest | Guess: "element not found". The title tries names in turn, so it needs a failure |
 | `AchievementNotifier` static [6], and the event at [6] | Used |
 | `GameTransportControls` [13], [14], [25] | Used: [13] reads what [14] writes, and the title turns it on and off by looking first. The names are guesses |
+| Its [16], [18], [20], [22], [24] | Used: a boolean for each of five buttons. Which one is which is not known |
 | `Party`: identifiers of its four static interfaces | Proven: the title asks for them by class name |
 | `PartyView`: its identifier | Proven: the one of the operation made from it is in the title |
 | `Party`: places of the operations and the five events | Used. The types of the results are proven by the handlers; the names of the operations are likely |
