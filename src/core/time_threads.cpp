@@ -269,10 +269,11 @@ NUE_API void NUE_CALL nue_sleep_until_ns(int64_t deadline_ns, nue_sleep_mode mod
         if (deadline_ns > now) nue_null_advance_time_internal(deadline_ns - now);
         return;
     }
+    // Precise sleeps only: the layers' waits (Windows, Linux) end in a busy one of 0.15-0.2 ms, which is most of a short sleep. A coarse one is one OS wait, below.
     const nue_platform_ops* p = nuei::platform();
-    if (p && p->sleep_until) {
+    if (mode == NUE_SLEEP_PRECISE && p && p->sleep_until) {
 #if defined(_WIN32)
-        nuei::PriorityRaise raise(mode == NUE_SLEEP_PRECISE && deadline_ns - nuei::now_ns() > nuei::kRaiseFromNs);
+        nuei::PriorityRaise raise(deadline_ns - nuei::now_ns() > nuei::kRaiseFromNs);
 #endif
         if (NUE_SUCCEEDED(p->sleep_until(deadline_ns))) return;
     }

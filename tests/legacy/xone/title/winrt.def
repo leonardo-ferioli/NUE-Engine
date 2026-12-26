@@ -1,0 +1,4 @@
+LIBRARY vccorlib110.dll
+EXPORTS
+  ?__abi_WinRTraiseOutOfMemoryException@@YAXXZ
+  ?__abi_WinRTraiseInvalidArgumentException@@YAXXZ

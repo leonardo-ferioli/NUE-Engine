@@ -1,0 +1,34 @@
+length_error: too long, alive 1
+0: 1
+logic_error: too far, alive 1
+1: 2
+logic_error: not that, alive 1
+2: 2
+bad_alloc: bad allocation, alive 1
+3: 3
+exception: bad function call, alive 1
+4: 4
+something else, alive 1
+5: 5
+something else, alive 1
+6: 5
+class std::length_error is a logic_error: 1
+the same type 1, an out_of_range 0
+class std::out_of_range is a logic_error: 1
+the same type 0, an out_of_range 1
+class std::invalid_argument is a logic_error: 1
+the same type 0, an out_of_range 0
+class std::bad_alloc is a logic_error: 0
+the same type 0, an out_of_range 0
+class std::bad_function_call is a logic_error: 0
+the same type 0, an out_of_range 0
+by value: too far
+on its way: too far
+in the end: too far, alive 0
+not seen: bad function call, alive 0
+another one: too long, alive 0
+again, alive 0
+other thread: too far
+thread 7, alive 0
+2000 times, alive 0
+end
