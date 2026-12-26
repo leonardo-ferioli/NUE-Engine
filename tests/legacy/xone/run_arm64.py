@@ -7,7 +7,7 @@ Needs Docker with arm64 emulation, and both builds made. The Windows programs ru
 import concurrent.futures, glob, os, pathlib, shutil, subprocess, sys, tarfile, tempfile, time
 
 TESTS = {"xone": "app bridge loader collections_windows combase_windows crt_windows files_windows memory_windows msvcp_windows sync_windows text_time_windows vccorlib_windows recompiled:title recompiled:cxx recompiled:thrown recompiled:missing",
-         "xone_net": "network winsock_windows", "xone_audio": "acp activation media_windows sound wasapi_windows", "xone_xbox": "controllers offline saves users"}                # the modules next to the layer, each with its library over the layer's
+         "xone_net": "network winsock_windows", "xone_audio": "acp activation media_windows sound wasapi_windows"}                # the modules next to the layer, each with its library over the layer's
 HERE = pathlib.Path(__file__).resolve().parent
 
 
@@ -47,7 +47,10 @@ def main():
         module = arguments[at + 1]
         del arguments[at:at + 2]
     windows, arm = (pathlib.Path(p).resolve() for p in arguments[:2])
-    tests = arguments[2:] or TESTS[module].split()
+    # A module that is not in TESTS: all that its folder has, as they are
+    tests = arguments[2:] or TESTS.get(module, "").split() or sorted(p.stem.removeprefix("test_") for p in (HERE.parent / module).glob("test_*.cpp"))
+    if not tests:
+        sys.exit(f"no tests of {module} next to {HERE}: run the copy of this script in the module's own branch")
     image = f"nue-legacy-{module.replace('_', '-')}-tests"
     names = sorted({t.split(":")[0] for t in tests})
     with tempfile.TemporaryDirectory() as temporary, concurrent.futures.ThreadPoolExecutor(4) as pool:
