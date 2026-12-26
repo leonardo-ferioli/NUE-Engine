@@ -1,6 +1,7 @@
 # legacy_mips: what the consoles with a MIPS processor share (PlayStation, PlayStation 2, PSP, Nintendo 64). See README.md.
 #   runtime/     the library nue_legacy_mips: what recompiled code and the consoles' modules need while a game runs   include/nue_legacy/mips/
 #   decode/ config/ analyse/ emit/ main.cpp     the tool nue_mips_recomp: a guest program -> C++                       (development machine only)
+#   interp/      a module of its own, nue_legacy_mips_interp: the same instructions interpreted, the reference of the tests
 #   third_party/ rabbitizer (MIT), toml++ (MIT)     in the tool only. docs/THIRD_PARTY_MIPS.md
 if(TARGET nue_legacy_mips)
     return()
@@ -14,7 +15,8 @@ endif()
 
 # ---- run time
 file(GLOB NUE_MIPS_RUNTIME CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/runtime/*.cpp")
-add_library(nue_legacy_mips STATIC ${NUE_MIPS_RUNTIME})
+nue_legacy_headers_source("${CMAKE_CURRENT_BINARY_DIR}/mips_headers.cpp" mips mips/ops)
+add_library(nue_legacy_mips STATIC ${NUE_MIPS_RUNTIME} "${CMAKE_CURRENT_BINARY_DIR}/mips_headers.cpp")
 add_library(nue::legacy_mips ALIAS nue_legacy_mips)
 target_include_directories(nue_legacy_mips PUBLIC "$<BUILD_INTERFACE:${NUE_MIPS_REPOSITORY}/include>" PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 target_compile_features(nue_legacy_mips PUBLIC cxx_std_20)

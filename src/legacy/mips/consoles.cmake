@@ -4,6 +4,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/cmake/NueLegacyModules.cmake")
 
 # ---- shared
 nue_legacy_declare(mips mips "the MIPS recompiler (nue_mips_recomp) and what its code needs at run time")
+nue_legacy_declare(mips_interp mips/interp "an interpreter of MIPS guest code, the reference of the recompiler's tests" DEPENDS mips)
 nue_legacy_declare(raster raster "the renderer that the command streams of older consoles draw through, with its null device")
 nue_legacy_declare(raster_bgfx raster/bgfx "the output of that renderer over NUE's bgfx; needs third_party/nue_bgfx" DEPENDS raster)
 nue_legacy_declare(spu spu "the voices, envelopes and reverb that the sound of PlayStation, PlayStation 2 and PSP is made of")
@@ -50,7 +51,7 @@ nue_legacy_declare(n64_audio n64/audio "the Nintendo 64's sound" DEPENDS n64_rsp
 nue_legacy_declare(n64_input n64/input "the Nintendo 64's controllers, their accessories and EEPROM" DEPENDS mips)
 nue_legacy_declare(n64_net n64/net "what the Nintendo 64 has of a network" DEPENDS mips)
 
-nue_legacy_add(mips raster raster_bgfx spu disc)
+nue_legacy_add(mips mips_interp raster raster_bgfx spu disc)
 
 # A console: its modules in the order they build on each other, the option that turns all of them on, and the tests of a whole program (tests/legacy/<console>/title), which need all of them.
 function(nue_legacy_console id name)

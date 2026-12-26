@@ -85,7 +85,7 @@ jobs:
           echo "CXX=clang++" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}" >> "$GITHUB_ENV"
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }} $OPTIONS -DNUE_WITH_LEGACY_PS1=ON -DNUE_WITH_LEGACY_PS2=ON -DNUE_WITH_LEGACY_PSP=ON -DNUE_WITH_LEGACY_N64=ON
+        run: cmake --preset ${{ matrix.preset }} $OPTIONS -DNUE_WITH_LEGACY_PS1=ON -DNUE_WITH_LEGACY_PS2=ON -DNUE_WITH_LEGACY_PSP=ON -DNUE_WITH_LEGACY_N64=ON -DNUE_WITH_LEGACY_MIPS_INTERP=ON
       - name: Build
         run: |
           cmake --build build/${{ matrix.preset }} --target nue_legacy_mips_everything -- -k 0 2>&1 | tee build.log; code=${PIPESTATUS[0]}
@@ -128,7 +128,7 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install ccache --no-progress -y
       - name: Each module by itself
-        run: bash src/legacy/mips/ci/alone.sh ${{ matrix.preset }}
+        run: tr -d '\r' < src/legacy/mips/ci/alone.sh | bash -s -- ${{ matrix.preset }}          # git gives Windows the script with CR LF
 
   bgfx:
     name: ${{ matrix.preset }}-raster-bgfx

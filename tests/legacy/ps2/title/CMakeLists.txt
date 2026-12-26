@@ -1,9 +1,10 @@
 # Whole programs: a guest that the test assembles, recompiled, loaded, and run through the bridge with every module of the console in place (include/nue_legacy/ps2/console.hpp).
-# Read when all the modules are built. Guests are in guests.cmake (nue_mips_guest); each test_<x>.cpp is a test nue_test_legacy_ps2_title_<x>.
+# Read when all the modules are built. Guests are in guests*.cmake (nue_mips_guest); each test_<x>.cpp is a test nue_test_legacy_ps2_title_<x>.
 get_property(NUE_TITLE_REPOSITORY GLOBAL PROPERTY NUE_LEGACY_REPOSITORY)
-if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/guests.cmake")
-    include("${CMAKE_CURRENT_LIST_DIR}/guests.cmake")
-endif()
+file(GLOB NUE_TITLE_GUESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/guests*.cmake")
+foreach(file IN LISTS NUE_TITLE_GUESTS)
+    include("${file}")
+endforeach()
 file(GLOB NUE_TITLE_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/test_*.cpp")
 foreach(source IN LISTS NUE_TITLE_TESTS)
     get_filename_component(name "${source}" NAME_WE)

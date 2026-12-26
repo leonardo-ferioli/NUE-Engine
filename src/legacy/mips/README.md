@@ -21,6 +21,7 @@ whole console.
 | Module | Folder | Depends on |
 |---|---|---|
 | `mips` | `src/legacy/mips` | `nue::nue` |
+| `mips_interp` | `src/legacy/mips/interp` | `mips`: an interpreter, the reference of the tests |
 | `raster`, `raster_bgfx` | `src/legacy/raster`, `raster/bgfx` | nothing of a console: the renderer that command streams draw through; steps 8 and 9 of the roadmap build on it too |
 | `spu` | `src/legacy/spu` | nothing of a console: the voice, envelope and reverb of the three PlayStations |
 | `disc` | `src/legacy/disc` | nothing of a console: disc images and ISO 9660 |

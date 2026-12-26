@@ -1,9 +1,10 @@
-# Tests of legacy_mips. test_<x>.cpp uses the run time only; tool_<x>.cpp is linked with the parts of nue_mips_recomp as well. guests.cmake: guests that the tests assemble and the tool translates
-# (nue_mips_guest), with set(NUE_TEST_LINK_<x> nue_guest_<name>) for the test that runs them, and any add_test of the tool itself. asm/ and support/ are for the tests of every MIPS console.
+# Tests of legacy_mips. test_<x>.cpp uses the run time only; tool_<x>.cpp is linked with the parts of nue_mips_recomp as well. guests*.cmake: guests that the tests assemble and the tool
+# translates (nue_mips_guest), with set(NUE_TEST_LINK_<x> nue_guest_<name>) for the test that runs them, and any add_test of the tool itself. asm/ and support/ are for the tests of every MIPS console.
 get_property(NUE_MIPS_TEST_REPOSITORY GLOBAL PROPERTY NUE_LEGACY_REPOSITORY)
-if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/guests.cmake")
-    include("${CMAKE_CURRENT_LIST_DIR}/guests.cmake")
-endif()
+file(GLOB NUE_MIPS_GUESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/guests*.cmake")
+foreach(file IN LISTS NUE_MIPS_GUESTS)
+    include("${file}")
+endforeach()
 file(GLOB NUE_MIPS_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/test_*.cpp" "${CMAKE_CURRENT_LIST_DIR}/tool_*.cpp")
 foreach(source IN LISTS NUE_MIPS_TESTS)
     get_filename_component(file "${source}" NAME_WE)

@@ -46,7 +46,7 @@ enum Intc : unsigned { kIntcGs = 0, kIntcSbus = 1, kIntcVBlankStart = 2, kIntcVB
 // DMA channels of the EE, and their interrupt causes (bits of D_STAT).
 enum Dma : unsigned { kDmaVif0 = 0, kDmaVif1 = 1, kDmaGif = 2, kDmaFromIpu = 3, kDmaToIpu = 4, kDmaSif0 = 5, kDmaSif1 = 6, kDmaSif2 = 7, kDmaFromScratchpad = 8, kDmaToScratchpad = 9, kDmaChannels = 10 };
 // Interrupt lines of the IOP.
-enum IopIrq : unsigned { kIopVBlank = 0, kIopSbus = 1, kIopCdvd = 2, kIopDma = 3, kIopTimer0 = 4, kIopSio2 = 17, kIopSpu2 = 9, kIopVBlankEnd = 11, kIopDev9 = 13, kIopUsb = 22, kIopIlink = 24 };
+enum IopIrq : unsigned { kIopIrqVBlank = 0, kIopIrqSbus = 1, kIopIrqCdvd = 2, kIopIrqDma = 3, kIopIrqTimer0 = 4, kIopIrqSpu2 = 9, kIopIrqVBlankEnd = 11, kIopIrqDev9 = 13, kIopIrqSio2 = 17, kIopIrqUsb = 22, kIopIrqIlink = 24 };
 
 using Quad = mips::Reg128;            // 16 bytes: what the EE's DMA moves
 
