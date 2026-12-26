@@ -9,8 +9,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: ["", "claude/legacy-xone-4fd004"]
-        copy: [1, 2, 3]
+        ref: [""]
+        copy: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-latest
     env: { SDL_VIDEODRIVER: dummy, SDL_AUDIODRIVER: dummy }
     steps:
@@ -23,9 +23,10 @@ jobs:
           cmake --build --preset linux-x64 --target nue_test_sdl3
       - name: Repeat until it hangs
         run: |
+          for f in /sys/class/hwmon/hwmon*/temp*_input; do n=$(cat "$(dirname "$f")/name"); a=$(date +%s%N); timeout 60 cat "$f"; echo "$n $f took $((($(date +%s%N) - a) / 1000000)) ms"; done || true
           exe="$(find "$PWD/build" -name nue_test_sdl3 -type f | head -1)"
           worker() {
-            local end=$((SECONDS + 1200)) n=0
+            local end=$((SECONDS + 300)) n=0
             while [ $SECONDS -lt $end ] && [ ! -e hung ]; do
               "$exe" > "w$1.log" 2>&1 & local p=$!
               local t=0
@@ -44,29 +45,3 @@ jobs:
           for w in 1 2 3 4 5 6 7 8; do worker $w & done
           wait
           cat hang*.txt 2>/dev/null || echo "no hang"
-  x86-dump:
-    strategy:
-      fail-fast: false
-      matrix: { copy: [1, 2, 3] }
-    runs-on: windows-latest
-    env: { SDL_VIDEODRIVER: dummy, SDL_AUDIODRIVER: dummy }
-    steps:
-      - uses: actions/checkout@v4
-        with: { submodules: recursive }
-      - shell: pwsh
-        run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
-          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $vs 'VC\Tools\Llvm\x64\bin')
-      - run: cmake --preset windows-x86
-      - run: cmake --build --preset windows-x86 --target platform_glue_tests
-      - name: Repeat and count failures
-        shell: pwsh
-        run: |
-          $exe = (Get-ChildItem build -Recurse -Filter platform_glue_tests.exe | Select-Object -First 1).FullName
-          $end = (Get-Date).AddMinutes(20); $runs = 0; $bad = 0
-          while ((Get-Date) -lt $end) {
-            $out = & $exe 2>&1; $runs++
-            if ($LASTEXITCODE -ne 0) { $bad++; Write-Host "run $runs exit $LASTEXITCODE"; $out | Select-String 'FAIL|error|returned' | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" } }
-          }
-          Write-Host "$runs runs, $bad failures"
-          exit 0
