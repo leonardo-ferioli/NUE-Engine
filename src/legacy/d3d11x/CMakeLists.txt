@@ -2,10 +2,10 @@
 # Added from the root CMakeLists.txt by -DNUE_WITH_LEGACY_D3D11X=ON. It has no dependency on a renderer: the adapter over NUE's bgfx is a target of its own.
 #   dxbc/    reader of the compiled shaders       device/  device, contexts, command lists
 #   spirv/   DXBC -> SPIR-V                       null/    the renderer of the tests
-#   format/  formats and memory layouts
+#   format/  formats and memory layouts           tiling/  textures as the console keeps them in memory
 get_filename_component(NUE_D3D11X_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 file(GLOB NUE_D3D11X_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/dxbc/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/spirv/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/format/*.cpp"
-     "${CMAKE_CURRENT_LIST_DIR}/device/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/null/*.cpp")
+     "${CMAKE_CURRENT_LIST_DIR}/device/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/null/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/tiling/*.cpp")
 add_library(nue_legacy_d3d11x STATIC ${NUE_D3D11X_SOURCES})
 add_library(nue::legacy_d3d11x ALIAS nue_legacy_d3d11x)
 target_include_directories(nue_legacy_d3d11x PUBLIC "$<BUILD_INTERFACE:${NUE_D3D11X_ROOT}/include>" PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
