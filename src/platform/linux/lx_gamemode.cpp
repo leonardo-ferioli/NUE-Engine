@@ -16,9 +16,10 @@ using gm_int_fn = int (*)();
 using gm_str_fn = const char* (*)();
 }  // namespace
 
+// libgamemode links libdbus: unloading it can unload libdbus too, so it stays resident for the same reason (see DBusConn::open).
 bool GameModeClient::available() {
     if (lib_.is_open()) return true;
-    if (lib_.open("libgamemode.so.0", "libgamemode.so")) return true;
+    if (lib_.open_resident("libgamemode.so.0", "libgamemode.so")) return true;
     if (!bus_.is_open() && !bus_.open(BusType::Session)) return false;
     return bus_.name_has_owner("com.feralinteractive.GameMode");
 }
@@ -26,7 +27,7 @@ bool GameModeClient::available() {
 bool GameModeClient::start() {
     if (active_) return true;
     error_.clear();
-    if (lib_.is_open() || lib_.open("libgamemode.so.0", "libgamemode.so")) {
+    if (lib_.is_open() || lib_.open_resident("libgamemode.so.0", "libgamemode.so")) {
         auto start_fn = lib_.fn<gm_int_fn>("gamemode_request_start");
         auto err_fn = lib_.fn<gm_str_fn>("gamemode_error_string");
         if (start_fn) {
