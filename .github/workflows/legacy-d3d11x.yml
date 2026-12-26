@@ -1,0 +1,78 @@
+# legacy_d3d11x (owner: legacy-d3d11x): the Direct3D 11.X layer of Xbox One games, its adapter over NUE's bgfx and its tests. A file of its own: ci.yml does not build it.
+# What needs a graphics card (label gpu: drawings next to the PC's Direct3D 11) is built on Windows and not run; the shaders of a title are not in the repository, so
+# test_game_shaders reports itself as skipped. The console's interface (nue_legacy_d3d11x_xone) is not here: it needs legacy_xone. No SDL.
+name: legacy-d3d11x
+
+on:
+  push:
+    branches: ["**"]
+    paths: &paths
+      - ".github/workflows/legacy-d3d11x.yml"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "include/**"
+      - "src/core/**"
+      - "src/legacy/d3d11x/**"
+      - "tests/legacy/d3d11x/**"
+      - "third_party/nue_bgfx"
+      - "third_party/nue_bgfx/**"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: legacy-d3d11x-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  layer:
+    name: ${{ matrix.preset }}-d3d11x
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, preset: windows-x64 }
+          - { os: ubuntu-latest,  preset: linux-x64 }
+          - { os: ubuntu-latest,  preset: android-arm64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: NUE's bgfx (a submodule, or a folder of the repository in older branches)
+        run: |
+          if git ls-files --stage third_party/nue_bgfx | grep -q '^160000'; then git submodule update --init --recursive --depth 1 third_party/nue_bgfx; fi
+          test -f third_party/nue_bgfx/bgfx/include/bgfx/nue_d3d.h
+      - name: Use the clang of Visual Studio (see the desktop job in ci.yml)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
+          if (-not $vs) { throw "No Visual Studio with the VC.Llvm.Clang component on this runner" }
+          $bin = Join-Path $vs 'VC\Tools\Llvm\x64\bin'
+          if (-not (Test-Path (Join-Path $bin 'clang++.exe'))) { throw "No clang++.exe in $bin" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          & (Join-Path $bin 'clang++.exe') --version
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libx11-dev libgl1-mesa-dev libwayland-dev
+          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}" >> "$GITHUB_ENV"
+      # NUE_BGFX_FORK: only for branches from before nue-bgfx was a submodule; others ignore it.
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DNUE_WITH_LEGACY_D3D11X=ON -DNUE_BGFX_FORK=ON -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF
+      # Both targets by name: without a bgfx the adapter is left out of the build without an error, and here that has to fail.
+      - name: Build the layer and the adapter
+        run: cmake --build build/${{ matrix.preset }} --target nue_legacy_d3d11x nue_legacy_d3d11x_bgfx
+      - name: Build the tests
+        if: matrix.preset != 'android-arm64'
+        run: cmake --build build/${{ matrix.preset }} --target src/legacy/d3d11x/tests/all
+      - name: Test
+        if: matrix.preset != 'android-arm64'
+        run: ctest --test-dir build/${{ matrix.preset }}/src/legacy/d3d11x/tests -LE gpu --no-tests=error --output-on-failure

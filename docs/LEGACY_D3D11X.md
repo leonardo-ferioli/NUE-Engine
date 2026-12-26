@@ -259,6 +259,9 @@ cmake --build build/d3d11x -j 4
 ctest --test-dir build/d3d11x -R legacy_d3d11x
 ```
 
+GitHub does this on Windows x64 and Linux x64 for every push that touches the layer, and builds it for Android ARM64 (`.github/workflows/legacy-d3d11x.yml`). `draw` and `game_draw`
+need a graphics card: there they are built and not run. The console's interface is not part of it.
+
 | Test | What it does |
 |---|---|
 | `format`, `shaders`, `context`, `lists`, `objects`, `tiling`, `placed` | no GPU: null adapter and translator, with shaders of our own (`shaders/*.hlsl`, compiled into `fixtures.inc` by `make_fixtures.py`) |
