@@ -35,6 +35,7 @@ struct Bands {
 
 struct Tables {
     Vlc sf, sf_run, coef[2], vec4, vec2, vec1;
+    RunLevel quick[2];                                             // the short ones of coef
     Bands bands[4];                                                // 24000, 32000, 44100, 48000 Hz
     Imdct imdct[kSizes];                                           // 512, 256, 128
     float win[kSizes][2][kHalf];                                   // rising / falling halves of the sine windows of 512, 256, 128 samples
@@ -45,6 +46,8 @@ struct Tables {
         sf_run.build(kSfRunSym, kSfRunLen, uint32_t(sizeof(kSfRunLen)), 0);
         coef[0].build(kCoef0Sym, kCoef0Len, uint32_t(sizeof(kCoef0Len)), 0);
         coef[1].build(kCoef1Sym, kCoef1Len, uint32_t(sizeof(kCoef1Len)), 0);
+        quick[0].build(kCoef0Sym, kCoef0Len, uint32_t(sizeof(kCoef0Len)), [](uint32_t s) { return std::make_pair(uint32_t(kCoef0Run[s]), uint32_t(kCoef0Level[s])); });
+        quick[1].build(kCoef1Sym, kCoef1Len, uint32_t(sizeof(kCoef1Len)), [](uint32_t s) { return std::make_pair(uint32_t(kCoef1Run[s]), uint32_t(kCoef1Level[s])); });
         vec4.build(kVec4Sym, kVec4Len, uint32_t(sizeof(kVec4Len)), -1);
         vec2.build(kVec2Sym, kVec2Len, uint32_t(sizeof(kVec2Len)), -1);
         vec1.build(kVec1Sym, kVec1Len, uint32_t(sizeof(kVec1Len)), 0);
@@ -126,6 +129,7 @@ struct nue_xma_decoder_s {
     bool subframe(Bits& b, uint64_t end, Work& w, const uint32_t* who, uint32_t n, uint32_t offset, uint32_t len);
     const int32_t* scale_factors(Bits& b, Channel& c, uint32_t size, bool first, bool& have) const;
     void coefficients(Bits& b, float* out, uint32_t len, uint32_t vec_count, bool vec_explicit) const;
+    void runs(Bits& b, float* out, uint32_t at, uint32_t len, uint32_t set) const;
     void synth(const Work& w, float* out);
     void tail(float* out) const;
 };
@@ -153,61 +157,92 @@ bool nue_xma_decoder_s::layout(Bits& b, Work& w) const {
     }
 }
 
+static float with_sign(float f, uint32_t negative) {
+    uint32_t u;
+    std::memcpy(&u, &f, 4); u ^= negative << 31; std::memcpy(&f, &u, 4);
+    return f;
+}
+
 static uint32_t escape_value(Bits& b) {
     uint32_t n = 8;
     if (b.bit()) { n = 16; if (b.bit()) { n = 24; if (b.bit()) n = 31; } }
     return b.get(n);
 }
 
-void nue_xma_decoder_s::coefficients(Bits& b, float* out, uint32_t len, uint32_t vec_count, bool vec_explicit) const {
+void nue_xma_decoder_s::coefficients(Bits& bits, float* out, uint32_t len, uint32_t vec_count, bool vec_explicit) const {
+    Bits b = bits;                                                 // a copy that can live in registers
     const uint32_t set = b.bit();
-    const Vlc& vlc = t->coef[set];
-    const uint16_t* run = set ? kCoef1Run : kCoef0Run;
-    const uint8_t* level = set ? kCoef1Level : kCoef0Level;
     uint32_t at = 0, zeros = 0;
     bool to_runs = false;
     // Groups of four, until the announced count or, without one, until a stretch of zeros.
     while ((vec_explicit || !to_runs) && at + 3 < vec_count) {
-        uint32_t v[4];
-        const int s4 = t->vec4.get(b);
+        uint32_t v[4], used = 0;
+        uint64_t w = b.window();                                   // enough for the codes of four values and their signs, as long as none is on its own
+        const int s4 = t->vec4.take(w, used);
         if (s4 >= 0) { v[0] = uint32_t(s4) >> 12; v[1] = (uint32_t(s4) >> 8) & 15; v[2] = (uint32_t(s4) >> 4) & 15; v[3] = uint32_t(s4) & 15; }
         else {
             for (uint32_t i = 0; i < 4; i += 2) {
-                const int s2 = t->vec2.get(b);
+                const int s2 = t->vec2.take(w, used);
                 if (s2 >= 0) { v[i] = uint32_t(s2) >> 4; v[i + 1] = uint32_t(s2) & 15; continue; }
-                for (uint32_t k = i; k < i + 2; ++k) { v[k] = uint32_t(t->vec1.get(b)); if (v[k] == 100) v[k] += escape_value(b); }
+                v[i] = uint32_t(t->vec1.take(w, used));                        // up to 1 + 12 + 12 + 11 bits so far
+                if (v[i] == 100) { b.skip(used); v[i] += escape_value(b); used = 0; w = b.window(); }
+                v[i + 1] = uint32_t(t->vec1.take(w, used));
+                b.skip(used);
+                if (v[i + 1] == 100) v[i + 1] += escape_value(b);
+                used = 0; w = b.window();
             }
         }
-        const uint64_t signs = b.window();
-        uint32_t used = 0;
+        // One bit for every value that is not 0; no branches: they would be guesses.
         for (uint32_t i = 0; i < 4; ++i) {
-            if (v[i]) { const float f = float(v[i]); out[at + i] = ((signs << used++) >> 63) ? f : -f; zeros = 0; }
-            else { out[at + i] = 0.0f; to_runs = ++zeros > (len >> 8) || to_runs; }
+            const uint32_t some = v[i] != 0;
+            out[at + i] = with_sign(float(int32_t(v[i])), some & uint32_t(~w >> 63));
+            w <<= some; used += some;
+            zeros = some ? 0 : zeros + 1;
+            to_runs |= zeros > (len >> 8);
         }
         b.skip(used);
         at += 4;
     }
-    if (at >= len) return;
-    std::memset(out + at, 0, (len - at) * sizeof(float));
+    if (at < len) {
+        std::memset(out + at, 0, (len - at) * sizeof(float));
+        runs(b, out, at, len, set);
+    }
+    bits = b;
+}
+
+// The rest of a subframe as pairs of a run of zeros and a level.
+void nue_xma_decoder_s::runs(Bits& b, float* out, uint32_t at, uint32_t len, uint32_t set) const {
+    const RunLevel& quick = t->quick[set];
     const uint32_t run_bits = log2u(len - 1) + 1;
     while (at < len) {
-        const uint64_t w = b.window();
-        const int code = vlc.get(b, w);
-        if (code > 1) {
-            at += run[code];
-            const float f = float(level[code]);
-            if (at < len) out[at] = b.bit() ? f : -f;
-            ++at;
-        } else if (code == 1) return;                              // nothing but zeros left
+        uint64_t w = b.window();
+        uint32_t used = 0;
+        for (int k = 0; k < RunLevel::kPerWindow; ++k) {
+            const RunLevel::Entry e = quick.at(w);
+            const uint32_t next = at + uint32_t(e.step[1]);
+            if (e.bits == 0 || next > len) goto other;
+            out[at + uint32_t(e.step[0]) - 1] = float(e.level[0]);
+            out[next - 1] = float(e.level[1]);
+            at = next; used += e.bits; w <<= e.bits;
+            if (at == len) { b.skip(used); return; }
+        }
+        b.skip(used);
+        continue;
+    other:
+        b.skip(used);
+        const int code = t->coef[set].get(b);
+        if (code == 1) return;                                     // nothing but zeros left
+        float f;
+        if (code > 1) { at += (set ? kCoef1Run : kCoef0Run)[code]; f = float((set ? kCoef1Level : kCoef0Level)[code]); }
         else {
-            const float f = float(escape_value(b));
+            f = float(escape_value(b));
             if (b.bit()) {
                 if (b.bit()) { if (b.bit()) return; at += b.get(run_bits) + 4; }
                 else at += b.get(2) + 1;
             }
-            if (at < len) out[at] = b.bit() ? f : -f;
-            ++at;
         }
+        if (at < len) out[at] = with_sign(f, b.bit() ^ 1);
+        ++at;
     }
 }
 

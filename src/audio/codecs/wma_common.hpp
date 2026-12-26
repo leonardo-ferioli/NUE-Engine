@@ -81,8 +81,17 @@ public:
         }
     }
     int get(Bits& b) const { return get(b, b.window()); }
-    // First level only: for loops that take several fields from one window. false: the code is longer than kRoot bits.
-    bool quick(uint64_t w, int& value, int& bits) const { const VlcEntry e = t_[size_t(w >> (64 - kRoot))]; value = e.value; bits = e.bits; return e.bits >= 0; }
+    // For loops that take several fields from one window: moves the window on and counts the bits.
+    int take(uint64_t& w, uint32_t& used) const {
+        int at = 0, bits = kRoot;
+        for (;;) {
+            const VlcEntry e = t_[size_t(at) + size_t(w >> (64 - bits))];
+            const int n = e.bits >= 0 ? e.bits : bits;
+            w <<= n; used += uint32_t(n);
+            if (e.bits >= 0) return e.value;
+            at = e.value; bits = -e.bits;
+        }
+    }
 private:
     struct Code { uint32_t code; int len; int16_t value; };
     // Table for the codes [c, end), which share their first `depth` bits. Bits that are no code decode as symbol 0 of length 1.
@@ -106,6 +115,35 @@ private:
         return int(base);
     }
     std::vector<VlcEntry> t_;
+};
+
+// Run / level codes, the bulk of both formats: a code, then the sign. One lookup takes one or two of them, signs included, when they fit in kRoot bits (99 % of
+// the codes do), which leaves nothing in the common path that depends on the data and would have to be predicted. The rest goes through the Vlc.
+struct RunLevel {
+    static constexpr int kRoot = 9, kPerWindow = 57 / kRoot;      // lookups that one Bits::window() is good for
+    // The first level goes to position at + step[0] - 1, the second to at + step[1] - 1, the next position is at + step[1]. A single code is there twice.
+    struct Entry { int16_t step[2]; int8_t level[2]; uint8_t bits; };                      // bits 0: not here
+    Entry t[1 << kRoot];
+    // of(symbol): its run and level, level 0 for the codes that mean something else. The arguments are those of Vlc::build.
+    template <class Sym, class Of> void build(const Sym* sym, const uint8_t* len, uint32_t n, Of&& of) {
+        std::memset(t, 0, sizeof(t));
+        uint64_t next = 0;
+        for (uint32_t i = 0; i < n; next += 1ull << (32 - len[i]), ++i) {
+            const std::pair<uint32_t, uint32_t> rl = of(uint32_t(sym[i]));
+            const uint32_t bits = len[i] + 1u;
+            if (rl.second == 0 || rl.second > 127 || bits > uint32_t(kRoot)) continue;
+            const uint32_t at = uint32_t(next >> (32 - kRoot)), half = 1u << (uint32_t(kRoot) - bits);
+            const int16_t step = int16_t(rl.first + 1);
+            for (uint32_t k = 0; k < 2 * half; ++k) { const int8_t l = int8_t(k < half ? -int(rl.second) : int(rl.second)); t[at + k] = {{step, step}, {l, l}, uint8_t(bits)}; }
+        }
+        Entry one[1 << kRoot];
+        std::memcpy(one, t, sizeof(t));
+        for (uint32_t i = 0; i < (1u << kRoot); ++i) {
+            const Entry a = one[i], b = one[(i << a.bits) & ((1u << kRoot) - 1)];          // zeros come in from the right: only good if the second code ends before them
+            if (a.bits && b.bits && a.bits + b.bits <= kRoot) t[i] = {{a.step[0], int16_t(a.step[0] + b.step[0])}, {a.level[0], b.level[0]}, uint8_t(a.bits + b.bits)};
+        }
+    }
+    const Entry& at(uint64_t w) const { return t[w >> (64 - kRoot)]; }
 };
 
 // ------------------------------------------------------------------------------------------------------------------------- transform
