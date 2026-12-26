@@ -6,8 +6,8 @@
 # writes the module only adds files. While there are none it is an interface library with the module's headers. Folders named tool, tools and third_party are not part of it: a module names
 # the third-party files it uses (THIRD_PARTY <files>) and its programs itself.
 #
-# Its tests are tests/legacy/ps3/audio/test_<x>.cpp: each one is a program and a test, nue_test_legacy_ps3_audio_<x>. A guests.cmake in that folder is read as well:
-# there the tests with recompiled code are declared (nue_ppc_guest_test, below).
+# Its tests are tests/legacy/ps3/audio/test_<x>.cpp: each one is a program and a test, nue_test_legacy_ps3_audio_<x>. A guests.cmake in that folder and a guest.cmake
+# in each folder below it are read as well: there the tests with recompiled code are declared (nue_ppc_guest_test, below). NUE_PPC_TEST_FOLDER is the test folder.
 
 get_filename_component(NUE_PPC_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 
@@ -113,11 +113,12 @@ function(nue_ppc_tests id folder)
         nue_ppc_test(nue_test_legacy_${id}_${name} "${source}" LINK nue_legacy_${id} ${ARGN})
         target_include_directories(nue_test_legacy_${id}_${name} PRIVATE "${folder}" "${CMAKE_CURRENT_SOURCE_DIR}")
     endforeach()
-    if(EXISTS "${folder}/guests.cmake")
-        set(NUE_PPC_TEST_FOLDER "${folder}")
-        set(NUE_PPC_TEST_ID "${id}")
-        include("${folder}/guests.cmake")
-    endif()
+    set(NUE_PPC_TEST_FOLDER "${folder}")
+    set(NUE_PPC_TEST_ID "${id}")
+    file(GLOB guests CONFIGURE_DEPENDS "${folder}/guests.cmake" "${folder}/*/guest.cmake")
+    foreach(guest IN LISTS guests)
+        include("${guest}")
+    endforeach()
 endfunction()
 
 # A test program: exit code 0 passed, 77 skipped (it says why).
