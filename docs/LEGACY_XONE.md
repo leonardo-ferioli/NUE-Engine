@@ -154,13 +154,18 @@ x86-64 in every host. Host compilers disagree about the padding at the end of ba
 
 `get_activation_factory` looks for a class among those of the layer (`add_runtime_class`), then in the title's own libraries. To add one, derive from
 `RuntimeObject` (`winrt.hpp`; the head of that file is an example), with `EventList` (`winrt_events.hpp`) for its events and `Async` (`winrt_async.hpp`) for
-what it returns before it is ready. A class that is not there makes the title see "class not registered", and the log names it once.
+what it returns before it is ready. `winrt_collections.hpp` has the lists and maps that a title reads, and `each` for the title's own; `winrt_buffer.hpp` the
+bytes. A class that is not there makes the title see "class not registered", and the log names it once.
+
+Many interfaces of the console are known only by the places that titles call. `winrt_partial.hpp` fills the rest of their table with entries that answer
+`E_NOTIMPL` and write the interface, the place and the caller in the log: what a title needs next is then read there, instead of found after a crash.
 
 | Class | State |
 |---|---|
 | `Windows.ApplicationModel.Core.CoreApplication` | done, except `Properties` and `RunWithActivationFactories` |
 | `Windows.UI.Core.CoreWindow`, `CoreDispatcher`, `CoreApplicationView` | done; no keyboard events, and four events that are not known never come |
 | `Windows.ApplicationModel.Package` | `Id`; not `InstalledLocation` nor `Dependencies` |
+| `Windows.Storage.Streams.Buffer` | done, compared with Windows |
 | `Windows.Xbox.Management.Deployment.PackageTransferManager`, `PackageTransferWatcher` | everything is installed, always |
 
 `tests/legacy/xone/test_app.cpp` is a small title of this kind: a view, its events, suspension, work for the window's thread.
@@ -169,8 +174,8 @@ what it returns before it is ready. A class that is not there makes the title se
 
 - The task scheduler inside `msvcr110` (`Concurrency::task`), and in `vccorlib110` the two functions that a library with activatable classes uses to list them
   (`ModuleBase`).
-- The other classes of the Windows Runtime: users, controllers, connected storage, network information, JSON and so on. `SystemConfig` already has the fields for
-  the user and the saves, and nothing reads them.
+- Of the Windows Runtime: network information, JSON, `Uri` and others. The console's own classes (`Windows.Xbox`: users, controllers, connected storage and so on)
+  are a module of their own on its branch: `docs/LEGACY_XONE_XBOX.md`.
 - Network (`ws2_32`: `docs/LEGACY_XONE_NET.md`) and audio (`mmdevapi`, `acphal`, `mfplat`, `mfreadwrite`: `docs/LEGACY_XONE_AUDIO.md`) are modules of their own, each
   on its branch: a program adds those that its title needs.
 - Graphics are another module's (`d3d11_x`, `xg_x`).
