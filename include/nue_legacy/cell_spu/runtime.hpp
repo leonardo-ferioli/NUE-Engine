@@ -3,18 +3,18 @@
 // Programs load, overlay and patch their own code, so an address alone does not say which translation is right. A recompiled image is registered with the bytes it
 // was made from; run() uses it while the local store holds these bytes at its place, and looks again when ctx.image_changed moves (code_written()).
 #pragma once
-#include "nue_legacy/spu/host.hpp"
+#include "nue_legacy/cell_spu/host.hpp"
 
 #include <cstdint>
 #include <span>
 #include <vector>
 
-namespace nue::legacy::spu {
+namespace nue::legacy::cell_spu {
 
 struct SPUFuncMapping { uint32_t address; SPUFunc* host; };        // sorted by address; an offset in the image when it is relocatable. Every place that can be entered is here
 
 inline constexpr uint32_t kSpuCodeVersion = 1;
-struct SPUImage {                       // what nue_spu_recomp writes: `extern const spu::SPUImage <name>_image;`
+struct SPUImage {                       // what nue_spu_recomp writes: `extern const cell_spu::SPUImage <name>_image;`
     uint32_t version;                   // kSpuCodeVersion
     const char* name;
     bool relocatable;                   // finds its load address itself: runs anywhere, ctx.base says where
@@ -63,4 +63,4 @@ struct SPUElf { uint32_t entry = 0; std::vector<SPUSegment> segments; char name[
 bool read_elf(std::span<const uint8_t> file, SPUElf& elf);
 size_t elf_size(std::span<const uint8_t> from_header);         // of an SPU program that starts here, 0: none does. For searching a PPU image
 
-}  // namespace nue::legacy::spu
+}  // namespace nue::legacy::cell_spu

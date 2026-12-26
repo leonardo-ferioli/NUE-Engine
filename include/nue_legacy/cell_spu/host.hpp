@@ -1,8 +1,8 @@
 // What an SPU program asks of the machine around it. The console implements it (src/legacy/ps3/spu); tests have their own.
 #pragma once
-#include "nue_legacy/spu/context.h"
+#include "nue_legacy/cell_spu/context.h"
 
-namespace nue::legacy::spu {
+namespace nue::legacy::cell_spu {
 
 // Channel numbers, as in the Cell Broadband Engine Architecture.
 enum Channel : uint32_t {
@@ -27,4 +27,4 @@ public:
     virtual void illegal(SPUContext& ctx, uint32_t address, uint32_t word) = 0;
 };
 
-}  // namespace nue::legacy::spu
+}  // namespace nue::legacy::cell_spu

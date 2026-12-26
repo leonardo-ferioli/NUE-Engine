@@ -1,12 +1,13 @@
 // The network of the Wii U: sockets (nsysnet), the state of the connection (nn_ac), nlibcurl, and the services of Nintendo's network as "not available".
 #pragma once
+#include "nue_legacy/host_sockets/address.hpp"
 #include "nue_legacy/wiiu/bridge/runtime.hpp"
 
 #include <memory>
 
 namespace nue::legacy::wiiu {
 
-enum class Reach : uint32_t { Machine, LocalNetwork, Internet };                             // how far the guest's packets may go. The default everywhere: Machine
+using host_sockets::Reach;                       // how far the guest's packets may go. The default everywhere: Machine
 struct NetDesc { Reach reach = Reach::Machine; };
 class Net {
 public:

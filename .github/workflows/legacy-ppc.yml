@@ -1,6 +1,6 @@
 # legacy-ppc: the PowerPC consoles (PlayStation 3, Wii U, Wii, GameCube) and what they share: src/legacy/ppc/consoles.cmake. A file of its own: ci.yml builds none of it.
-#   together   every module at once, with all their tests, on Linux and Windows. This is the job to read for compile errors: it says what does not build and goes on
-#              with the rest
+#   together   every module at once, with all their tests, on Linux and Windows x64 and on Linux ARM64, where the recompiled code runs on another processor; and,
+#              compiled only, for Android. This is the job to read for compile errors: it says what does not build and goes on with the rest
 #   alone      each module by itself, with only what it needs, on Linux: a module that leans on a neighbour it does not name fails here
 # clang, as the recompiled code needs it. No SDL and no submodules: the adapter over NUE's bgfx is built by legacy-d3d11x.yml.
 name: legacy-ppc
@@ -11,7 +11,11 @@ on:
     paths: &paths
       - ".github/workflows/legacy-ppc.yml"
       - "src/legacy/ppc/**"
-      - "src/legacy/spu/**"
+      - "src/legacy/cell_spu/**"
+      - "src/legacy/host_sockets/**"
+      - "src/legacy/host_sound/**"
+      - "src/legacy/host_video/**"
+      - "src/legacy/atrac/**"
       - "src/legacy/spirv_kit/**"
       - "src/legacy/dol/**"
       - "src/legacy/ps3/**"
@@ -19,7 +23,11 @@ on:
       - "src/legacy/wii/**"
       - "src/legacy/gamecube/**"
       - "include/nue_legacy/ppc/**"
-      - "include/nue_legacy/spu/**"
+      - "include/nue_legacy/cell_spu/**"
+      - "include/nue_legacy/host_sockets/**"
+      - "include/nue_legacy/host_sound/**"
+      - "include/nue_legacy/host_video/**"
+      - "include/nue_legacy/atrac/**"
       - "include/nue_legacy/spirv_kit/**"
       - "include/nue_legacy/dol/**"
       - "include/nue_legacy/ps3/**"
@@ -27,7 +35,11 @@ on:
       - "include/nue_legacy/wii/**"
       - "include/nue_legacy/gamecube/**"
       - "tests/legacy/ppc/**"
-      - "tests/legacy/spu/**"
+      - "tests/legacy/cell_spu/**"
+      - "tests/legacy/host_sockets/**"
+      - "tests/legacy/host_sound/**"
+      - "tests/legacy/host_video/**"
+      - "tests/legacy/atrac/**"
       - "tests/legacy/spirv_kit/**"
       - "tests/legacy/dol/**"
       - "tests/legacy/ps3/**"
@@ -53,15 +65,17 @@ env:
 
 jobs:
   together:
-    name: ${{ matrix.preset }}-ppc
+    name: ${{ matrix.name }}-ppc
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest,  preset: linux-x64 }
-          - { os: windows-latest, preset: windows-x64 }
+          - { name: linux-x64,     os: ubuntu-latest,    preset: linux-x64 }
+          - { name: windows-x64,   os: windows-latest,   preset: windows-x64 }
+          - { name: linux-arm64,   os: ubuntu-24.04-arm, preset: linux-x64 }
+          - { name: android-arm64, os: ubuntu-latest,    preset: android-arm64 }
     defaults:
       run:
         shell: bash
@@ -77,18 +91,25 @@ jobs:
           if (-not (Test-Path (Join-Path $bin 'clang++.exe'))) { throw "No clang++.exe in $bin" }
           Add-Content -Path $env:GITHUB_PATH -Value $bin
           & (Join-Path $bin 'clang++.exe') --version
+      # The two binutils assemble Andrew Church's processor tests (tests/legacy/ppc/achurch); without them those are skipped.
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update && sudo apt-get install -y ninja-build clang ccache
-          { echo "CC=clang"; echo "CXX=clang++"; echo "CMAKE_C_COMPILER_LAUNCHER=ccache"; echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"; } >> "$GITHUB_ENV"
+          { echo "CMAKE_C_COMPILER_LAUNCHER=ccache"; echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"; } >> "$GITHUB_ENV"
+          if [ "${{ matrix.preset }}" = android-arm64 ]; then
+            echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}" >> "$GITHUB_ENV"
+          else
+            { echo "CC=clang"; echo "CXX=clang++"; } >> "$GITHUB_ENV"
+            sudo apt-get install -y binutils-powerpc-linux-gnu binutils-powerpc64-linux-gnu || echo "::warning::no PowerPC assembler on this runner"
+          fi
       - name: Objects of earlier runs
         if: runner.os == 'Linux'
         uses: actions/cache@v4
         with:
           path: ~/.cache/ccache
-          key: legacy-ppc-together-${{ github.run_id }}
-          restore-keys: legacy-ppc-together-
+          key: legacy-ppc-${{ matrix.name }}-${{ github.run_id }}
+          restore-keys: legacy-ppc-${{ matrix.name }}-
       - name: Configure with every module
         run: |
           options="$(sed -n 's/^nue_ppc_module(\([a-z0-9_]*\) .*/\1/p' src/legacy/ppc/consoles.cmake | tr 'a-z' 'A-Z' | sed 's/.*/-DNUE_WITH_LEGACY_&=ON/')"
@@ -97,7 +118,7 @@ jobs:
       - name: Build
         id: build
         run: |
-          targets="$(cd build/${{ matrix.preset }} && ninja -t targets all | sed -n 's#^\(src/legacy/\(ppc\|spu\|spirv_kit\|dol\|ps3\|wiiu\|wii\|gamecube\)\(/[a-z0-9_]*\)*/all\): phony.*#\1#p' | sort -u)"
+          targets="$(sed -n 's#^nue_ppc_module([a-z0-9_]* \([a-z0-9_/]*\) .*#src/legacy/\1/all#p' src/legacy/ppc/consoles.cmake)"
           echo "$targets"
           status=0
           cmake --build build/${{ matrix.preset }} --target $targets -- -k 0 > build.log 2>&1 || status=$?
@@ -109,8 +130,10 @@ jobs:
         run: tail -400 build.log
       # Also after a build that failed: what was built is tested.
       - name: Test
-        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
-        run: ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_(ppc|spu|spirv_kit|dol|ps3|wiiu|wii|gamecube)_' --no-tests=error --output-on-failure -j 4
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' && matrix.preset != 'android-arm64' }}
+        run: |
+          modules="$(sed -n 's/^nue_ppc_module(\([a-z0-9_]*\) .*/\1/p' src/legacy/ppc/consoles.cmake | paste -sd '|')"
+          ctest --test-dir build/${{ matrix.preset }} -R "^nue_test_legacy_($modules)_" --no-tests=error --output-on-failure -j 4
 
   alone:
     name: linux-x64-ppc-alone

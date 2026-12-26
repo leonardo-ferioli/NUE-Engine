@@ -1,4 +1,4 @@
-# Third-party code in the SPU module (`src/legacy/spu`)
+# Third-party code in the module of the Cell's SPUs (`src/legacy/cell_spu`)
 
 The conventions are those of [THIRD_PARTY_PPC.md](THIRD_PARTY_PPC.md): "decided" means that the licence was read and the piece is wanted, not that it is in the tree.
 
@@ -7,8 +7,8 @@ The conventions are those of [THIRD_PARTY_PPC.md](THIRD_PARTY_PPC.md): "decided"
 | Component | In the tree | Where | Origin | Licence | In a game? |
 |---|---|---|---|---|---|
 | simde, fmt, toml++ | used where they are | `src/legacy/x360/third_party` | see [THIRD_PARTY_X360.md](THIRD_PARTY_X360.md) | MIT | simde: **yes** |
-| Tables of `frest` and `frsqest`, exact references of single precision | decided | `include/nue_legacy/spu/ops.h`, `tests/legacy/spu` | [ps3recomp](https://github.com/sp00nznet/ps3recomp) `e85647a`, `runtime/spu/spu_helpers.h` | MIT | **yes** |
-| Test vectors, and rows measured on a console for `cflts` and `cfltu` | decided | `tests/legacy/spu/third_party/ps3recomp` | the same, `runtime/spu/tests/` | MIT | no (test) |
+| Tables of `frest` and `frsqest`, exact references of single precision | decided | `include/nue_legacy/cell_spu/ops.h`, `tests/legacy/cell_spu` | [ps3recomp](https://github.com/sp00nznet/ps3recomp) `e85647a`, `runtime/spu/spu_helpers.h` | MIT | **yes** |
+| Test vectors, and rows measured on a console for `cflts` and `cfltu` | decided | `tests/legacy/cell_spu/third_party/ps3recomp` | the same, `runtime/spu/tests/` | MIT | no (test) |
 
 ## Read, not copied
 

@@ -16,7 +16,7 @@ public:
     virtual void push(std::span<const int16_t> stereo, uint32_t rate) = 0;
     virtual void stream(std::span<const int16_t> stereo, uint32_t rate, float left, float right) { push(stereo, rate); (void)left; (void)right; }    // the disc's own stream
 };
-std::unique_ptr<SoundSink> make_nue_sink(Clock& clock);             // a voice of NUE's mixer, kept about 40 ms full by nudging its rate
+std::unique_ptr<SoundSink> make_nue_sink(Clock& clock);             // over host_sound::Push, which keeps about 40 ms between the console's clock and the device's
 
 class AudioRam {                                                    // 16 MiB beside the processor's memory. The Wii has none
 public:

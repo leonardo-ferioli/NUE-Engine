@@ -29,11 +29,11 @@ names no console, so a console's libraries are compiled once, apart from any gam
 | a call the recompiler can name | a call of the C++ function |
 | any other call: a pointer, an import, a function the port replaces (`host_functions`) | `ctx.functions`, a table from guest addresses to host functions, in as many ranges as there are. An address without a function stops with its number |
 | `sc`, special registers, the time base, `rfi`, traps, memory at or above `slow_above` | `ctx.hooks`, function pointers that the bridge fills |
-| moments when the bridge wants to be called | `ctx.downcount` at backward branches (`poll_loops`), `ctx.attention` at function entries (`enter_hook`) |
+| moments when the bridge wants to be called | `ctx.downcount` at backward branches (`poll_loops`), `ctx.attention` at function entries (`enter_hook`; other threads may set it, atomically) |
 
 An import is an address: what the program calls (a slot or a stub). The bridge puts the host's function there, made from its C++ signature: `adapt750<&f>`
 (`abi_750.hpp`: GameCube, Wii, Wii U) or `adapt_cell<&f>` (`abi_cell.hpp`: PlayStation 3). The other way, `call750<R>(ctx, base, address, ...)` and
-`call_cell<R>(ctx, base, descriptor, ...)`.
+`call_cell<R>(ctx, base, descriptor, ...)`. The guest's printf, for host functions that take a format: `format_guest()` in `format.hpp`.
 
 A loader describes its file as a `Program` (`program.hpp`): sections, places where functions begin, imports, branches whose target only a relocation tells. The
 recompiler knows no container format.
@@ -57,8 +57,9 @@ find. The generated files need clang, `-fno-strict-aliasing -ffp-contract=off`.
 
 ## State
 
-Works, by tests that ran in CI on Linux and Windows: the decoder for the four processors, program folders, the function table, both calling conventions, fibers, and a
-first guest (a loop, direct and indirect calls, a call to an import, a system call) recompiled and run for both kinds of processor.
+Works, by tests that ran in CI on Linux and Windows: the decoder for the four processors, program folders, the function table, both calling conventions, the guest's
+printf, fibers, a first guest (a loop, direct and indirect calls, a call to an import, a system call) recompiled and run for both kinds of processor, and a guest of two
+programs that call each other.
 
 Not there yet: most instructions. The groups that return false in `recomp/*.cpp` are the list.
 

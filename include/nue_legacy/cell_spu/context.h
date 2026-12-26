@@ -14,7 +14,7 @@
 
 #include <x86/sse4.1.h>
 
-namespace nue::legacy::spu {
+namespace nue::legacy::cell_spu {
 
 inline constexpr uint32_t kLocalStore = 0x40000, kAddressMask = kLocalStore - 1, kQuadMask = 0x3FFF0, kCodeMask = 0x3FFFC;
 
@@ -66,4 +66,4 @@ inline uint32_t spu_word(const SPURegister& r, uint32_t i) { return r.u32[3 - i]
 inline void spu_set_word(SPURegister& r, uint32_t i, uint32_t v) { r.u32[3 - i] = v; }
 inline void spu_preferred(SPURegister& r, uint32_t v) { r.u32[0] = r.u32[1] = r.u32[2] = 0; r.u32[3] = v; }     // what rdch, brsl and gb leave
 
-}  // namespace nue::legacy::spu
+}  // namespace nue::legacy::cell_spu

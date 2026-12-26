@@ -51,6 +51,6 @@ public:
     virtual bool start(Tick tick) = 0;
     virtual void stop() = 0;
 };
-std::unique_ptr<Sink> make_nue_sink(float gamepad_level);
+std::unique_ptr<Sink> make_nue_sink(float gamepad_level);        // over host_sound: a Ticker of 3 ms gives the pace, a Push plays
 
 }  // namespace nue::legacy::wiiu::ax

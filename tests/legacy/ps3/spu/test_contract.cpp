@@ -8,7 +8,7 @@ using namespace nue::legacy::ps3;
 using namespace nue::legacy;
 
 TEST_CASE(contract) {
-    CHECK(sizeof(spu::SPUContext) % 64 == 0);
+    CHECK(sizeof(cell_spu::SPUContext) % 64 == 0);
 }
 
 TEST_MAIN_BEGIN

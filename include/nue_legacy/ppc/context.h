@@ -67,7 +67,7 @@ struct PPCPipe { uint32_t count = 0; uint8_t bytes[60] = {}; };
     const PPCHooks<Self>* hooks;                                                                                               \
     void* host;                         /* the bridge's own data of this thread */                                             \
     int32_t downcount;                  /* backward branches until hooks->poll */                                              \
-    uint32_t attention;                 /* not 0: hooks->enter wants to see the next function */                               \
+    uint32_t attention;                 /* not 0: hooks->enter wants to see the next function. Other threads set it, atomically */                             \
     PPCFPSCRRegister fpscr;                                                                                                    \
     uint32_t msr;                                                                                                              \
     uint32_t pc;                        /* free for the bridge */

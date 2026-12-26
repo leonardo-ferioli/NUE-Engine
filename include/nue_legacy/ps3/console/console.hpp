@@ -19,7 +19,7 @@ struct ConsoleDesc {
     Code program;                                       // the game's EBOOT, parsed, and its recompiled code
     std::vector<Code> modules;                          // its PRX, at the bases they were recompiled for. Loaded when the game asks for them by path
     std::vector<std::string> module_paths;              // of each of those: "/dev_bdvd/PS3_GAME/USRDIR/..."
-    std::vector<const spu::SPUImage*> spu_images;
+    std::vector<const cell_spu::SPUImage*> spu_images;
     Runtime::Desc runtime;
     SystemDesc system;
     GfxDesc gfx;

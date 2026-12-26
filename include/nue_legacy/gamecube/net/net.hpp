@@ -4,6 +4,7 @@
 #include "nue_legacy/dol/bridge/bus.hpp"
 #include "nue_legacy/dol/input/serial.hpp"
 #include "nue_legacy/dol/system/expansion.hpp"
+#include "nue_legacy/host_sockets/address.hpp"
 
 #include <functional>
 #include <memory>
@@ -11,7 +12,7 @@
 
 namespace nue::legacy::gamecube {
 
-enum class Reach : uint32_t { Machine, LocalNetwork, Internet };        // how far the guest's packets may go. The default everywhere: Machine
+using host_sockets::Reach;                       // how far the guest's packets may go. The default everywhere: Machine
 struct NetDesc { Reach reach = Reach::Machine; uint8_t mac[6] = {0x00, 0x09, 0xBF, 0x01, 0x02, 0x03}; };
 class Broadband : public dol::ExiDevice {                               // channel 0, slot 2
 public:

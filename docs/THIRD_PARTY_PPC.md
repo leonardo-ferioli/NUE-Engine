@@ -1,7 +1,7 @@
 # Third-party code in the PowerPC family (`src/legacy/ppc`)
 
 One register per console and one per shared module. This one covers the recompiler and the run time of the family; the others are
-[THIRD_PARTY_SPU.md](THIRD_PARTY_SPU.md), [THIRD_PARTY_DOL.md](THIRD_PARTY_DOL.md) (what GameCube and Wii share), [THIRD_PARTY_PS3.md](THIRD_PARTY_PS3.md),
+[THIRD_PARTY_CELL_SPU.md](THIRD_PARTY_CELL_SPU.md), [THIRD_PARTY_ATRAC.md](THIRD_PARTY_ATRAC.md), [THIRD_PARTY_DOL.md](THIRD_PARTY_DOL.md) (what GameCube and Wii share), [THIRD_PARTY_PS3.md](THIRD_PARTY_PS3.md),
 [THIRD_PARTY_WIIU.md](THIRD_PARTY_WIIU.md), [THIRD_PARTY_WII.md](THIRD_PARTY_WII.md) and [THIRD_PARTY_GAMECUBE.md](THIRD_PARTY_GAMECUBE.md).
 
 **In the tree** says "yes" when the files are there. "decided" means that the licence was read and the piece is wanted: whoever brings it adds the files, their

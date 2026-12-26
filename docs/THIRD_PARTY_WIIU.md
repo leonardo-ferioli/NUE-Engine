@@ -26,4 +26,5 @@ The conventions are those of [THIRD_PARTY_PPC.md](THIRD_PARTY_PPC.md): "decided"
 - **Smash4PC** (`f145e7f`, MIT) is published by another account than the copyright holder its licence names, and vendors MPL code. Where both have a file it is taken
   from the Tekken port; nothing else of it is used.
 - **nWiiURecomp** (`d911856`): the README says GPL-3.0, the licence file holds "404: Not Found". Not used.
-- **H.264** (`h264.rpl`): NUE has no video decoder, and every one there is brings a licence or patent question. Games that play video through it get "not available".
+- **H.264** (`h264.rpl`): NUE has no video decoder, and every one there is brings a licence or patent question. The library answers through
+  `src/legacy/host_video`: a port may plug in a decoder, and pictures are black without one.

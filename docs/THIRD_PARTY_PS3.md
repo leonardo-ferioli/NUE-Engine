@@ -22,8 +22,9 @@ The conventions are those of [THIRD_PARTY_PPC.md](THIRD_PARTY_PPC.md): "decided"
 
 | Piece | Found in |
 |---|---|
-| ATRAC3plus and ATRAC3 decoders | FFmpeg and copies of it (LGPL-2.1) |
+| ATRAC3plus and ATRAC3 decoders (`src/legacy/atrac`, [THIRD_PARTY_ATRAC.md](THIRD_PARTY_ATRAC.md)) | FFmpeg and copies of it (LGPL-2.1) |
 | The behaviour of SPURS in source form | RPCS3 (GPL-2.0, and it is partial) |
+| Decoders of H.264, MPEG-2 and DivX video (`cellVdec`) | not written: `src/legacy/host_video` is the place for a port's own; pictures are black without one |
 
 ## For the owner
 

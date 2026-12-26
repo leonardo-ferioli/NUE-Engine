@@ -1,5 +1,6 @@
 // The public headers of this module compile by themselves and say what the other modules rely on.
 #include "nue_legacy/ps3/net/net.hpp"
+#include "nue_legacy/ps3/net/trophies.hpp"
 #include "nue_test.h"
 
 #include <type_traits>

@@ -1,12 +1,12 @@
 // The public headers of this module compile by themselves and say what the other modules rely on.
-#include "nue_legacy/spu/code.h"
-#include "nue_legacy/spu/host.hpp"
-#include "nue_legacy/spu/runtime.hpp"
+#include "nue_legacy/cell_spu/code.h"
+#include "nue_legacy/cell_spu/host.hpp"
+#include "nue_legacy/cell_spu/runtime.hpp"
 #include "nue_test.h"
 
 #include <type_traits>
 
-using namespace nue::legacy::spu;
+using namespace nue::legacy::cell_spu;
 using namespace nue::legacy;
 
 TEST_CASE(contract) {

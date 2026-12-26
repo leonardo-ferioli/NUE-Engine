@@ -27,6 +27,9 @@ struct ConsoleDesc {
     uint32_t scale = 1;
     dol::SoundSink* sound = nullptr;                    // null: NUE's mixer
     dol::PadSource* pads = nullptr;                     // null: NUE's gamepads
+    bool broadband = false;                             // the Broadband Adapter in its place, with `net`
+    NetDesc net;
+    JoyBus* cables[4] = {};                             // a Game Boy Advance on that port instead of a controller
     dol::GuestDesc guest = guest_desc();
 };
 class Console {
