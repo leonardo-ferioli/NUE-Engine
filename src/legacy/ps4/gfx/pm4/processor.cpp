@@ -1,4 +1,6 @@
 // gfx/pm4: the command processor (nue_legacy/ps4/gfx/command_processor.hpp). Package ps4-gfx-pm4. Until it is written a submission does nothing but end.
+#include "pm4/private_packets.hpp"
+
 #include "nue_legacy/ps4/gfx/command_processor.hpp"
 
 namespace nue::legacy::ps4::gpu {

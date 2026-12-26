@@ -1,4 +1,4 @@
-// system/save_data: libSceSaveData and its dialog. Package ps4-system-services. Nothing is here yet: an import of these stops the title with its name.
+// system/save_data: libSceSaveData and its dialog. Package ps4-system-save-data. Nothing is here yet: an import of these stops the title with its name.
 #include "module.hpp"
 
 namespace nue::legacy::ps4::system {

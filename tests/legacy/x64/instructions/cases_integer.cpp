@@ -37,7 +37,6 @@ void add_cases(Cases& c) {
         c.add(ZYDIS_MNEMONIC_MOVZX, {gpr(bits, 8), data(1)});
         c.add(ZYDIS_MNEMONIC_MOVSX, {gpr(bits, 8), data(1)});
         c.add(ZYDIS_MNEMONIC_LEA, {gpr(bits, 0), mem(8, ZYDIS_REGISTER_RCX, -0x20, ZYDIS_REGISTER_RDX, 8)});
-        c.add(ZYDIS_MNEMONIC_LEA, {gpr(bits, 0), mem(8, ZYDIS_REGISTER_ECX, 5, ZYDIS_REGISTER_R9D, 2)});
         c.add(ZYDIS_MNEMONIC_MOVBE, {gpr(bits, 0), data(bits / 8)});
         c.add(ZYDIS_MNEMONIC_MOVBE, {data(bits / 8), gpr(bits, 0)});
         if (bits > 16) {
@@ -74,6 +73,8 @@ void add_cases(Cases& c) {
     c.add(ZYDIS_MNEMONIC_MOVSX, {gpr(32, 0), ah});
     c.add(ZYDIS_MNEMONIC_MOVSXD, {gpr(64, 0), gpr(32, 1)});
     c.add(ZYDIS_MNEMONIC_MOVSXD, {gpr(64, 8), data(4)});
+    c.bytes({0x67, 0x42, 0x8D, 0x44, 0x49, 0x05});     // lea eax, [ecx+r9d*2+5]: the sum wraps at 32 bits
+    c.bytes({0x67, 0x4A, 0x8D, 0x44, 0x49, 0x05});     // lea rax, [ecx+r9d*2+5]
     c.bytes({0x87, 0xC0});                             // xchg eax, eax: not a nop, it clears the upper half
     for (const ZydisMnemonic m : {ZYDIS_MNEMONIC_CBW, ZYDIS_MNEMONIC_CWDE, ZYDIS_MNEMONIC_CDQE, ZYDIS_MNEMONIC_CWD, ZYDIS_MNEMONIC_CDQ, ZYDIS_MNEMONIC_CQO, ZYDIS_MNEMONIC_LAHF, ZYDIS_MNEMONIC_SAHF,
                                   ZYDIS_MNEMONIC_CLC, ZYDIS_MNEMONIC_STC, ZYDIS_MNEMONIC_CMC, ZYDIS_MNEMONIC_XLAT})

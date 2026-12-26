@@ -13,7 +13,7 @@ TEST_CASE(rest) {
     CHECK(!d.connected && d.left_x == 128 && d.right_y == 128 && d.buttons == 0 && d.time_us == 5 && d.connected_count == 1);
 }
 TEST_CASE(everything) {
-    platform::GamepadState s;
+    nue::legacy::platform::GamepadState s;
     s.axes[0] = -32768; s.axes[1] = 32767; s.axes[2] = 10 * 256; s.axes[4] = 32767; s.axes[5] = 100;
     s.buttons = 1u << 0 | 1u << 3 | 1u << 7;
     s.hats[0] = 1 | 8;

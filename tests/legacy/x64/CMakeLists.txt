@@ -1,5 +1,8 @@
 # Tests of legacy_x64. Run time: test_*.cpp, every 64-bit host. With the recompiler: pipeline/ (whole functions through the tool) and instructions/ (single instructions
 # against this machine's own processor).
+if(WIN32)
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+endif()
 file(GLOB NUE_X64_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/test_*.cpp")
 foreach(source IN LISTS NUE_X64_TESTS)
     get_filename_component(name "${source}" NAME_WE)

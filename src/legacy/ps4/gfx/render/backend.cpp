@@ -1,6 +1,6 @@
 // gfx/render: what the command stream asks for, over d3d11x::Gpu. Packages ps4-gfx-render-state, ps4-gfx-render-resources. Until they are written nothing is drawn, and what
 // the title waits for happens at once.
-#include "module.hpp"
+#include "render/render.hpp"
 
 #include <cstring>
 
