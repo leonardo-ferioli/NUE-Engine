@@ -64,8 +64,8 @@ Legend: **I** implemented, **C** compiled (where), **R** run (where), **-** not 
 | Input | Steam Input awareness: no HIDAPI access behind Steam's virtual pad; direct Deck controls without Steam | I | host | host (unit) | `plan_input` |
 | Input | haptics, touch, keyboard, mouse | core (SDL3) | - | - | |
 | Power | battery (energy/charge families, time left, controller batteries ignored) | I | host | host (unit) | `read_power` |
-| Power | thermal: thermal zones + hwmon, 4 states | I | host | host (unit) | thresholds 75 / 85 / 95 C |
-| Power | events `POWER/THERMAL/LOW_POWER/GAME_MODE_CHANGED` from a 2 s poller thread | I | host | host (unit, fake FS) | pump never blocks on D-Bus |
+| Power | thermal: thermal zones + hwmon without disks, 4 states | I | host | host (unit) | thresholds 75 / 85 / 95 C |
+| Power | events `POWER/THERMAL/LOW_POWER/GAME_MODE_CHANGED` from a 2 s poller thread | I | host | host (unit, fake FS) | pump and `nue_power_get_info` never block on D-Bus or sysfs |
 | Game mode | Feral GameMode: `libgamemode.so.0`, D-Bus fallback | I | - | - | `GameModeClient` |
 | Game mode | power-profiles-daemon hold performance / power-saver (both bus names) | I | - | - | `PowerProfileHold` |
 | Game mode | idle / sleep inhibit: `org.freedesktop.ScreenSaver`, `org.freedesktop.PowerManagement.Inhibit` | I | - | - | SDL3 adds its own portal/X11/Wayland inhibition |

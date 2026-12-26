@@ -107,6 +107,7 @@ struct ThermalReading {
     std::string source;  // zone type or hwmon name + label
     double celsius = 0;
 };
+// Thermal zones and hwmon sensors, disks excepted (see the implementation).
 std::vector<ThermalReading> read_thermal(const IFileSystem& fs);
 double max_celsius(const std::vector<ThermalReading>& r);
 
