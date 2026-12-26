@@ -101,8 +101,8 @@ jobs:
           for part in loader bridge system gfx audio input net; do targets+=("src/legacy/ps4/$part/all"); done
           if [ -d build/together/tests/legacy/ps4/title ]; then targets+=(tests/legacy/ps4/title/all); fi
           cmake --build build/together --target "${targets[@]}" -- -k 0      # every error, not the first
-      - name: Test
-        if: matrix.kind == 'together' && matrix.preset != 'android-arm64'
+      - name: Test                                        # also when something did not build: many work on this branch at once, and one's mistake must not hide what the others' tests say
+        if: ${{ !cancelled() && matrix.kind == 'together' && matrix.preset != 'android-arm64' }}
         run: ctest --test-dir build/together -R '^nue_test_legacy_(x64|ps4)_' -j 4 --no-tests=error --output-on-failure
 
       - name: Each module by itself
@@ -155,7 +155,7 @@ jobs:
         env: { CC: clang, CXX: clang++ }
         run: |
           cmake --preset linux-x64 -B build/record -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF -DNUE_WITH_LEGACY_X64=ON
-          cmake --build build/record --target src/legacy/x64/tests/instructions/all
+          cmake --build build/record --target src/legacy/x64/tests/instructions/all -- -k 0 || echo "::warning::some families did not build (see the job linux-x64-together); the others are recorded"
           mkdir -p recorded
           NUE_X64_RECORD="$PWD/recorded" ctest --test-dir build/record -R '^nue_test_legacy_x64_instructions_' -j 4 --no-tests=error --output-on-failure || true
           ls -l recorded; test -n "$(ls recorded)"
@@ -190,6 +190,7 @@ jobs:
         env: { CC: clang, CXX: clang++ }
         run: |
           cmake --preset linux-x64 -B build/compare -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF -DNUE_WITH_LEGACY_X64=ON
-          cmake --build build/compare --target src/legacy/x64/tests/instructions/all -- -k 0
+          built=0; cmake --build build/compare --target src/legacy/x64/tests/instructions/all -- -k 0 || built=1
           set -o pipefail
           NUE_X64_RECORDED="$PWD/recorded" ctest --test-dir build/compare -R '^nue_test_legacy_x64_instructions_' -j 4 --no-tests=error --output-on-failure -V | grep -vE '^[0-9]+: *$'
+          exit $built
