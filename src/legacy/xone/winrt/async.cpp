@@ -13,6 +13,10 @@ constexpr HResult kIllegalDelegateAssignment = int32_t(0x80000018), kIllegalStat
 constexpr unsigned kInvoke = 3;                                 // of a delegate: after IUnknown
 }  // namespace
 
+static void tell(X64Context& c, const GuestRef& handler, void* sender, void* arguments) {
+    const HResult r = call_method<HResult>(c, handler.get(), kInvoke, sender, arguments);
+    if (r < 0) NUE_LOGW("xone", "a handler of an event answered %08x", unsigned(r));
+}
 HResult EventList::add(void* handler, int64_t* token) {
     if (!token) return E_Pointer;
     *token = 0;
@@ -33,10 +37,13 @@ HResult EventList::remove(int64_t token) {
 void EventList::raise(X64Context& c, void* sender, void* arguments) {
     std::vector<GuestRef> now;
     { std::lock_guard lock(mutex_); for (const auto& h : handlers_) now.push_back(h.second); }
-    for (const GuestRef& h : now) {
-        const HResult r = call_method<HResult>(c, h.get(), kInvoke, sender, arguments);
-        if (r < 0) NUE_LOGW("xone", "a handler of an event answered %08x", unsigned(r));
-    }
+    for (const GuestRef& h : now) tell(c, h, sender, arguments);
+}
+bool EventList::raise_to(X64Context& c, int64_t token, void* sender, void* arguments) {
+    GuestRef handler;
+    { std::lock_guard lock(mutex_); for (const auto& h : handlers_) if (h.first == token) handler = h.second; }
+    if (handler) tell(c, handler, sender, arguments);
+    return bool(handler);
 }
 
 AsyncKind async_action() { return {"Windows.Foundation.IAsyncAction", {0x5A648006, 0x843A, 0x4DA9, {0x86, 0x5B, 0x9D, 0x26, 0xE5, 0xDF, 0xAD, 0x7B}}}; }

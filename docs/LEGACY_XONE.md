@@ -167,7 +167,13 @@ Many interfaces of the console are known only by the places that titles call. `w
 | `Windows.ApplicationModel.Package` | `Id`; not `InstalledLocation` nor `Dependencies` |
 | `Windows.Storage.Streams.Buffer` | done, compared with Windows |
 | `Windows.Networking.Connectivity.NetworkInformation` | a machine with a wired adapter and no connection; the rest of its functions are not there |
-| `Windows.Xbox.Management.Deployment.PackageTransferManager`, `PackageTransferWatcher` | everything is installed, always |
+| `Windows.Xbox.Management.Deployment.PackageTransferManager`, `PackageTransferWatcher` | everything is installed, always (below) |
+
+A package comes in numbered pieces, and a title may start before all of them are there. The manager answers that any piece is installed and that nothing is on its way.
+A watcher tells whoever starts to listen of each piece that is complete, on a thread of the layer: those in `SystemConfig::installed_chunks` for the whole package,
+or those that the title names. **The program has to fill `installed_chunks`**: a title may keep its own list from these events only, never ask the manager about a
+piece that is not in it, and quietly go without its files. That the console tells a new listener of the pieces that were there before is deduced from such a title,
+which could not work otherwise after a complete installation; no document says it. The place of the piece's number in the event's arguments is certain, from its use.
 
 `tests/legacy/xone/test_app.cpp` is a small title of this kind: a view, its events, suspension, work for the window's thread.
 

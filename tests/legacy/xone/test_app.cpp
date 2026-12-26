@@ -4,6 +4,7 @@
 #include "nue_legacy/xone/library.hpp"
 #include "nue_legacy/xone/system.hpp"
 #include "nue_legacy/xone/winrt_async.hpp"
+#include "nue_legacy/xone/winrt_collections.hpp"
 #include "nue_legacy/xone/winrt_events.hpp"
 #include "nue_test.h"
 
@@ -35,7 +36,7 @@ GuestRef handler(Handler::Function f) { return GuestRef::take(make<Handler>(std:
 
 template <class... A> HResult method(X64Context& c, const GuestRef& object, unsigned slot, A... a) { return call_method<HResult>(c, object.get(), slot, a...); }
 template <class T, class... A> T value(X64Context& c, void* object, unsigned slot, A... a) { T v{}; CHECK(call_method<HResult>(c, object, slot, a..., &v) == S_Ok); return v; }
-GuestRef object(X64Context& c, void* from, unsigned slot) { return GuestRef::take(value<void*>(c, from, slot)); }
+template <class... A> GuestRef object(X64Context& c, void* from, unsigned slot, A... a) { return GuestRef::take(value<void*>(c, from, slot, a...)); }
 GuestRef factory(X64Context& c, const char16_t* name, const Guid& iid) { void* f = nullptr; CHECK(get_activation_factory(c, name, iid, &f) == S_Ok); return GuestRef::take(f); }
 std::string string(X64Context& c, void* object, unsigned slot) { const HString s = value<HString>(c, object, slot); const std::string t = text_of(s); drop_string(s); return t; }
 
@@ -229,6 +230,60 @@ void package(X64Context& c) {
     const GuestRef transfer = object(c, factory(c, u"Windows.Xbox.Management.Deployment.PackageTransferManager", Guid{0xD6CF4CAE, 0x9EB1, 0x4CBE, {0xB4, 0x26, 0x7E, 0x75, 0xD4, 0x29, 0xF8, 0x46}}).get(), 6);
     CHECK(value<bool>(c, transfer.get(), 7, 1000u) && value<int32_t>(c, transfer.get(), 10) == 2);
 }
+// Who listens for the pieces of the package hears of those that are there: each listener of its own, and only while it listens.
+void pieces(X64Context& c) {
+    const GuestRef watchers = factory(c, u"Windows.Xbox.Management.Deployment.PackageTransferWatcher", Guid{0xA306E506, 0x12F9, 0x460A, {0xB0, 0xAE, 0x50, 0xBA, 0x32, 0x8C, 0x78, 0x6C}});
+    const GuestRef current = object(c, factory(c, u"Windows.ApplicationModel.Package", Guid{0x4E534BDF, 0x2960, 0x4878, {0x97, 0xA4, 0x96, 0x24, 0xDE, 0xB7, 0x2F, 0x2D}}).get(), 6);
+    const auto wait = [](const std::function<bool()>& done) { for (int i = 0; i < 10000 && !done(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1)); CHECK(done()); };
+    const auto references = [&](const GuestRef& o) { call_method<uint32_t>(c, o.get(), 1); return call_method<uint32_t>(c, o.get(), 2); };
+    const auto quiet = [&](const GuestRef& watcher) { wait([&] { return references(watcher) == 1; }); };            // the layer has let go of it: nothing else will be told
+    struct Heard { std::mutex mutex; std::string text; std::string get() { std::lock_guard l(mutex); return text; } void add(uint32_t n) { std::lock_guard l(mutex); text += std::to_string(n) + " "; } };
+    const std::thread::id here = std::this_thread::get_id();
+
+    const GuestRef watcher = object(c, watchers.get(), 7, current.get());
+    Heard first, second;
+    int64_t a = 0, b = 0;
+    const GuestRef one = handler([&](X64Context& c, void* sender, void* piece) { CHECK(sender == watcher.get() && std::this_thread::get_id() != here); first.add(value<uint32_t>(c, piece, 6)); return S_Ok; });
+    const GuestRef two = handler([&](X64Context& c, void*, void* piece) { second.add(value<uint32_t>(c, piece, 6)); return E_Fail; });          // what it answers stops nothing
+    CHECK(method(c, watcher, 7, one.get(), &a) == S_Ok);
+    quiet(watcher);
+    CHECK(first.get() == "30 10 1759 7 ");
+    CHECK(method(c, watcher, 7, two.get(), &b) == S_Ok && b != a);
+    quiet(watcher);
+    CHECK(second.get() == "30 10 1759 7 ");
+    CHECK(first.get() == "30 10 1759 7 ");                                            // the first one is not told again
+    CHECK(method(c, watcher, 8, a) == S_Ok && method(c, watcher, 8, b) == S_Ok);
+    CHECK(method(c, watcher, 7, static_cast<void*>(nullptr), &a) == E_InvalidArg && references(watcher) == 1);
+
+    // Taken away in the middle, by another thread and by itself
+    Heard cut;
+    std::atomic<bool> inside{false}, go{false};
+    const GuestRef slow = handler([&](X64Context& c, void*, void* piece) { cut.add(value<uint32_t>(c, piece, 6)); inside = true; wait([&] { return go.load(); }); return S_Ok; });
+    CHECK(method(c, watcher, 7, slow.get(), &a) == S_Ok);
+    wait([&] { return inside.load(); });
+    CHECK(method(c, watcher, 8, a) == S_Ok);
+    go = true;
+    quiet(watcher);
+    CHECK(cut.get() == "30 ");
+    Heard once;
+    std::atomic<int64_t> own{0};
+    const GuestRef leaves = handler([&](X64Context& c, void* sender, void* piece) { once.add(value<uint32_t>(c, piece, 6)); wait([&] { return own != 0; }); return call_method<HResult>(c, sender, 8, own.load()); });
+    CHECK(method(c, watcher, 7, leaves.get(), &a) == S_Ok);
+    own = a;
+    quiet(watcher);
+    CHECK(once.get() == "30 ");
+
+    // The pieces that the title names, each once, also those that the package's list does not have: the manager says that they are there. The title lets go of the watcher meanwhile
+    const GuestRef named = GuestRef::take(make<VectorView<ValueItem<uint32_t>>>(collection("u4", "UInt32"), std::vector<uint32_t>{5, 1759, 5})->guest());
+    Heard some;
+    std::atomic<int> count{0};
+    const GuestRef counts = handler([&](X64Context& c, void*, void* piece) { some.add(value<uint32_t>(c, piece, 6)); ++count; return S_Ok; });
+    { const GuestRef w = object(c, watchers.get(), 6, current.get(), named.get()); CHECK(method(c, w, 7, counts.get(), &a) == S_Ok); }
+    wait([&] { return references(counts) == 1; });
+    CHECK(some.get() == "5 1759 ");
+    void* none = &none;
+    CHECK(method(c, watchers, 6, current.get(), current.get(), &none) == E_NoInterface && !none);                                      // not a collection
+}
 // The network of a machine without a connection: an adapter, and nothing beyond it.
 void network(X64Context& c) {
     const GuestRef information = factory(c, u"Windows.Networking.Connectivity.NetworkInformation", Guid{0x5074F851, 0x950D, 0x4165, {0x9C, 0x15, 0x36, 0x56, 0x19, 0x48, 0x1E, 0xEA}});
@@ -249,6 +304,7 @@ int main() {
     config.launch_arguments = "-test";
     config.package_name = "Example"; config.package_family = "Example_8wekyb3d8bbwe";
     for (uint16_t i = 0; i < 4; ++i) config.package_version[i] = uint16_t(i + 1);
+    config.installed_chunks = {30, 10, 1759, 7};
     config.on_restart = [](const std::string& arguments) { CHECK(arguments == "again"); };
     config.on_exit = [](int code) { ended = true; CHECK(code == 0); std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures()); std::fflush(stdout); std::_Exit(nue_test::failures() ? 1 : 0); };
     configure(config);
@@ -256,6 +312,7 @@ int main() {
     X64Context& c = current();
     results(c);
     package(c);
+    pieces(c);
     network(c);
     life(c);                                                                                    // first: it sees the window for the first time
     left_for_the_window(c);

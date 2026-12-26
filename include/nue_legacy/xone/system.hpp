@@ -23,6 +23,7 @@ struct SystemConfig {
     std::string locale = "en-US";
     std::string package_name = "Title", package_family = "Title_0000000000000", package_publisher = "CN=Unknown", title_id = "00000000", service_config_id;
     uint16_t package_version[4] = {1, 0, 0, 0};
+    std::vector<uint32_t> installed_chunks;         // the numbers of the package's pieces, for titles that wait to be told of each. Empty: not known, and none is told
     std::string command_line;                       // what the program finds in argv; empty: the package's name and ".exe"
     std::string user_name = "Player";               // the local profile; never a Microsoft account
     std::string launch_arguments;                   // how it was launched: what a title finds in the arguments of its Activated event

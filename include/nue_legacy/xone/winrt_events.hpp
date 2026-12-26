@@ -14,6 +14,8 @@ public:
     bool empty() const { std::lock_guard lock(mutex_); return handlers_.empty(); }
     // Calls the handlers there are now, in the order they came; one may add or remove others. What they return is only logged, as the rest must be called anyway.
     void raise(X64Context& c, void* sender, void* arguments);
+    // Calls only the handler with that token. false: it is not there, or not any more.
+    bool raise_to(X64Context& c, int64_t token, void* sender, void* arguments);
 private:
     mutable std::mutex mutex_;
     std::vector<std::pair<int64_t, GuestRef>> handlers_;
