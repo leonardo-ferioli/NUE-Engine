@@ -18,8 +18,7 @@ The Direct3D 9 layer is a client of this module: `GFX_D3D9_SEAM.md` and `REQUEST
 ### Build
 
 ```
-git submodule update --init --depth 1 third_party/SDL third_party/bgfx.cmake
-git -C third_party/bgfx.cmake submodule update --init --recursive --depth 1
+git submodule update --init --depth 1 third_party/SDL third_party/nue_bgfx
 cmake --preset windows-x64 -DNUE_WITH_GFX=ON            # also linux-x64, android-arm64, ios-arm64, windows-x86
 ```
 
@@ -137,13 +136,9 @@ Flag `NUE_GFX_CAPTURE`, then `nue_gfx_request_capture(fn, ud)` (one shot): `fn` 
 tests) with no window and no swap chain: `bgfx::init` gets no native window handle, `width`/`height` come from the descriptor, `nue_gfx_present` submits the frame, `nue_gfx_resize` changes the
 size bgfx reports. For GPU tests and tools that draw into textures (`bgfx::readTexture` of a `BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK` texture); nothing is ever shown and there is no sound.
 
-**Two versions of bgfx.** The submodule described here is the default; `-DNUE_BGFX_FORK=ON` builds with NUE's own newer copy instead (`docs/NUE_BGFX.md`), where the patch below is part of the source.
-
-**The bgfx patch.** bgfx has no public API to record into the OS command list, to learn the native object behind a texture or to ask Vulkan for extensions. `cmake/NueBgfxPatch.cmake` applies a
-small patch to the bgfx checkout at configure time (bgfx is a submodule of bgfx.cmake that is not forked): four new files from `third_party/patches/bgfx` (`include/bgfx/nue_native.h`,
-`src/nue_native_p.h`, `src/nue_native.cpp`, `src/nue_vk_draw.h`) and single-line anchored insertions marked `NUE-PATCH:<id>` in `bgfx_p.h`, `bgfx.cpp`, `renderer_d3d11.cpp`, `renderer_d3d12.cpp`,
-`renderer_vk.h`, `renderer_vk.cpp` (every anchor must occur exactly once, so a bgfx update that moves one stops the configure instead of silently dropping the feature; running it twice changes nothing). The
-submodule shows as modified in `git status`: expected. What it adds:
+**The bgfx patch.** bgfx has no public API to record into the OS command list, to learn the native object behind a texture or to ask Vulkan for extensions. NUE's own bgfx
+(`third_party/nue_bgfx`, `docs/NUE_BGFX.md`) has it, as commits: the files `nue_native.h`, `nue_native_p.h`, `nue_native.cpp` and `nue_vk_draw.h`, and places marked `NUE-PATCH:<id>` in bgfx's own
+files. "The patch" and the ids below are those. What it adds:
 
 | Piece | Behaviour |
 |---|---|
@@ -156,14 +151,8 @@ submodule shows as modified in `git status`: expected. What it adds:
 | `nue_gfx_add_pre_device_hook` | run by the core right before the device or instance exists (nothing to do in the bgfx half) |
 | Views clipped on the API thread (`view-clip*`, `debug-text-flags*`; every renderer) | a frame buffer destroyed in a frame gives its handle back when `bgfx::frame` returns, before the render thread has started on that frame. bgfx clipped the views to their targets (and picked the palette of the debug text) on the render thread from the API thread's tables, where the handle may be the next frame buffer by then: views clipped to the wrong size, or a crash in `Frame::sort` on a half-written entry. Both are read in `Context::swap` now. Making, using and destroying a frame buffer in every frame, as the upscalers do, is safe |
 
-**When the bgfx.cmake / bgfx submodule is updated.** The patch is applied to whatever is checked out, every configure, and is idempotent (a file already carrying a `NUE-PATCH:<id>` marker is skipped).
-After an update of the submodule's bgfx commit: (1) update the submodule (this resets the work tree, so the patch is applied again at the next configure); (2) if bgfx moved or renamed one of the
-anchor lines, the configure stops with `bgfx patch '<id>': anchor not found` (or `occurs N times`) naming the file and the line: adapt that edit in `cmake/NueBgfxPatch.cmake`, nothing is silently
-skipped; (3) run `nue_gfx_gpu_offscreen`, which exercises passes on Direct3D 11, Direct3D 12 and Vulkan, and re-check that `Frame::m_viewOrder` (valid only for views that have commands) and the
-view-change blocks of the three renderers still look as described here; (4) update the pinned commit in `docs/THIRD_PARTY_GFX.md`. A change of the script itself needs nothing by hand: the files it edits are kept pristine next to themselves
-(`<file>.nue-orig`, refreshed whenever a file is seen without markers) and the script's hash in `src/nue_patch.stamp`; when the hash differs, the next configure puts the pristine files
-back and applies every edit again. Only a work tree patched by a script from before that (markers, no pristine copy, and not a git checkout) stops the configure and asks for
-`git -C third_party/bgfx.cmake/bgfx checkout . && git -C third_party/bgfx.cmake/bgfx clean -fd`.
+**When the originals are updated** in nue-bgfx (`third_party/nue_bgfx/nue/docs/UPDATING.md`): run `nue_gfx_gpu_offscreen`, which exercises passes on Direct3D 11, Direct3D 12 and Vulkan, and
+re-check that `Frame::m_viewOrder` (valid only for views that have commands) and the view-change blocks of the renderers still look as described here.
 
 Not done: OpenGL, frame generation that replaces the swap chain (FSR 3 FG), a hook before the Vulkan device is created for
 features, the callback from the render thread when `NUE_GFX_SINGLE_THREADED` is set differs only in the thread (the callback then runs inside `nue_gfx_present`).
@@ -178,7 +167,7 @@ lazily allocated / transient depth (every pass on that depth would have to clear
 
 **Vulkan draw cost.** bgfx's Vulkan renderer did the same work for every draw, whatever the draw before had left in place: it copied the whole constant block of both stages to upload memory, hashed the
 state, the shaders' attributes and the vertex layout to look the pipeline up, looked the descriptor set up and bound it, and bound the vertex buffers again when only the first vertex differed. With
-thousands of draws per frame that is most of the render thread. The edits `uniform-version*`, `vk-draw-*`, `vk-depth-bias-*`, `vk-pipeline-save` and `vk-buffer-update*` (code in `third_party/patches/bgfx/src/nue_vk_draw.h`)
+thousands of draws per frame that is most of the render thread. The edits `uniform-version*`, `vk-draw-*`, `vk-depth-bias-*`, `vk-pipeline-save` and `vk-buffer-update*` (code in `nue_vk_draw.h`)
 replace it, picture-neutral and always on:
 
 * every uniform has a version that goes up when it is set; a shader's constant block is written only when one of its uniforms (or a predefined one: matrices, alpha reference) changed since the block
@@ -266,6 +255,6 @@ time depends on whether that phone's compositor was rotating on the GPU (`dumpsy
 | Device lost on real hardware | the path is covered by `report_device_lost` + `reset_device` in tests; a real TDR was not provoked |
 | eviction hook ordering with the texture module's own budget hook | open point (first registrant owns the engine hook) |
 | Fatal errors other than device lost keep running | by design, documented |
-| Metal native access (macOS, iOS) | **compiled by CI** (job `ios-arm64-gfx`, run 49500681855, success; it builds with Xcode on a macOS runner) but **never run** (no Mac here, nothing runs in CI): `renderer_mtl.cpp` edits in `cmake/NueBgfxPatch.cmake` (`mtl-*` ids): the pass runs after every encoder of the earlier views has ended (no encoder open: MetalFX encodes into the command buffer itself, `command_list` = the current `MTL::CommandBuffer*`, `device` = `MTL::Device*`, `queue` = `MTL::CommandQueue*`), the native texture is the `MTL::Texture*` with `native_format` = `MTLPixelFormat` and, for Metal only, **`state` = the `MTLTextureUsage` bits** (ShaderWrite, RenderTarget...; valid outside a pass too); storage mode is not reported. The anchors were also verified by applying the script on Windows; no device or simulator ran it |
+| Metal native access (macOS, iOS) | with NUE's bgfx at API 178: **not compiled yet** (the first run of the job `ios-arm64-gfx` with it will tell). Before, at API 166: **compiled by CI** (job `ios-arm64-gfx`, run 49500681855, success; it builds with Xcode on a macOS runner) but **never run** (no Mac here, nothing runs in CI): `renderer_mtl.cpp` edits in the patch (`mtl-*` ids): the pass runs after every encoder of the earlier views has ended (no encoder open: MetalFX encodes into the command buffer itself, `command_list` = the current `MTL::CommandBuffer*`, `device` = `MTL::Device*`, `queue` = `MTL::CommandQueue*`), the native texture is the `MTL::Texture*` with `native_format` = `MTLPixelFormat` and, for Metal only, **`state` = the `MTLTextureUsage` bits** (ShaderWrite, RenderTarget...; valid outside a pass too); storage mode is not reported. The anchors were also verified by applying the script on Windows; no device or simulator ran it |
 | `NUE_GFX_OFFSCREEN` (Direct3D 11, 12, Vulkan) | implemented and **run** without any window on the dev machine (AMD Radeon Graphics): context, read-back of a cleared texture, resize bookkeeping, 81 checks (`nue_gfx_gpu_offscreen`); OpenGL not tried (it needs a window of its own on Windows) |
 | Native passes, native textures, extra Vulkan extensions (bgfx patch) | implemented and **run** on Direct3D 11, Direct3D 12 and Vulkan (x64, offscreen): passes arrive in view order (also for views without commands and at the end of the frame), one shot, with device / command list / queue (Vulkan: also instance and physical device), the native texture and its real state inside the pass (D3D12 `0x4` render target, Vulkan `0x2` colour attachment). **Not run**: an actual vendor SDK recording into the list (none is in the repo), whether the extra Vulkan extensions end up enabled (the test adds a real name and a missing one and the context still starts; bgfx's trace is off in Release, so the enabled list was not read), Metal (written, see its row below), 32-bit (not compiled), Linux, Android and iOS (CI compiles Android and iOS only) |

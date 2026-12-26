@@ -2,7 +2,7 @@
 # public headers), the bgfx adapter, the drop-in d3d9.dll (Windows) and their tools.
 #   From the engine:  cmake --preset windows-x64 -DNUE_WITH_LEGACY_D3D9=ON   (windows-x86 for the 32-bit d3d9.dll of the game)
 #   On its own:       cmake -S src/legacy/d3d9 -B build_d3d9 -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release
-# Needs the bgfx.cmake submodule: git submodule update --init --recursive --depth 1 third_party/bgfx.cmake
+# Needs the submodule nue_bgfx: git submodule update --init --depth 1 third_party/nue_bgfx
 cmake_minimum_required(VERSION 3.21)
 project(nue_d3d9 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
@@ -12,7 +12,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 get_filename_component(NUE_D3D9_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)   # src/legacy/d3d9 -> repository root
-include("${NUE_D3D9_REPO_ROOT}/cmake/NueBgfxSource.cmake")   # NUE_BGFX_FORK (submodule or NUE's own bgfx), NUE_BGFX_CMAKE_DIR
+include("${NUE_D3D9_REPO_ROOT}/cmake/NueBgfxSource.cmake")   # NUE_BGFX_CMAKE_DIR
 option(NUE_WITH_BGFX "Build the bgfx adapter and the tools that draw" ON)
 option(NUE_STATIC_CRT "Link the C/C++ runtime statically (use it for the 32-bit d3d9.dll so the game folder needs no redistributable)" OFF)
 if(CMAKE_SIZEOF_VOID_P EQUAL 4)
@@ -26,7 +26,7 @@ endif()
 # SPIRV-Cross (Apache-2.0), vendored by bgfx: SPIR-V -> GLSL ES / GLSL / MSL / HLSL.
 set(BGFX_ROOT "${NUE_BGFX_CMAKE_DIR}")
 if(NOT EXISTS "${BGFX_ROOT}/bgfx/3rdparty/spirv-cross/spirv_cross.cpp")
-    message(FATAL_ERROR "legacy_d3d9: ${BGFX_ROOT} is empty; run: git submodule update --init --recursive --depth 1 third_party/bgfx.cmake")
+    message(FATAL_ERROR "legacy_d3d9: ${BGFX_ROOT} is empty; run: git submodule update --init --depth 1 third_party/nue_bgfx")
 endif()
 set(SPIRV_CROSS "${BGFX_ROOT}/bgfx/3rdparty/spirv-cross")
 add_library(spirv_cross STATIC
