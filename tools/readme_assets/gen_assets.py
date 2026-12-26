@@ -38,6 +38,7 @@ FONT = {
     " ": "..... ..... ..... ..... ..... ..... .....", "-": "..... ..... ..... ##### ..... ..... .....",
     ".": "..... ..... ..... ..... ..... .##.. .##..", "+": "..... ..#.. ..#.. ##### ..#.. ..#.. .....",
     "/": "....# ....# ...#. ..#.. .#... #.... #....", "_": "..... ..... ..... ..... ..... ..... #####",
+    ",": "..... ..... ..... ..... .##.. .##.. .#...",
 }
 
 
@@ -363,5 +364,76 @@ def reverse_engineering():
     figure("reverse-engineering.svg", h, "".join(b), "THE LOOP", "FIG.05 / REVERSE ENGINEERING", "The reverse engineering loop: record, trace, replay, compare, and a difference goes back to the start")
 
 
+# ------------------------------------------------------------------------------------------------------- pipeline
+
+def pipeline():
+    h, y, bw, bh = 262, 80, 148, 108
+    nodes = [(["CONSOLE", "GAME"], "its original machine code"), (["STATIC", "RECOMPILER"], "translated ahead of time"),
+             (["THE GAME'S", "CODE"], "as C or C++"), (["LINKED", "AGAINST NUE"], "the console it expects"),
+             (["NATIVE", "GAME"], "on the device you hold")]
+    gap = (W - 68 - bw * 5) / 4
+    b = []
+    for i, (name, sub) in enumerate(nodes):
+        x = 34 + i * (bw + gap)
+        nue = i == 3
+        b.append(rect(x, y, bw, bh, AMBER if nue else LINE, PANEL, rx=4))
+        if nue: b.append(rect(x, y, bw, bh, AMBER, "none", rx=4, extra='filter="url(#glow)"'))
+        b.append('<rect x="%s" y="%d" width="%d" height="%d" rx="4" fill="none" stroke="%s" stroke-width="1.4" filter="url(#glow)" style="opacity:0;animation:lit 6s linear %ss infinite"/>'
+                 % (n(x), y, bw, bh, AMBER, n(i * 1.0)))
+        b.append(mono(x + 14, y + 22, "%02d" % (i + 1), 8.5, AMBER, weight=700, ls=1.5))
+        b.append(mono(x + 14, y + 48, name[0], 12, AMBER if nue else INK, weight=700, ls=1.6))
+        b.append(mono(x + 14, y + 65, name[1], 12, AMBER if nue else INK, weight=700, ls=1.6))
+        b.append(mono(x + 14, y + 90, sub, 8.4, MUTE, ls=0))
+        if i < 4:
+            x2 = x + bw
+            b.append(pulse("M%s %dH%s" % (n(x2), y + bh // 2, n(x2 + gap)), 1.0, i * 1.0 + 0.5, 60, dash=10))
+            b.append('<path d="M%s %dl-5 -4v8z" fill="%s"/>' % (n(x2 + gap), y + bh // 2, DIM))
+    b.append(mono(W / 2, 226, "NO EMULATOR IN BETWEEN.  THE ORIGINAL HARDWARE IS NOT NEEDED.", 8.5, MUTE, "middle", ls=2.2))
+    figure("pipeline.svg", h, "".join(b), "FROM CONSOLE TO NATIVE", "FIG.00 / PIPELINE", "From a console game to a native game: the static recompiler turns the game's machine code into C or C++, which is linked against NUE")
+
+
+# ------------------------------------------------------------------------------------------------------ upscaling
+
+def upscaling():
+    rows = [("NUE", ["BILINEAR", "BICUBIC", "LANCZOS"]),
+            ("AMD", ["CAS", "FSR 1", "FSR 2", "FSR 3", "FSR 3.1", "FSR 4", "FSR REDSTONE", "FRAME GENERATION", "ANTI-LAG 2"]),
+            ("NVIDIA", ["NIS", "DLSS 1", "DLSS 2", "DLAA", "DLSS 3", "DLSS 3.5", "DLSS 4", "DLSS 4.5", "DLSS 5", "REFLEX 2", "RTX REMIX"]),
+            ("INTEL", ["XESS 1", "XESS 2", "XESS 3", "FRAME GENERATION", "MULTI-FRAME GENERATION", "XE LOW LATENCY"]),
+            ("QUALCOMM", ["SNAPDRAGON GSR 1", "SNAPDRAGON GSR 2", "ADRENO NEURAL FUSION"]),
+            ("ARM", ["ACCURACY SUPER RESOLUTION"]),
+            ("APPLE", ["METALFX SPATIAL", "METALFX TEMPORAL", "FRAME INTERPOLATION"])]
+    h = 196 + len(rows) * 31 + 34
+    b = []
+    # what the game draws
+    b.append(mono(108, 84, "THE GAME DRAWS", 8.5, MUTE, "middle", ls=2))
+    b.append(rect(60, 94, 96, 54, INK, PANEL, rx=2))
+    b.append(mono(108, 125, "1280 x 720", 9.5, INK, "middle", ls=0.6))
+    # the api
+    b.append(rect(310, 84, 240, 74, AMBER, PANEL, rx=4, extra='filter="url(#glow)"'))
+    b.append(rect(310, 84, 240, 74, AMBER, PANEL, rx=4))
+    b.append(mono(430, 112, "nue_upscale", 16, INK, "middle", weight=700, ls=0.5))
+    b.append(mono(430, 130, "ONE API  ·  ONE MENU SWITCH", 8, AMBER, "middle", weight=700, ls=1.8))
+    b.append(mono(430, 146, "QUALITY 1.0x TO 3.0x   FRAMES x2 x3 x4", 7.6, MUTE, "middle", ls=1.1))
+    # what the screen shows: generated frames behind the rendered one
+    for k, d in enumerate((18, 12, 6)):
+        b.append('<rect x="%d" y="%d" width="164" height="92" rx="2" fill="none" stroke="%s" stroke-dasharray="3 3" style="animation:blink 2.4s steps(1) %ss infinite"/>'
+                 % (636 + d, 70 - d + 18, AMBER, n(k * 0.4)))
+    b.append(rect(636, 88, 164, 92, INK, PANEL, rx=2))
+    b.append(mono(718, 110, "THE SCREEN SHOWS", 8.5, MUTE, "middle", ls=2))
+    b.append(mono(718, 138, "3840 x 2160", 12, INK, "middle", weight=700, ls=0.8))
+    b.append(mono(718, 158, "AND THE FRAMES IN BETWEEN", 7.4, AMBER, "middle", ls=1.4))
+    b.append(pulse("M156 121H310", 1.6, 0, 170)); b.append(pulse("M550 121H636", 1.6, 0.8, 100))
+    b.append('<path d="M310 121l-5 -4v8z" fill="%s"/><path d="M636 121l-5 -4v8z" fill="%s"/>' % (DIM, DIM))
+    # everything behind the switch
+    y0 = 206
+    b.append(line("M34 %dH%d" % (y0 - 12, W - 34), LINE, extra='stroke-dasharray="2 5"'))
+    for i, (who, items) in enumerate(rows):
+        y = y0 + i * 31
+        b.append(mono(34, y + 15, who, 9, AMBER, weight=700, ls=1.6))
+        c, _ = chips(128, y, items, size=8.6, h=22, gap=6, pad=8); b.append(c)
+    figure("upscaling.svg", h, "".join(b), "DRAW SMALL, SHOW LARGE", "FIG.06 / UPSCALING",
+           "One upscaling and frame generation API in front of AMD FSR, NVIDIA DLSS and RTX Remix, Intel XeSS, Qualcomm Snapdragon GSR, Arm ASR and Apple MetalFX")
+
+
 if __name__ == "__main__":
-    hero(); legacy_layers(); platforms(); stack(); flow(); reverse_engineering()
+    hero(); pipeline(); legacy_layers(); platforms(); stack(); upscaling(); flow(); reverse_engineering()

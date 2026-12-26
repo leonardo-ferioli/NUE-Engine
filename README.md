@@ -26,6 +26,7 @@
   <a href="#any-console-in">Consoles</a> &middot;
   <a href="#every-device-out">Devices</a> &middot;
   <a href="#what-does-nue-give-a-game">The runtime</a> &middot;
+  <a href="#upscaling-and-frame-generation">Upscaling</a> &middot;
   <a href="#how-is-a-console-layer-written">Layers</a> &middot;
   <a href="#build">Build</a> &middot;
   <a href="#faq">FAQ</a> &middot;
@@ -52,9 +53,9 @@ is the machine itself: its system, its graphics, its sound, its controllers and 
 A recompiled game links against NUE and becomes a native program. No emulator sits in between, and the original hardware is not
 needed.
 
-```
- console game  ->  static recompiler  ->  the game's code as C or C++  ->  linked against NUE  ->  native game
-```
+<p align="center">
+  <img alt="From a console game to a native game: the static recompiler turns the game's machine code into C or C++, which is linked against NUE" src="assets/pipeline.svg" width="860">
+</p>
 
 ## Any console in
 
@@ -111,6 +112,34 @@ This is how one call travels through it:
 <p align="center">
   <img alt="A Direct3D 9 call travelling from the recompiled game through the legacy ABI, the native ABI and the platform layer to the GPU" src="assets/flow.svg" width="860">
 </p>
+
+## Upscaling and frame generation
+
+A game on NUE draws at one size and is shown at another. The upscaler fills the screen, the frame generator fills the time between
+two frames, and both sit behind one API and one switch in the game's menu. NUE asks the device what it can run and picks the
+strongest one.
+
+<p align="center">
+  <img alt="One upscaling and frame generation API in front of AMD FSR, NVIDIA DLSS and RTX Remix, Intel XeSS, Qualcomm Snapdragon GSR, Arm ASR and Apple MetalFX" src="assets/upscaling.svg" width="860">
+</p>
+
+| From | Upscaling | Frame generation and beyond |
+|---|---|---|
+| NUE | Bilinear, bicubic and Lanczos | |
+| AMD | FidelityFX CAS, FSR 1, FSR 2, FSR 3, FSR 3.1, FSR 4 and FSR Redstone | FSR Frame Generation, FSR Ray Regeneration, FSR Radiance Caching and Anti-Lag 2 |
+| NVIDIA | NVIDIA Image Scaling, DLSS 1, DLSS 2, DLAA, DLSS 4 and DLSS 4.5 | DLSS 3 Frame Generation, DLSS 3.5 Ray Reconstruction, DLSS 4 Multi Frame Generation, DLSS 4.5 Dynamic Multi Frame Generation, DLSS 5, Reflex 2 and RTX Remix |
+| Intel | XeSS 1, XeSS 2 and XeSS 3 | XeSS Frame Generation, XeSS 3 Multi-Frame Generation and Xe Low Latency |
+| Qualcomm | Snapdragon GSR 1, Snapdragon GSR 2 and Adreno Neural Fusion | |
+| Arm | Accuracy Super Resolution | |
+| Apple | MetalFX spatial and temporal | MetalFX frame interpolation |
+
+Every one of them takes the same quality modes, from native resolution with anti-aliasing down to a third of the output, and frame
+generation at 2x, 3x and 4x. The game never talks to a vendor SDK: it gives NUE the frame, and depth and motion when it has them.
+
+**RTX Remix.** Remix rebuilds a classic game with path tracing from its Direct3D 9 draw calls. NUE's Direct3D 9 layer holds exactly
+what Remix works from, every draw, texture, light and camera of the game, which makes a recompiled Direct3D 9 game a Remix target.
+
+Details are in [Upscaling](docs/UPSCALING.md).
 
 ## How is a console layer written?
 

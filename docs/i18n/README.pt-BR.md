@@ -26,6 +26,7 @@
   <a href="#any-console-in">Consoles</a> &middot;
   <a href="#every-device-out">Dispositivos</a> &middot;
   <a href="#what-does-nue-give-a-game">O runtime</a> &middot;
+  <a href="#upscaling-and-frame-generation">Upscaling</a> &middot;
   <a href="#how-is-a-console-layer-written">Camadas</a> &middot;
   <a href="#build">Compilação</a> &middot;
   <a href="#faq">FAQ</a> &middot;
@@ -54,9 +55,9 @@ A recompilação estática transforma o código de máquina de um jogo de consol
 Um jogo recompilado é vinculado ao NUE e se torna um programa nativo. Nenhum emulador fica no meio, e o hardware original não é
 necessário.
 
-```
- console game  ->  static recompiler  ->  the game's code as C or C++  ->  linked against NUE  ->  native game
-```
+<p align="center">
+  <img alt="De um jogo de console a um jogo nativo: o recompilador estático transforma o código de máquina do jogo em C ou C++, que é vinculado ao NUE" src="../../assets/pipeline.svg" width="860">
+</p>
 
 <a name="any-console-in"></a>
 
@@ -117,6 +118,32 @@ Jogos e ferramentas novos chegam ao mesmo runtime diretamente, por uma API está
 <p align="center">
   <img alt="Uma chamada Direct3D 9 indo do jogo recompilado, pela ABI legacy, pela ABI nativa e pela camada de plataforma, até a GPU" src="../../assets/flow.svg" width="860">
 </p>
+
+<a name="upscaling-and-frame-generation"></a>
+
+## Upscaling e geração de quadros
+
+Um jogo no NUE desenha em um tamanho e é exibido em outro. O upscaler preenche a tela, o gerador de quadros preenche o tempo entre dois quadros, e os dois ficam atrás de uma única API e de uma única chave no menu do jogo. O NUE pergunta ao dispositivo o que ele consegue rodar e escolhe o mais forte.
+
+<p align="center">
+  <img alt="Uma única API de upscaling e geração de quadros à frente de AMD FSR, NVIDIA DLSS e RTX Remix, Intel XeSS, Qualcomm Snapdragon GSR, Arm ASR e Apple MetalFX" src="../../assets/upscaling.svg" width="860">
+</p>
+
+| De | Upscaling | Geração de quadros e além |
+|---|---|---|
+| NUE | Bilinear, bicúbico e Lanczos | |
+| AMD | FidelityFX CAS, FSR 1, FSR 2, FSR 3, FSR 3.1, FSR 4 e FSR Redstone | FSR Frame Generation, FSR Ray Regeneration, FSR Radiance Caching e Anti-Lag 2 |
+| NVIDIA | NVIDIA Image Scaling, DLSS 1, DLSS 2, DLAA, DLSS 4 e DLSS 4.5 | DLSS 3 Frame Generation, DLSS 3.5 Ray Reconstruction, DLSS 4 Multi Frame Generation, DLSS 4.5 Dynamic Multi Frame Generation, DLSS 5, Reflex 2 e RTX Remix |
+| Intel | XeSS 1, XeSS 2 e XeSS 3 | XeSS Frame Generation, XeSS 3 Multi-Frame Generation e Xe Low Latency |
+| Qualcomm | Snapdragon GSR 1, Snapdragon GSR 2 e Adreno Neural Fusion | |
+| Arm | Accuracy Super Resolution | |
+| Apple | MetalFX espacial e temporal | Interpolação de quadros do MetalFX |
+
+Todos aceitam os mesmos modos de qualidade, da resolução nativa com antialiasing até um terço da saída, e geração de quadros em 2x, 3x e 4x. O jogo nunca fala com o SDK de um fabricante: ele entrega ao NUE o quadro, e a profundidade e o movimento quando os tem.
+
+**RTX Remix.** O Remix reconstrói um jogo clássico com path tracing a partir das suas chamadas de desenho de Direct3D 9. A camada de Direct3D 9 do NUE tem exatamente aquilo com que o Remix trabalha, cada desenho, textura, luz e câmera do jogo, e isso faz de um jogo de Direct3D 9 recompilado um alvo do Remix.
+
+Os detalhes estão em [Upscaling](../UPSCALING.md).
 
 <a name="how-is-a-console-layer-written"></a>
 

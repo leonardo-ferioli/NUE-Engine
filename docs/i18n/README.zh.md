@@ -26,6 +26,7 @@
   <a href="#any-console-in">主机</a> &middot;
   <a href="#every-device-out">设备</a> &middot;
   <a href="#what-does-nue-give-a-game">运行时</a> &middot;
+  <a href="#upscaling-and-frame-generation">超分辨率</a> &middot;
   <a href="#how-is-a-console-layer-written">层</a> &middot;
   <a href="#build">构建</a> &middot;
   <a href="#faq">常见问题</a> &middot;
@@ -52,9 +53,9 @@
 
 重编译后的游戏链接到 NUE，成为原生程序。中间没有模拟器，也不需要原始硬件。
 
-```
- console game  ->  static recompiler  ->  the game's code as C or C++  ->  linked against NUE  ->  native game
-```
+<p align="center">
+  <img alt="从主机游戏到原生游戏：静态重编译器把游戏的机器码转成 C 或 C++，再与 NUE 链接" src="../../assets/pipeline.svg" width="860">
+</p>
 
 <a name="any-console-in"></a>
 
@@ -111,6 +112,32 @@ NUE 为每一台曾有游戏为之编写的机器而建。每台机器对应一�
 <p align="center">
   <img alt="一次 Direct3D 9 调用从重编译后的游戏出发，经过 legacy ABI、原生 ABI 和平台层，到达 GPU" src="../../assets/flow.svg" width="860">
 </p>
+
+<a name="upscaling-and-frame-generation"></a>
+
+## 超分辨率与帧生成
+
+NUE 上的游戏以一种尺寸绘制，以另一种尺寸显示。超分算法铺满屏幕，帧生成填满两帧之间的时间，两者都在同一个 API 和游戏菜单里的同一个开关之后。NUE 询问设备能运行什么，并选出最强的那个。
+
+<p align="center">
+  <img alt="一个超分辨率与帧生成 API，其后是 AMD FSR、NVIDIA DLSS 与 RTX Remix、Intel XeSS、Qualcomm Snapdragon GSR、Arm ASR 和 Apple MetalFX" src="../../assets/upscaling.svg" width="860">
+</p>
+
+| 来自 | 超分辨率 | 帧生成及更多 |
+|---|---|---|
+| NUE | 双线性、双三次 和 Lanczos | |
+| AMD | FidelityFX CAS、FSR 1、FSR 2、FSR 3、FSR 3.1、FSR 4 和 FSR Redstone | FSR Frame Generation、FSR Ray Regeneration、FSR Radiance Caching 和 Anti-Lag 2 |
+| NVIDIA | NVIDIA Image Scaling、DLSS 1、DLSS 2、DLAA、DLSS 4 和 DLSS 4.5 | DLSS 3 Frame Generation、DLSS 3.5 Ray Reconstruction、DLSS 4 Multi Frame Generation、DLSS 4.5 Dynamic Multi Frame Generation、DLSS 5、Reflex 2 和 RTX Remix |
+| Intel | XeSS 1、XeSS 2 和 XeSS 3 | XeSS Frame Generation、XeSS 3 Multi-Frame Generation 和 Xe Low Latency |
+| Qualcomm | Snapdragon GSR 1、Snapdragon GSR 2 和 Adreno Neural Fusion | |
+| Arm | Accuracy Super Resolution | |
+| Apple | MetalFX 空间 和 时间 | MetalFX 帧插值 |
+
+它们都使用同一套质量模式，从带抗锯齿的原生分辨率到输出的三分之一，以及 2x、3x 和 4x 的帧生成。游戏从不直接对接厂商 SDK：它把画面交给 NUE，有深度和运动矢量时一并交出。
+
+**RTX Remix。** Remix 依据经典游戏的 Direct3D 9 绘制调用，用路径追踪重建它。NUE 的 Direct3D 9 层掌握的正是 Remix 所需的一切：游戏的每一次绘制、每一张纹理、每一盏灯和每一个摄像机，这使重编译的 Direct3D 9 游戏成为 Remix 的目标。
+
+详情见[超分辨率](../UPSCALING.md)。
 
 <a name="how-is-a-console-layer-written"></a>
 

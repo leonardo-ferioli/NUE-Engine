@@ -26,6 +26,7 @@
   <a href="#any-console-in">ゲーム機</a> &middot;
   <a href="#every-device-out">デバイス</a> &middot;
   <a href="#what-does-nue-give-a-game">ランタイム</a> &middot;
+  <a href="#upscaling-and-frame-generation">アップスケーリング</a> &middot;
   <a href="#how-is-a-console-layer-written">レイヤー</a> &middot;
   <a href="#build">ビルド</a> &middot;
   <a href="#faq">FAQ</a> &middot;
@@ -54,9 +55,9 @@
 リコンパイルされたゲームは NUE にリンクし、ネイティブプログラムになります。
 間にエミュレーターは入らず、実機も必要ありません。
 
-```
- console game  ->  static recompiler  ->  the game's code as C or C++  ->  linked against NUE  ->  native game
-```
+<p align="center">
+  <img alt="ゲーム機のゲームからネイティブゲームへ：静的リコンパイラがゲームの機械語を C または C++ に変換し、それを NUE とリンクする" src="../../assets/pipeline.svg" width="860">
+</p>
 
 <a name="any-console-in"></a>
 
@@ -117,6 +118,32 @@ NUE は、ゲームが書かれてきたすべてのマシンのために作ら�
 <p align="center">
   <img alt="Direct3D 9 の呼び出しが、リコンパイルされたゲームからレガシー ABI、ネイティブ ABI、プラットフォームレイヤーを通って GPU に届くまで" src="../../assets/flow.svg" width="860">
 </p>
+
+<a name="upscaling-and-frame-generation"></a>
+
+## アップスケーリングとフレーム生成
+
+NUE 上のゲームは、ある解像度で描画し、別の解像度で表示します。アップスケーラーが画面を埋め、フレーム生成が 2 つのフレームの間の時間を埋めます。どちらも 1 つの API と、ゲームのメニューにある 1 つのスイッチの裏にあります。NUE はデバイスに何が動くかを問い合わせ、最も強力なものを選びます。
+
+<p align="center">
+  <img alt="1 つのアップスケーリング／フレーム生成 API の先に、AMD FSR、NVIDIA DLSS と RTX Remix、Intel XeSS、Qualcomm Snapdragon GSR、Arm ASR、Apple MetalFX が並ぶ" src="../../assets/upscaling.svg" width="860">
+</p>
+
+| 提供元 | アップスケーリング | フレーム生成とその先 |
+|---|---|---|
+| NUE | バイリニア、バイキュービック、Lanczos | |
+| AMD | FidelityFX CAS、FSR 1、FSR 2、FSR 3、FSR 3.1、FSR 4、FSR Redstone | FSR Frame Generation、FSR Ray Regeneration、FSR Radiance Caching、Anti-Lag 2 |
+| NVIDIA | NVIDIA Image Scaling、DLSS 1、DLSS 2、DLAA、DLSS 4、DLSS 4.5 | DLSS 3 Frame Generation、DLSS 3.5 Ray Reconstruction、DLSS 4 Multi Frame Generation、DLSS 4.5 Dynamic Multi Frame Generation、DLSS 5、Reflex 2、RTX Remix |
+| Intel | XeSS 1、XeSS 2、XeSS 3 | XeSS Frame Generation、XeSS 3 Multi-Frame Generation、Xe Low Latency |
+| Qualcomm | Snapdragon GSR 1、Snapdragon GSR 2、Adreno Neural Fusion | |
+| Arm | Accuracy Super Resolution | |
+| Apple | MetalFX スペーシャル、テンポラル | MetalFX フレーム補間 |
+
+すべてが同じ品質モードを使います。アンチエイリアス付きのネイティブ解像度から出力の 3 分の 1 まで、そして 2x、3x、4x のフレーム生成です。ゲームがベンダーの SDK と直接やり取りすることはありません。フレームを NUE に渡し、深度とモーションがあればそれも渡します。
+
+**RTX Remix。** Remix は、クラシックゲームを Direct3D 9 の描画コールからパストレーシングで作り直します。NUE の Direct3D 9 レイヤーは、Remix が必要とするものをそのまま持っています。ゲームのすべての描画、テクスチャ、ライト、カメラです。これにより、リコンパイルされた Direct3D 9 ゲームは Remix の対象になります。
+
+詳細は[アップスケーリング](../UPSCALING.md)にあります。
 
 <a name="how-is-a-console-layer-written"></a>
 
