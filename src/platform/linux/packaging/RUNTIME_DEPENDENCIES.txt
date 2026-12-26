@@ -2,7 +2,7 @@ NUE runtime dependencies on Linux
 =================================
 
 Required (every Linux system has them):
-  glibc >= the one the package was built on (2.31 for packages built with the Zig toolchain file or on Ubuntu 20.04 / Steam Runtime soldier),
+  glibc >= the one the package was built on (2.35 for the packages made by CI in an Ubuntu 22.04 container; 2.31 for packages built with the Zig toolchain file or on Ubuntu 20.04 / Steam Runtime soldier),
   libm, libdl, libpthread (all part of glibc 2.34+; separate sonames before)
   libstdc++.so.6 / libgcc_s.so.1       unless the package was built with --static-cxx
 

@@ -244,8 +244,8 @@ python tools/win32_inventory.py --trace <native_trace.log> [--trace ...] --tbl d
 ## 9. Licences
 
 Used: nothing copied. Read only: wibo (MIT), Xidi (BSD-3-Clause), the Wine tests (LGPL-2.1+, behaviour only, no text). Flags if NUE decides to copy later: **Wine LGPL**,
-**ReactOS GPL**, **UnleashedRecomp GPL-3.0**, **ssbu-recomp GPL-3.0**, **SR and uwin have no licence file**. NUE has no `LICENSE` file in the local clone: the licence of NUE must be
-checked against the borrowed set before anything is copied. Details: `LEGACY_WIN32_RESEARCH.md`.
+**ReactOS GPL**, **UnleashedRecomp GPL-3.0**, **ssbu-recomp GPL-3.0**, **SR and uwin have no licence file**. NUE is AGPL-3.0-only or commercial since 2026-12-26 (`LICENSING.md`): nothing
+under the GPL or the LGPL may be copied into the engine, because the commercial licence could not cover it. Details: `LEGACY_WIN32_RESEARCH.md`.
 
 ## 10. Porting order suggested
 

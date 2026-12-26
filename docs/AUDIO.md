@@ -176,4 +176,4 @@ step back up when there is room.
 | tier 3: voice chat helpers (RNNoise, WebRTC audio processing) | not started: the Opus encoder is compiled in, nothing is wrapped |
 | `tools/nue_audio` | `info`, `decode`, `loudness`, `raw`; no DSP commands yet |
 
-**Pending for 32 bits:** `tests/abi/reference/ptr32.txt` is not updated for the audio group (it only knows audio API 2 or older). The project builds 64 bits only since 2026-12-13, so nobody generates it; when 32 bits comes back, run `NUE_ABI_UPDATE=1 ctest -R nue_test_abi` on the x86 preset (audio is at API version 8). Until then `nue_test_abi` fails on an x86 build.
+**32 bits:** the audio group of `tests/abi/reference/ptr32.txt` is at audio API 9, like `ptr64.txt`. A change of the audio API needs both: run `NUE_ABI_UPDATE=1 ctest --preset <preset> -R nue_test_abi` on `windows-x64` and on `windows-x86`, or the `windows-x86` job of the CI fails.

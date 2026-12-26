@@ -273,8 +273,8 @@ Licences, checked on 2026-12-15 in the vendors' repositories (full notes with qu
   redistribution in binary form only, unmodified, with Intel's copyright notice and terms (and `third-party-programs.txt`), no reverse engineering. NUE does
   not contain it; the user decides whether a game ships it.
 * **DLSS through NGX** (NVIDIA/DLSS v310.9.16): headers `LicenseRef-NvidiaProprietary`, the RTX SDK licence forbids subjecting the SDK to an open-source
-  licence, and the NGX entry points are in NVIDIA's static library (`nvsdk_ngx_*.lib`) that would have to be linked into libnue: not possible in this MIT
-  repository and not "load if present".
+  licence, and the NGX entry points are in NVIDIA's static library (`nvsdk_ngx_*.lib`) that would have to be linked into libnue: not possible in this open
+  source repository (AGPL-3.0 since 2026-12-26, `LICENSING.md`) and not "load if present".
 * **DLSS through Streamline** (NVIDIA-RTX/Streamline v2.14.16): headers MIT (except `sl_nvperf.h`); the game ships NVIDIA's signed `sl.interposer.dll`,
   `sl.common.dll`, `sl.dlss.dll` and `nvngx_dlss.dll` (RTX SDK licence: NVIDIA GPUs only, NVIDIA's notice / marks, notify NVIDIA before a commercial release).
 

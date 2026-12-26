@@ -199,10 +199,10 @@ jobs:
           cmake --preset ios-arm64
           cmake --build --preset ios-arm64
 
-  # ---- Linux layer extras (owner: linux session). Only on the linux and main branches and on pull requests: they build SDL3 or pull containers.
+  # ---- Linux layer extras (owner: linux session). Only on the linux and main branches, on claude/ci-* (repairs of these jobs) and on pull requests: they build SDL3 or pull containers.
   linux-sanitizers:
     name: linux-sanitizers
-    if: github.ref_name == 'linux' || github.ref_name == 'main' || github.event_name == 'pull_request'
+    if: github.ref_name == 'linux' || github.ref_name == 'main' || startsWith(github.ref_name, 'claude/ci-') || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -227,7 +227,7 @@ jobs:
   # musl (Alpine): same sources without glibc extensions (execinfo.h is absent: the crash handler then writes no backtrace)
   linux-musl:
     name: linux-musl
-    if: github.ref_name == 'linux' || github.ref_name == 'main' || github.event_name == 'pull_request'
+    if: github.ref_name == 'linux' || github.ref_name == 'main' || startsWith(github.ref_name, 'claude/ci-') || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     container: alpine:3.20
     steps:
@@ -244,7 +244,7 @@ jobs:
   # This is a stand-in for the distribution and its libc/toolchain only. It is NOT a Steam Deck (no gamescope, Steam Input, logind suspend, steamos-manager).
   linux-arch:
     name: linux-arch-steamos-standin
-    if: github.ref_name == 'linux' || github.ref_name == 'main' || github.event_name == 'pull_request'
+    if: github.ref_name == 'linux' || github.ref_name == 'main' || startsWith(github.ref_name, 'claude/ci-') || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -266,17 +266,16 @@ jobs:
   # Packaging: SDK + runtime tarballs, AppImage, then the headless smoke test in clean containers.
   linux-packaging:
     name: linux-packaging
-    if: github.ref_name == 'linux' || github.ref_name == 'main' || github.event_name == 'pull_request'
+    if: github.ref_name == 'linux' || github.ref_name == 'main' || startsWith(github.ref_name, 'claude/ci-') || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxss-dev libxfixes-dev libxtst-dev libwayland-dev libxkbcommon-dev libdbus-1-dev libudev-dev
+      # Built in the oldest distribution of the clean-container list below, not on the runner: glibc is forward compatible only, and
+      # ubuntu-latest moves to a newer one without notice.
       - name: Redistributables
-        run: src/platform/linux/packaging/build-redist.sh --static-cxx --out dist
+        run: src/platform/linux/packaging/build-redist-container.sh --image ubuntu:22.04 --static-cxx --out dist
       - name: AppImage
         run: |
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage   # pin a version and checksum before relying on it
@@ -296,7 +295,7 @@ jobs:
 
   linux-flatpak:
     name: linux-flatpak
-    if: github.ref_name == 'linux' || github.ref_name == 'main' || github.event_name == 'pull_request'
+    if: github.ref_name == 'linux' || github.ref_name == 'main' || startsWith(github.ref_name, 'claude/ci-') || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08

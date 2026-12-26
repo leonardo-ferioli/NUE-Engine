@@ -48,19 +48,7 @@ if(NUE_WITH_GFX)
     endforeach()
 endif()
 
-# tests/gfx/d3d/test_<name>.cpp: Direct3D 11 style rendering (<bgfx/nue_d3d.h>), which only NUE's own bgfx has. Without a window, on Vulkan; skipped without a GPU. With VK_LAYER_PATH set to a
-# folder with VK_LAYER_KHRONOS_validation they also fail on its errors. ctest name nue_d3d_<name>.
-if(NUE_WITH_GFX AND NUE_BGFX_FORK)
-    file(GLOB NUE_D3D_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/d3d/test_*.cpp")
-    foreach(src IN LISTS NUE_D3D_TEST_SOURCES)
-        get_filename_component(name "${src}" NAME_WE)
-        string(REGEX REPLACE "^test_" "" short "${name}")
-        set(target nue_d3d_${short})
-        add_executable(${target} "${src}")
-        set_target_properties(${target} PROPERTIES CXX_STANDARD 20)
-        target_link_libraries(${target} PRIVATE bgfx bx bimg)
-        target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/tests")
-        add_test(NAME ${target} COMMAND ${target})
-        set_tests_properties(${target} PROPERTIES TIMEOUT 180)
-    endforeach()
+# the tests of nue-bgfx itself: Direct3D 11 style rendering (<bgfx/nue_d3d.h>), without a window, on Vulkan. ctest name nue_d3d_<name>.
+if(NUE_WITH_GFX)
+    include("${NUE_BGFX_CMAKE_DIR}/nue/tests/tests.cmake")
 endif()
