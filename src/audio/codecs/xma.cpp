@@ -188,11 +188,14 @@ Bits nue_xma_decoder_s::coefficients(Bits b, float* out, uint32_t len, uint32_t 
             }
         }
         // One bit for every value that is not 0; no branches: they would be guesses.
+        const uint32_t s0 = v[0] != 0, s1 = s0 + (v[1] != 0), s2 = s1 + (v[2] != 0), s3 = s2 + (v[3] != 0), neg = uint32_t(~w >> 60);     // bit 3: the first one
+        out[at] = with_sign(float(int32_t(v[0])), s0 & (neg >> 3));
+        out[at + 1] = with_sign(float(int32_t(v[1])), (s1 - s0) & (neg >> (3 - s0)));
+        out[at + 2] = with_sign(float(int32_t(v[2])), (s2 - s1) & (neg >> (3 - s1)));
+        out[at + 3] = with_sign(float(int32_t(v[3])), (s3 - s2) & (neg >> (3 - s2)));
+        used += s3;
         for (uint32_t i = 0; i < 4; ++i) {
-            const uint32_t some = v[i] != 0;
-            out[at + i] = with_sign(float(int32_t(v[i])), some & uint32_t(~w >> 63));
-            w <<= some; used += some;
-            zeros = some ? 0 : zeros + 1;
+            zeros = v[i] ? 0 : zeros + 1;
             to_runs |= zeros > (len >> 8);
         }
         b.skip(used);
