@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
         const X64Caught* e = x64_current_exception(c);
         if (e) *out = {e->code, e->object, e->throw_info, e->image};
         return e != nullptr;
-    }});
+    }, &x64_host_types});
     if (missing) xone::set_fatal_handler(stopped);
     const xone::Image* helper = cxx ? nullptr : load("helper.dll", helper_module);
     const xone::Image* title = missing ? load("missing.exe", missing_module) : cxx ? load("cxx.exe", cxx_module) : load("title.exe", title_module);

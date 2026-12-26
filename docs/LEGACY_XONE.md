@@ -65,7 +65,7 @@ u64 x64_rdtsc() { return xone::rdtsc(); }                                // 1.75
 
 xone::configure(config);                                                // drives, package, user, context_size = sizeof(X64Context)
 xone::set_guest_call(&x64_call_guest, &x64_start_guest);                // every entry into the guest, so that exceptions can cross host functions
-xone::set_exception_hooks({&x64_cxx_throw, &current_exception});        // _CxxThrowException and std::exception_ptr
+xone::set_exception_hooks({&x64_cxx_throw, &current_exception, &x64_host_types});    // _CxxThrowException, std::exception_ptr, the layer's own exceptions
 xone::set_raise_hook(&raise);                                           // RaiseException
 const xone::Image* dll = xone::load_image_file("data:Library.dll", {...}, &error);       // the title's libraries first, then the program
 const xone::Image* title = xone::load_image_file("data:title.exe", {...}, &error);
@@ -80,12 +80,21 @@ callbacks, and finds the unwind entry of an address. The code of the image is ne
 stack, thread block and context, and a fiber has its own stack and context. Files go through NUE's virtual file system, one root per drive letter (`SystemConfig::drives`);
 a drive given as a native path gets a root of its own, so that names ignore case on every system.
 
+The third exception hook gets the description of the types that the layer itself throws (`std::length_error`, `Platform::COMException`), in the compiler's own
+format: `own_types(image, size)`. Without it, the first of those exceptions stops the program.
+
+`app_model.hpp` is how the host tells the title what happens to it: `suspend_title` (it saves its state; wait for it before the program ends or an Android
+activity stops), `resume_title`, `set_resource_availability`, `set_window_visible`, `set_window_active`, `close_window`. `SystemConfig::on_restart` hears that
+the title wants to start again with other arguments.
+
 ### Rules for a host function that calls the guest
 
 - Always `call_guest` (a COM method: `call_method`); never the recompiled function itself. `start_guest` only for the first function of a thread or fiber.
 - An exception of the title crosses the host function as a C++ exception. Keep locks and buffers in objects that release themselves, no `noexcept`, and no
   `catch (...)` that does not throw again. The end of a thread (`ExitThread`) passes the same way.
 - `c.r[RSP]` points to the return address while the function runs; the bridge removes it afterwards.
+- Addresses given to the guest have 47 bits, as on the console: some titles use the rest. The layer switches off the marks that Android's allocator puts in the
+  highest byte; Android 11 only does so with `android:allowNativeHeapPointerTagging="false"` in the application's manifest, and the log says it.
 - What the guest may touch at the same time uses acquire and release at least. The guest's pages are 4 KiB, and the host's may be larger: ask `nue_vm_get_info`.
 
 ## Tests
@@ -117,30 +126,50 @@ Windows programs first write what the real libraries answer, and the ARM64 ones 
   the host's.
 - On a host with pages larger than 4 KiB, a page has the most permissive protection of the guest pages inside it.
 - The sign of a NaN that an operation makes is the processor's: negative on x86, positive on ARM.
-- `std::bad_cast`, `std::bad_alloc` and the other exceptions that the runtime library itself throws stop the program: only recompiled code has types that can be
-  thrown.
+- Streams of the C++ library: an exception thrown inside a stream buffer's own functions leaves `<<` and `>>` instead of setting `badbit`;
+  `std::uncaught_exception` is always false, so a stream with `unitbuf` is flushed also while an exception passes; every locale is "C"; the classes of wide
+  characters are complete for Latin, Greek, Cyrillic, spaces and the main scripts only.
+- `CoreApplication::Run` uses the thread that calls it as the window's; Windows makes another and keeps the first one waiting.
+- What only the console has is not documented in public: those interfaces do what titles were seen to expect of them, and the comments in the source say which
+  places are deduced and which are not known.
 
-## C++ runtime: proposal
+## C++ runtimes
 
-`msvcr110` is written here from public documentation and compared function by function with the real one. Missing: `msvcp110` (streams, locales,
-`std::_Xlength_error` and the like, the concurrent queue), `vccorlib110` (C++/CX: `Platform::Object`, boxing, events) and the task scheduler inside `msvcr110`.
-Two ways to provide them:
+`msvcr110`, `msvcp110` and `vccorlib110` are written here, from public documentation and headers and from the behaviour of the libraries that every Windows
+program can install; no code of Microsoft's is copied, and its libraries are neither in the repository nor needed next to a port. The tests compare the
+results with the real ones, function by function, when this Windows has them. A port may therefore be given to others as far as these libraries are concerned.
 
-| | A. Written here (proposed) | B. The user's own DLLs, recompiled |
+| Folder | Library | Contents |
 |---|---|---|
-| Work | the 185 + 57 functions a large title uses, with the object layouts of Visual C++ 2012 | little code; the DLLs need more of `kernel32` than titles do |
-| Speed, debugging | host code; the bridge converts at each call | recompiled code like the title's |
-| Licence | our own code. Microsoft's published STL (Apache 2.0 with LLVM exception) can be used as a reference or in part, with its notice in a `THIRD_PARTY` file | generated C++ is a derived work of Microsoft's binaries: every user has to make it from a copy of their own, and neither it nor a program built with it can be given to others |
-| Risk | the published STL is newer than 2012: every layout has to be checked against the DLL | the desktop's DLLs may differ from the console's |
+| `crt/` | `msvcr110` | C functions, RTTI, `exception_ptr`, the locks of the Concurrency Runtime |
+| `cxx/` | both | the exceptions that the runtimes throw: their types as the compiler describes them |
+| `stl/` | `msvcp110` | streams and buffers, locale and its facets, containers' locks, the concurrent queue, `std::_X...` |
+| `winrt/` | `vccorlib110` | C++/CX: exceptions, boxes, types, events, weak references, activation |
 
-A is proposed because a port built with B could not be distributed. B is still useful as a private reference to compare with. In both, Microsoft's libraries are neither
-in the repository nor next to the port. The exceptions of `msvcp110` need the hook that is missing in the list above: a way for the layer to throw a type of its own.
+Objects of these libraries live in the title's memory and some have virtual functions that the title replaces, so their layout is that of Visual C++ 2012 on
+x86-64 in every host. Host compilers disagree about the padding at the end of base classes: a structure that others derive from names its padding.
+
+## The Windows Runtime
+
+`get_activation_factory` looks for a class among those of the layer (`add_runtime_class`), then in the title's own libraries. To add one, derive from
+`RuntimeObject` (`winrt.hpp`; the head of that file is an example), with `EventList` (`winrt_events.hpp`) for its events and `Async` (`winrt_async.hpp`) for
+what it returns before it is ready. A class that is not there makes the title see "class not registered", and the log names it once.
+
+| Class | State |
+|---|---|
+| `Windows.ApplicationModel.Core.CoreApplication` | done, except `Properties` and `RunWithActivationFactories` |
+| `Windows.UI.Core.CoreWindow`, `CoreDispatcher`, `CoreApplicationView` | done; no keyboard events, and four events that are not known never come |
+| `Windows.ApplicationModel.Package` | `Id`; not `InstalledLocation` nor `Dependencies` |
+| `Windows.Xbox.Management.Deployment.PackageTransferManager`, `PackageTransferWatcher` | everything is installed, always |
+
+`tests/legacy/xone/test_app.cpp` is a small title of this kind: a view, its events, suspension, work for the window's thread.
 
 ## Not covered yet
 
-- `msvcp110`, `vccorlib110` and the task scheduler (`Concurrency::task`), as said above.
-- The Windows Runtime: activation of classes, application life cycle, package, users, controllers, connected storage, asynchronous operations. `combase` has
-  the strings and COM's own functions; `SystemConfig` already has the fields for the user, the package and the saves, and nothing reads them.
+- The task scheduler inside `msvcr110` (`Concurrency::task`), and in `vccorlib110` the two functions that a library with activatable classes uses to list them
+  (`ModuleBase`).
+- The other classes of the Windows Runtime: users, controllers, connected storage, network information, JSON and so on. `SystemConfig` already has the fields for
+  the user and the saves, and nothing reads them.
 - Network (`ws2_32`) and audio (`mmdevapi`, `acphal`, `mfplat`, `mfreadwrite`).
 - Graphics are another module's (`d3d11_x`, `xg_x`).
 - The tests run on ARM64 in a container under emulation (below), not yet on a device, and not on one with 16 KiB pages: those are only simulated on Windows.
@@ -162,13 +191,13 @@ what a title expects and does nothing. *Missing*: the title loads, and stops wit
 | `mfplat.dll` | 0 | 0 | 4 |
 | `mfreadwrite.dll` | 0 | 0 | 1 |
 | `mmdevapi.dll` | 0 | 0 | 2 |
-| `msvcp110.dll` | 0 | 0 | 185 |
+| `msvcp110.dll` | 185 | 0 | 0 |
 | `msvcr110.dll` | 185 | 11 | 10 |
-| `vccorlib110.dll` | 0 | 0 | 68 |
+| `vccorlib110.dll` | 66 | 0 | 2 |
 | `ws2_32.dll` | 0 | 0 | 45 |
 | `xg_x.dll` | 0 | 0 | 7 |
 
-Total: 318 done, 17 accepted, 334 missing.
+Total: 569 done, 17 accepted, 83 missing.
 
 ### `acphal.dll`: 0 done, 0 accepted, 9 missing
 
@@ -373,195 +402,195 @@ Total: 318 done, 17 accepted, 334 missing.
 | `ActivateAudioInterfaceAsync` | missing | |
 | `SetWasapiThreadAffinityMask` | missing | |
 
-### `msvcp110.dll`: 0 done, 0 accepted, 185 missing
+### `msvcp110.dll`: 185 done, 0 accepted, 0 missing
 
 | Function | State | Notes |
 |---|---|---|
-| `??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ` | missing | |
-| `??0?$basic_ios@_WU?$char_traits@_W@std@@@std@@IEAA@XZ` | missing | |
-| `??0?$basic_iostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z` | missing | |
-| `??0?$basic_iostream@_WU?$char_traits@_W@std@@@std@@QEAA@PEAV?$basic_streambuf@_WU?$char_traits@_W@std@@@1@@Z` | missing | |
-| `??0?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z` | missing | |
-| `??0?$basic_istream@_WU?$char_traits@_W@std@@@std@@QEAA@PEAV?$basic_streambuf@_WU?$char_traits@_W@std@@@1@_N@Z` | missing | |
-| `??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z` | missing | |
-| `??0?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAA@PEAV?$basic_streambuf@_WU?$char_traits@_W@std@@@1@_N@Z` | missing | |
-| `??0?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAA@XZ` | missing | |
-| `??0?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAA@XZ` | missing | |
-| `??0?$codecvt@_WDH@std@@QEAA@_K@Z` | missing | |
-| `??0_Concurrent_queue_base_v4@details@Concurrency@@IEAA@_K@Z` | missing | |
-| `??0_Container_base12@std@@QEAA@XZ` | missing | |
-| `??0_Locinfo@std@@QEAA@PEBD@Z` | missing | |
-| `??0_Lockit@std@@QEAA@H@Z` | missing | |
-| `??0facet@locale@std@@IEAA@_K@Z` | missing | |
-| `??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ` | missing | |
-| `??1?$basic_ios@_WU?$char_traits@_W@std@@@std@@UEAA@XZ` | missing | |
-| `??1?$basic_iostream@DU?$char_traits@D@std@@@std@@UEAA@XZ` | missing | |
-| `??1?$basic_iostream@_WU?$char_traits@_W@std@@@std@@UEAA@XZ` | missing | |
-| `??1?$basic_istream@DU?$char_traits@D@std@@@std@@UEAA@XZ` | missing | |
-| `??1?$basic_istream@_WU?$char_traits@_W@std@@@std@@UEAA@XZ` | missing | |
-| `??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ` | missing | |
-| `??1?$basic_ostream@_WU?$char_traits@_W@std@@@std@@UEAA@XZ` | missing | |
-| `??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ` | missing | |
-| `??1?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAA@XZ` | missing | |
-| `??1_Concurrent_queue_base_v4@details@Concurrency@@MEAA@XZ` | missing | |
-| `??1_Container_base12@std@@QEAA@XZ` | missing | |
-| `??1_Locinfo@std@@QEAA@XZ` | missing | |
-| `??1_Lockit@std@@QEAA@XZ` | missing | |
-| `??4?$_Yarn@D@std@@QEAAAEAV01@PEBD@Z` | missing | |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAF@Z` | missing | |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAG@Z` | missing | |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z` | missing | |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAI@Z` | missing | |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAJ@Z` | missing | |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAK@Z` | missing | |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAM@Z` | missing | |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAN@Z` | missing | |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_J@Z` | missing | |
-| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_K@Z` | missing | |
-| `??5?$basic_istream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV01@AEAH@Z` | missing | |
-| `??5?$basic_istream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV01@AEAN@Z` | missing | |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z` | missing | |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z` | missing | |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z` | missing | |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z` | missing | |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@J@Z` | missing | |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z` | missing | |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z` | missing | |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z` | missing | |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z` | missing | |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z` | missing | |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z` | missing | |
-| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z` | missing | |
-| `??6?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV01@H@Z` | missing | |
-| `??6?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV01@N@Z` | missing | |
-| `??6?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV01@_K@Z` | missing | |
-| `??Bid@locale@std@@QEAA_KXZ` | missing | |
-| `??_7?$basic_ios@DU?$char_traits@D@std@@@std@@6B@` | missing | |
-| `??_7?$basic_ios@_WU?$char_traits@_W@std@@@std@@6B@` | missing | |
-| `??_7?$basic_ostream@DU?$char_traits@D@std@@@std@@6B@` | missing | |
-| `??_7?$codecvt@_WDH@std@@6B@` | missing | |
-| `??_7_Facet_base@std@@6B@` | missing | |
-| `??_7codecvt_base@std@@6B@` | missing | |
-| `??_7facet@locale@std@@6B@` | missing | |
-| `??_7ios_base@std@@6B@` | missing | |
-| `?_1@placeholders@std@@3V?$_Ph@$00@2@A` | missing | |
-| `?_2@placeholders@std@@3V?$_Ph@$01@2@A` | missing | |
-| `?_Add_vtordisp1@?$basic_ios@DU?$char_traits@D@std@@@std@@UEAAXXZ` | missing | |
-| `?_Add_vtordisp1@?$basic_ios@_WU?$char_traits@_W@std@@@std@@UEAAXXZ` | missing | |
-| `?_Add_vtordisp1@?$basic_istream@DU?$char_traits@D@std@@@std@@UEAAXXZ` | missing | |
-| `?_Add_vtordisp1@?$basic_istream@_WU?$char_traits@_W@std@@@std@@UEAAXXZ` | missing | |
-| `?_Add_vtordisp2@?$basic_ios@DU?$char_traits@D@std@@@std@@UEAAXXZ` | missing | |
-| `?_Add_vtordisp2@?$basic_ios@_WU?$char_traits@_W@std@@@std@@UEAAXXZ` | missing | |
-| `?_Add_vtordisp2@?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAAXXZ` | missing | |
-| `?_Add_vtordisp2@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@UEAAXXZ` | missing | |
-| `?_BADOFF@std@@3_JB` | missing | |
-| `?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ` | missing | |
-| `?_GetNextAsyncId@details@Concurrency@@YAIXZ` | missing | |
-| `?_Getcat@?$codecvt@_WDH@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | missing | |
-| `?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | missing | |
-| `?_Getcat@?$ctype@_W@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | missing | |
-| `?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ` | missing | |
-| `?_Incref@facet@locale@std@@UEAAXXZ` | missing | |
-| `?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z` | missing | |
-| `?_Internal_empty@_Concurrent_queue_base_v4@details@Concurrency@@IEBA_NXZ` | missing | |
-| `?_Internal_finish_clear@_Concurrent_queue_base_v4@details@Concurrency@@IEAAXXZ` | missing | |
-| `?_Internal_move_push@_Concurrent_queue_base_v4@details@Concurrency@@IEAAXPEAX@Z` | missing | |
-| `?_Internal_pop_if_present@_Concurrent_queue_base_v4@details@Concurrency@@IEAA_NPEAX@Z` | missing | |
-| `?_Internal_push@_Concurrent_queue_base_v4@details@Concurrency@@IEAAXPEBX@Z` | missing | |
-| `?_Internal_throw_exception@_Concurrent_queue_base_v4@details@Concurrency@@IEBAXXZ` | missing | |
-| `?_Ios_base_dtor@ios_base@std@@CAXPEAV12@@Z` | missing | |
-| `?_Ipfx@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_N_N@Z` | missing | |
-| `?_Ipfx@?$basic_istream@_WU?$char_traits@_W@std@@@std@@QEAA_N_N@Z` | missing | |
-| `?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z` | missing | |
-| `?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ` | missing | |
-| `?_Lock@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAAXXZ` | missing | |
-| `?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z` | missing | |
-| `?_Orphan_all@_Container_base0@std@@QEAAXXZ` | missing | |
-| `?_Orphan_all@_Container_base12@std@@QEAAXXZ` | missing | |
-| `?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ` | missing | |
-| `?_Osfx@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAXXZ` | missing | |
-| `?_Pninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ` | missing | |
-| `?_Pninc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAAPEA_WXZ` | missing | |
-| `?_Swap_all@_Container_base0@std@@QEAAXAEAU12@@Z` | missing | |
-| `?_Swap_all@_Container_base12@std@@QEAAXAEAU12@@Z` | missing | |
-| `?_Syserror_map@std@@YAPEBDH@Z` | missing | |
-| `?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ` | missing | |
-| `?_Unlock@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAAXXZ` | missing | |
-| `?_Winerror_map@std@@YAPEBDH@Z` | missing | |
-| `?_XLgamma@std@@YANN@Z` | missing | |
-| `?_Xbad_alloc@std@@YAXXZ` | missing | |
-| `?_Xbad_function_call@std@@YAXXZ` | missing | |
-| `?_Xinvalid_argument@std@@YAXPEBD@Z` | missing | |
-| `?_Xlength_error@std@@YAXPEBD@Z` | missing | |
-| `?_Xout_of_range@std@@YAXPEBD@Z` | missing | |
-| `?_Xoverflow_error@std@@YAXPEBD@Z` | missing | |
-| `?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z` | missing | |
-| `?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z` | missing | |
-| `?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A` | missing | |
-| `?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | missing | |
-| `?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | missing | |
-| `?epptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | missing | |
-| `?flags@ios_base@std@@QEBAHXZ` | missing | |
-| `?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ` | missing | |
-| `?flush@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV12@XZ` | missing | |
-| `?getloc@ios_base@std@@QEBA?AVlocale@2@XZ` | missing | |
-| `?id@?$codecvt@_WDH@std@@2V0locale@2@A` | missing | |
-| `?id@?$collate@D@std@@2V0locale@2@A` | missing | |
-| `?id@?$collate@_W@std@@2V0locale@2@A` | missing | |
-| `?id@?$ctype@D@std@@2V0locale@2@A` | missing | |
-| `?id@?$ctype@_W@std@@2V0locale@2@A` | missing | |
-| `?imbue@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAXAEBVlocale@2@@Z` | missing | |
-| `?imbue@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAXAEBVlocale@2@@Z` | missing | |
-| `?is@?$ctype@_W@std@@QEBA_NF_W@Z` | missing | |
-| `?out@?$codecvt@_WDH@std@@QEBAHAEAHPEB_W1AEAPEB_WPEAD3AEAPEAD@Z` | missing | |
-| `?pptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | missing | |
-| `?pptr@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEBAPEA_WXZ` | missing | |
-| `?rdbuf@?$basic_ios@_WU?$char_traits@_W@std@@@std@@QEBAPEAV?$basic_streambuf@_WU?$char_traits@_W@std@@@2@XZ` | missing | |
-| `?sbumpc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ` | missing | |
-| `?sbumpc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAAGXZ` | missing | |
-| `?setbuf@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAPEAV12@PEAD_J@Z` | missing | |
-| `?setbuf@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAPEAV12@PEA_W_J@Z` | missing | |
-| `?setg@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD00@Z` | missing | |
-| `?setg@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAAXPEA_W00@Z` | missing | |
-| `?setp@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD0@Z` | missing | |
-| `?setp@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAAXPEA_W0@Z` | missing | |
-| `?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z` | missing | |
-| `?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z` | missing | |
-| `?setstate@?$basic_ios@_WU?$char_traits@_W@std@@@std@@QEAAXH_N@Z` | missing | |
-| `?setw@std@@YA?AU?$_Smanip@_J@1@_J@Z` | missing | |
-| `?sgetc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ` | missing | |
-| `?sgetc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAAGXZ` | missing | |
-| `?showmanyc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JXZ` | missing | |
-| `?showmanyc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JXZ` | missing | |
-| `?snextc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ` | missing | |
-| `?snextc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAAGXZ` | missing | |
-| `?sputc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHD@Z` | missing | |
-| `?sputc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAAG_W@Z` | missing | |
-| `?sputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JPEBD_J@Z` | missing | |
-| `?sputn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAA_JPEB_W_J@Z` | missing | |
-| `?sync@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ` | missing | |
-| `?sync@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAHXZ` | missing | |
-| `?tolower@?$ctype@D@std@@QEBADD@Z` | missing | |
-| `?tolower@?$ctype@D@std@@QEBAPEBDPEADPEBD@Z` | missing | |
-| `?tolower@?$ctype@_W@std@@QEBAPEB_WPEA_WPEB_W@Z` | missing | |
-| `?tolower@?$ctype@_W@std@@QEBA_W_W@Z` | missing | |
-| `?uflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ` | missing | |
-| `?uflow@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAGXZ` | missing | |
-| `?uncaught_exception@std@@YA_NXZ` | missing | |
-| `?widen@?$basic_ios@_WU?$char_traits@_W@std@@@std@@QEBA_WD@Z` | missing | |
-| `?widen@?$ctype@_W@std@@QEBA_WD@Z` | missing | |
-| `?width@ios_base@std@@QEAA_J_J@Z` | missing | |
-| `?width@ios_base@std@@QEBA_JXZ` | missing | |
-| `?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z` | missing | |
-| `?xsgetn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JPEA_W_J@Z` | missing | |
-| `?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z` | missing | |
-| `?xsputn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JPEB_W_J@Z` | missing | |
-| `_FInf` | missing | |
-| `_Getcoll` | missing | |
-| `_Strcoll` | missing | |
-| `_Strxfrm` | missing | |
-| `_Wcscoll` | missing | |
-| `_Wcsxfrm` | missing | |
+| `??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ` | done | |
+| `??0?$basic_ios@_WU?$char_traits@_W@std@@@std@@IEAA@XZ` | done | |
+| `??0?$basic_iostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z` | done | |
+| `??0?$basic_iostream@_WU?$char_traits@_W@std@@@std@@QEAA@PEAV?$basic_streambuf@_WU?$char_traits@_W@std@@@1@@Z` | done | |
+| `??0?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z` | done | |
+| `??0?$basic_istream@_WU?$char_traits@_W@std@@@std@@QEAA@PEAV?$basic_streambuf@_WU?$char_traits@_W@std@@@1@_N@Z` | done | |
+| `??0?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@_N@Z` | done | |
+| `??0?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAA@PEAV?$basic_streambuf@_WU?$char_traits@_W@std@@@1@_N@Z` | done | |
+| `??0?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAA@XZ` | done | |
+| `??0?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAA@XZ` | done | |
+| `??0?$codecvt@_WDH@std@@QEAA@_K@Z` | done | |
+| `??0_Concurrent_queue_base_v4@details@Concurrency@@IEAA@_K@Z` | done | |
+| `??0_Container_base12@std@@QEAA@XZ` | done | |
+| `??0_Locinfo@std@@QEAA@PEBD@Z` | done | every name means "C" |
+| `??0_Lockit@std@@QEAA@H@Z` | done | |
+| `??0facet@locale@std@@IEAA@_K@Z` | done | |
+| `??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ` | done | |
+| `??1?$basic_ios@_WU?$char_traits@_W@std@@@std@@UEAA@XZ` | done | |
+| `??1?$basic_iostream@DU?$char_traits@D@std@@@std@@UEAA@XZ` | done | |
+| `??1?$basic_iostream@_WU?$char_traits@_W@std@@@std@@UEAA@XZ` | done | |
+| `??1?$basic_istream@DU?$char_traits@D@std@@@std@@UEAA@XZ` | done | |
+| `??1?$basic_istream@_WU?$char_traits@_W@std@@@std@@UEAA@XZ` | done | |
+| `??1?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAA@XZ` | done | |
+| `??1?$basic_ostream@_WU?$char_traits@_W@std@@@std@@UEAA@XZ` | done | |
+| `??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ` | done | |
+| `??1?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAA@XZ` | done | |
+| `??1_Concurrent_queue_base_v4@details@Concurrency@@MEAA@XZ` | done | |
+| `??1_Container_base12@std@@QEAA@XZ` | done | |
+| `??1_Locinfo@std@@QEAA@XZ` | done | |
+| `??1_Lockit@std@@QEAA@XZ` | done | |
+| `??4?$_Yarn@D@std@@QEAAAEAV01@PEBD@Z` | done | |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAF@Z` | done | |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAG@Z` | done | |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z` | done | |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAI@Z` | done | |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAJ@Z` | done | |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAK@Z` | done | |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAM@Z` | done | |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAN@Z` | done | |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_J@Z` | done | |
+| `??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_K@Z` | done | |
+| `??5?$basic_istream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV01@AEAH@Z` | done | |
+| `??5?$basic_istream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV01@AEAN@Z` | done | |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z` | done | |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@G@Z` | done | |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@H@Z` | done | |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@I@Z` | done | |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@J@Z` | done | |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z` | done | |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z` | done | |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z` | done | |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z` | done | |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_J@Z` | done | |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_K@Z` | done | |
+| `??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@_N@Z` | done | |
+| `??6?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV01@H@Z` | done | |
+| `??6?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV01@N@Z` | done | |
+| `??6?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV01@_K@Z` | done | |
+| `??Bid@locale@std@@QEAA_KXZ` | done | |
+| `??_7?$basic_ios@DU?$char_traits@D@std@@@std@@6B@` | done | |
+| `??_7?$basic_ios@_WU?$char_traits@_W@std@@@std@@6B@` | done | |
+| `??_7?$basic_ostream@DU?$char_traits@D@std@@@std@@6B@` | done | |
+| `??_7?$codecvt@_WDH@std@@6B@` | done | |
+| `??_7_Facet_base@std@@6B@` | done | |
+| `??_7codecvt_base@std@@6B@` | done | |
+| `??_7facet@locale@std@@6B@` | done | |
+| `??_7ios_base@std@@6B@` | done | |
+| `?_1@placeholders@std@@3V?$_Ph@$00@2@A` | done | |
+| `?_2@placeholders@std@@3V?$_Ph@$01@2@A` | done | |
+| `?_Add_vtordisp1@?$basic_ios@DU?$char_traits@D@std@@@std@@UEAAXXZ` | done | |
+| `?_Add_vtordisp1@?$basic_ios@_WU?$char_traits@_W@std@@@std@@UEAAXXZ` | done | |
+| `?_Add_vtordisp1@?$basic_istream@DU?$char_traits@D@std@@@std@@UEAAXXZ` | done | |
+| `?_Add_vtordisp1@?$basic_istream@_WU?$char_traits@_W@std@@@std@@UEAAXXZ` | done | |
+| `?_Add_vtordisp2@?$basic_ios@DU?$char_traits@D@std@@@std@@UEAAXXZ` | done | |
+| `?_Add_vtordisp2@?$basic_ios@_WU?$char_traits@_W@std@@@std@@UEAAXXZ` | done | |
+| `?_Add_vtordisp2@?$basic_ostream@DU?$char_traits@D@std@@@std@@UEAAXXZ` | done | |
+| `?_Add_vtordisp2@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@UEAAXXZ` | done | |
+| `?_BADOFF@std@@3_JB` | done | |
+| `?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ` | done | |
+| `?_GetNextAsyncId@details@Concurrency@@YAIXZ` | done | |
+| `?_Getcat@?$codecvt@_WDH@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | done | |
+| `?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | done | |
+| `?_Getcat@?$ctype@_W@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z` | done | |
+| `?_Getgloballocale@locale@std@@CAPEAV_Locimp@12@XZ` | done | |
+| `?_Incref@facet@locale@std@@UEAAXXZ` | done | |
+| `?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z` | done | |
+| `?_Internal_empty@_Concurrent_queue_base_v4@details@Concurrency@@IEBA_NXZ` | done | |
+| `?_Internal_finish_clear@_Concurrent_queue_base_v4@details@Concurrency@@IEAAXXZ` | done | |
+| `?_Internal_move_push@_Concurrent_queue_base_v4@details@Concurrency@@IEAAXPEAX@Z` | done | |
+| `?_Internal_pop_if_present@_Concurrent_queue_base_v4@details@Concurrency@@IEAA_NPEAX@Z` | done | |
+| `?_Internal_push@_Concurrent_queue_base_v4@details@Concurrency@@IEAAXPEBX@Z` | done | |
+| `?_Internal_throw_exception@_Concurrent_queue_base_v4@details@Concurrency@@IEBAXXZ` | done | |
+| `?_Ios_base_dtor@ios_base@std@@CAXPEAV12@@Z` | done | |
+| `?_Ipfx@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_N_N@Z` | done | |
+| `?_Ipfx@?$basic_istream@_WU?$char_traits@_W@std@@@std@@QEAA_N_N@Z` | done | |
+| `?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z` | done | |
+| `?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ` | done | |
+| `?_Lock@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAAXXZ` | done | |
+| `?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z` | done | |
+| `?_Orphan_all@_Container_base0@std@@QEAAXXZ` | done | |
+| `?_Orphan_all@_Container_base12@std@@QEAAXXZ` | done | |
+| `?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ` | done | |
+| `?_Osfx@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAXXZ` | done | |
+| `?_Pninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ` | done | |
+| `?_Pninc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAAPEA_WXZ` | done | |
+| `?_Swap_all@_Container_base0@std@@QEAAXAEAU12@@Z` | done | |
+| `?_Swap_all@_Container_base12@std@@QEAAXAEAU12@@Z` | done | |
+| `?_Syserror_map@std@@YAPEBDH@Z` | done | |
+| `?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ` | done | |
+| `?_Unlock@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAAXXZ` | done | |
+| `?_Winerror_map@std@@YAPEBDH@Z` | done | |
+| `?_XLgamma@std@@YANN@Z` | done | |
+| `?_Xbad_alloc@std@@YAXXZ` | done | |
+| `?_Xbad_function_call@std@@YAXXZ` | done | |
+| `?_Xinvalid_argument@std@@YAXPEBD@Z` | done | |
+| `?_Xlength_error@std@@YAXPEBD@Z` | done | |
+| `?_Xout_of_range@std@@YAXPEBD@Z` | done | |
+| `?_Xoverflow_error@std@@YAXPEBD@Z` | done | |
+| `?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z` | done | |
+| `?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z` | done | |
+| `?cout@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A` | done | |
+| `?eback@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | done | |
+| `?egptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | done | |
+| `?epptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | done | |
+| `?flags@ios_base@std@@QEBAHXZ` | done | |
+| `?flush@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@XZ` | done | |
+| `?flush@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV12@XZ` | done | |
+| `?getloc@ios_base@std@@QEBA?AVlocale@2@XZ` | done | |
+| `?id@?$codecvt@_WDH@std@@2V0locale@2@A` | done | |
+| `?id@?$collate@D@std@@2V0locale@2@A` | done | |
+| `?id@?$collate@_W@std@@2V0locale@2@A` | done | |
+| `?id@?$ctype@D@std@@2V0locale@2@A` | done | |
+| `?id@?$ctype@_W@std@@2V0locale@2@A` | done | |
+| `?imbue@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAXAEBVlocale@2@@Z` | done | |
+| `?imbue@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAXAEBVlocale@2@@Z` | done | |
+| `?is@?$ctype@_W@std@@QEBA_NF_W@Z` | done | beyond Latin, Greek and Cyrillic, only spaces and the letters of the main scripts |
+| `?out@?$codecvt@_WDH@std@@QEBAHAEAHPEB_W1AEAPEB_WPEAD3AEAPEAD@Z` | done | |
+| `?pptr@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBAPEADXZ` | done | |
+| `?pptr@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEBAPEA_WXZ` | done | |
+| `?rdbuf@?$basic_ios@_WU?$char_traits@_W@std@@@std@@QEBAPEAV?$basic_streambuf@_WU?$char_traits@_W@std@@@2@XZ` | done | |
+| `?sbumpc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ` | done | |
+| `?sbumpc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAAGXZ` | done | |
+| `?setbuf@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAPEAV12@PEAD_J@Z` | done | |
+| `?setbuf@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAPEAV12@PEA_W_J@Z` | done | |
+| `?setg@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD00@Z` | done | |
+| `?setg@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAAXPEA_W00@Z` | done | |
+| `?setp@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD0@Z` | done | |
+| `?setp@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAAXPEA_W0@Z` | done | |
+| `?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z` | done | |
+| `?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z` | done | |
+| `?setstate@?$basic_ios@_WU?$char_traits@_W@std@@@std@@QEAAXH_N@Z` | done | |
+| `?setw@std@@YA?AU?$_Smanip@_J@1@_J@Z` | done | |
+| `?sgetc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ` | done | |
+| `?sgetc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAAGXZ` | done | |
+| `?showmanyc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JXZ` | done | |
+| `?showmanyc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JXZ` | done | |
+| `?snextc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ` | done | |
+| `?snextc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAAGXZ` | done | |
+| `?sputc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHD@Z` | done | |
+| `?sputc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAAG_W@Z` | done | |
+| `?sputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JPEBD_J@Z` | done | |
+| `?sputn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAA_JPEB_W_J@Z` | done | |
+| `?sync@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ` | done | |
+| `?sync@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAHXZ` | done | |
+| `?tolower@?$ctype@D@std@@QEBADD@Z` | done | |
+| `?tolower@?$ctype@D@std@@QEBAPEBDPEADPEBD@Z` | done | |
+| `?tolower@?$ctype@_W@std@@QEBAPEB_WPEA_WPEB_W@Z` | done | |
+| `?tolower@?$ctype@_W@std@@QEBA_W_W@Z` | done | |
+| `?uflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ` | done | |
+| `?uflow@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAGXZ` | done | |
+| `?uncaught_exception@std@@YA_NXZ` | done | always false |
+| `?widen@?$basic_ios@_WU?$char_traits@_W@std@@@std@@QEBA_WD@Z` | done | |
+| `?widen@?$ctype@_W@std@@QEBA_WD@Z` | done | |
+| `?width@ios_base@std@@QEAA_J_J@Z` | done | |
+| `?width@ios_base@std@@QEBA_JXZ` | done | |
+| `?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z` | done | |
+| `?xsgetn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JPEA_W_J@Z` | done | |
+| `?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z` | done | |
+| `?xsputn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JPEB_W_J@Z` | done | |
+| `_FInf` | done | |
+| `_Getcoll` | done | |
+| `_Strcoll` | done | |
+| `_Strxfrm` | done | |
+| `_Wcscoll` | done | |
+| `_Wcsxfrm` | done | |
 
 ### `msvcr110.dll`: 185 done, 11 accepted, 10 missing
 
@@ -584,7 +613,7 @@ Total: 318 done, 17 accepted, 334 missing.
 | `??1event@Concurrency@@QEAA@XZ` | done | |
 | `??1exception@std@@UEAA@XZ` | done | |
 | `??1scoped_lock@critical_section@Concurrency@@QEAA@XZ` | done | |
-| `??2@YAPEAX_K@Z` | done | without memory the program stops, instead of std::bad_alloc |
+| `??2@YAPEAX_K@Z` | done | |
 | `??3@YAXPEAX@Z` | done | |
 | `??8type_info@@QEBA_NAEBV0@@Z` | done | |
 | `??9type_info@@QEBA_NAEBV0@@Z` | done | |
@@ -620,7 +649,7 @@ Total: 318 done, 17 accepted, 334 missing.
 | `__C_specific_handler` | accepted | never called: the host program's exceptions read its tables |
 | `__CppXcptFilter` | accepted | "continue the search" |
 | `__CxxFrameHandler3` | accepted | never called: the host program's exceptions read its tables |
-| `__RTDynamicCast` | done | a failed cast to a reference stops the program: the title's std::bad_cast is not the library's to throw |
+| `__RTDynamicCast` | done | |
 | `__RTtypeid` | done | |
 | `__clean_type_info_names_internal` | accepted | the names belong to the layer |
 | `__dllonexit` | done | |
@@ -774,78 +803,78 @@ Total: 318 done, 17 accepted, 334 missing.
 | `wcstombs_s` | done | |
 | `wcstoul` | done | |
 
-### `vccorlib110.dll`: 0 done, 0 accepted, 68 missing
+### `vccorlib110.dll`: 66 done, 0 accepted, 2 missing
 
 | Function | State | Notes |
 |---|---|---|
-| `??0COMException@Platform@@QE$AAA@H@Z` | missing | |
-| `??0ChangedStateException@Platform@@QE$AAA@XZ` | missing | |
-| `??0Delegate@Platform@@QE$AAA@XZ` | missing | |
-| `??0DisconnectedException@Platform@@QE$AAA@XZ` | missing | |
-| `??0FailureException@Platform@@QE$AAA@XZ` | missing | |
-| `??0InvalidArgumentException@Platform@@QE$AAA@XZ` | missing | |
-| `??0NotImplementedException@Platform@@QE$AAA@XZ` | missing | |
-| `??0NullReferenceException@Platform@@QE$AAA@XZ` | missing | |
-| `??0Object@Platform@@QE$AAA@XZ` | missing | |
-| `??0OutOfBoundsException@Platform@@QE$AAA@XZ` | missing | |
-| `??0OutOfMemoryException@Platform@@QE$AAA@XZ` | missing | |
-| `?Allocate@Heap@Details@Platform@@SAPEAX_K@Z` | missing | |
-| `?AllocateException@Heap@Details@Platform@@SAPEAX_K@Z` | missing | |
-| `?CreateException@Exception@Platform@@SAPE$AAV12@H@Z` | missing | |
-| `?CreateValue@Details@Platform@@YAPE$AAVObject@2@PE$AAVType@2@PEBX@Z` | missing | |
-| `?Equals@Object@Platform@@QE$AAA_NPE$AAV12@@Z` | missing | |
-| `?EventSourceAdd@Details@Platform@@YA?AVEventRegistrationToken@Foundation@Windows@@PEAPEAXPEAUEventLock@12@PE$AAVDelegate@2@@Z` | missing | |
-| `?EventSourceGetTargetArray@Details@Platform@@YAPEAXPEAXPEAUEventLock@12@@Z` | missing | |
-| `?EventSourceGetTargetArrayEvent@Details@Platform@@YAPEAXPEAXI@Z` | missing | |
-| `?EventSourceGetTargetArraySize@Details@Platform@@YAIPEAX@Z` | missing | |
-| `?EventSourceInitialize@Details@Platform@@YAXPEAPEAX@Z` | missing | |
-| `?EventSourceRemove@Details@Platform@@YAXPEAPEAXPEAUEventLock@12@VEventRegistrationToken@Foundation@Windows@@@Z` | missing | |
-| `?EventSourceUninitialize@Details@Platform@@YAXPEAPEAX@Z` | missing | |
-| `?Free@Heap@Details@Platform@@SAXPEAX@Z` | missing | |
-| `?FreeException@Heap@Details@Platform@@SAXPEAX@Z` | missing | |
+| `??0COMException@Platform@@QE$AAA@H@Z` | done | |
+| `??0ChangedStateException@Platform@@QE$AAA@XZ` | done | |
+| `??0Delegate@Platform@@QE$AAA@XZ` | done | |
+| `??0DisconnectedException@Platform@@QE$AAA@XZ` | done | |
+| `??0FailureException@Platform@@QE$AAA@XZ` | done | |
+| `??0InvalidArgumentException@Platform@@QE$AAA@XZ` | done | |
+| `??0NotImplementedException@Platform@@QE$AAA@XZ` | done | |
+| `??0NullReferenceException@Platform@@QE$AAA@XZ` | done | |
+| `??0Object@Platform@@QE$AAA@XZ` | done | |
+| `??0OutOfBoundsException@Platform@@QE$AAA@XZ` | done | |
+| `??0OutOfMemoryException@Platform@@QE$AAA@XZ` | done | |
+| `?Allocate@Heap@Details@Platform@@SAPEAX_K@Z` | done | |
+| `?AllocateException@Heap@Details@Platform@@SAPEAX_K@Z` | done | |
+| `?CreateException@Exception@Platform@@SAPE$AAV12@H@Z` | done | |
+| `?CreateValue@Details@Platform@@YAPE$AAVObject@2@PE$AAVType@2@PEBX@Z` | done | |
+| `?Equals@Object@Platform@@QE$AAA_NPE$AAV12@@Z` | done | |
+| `?EventSourceAdd@Details@Platform@@YA?AVEventRegistrationToken@Foundation@Windows@@PEAPEAXPEAUEventLock@12@PE$AAVDelegate@2@@Z` | done | |
+| `?EventSourceGetTargetArray@Details@Platform@@YAPEAXPEAXPEAUEventLock@12@@Z` | done | |
+| `?EventSourceGetTargetArrayEvent@Details@Platform@@YAPEAXPEAXI@Z` | done | |
+| `?EventSourceGetTargetArraySize@Details@Platform@@YAIPEAX@Z` | done | |
+| `?EventSourceInitialize@Details@Platform@@YAXPEAPEAX@Z` | done | |
+| `?EventSourceRemove@Details@Platform@@YAXPEAPEAXPEAUEventLock@12@VEventRegistrationToken@Foundation@Windows@@@Z` | done | |
+| `?EventSourceUninitialize@Details@Platform@@YAXPEAPEAX@Z` | done | |
+| `?Free@Heap@Details@Platform@@SAXPEAX@Z` | done | |
+| `?FreeException@Heap@Details@Platform@@SAXPEAX@Z` | done | |
 | `?GetActivationFactory@Details@Platform@@YAJPEAVModuleBase@1WRL@Microsoft@@PEAUHSTRING__@@PEAPEAUIActivationFactory@@@Z` | missing | |
-| `?GetActivationFactoryByPCWSTR@@YAJPEAXAEAVGuid@Platform@@PEAPEAX@Z` | missing | |
-| `?GetCmdArguments@Details@Platform@@YAPEAPEA_WPEAH@Z` | missing | |
-| `?GetIBoxArrayVtable@Details@Platform@@YAPEAXPEAX@Z` | missing | |
-| `?GetIBoxVtable@Details@Platform@@YAPEAXPEAX@Z` | missing | |
-| `?GetIidsFn@@YAJHPEAKPEBU__s_GUID@@PEAPEAVGuid@Platform@@@Z` | missing | |
-| `?GetObjectContext@Details@Platform@@YAPEAUIUnknown@@XZ` | missing | |
-| `?GetProxyImpl@Details@Platform@@YAJPEAUIUnknown@@AEBU_GUID@@0PEAPEAU3@@Z` | missing | |
-| `?GetWeakReference@Details@Platform@@YAPEAU__abi_IUnknown@@QE$ADVObject@2@@Z` | missing | |
-| `?InitializeData@Details@Platform@@YAJH@Z` | missing | |
-| `?ReCreateException@Exception@Platform@@SAPE$AAV12@H@Z` | missing | |
-| `?ReCreateFromException@Details@Platform@@YAJPE$AAVException@2@@Z` | missing | |
-| `?ReleaseInContextImpl@Details@Platform@@YAJPEAUIUnknown@@0@Z` | missing | |
-| `?ResolveWeakReference@Details@Platform@@YAPE$AAVObject@2@AEBU_GUID@@PEAPEAU__abi_IUnknown@@@Z` | missing | |
+| `?GetActivationFactoryByPCWSTR@@YAJPEAXAEAVGuid@Platform@@PEAPEAX@Z` | done | the classes of the layer (add_runtime_class) and of the title's libraries |
+| `?GetCmdArguments@Details@Platform@@YAPEAPEA_WPEAH@Z` | done | SystemConfig::command_line |
+| `?GetIBoxArrayVtable@Details@Platform@@YAPEAXPEAX@Z` | done | its arrays are not given through IPropertyValue |
+| `?GetIBoxVtable@Details@Platform@@YAPEAXPEAX@Z` | done | |
+| `?GetIidsFn@@YAJHPEAKPEBU__s_GUID@@PEAPEAVGuid@Platform@@@Z` | done | |
+| `?GetObjectContext@Details@Platform@@YAPEAUIUnknown@@XZ` | done | |
+| `?GetProxyImpl@Details@Platform@@YAJPEAUIUnknown@@AEBU_GUID@@0PEAPEAU3@@Z` | done | the object itself: there is one apartment |
+| `?GetWeakReference@Details@Platform@@YAPEAU__abi_IUnknown@@QE$ADVObject@2@@Z` | done | |
+| `?InitializeData@Details@Platform@@YAJH@Z` | done | always the free-threaded apartment |
+| `?ReCreateException@Exception@Platform@@SAPE$AAV12@H@Z` | done | without the text that came with the error |
+| `?ReCreateFromException@Details@Platform@@YAJPE$AAVException@2@@Z` | done | without the text that came with the error |
+| `?ReleaseInContextImpl@Details@Platform@@YAJPEAUIUnknown@@0@Z` | done | |
+| `?ResolveWeakReference@Details@Platform@@YAPE$AAVObject@2@AEBU_GUID@@PEAPEAU__abi_IUnknown@@@Z` | done | |
 | `?TerminateModule@Details@Platform@@YA_NPEAVModuleBase@1WRL@Microsoft@@@Z` | missing | |
-| `?ToString@Boolean@Platform@@QEAAPE$AAVString@2@XZ` | missing | |
-| `?ToString@Enum@Platform@@QE$AAAPE$AAVString@2@XZ` | missing | |
-| `?ToString@Guid@Platform@@QEAAPE$AAVString@2@XZ` | missing | |
-| `?ToString@int32@default@@QEAAPE$AAVString@Platform@@XZ` | missing | |
-| `?ToString@uint16@default@@QEAAPE$AAVString@Platform@@XZ` | missing | |
-| `?ToString@uint32@default@@QEAAPE$AAVString@Platform@@XZ` | missing | |
-| `?ToString@uint64@default@@QEAAPE$AAVString@Platform@@XZ` | missing | |
-| `?UninitializeData@Details@Platform@@YAXH@Z` | missing | |
-| `?__abi_FailFast@@YAXXZ` | missing | |
-| `?__abi_ObjectToString@__abi_details@@YAPE$AAVString@Platform@@PE$AAVObject@3@_N@Z` | missing | |
-| `?__abi_WinRTraiseAccessDeniedException@@YAXXZ` | missing | |
-| `?__abi_WinRTraiseCOMException@@YAXJ@Z` | missing | |
-| `?__abi_WinRTraiseChangedStateException@@YAXXZ` | missing | |
-| `?__abi_WinRTraiseClassNotRegisteredException@@YAXXZ` | missing | |
-| `?__abi_WinRTraiseDisconnectedException@@YAXXZ` | missing | |
-| `?__abi_WinRTraiseFailureException@@YAXXZ` | missing | |
-| `?__abi_WinRTraiseInvalidArgumentException@@YAXXZ` | missing | |
-| `?__abi_WinRTraiseInvalidCastException@@YAXXZ` | missing | |
-| `?__abi_WinRTraiseNotImplementedException@@YAXXZ` | missing | |
-| `?__abi_WinRTraiseNullReferenceException@@YAXXZ` | missing | |
-| `?__abi_WinRTraiseObjectDisposedException@@YAXXZ` | missing | |
-| `?__abi_WinRTraiseOperationCanceledException@@YAXXZ` | missing | |
-| `?__abi_WinRTraiseOutOfBoundsException@@YAXXZ` | missing | |
-| `?__abi_WinRTraiseOutOfMemoryException@@YAXXZ` | missing | |
-| `?__abi_WinRTraiseWrongThreadException@@YAXXZ` | missing | |
-| `?__abi_make_type_id@@YAPE$AAVType@Platform@@AEBU__abi_type_descriptor@@@Z` | missing | |
-| `?get@FullName@Type@Platform@@QE$AAAPE$AAVString@3@XZ` | missing | |
-| `?get@Message@Exception@Platform@@QE$AAAPE$AAVString@3@XZ` | missing | |
+| `?ToString@Boolean@Platform@@QEAAPE$AAVString@2@XZ` | done | |
+| `?ToString@Enum@Platform@@QE$AAAPE$AAVString@2@XZ` | done | the name of the type |
+| `?ToString@Guid@Platform@@QEAAPE$AAVString@2@XZ` | done | |
+| `?ToString@int32@default@@QEAAPE$AAVString@Platform@@XZ` | done | |
+| `?ToString@uint16@default@@QEAAPE$AAVString@Platform@@XZ` | done | |
+| `?ToString@uint32@default@@QEAAPE$AAVString@Platform@@XZ` | done | |
+| `?ToString@uint64@default@@QEAAPE$AAVString@Platform@@XZ` | done | |
+| `?UninitializeData@Details@Platform@@YAXH@Z` | done | |
+| `?__abi_FailFast@@YAXXZ` | done | |
+| `?__abi_ObjectToString@__abi_details@@YAPE$AAVString@Platform@@PE$AAVObject@3@_N@Z` | done | |
+| `?__abi_WinRTraiseAccessDeniedException@@YAXXZ` | done | |
+| `?__abi_WinRTraiseCOMException@@YAXJ@Z` | done | |
+| `?__abi_WinRTraiseChangedStateException@@YAXXZ` | done | |
+| `?__abi_WinRTraiseClassNotRegisteredException@@YAXXZ` | done | |
+| `?__abi_WinRTraiseDisconnectedException@@YAXXZ` | done | |
+| `?__abi_WinRTraiseFailureException@@YAXXZ` | done | |
+| `?__abi_WinRTraiseInvalidArgumentException@@YAXXZ` | done | |
+| `?__abi_WinRTraiseInvalidCastException@@YAXXZ` | done | |
+| `?__abi_WinRTraiseNotImplementedException@@YAXXZ` | done | |
+| `?__abi_WinRTraiseNullReferenceException@@YAXXZ` | done | |
+| `?__abi_WinRTraiseObjectDisposedException@@YAXXZ` | done | |
+| `?__abi_WinRTraiseOperationCanceledException@@YAXXZ` | done | |
+| `?__abi_WinRTraiseOutOfBoundsException@@YAXXZ` | done | |
+| `?__abi_WinRTraiseOutOfMemoryException@@YAXXZ` | done | |
+| `?__abi_WinRTraiseWrongThreadException@@YAXXZ` | done | |
+| `?__abi_make_type_id@@YAPE$AAVType@Platform@@AEBU__abi_type_descriptor@@@Z` | done | |
+| `?get@FullName@Type@Platform@@QE$AAAPE$AAVString@3@XZ` | done | |
+| `?get@Message@Exception@Platform@@QE$AAAPE$AAVString@3@XZ` | done | in English, for the usual codes |
 
 ### `ws2_32.dll`: 0 done, 0 accepted, 45 missing
 

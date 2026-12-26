@@ -9,6 +9,9 @@
 #include <cstdlib>
 #include <mutex>
 #include <vector>
+#if defined(__ANDROID__)
+#include <malloc.h>
+#endif
 
 namespace nue::legacy::xone {
 namespace {
@@ -23,11 +26,24 @@ nue_vm_region g_region = 0;
 std::vector<std::vector<uint32_t>> g_granules;     // kept for ever: another thread may still be reading one
 FatalHandler g_fatal = nullptr;
 
+// Programs for x86-64 know that an address has 48 bits and use the others for themselves. Android's allocator puts a mark in the highest byte of what it gives, so
+// that is switched off as soon as the program is loaded, before the layer makes its first object. (Android 11 only lets the application's manifest do it.)
+const bool g_plain_addresses = [] {
+#if defined(__ANDROID__)
+    mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL, M_HEAP_TAGGING_LEVEL_NONE);
+#endif
+    void* p = std::malloc(64);
+    const bool plain = (reinterpret_cast<uint64_t>(p) >> 47) == 0;
+    std::free(p);
+    return plain;
+}();
+
 void returned_too_far(X64Context&) { fatal("xone: guest code returned to the host's frame twice, or called the return address"); }
 
 void nothing_there(X64Context& c) { bridge::unknown_target(c, bridge::tables.slots_base); }
 void reserve() {                                   // with g_mutex
     if (g_region) return;
+    if (!g_plain_addresses) NUE_LOGW("xone", "the addresses of this system's heap have more than 47 bits, which titles may not expect; on Android 11 add android:allowNativeHeapPointerTagging=\"false\" to the manifest");
     nue_vm_reserve_desc desc{};
     desc.struct_size = sizeof desc;
     desc.size = kSlotsBytes + kTypesBytes;

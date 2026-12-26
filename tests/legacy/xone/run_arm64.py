@@ -6,7 +6,7 @@ Needs Docker with arm64 emulation, and both builds made. The Windows programs ru
 """
 import concurrent.futures, glob, os, pathlib, shutil, subprocess, sys, tarfile, tempfile, time
 
-TESTS = "bridge loader combase_windows crt_windows files_windows memory_windows sync_windows text_time_windows recompiled:title recompiled:cxx recompiled:missing".split()
+TESTS = "app bridge loader combase_windows crt_windows files_windows memory_windows msvcp_windows sync_windows text_time_windows vccorlib_windows recompiled:title recompiled:cxx recompiled:missing".split()
 HERE = pathlib.Path(__file__).resolve().parent
 
 
@@ -47,7 +47,9 @@ def main():
         for library in ("android", "log", "EGL", "GLESv3"):
             run(tool("llvm-ar"), "rc", out / f"lib{library}.a")
         compared = [n for n in names if n.endswith("_windows")]
-        list(pool.map(lambda n: run(windows / f"src/legacy/xone/tests/nue_test_legacy_xone_{n}.exe", env={**os.environ, **({} if n == "text_time_windows" else {"TZ": zone(n)}), "NUE_XONE_RECORD": str(out / "recorded")}), compared))
+        for n in compared:                                      # one folder each: the names of their scripts repeat
+            (out / "recorded" / n).mkdir()
+        list(pool.map(lambda n: run(windows / f"src/legacy/xone/tests/nue_test_legacy_xone_{n}.exe", env={**os.environ, **({} if n == "text_time_windows" else {"TZ": zone(n)}), "NUE_XONE_RECORD": str(out / "recorded" / n)}), compared))
         list(pool.map(lambda n: link(arm, out, n), names))
         shutil.copytree(arm / "src/legacy/xone/tests/title/console", out / "title/console")
         shutil.copytree(HERE / "title", out / "expected")
@@ -55,11 +57,11 @@ def main():
             for entry in [*names, "recorded", "title", "expected", "tmp"]:
                 tar.add(out / entry, entry, filter=lambda t: (setattr(t, "mode", 0o755), t)[1])
         run("docker", "import", "--platform", "linux/arm64", out / "image.tar", "nue-legacy-xone-tests")
-    environment = {"TMPDIR": "/tmp", "NUE_XONE_RECORDED": "/recorded", "NUE_XONE_TITLE_DIR": "/title", "NUE_XONE_EXPECTED": "/expected"}
+    environment = {"TMPDIR": "/tmp", "NUE_XONE_TITLE_DIR": "/title", "NUE_XONE_EXPECTED": "/expected"}
     failed = []
     for test in tests:
         name, *arguments = test.split(":")
-        command = ["docker", "run", "--rm", "--network", "none", "--platform", "linux/arm64", *(x for k, v in {**environment, "TZ": zone(name)}.items() for x in ("-e", f"{k}={v}")), "nue-legacy-xone-tests", f"/{name}", *arguments]
+        command = ["docker", "run", "--rm", "--network", "none", "--platform", "linux/arm64", *(x for k, v in {**environment, "TZ": zone(name), "NUE_XONE_RECORDED": f"/recorded/{name}"}.items() for x in ("-e", f"{k}={v}")), "nue-legacy-xone-tests", f"/{name}", *arguments]
         try:
             done = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=300)
             text, code = done.stdout + done.stderr, done.returncode

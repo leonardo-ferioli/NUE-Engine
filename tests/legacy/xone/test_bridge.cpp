@@ -23,6 +23,14 @@ static int32_t sum_ints(X64Context& c, const int32_t* count) {          // int s
     return total + int32_t(args.get<double>());
 }
 
+TEST_CASE(addresses) {                                       // titles use the bits above the 48 of an address for themselves
+    for (const size_t bytes : {size_t(8), size_t(100), size_t(5000), size_t(1) << 20}) {
+        void* p = std::malloc(bytes);
+        CHECK_EQ(reinterpret_cast<uint64_t>(p) >> 47, uint64_t(0));
+        std::free(p);
+    }
+}
+
 TEST_CASE(guest_calls_host) {
     X64Context& c = current();
     const uint64_t rsp = c.r[RSP];
@@ -141,6 +149,7 @@ TEST_CASE(com_objects) {
 }
 
 TEST_MAIN_BEGIN
+    RUN(addresses);
     RUN(guest_calls_host);
     RUN(host_calls_guest);
     RUN(images);

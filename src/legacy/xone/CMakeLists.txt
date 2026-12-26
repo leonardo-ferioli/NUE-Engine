@@ -6,6 +6,10 @@
 #   kernel/   kernelx: threads, fibers, synchronisation, memory, files, completion ports, time, text
 #   com/      combase: strings, contexts, streams; bcrypt, etwplus        include/nue_legacy/xone/combase.hpp
 #   crt/      msvcr110: the C runtime                                    include/nue_legacy/xone/exceptions.hpp
+#   cxx/      types and exceptions that the C++ runtimes throw
+#   stl/      msvcp110: streams, locale, concurrent queue
+#   winrt/    vccorlib110 (C++/CX), activation, events, async            include/nue_legacy/xone/winrt.hpp, winrt_events.hpp, winrt_async.hpp
+#   winrt/app/  the application: CoreApplication, window, package         include/nue_legacy/xone/app_model.hpp
 get_filename_component(NUE_XONE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "NUE_WITH_LEGACY_XONE needs a 64-bit host: guest pointers are host pointers")
