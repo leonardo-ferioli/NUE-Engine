@@ -78,6 +78,25 @@ namespace nue
 	};
 	bool getPassStats(PassStats* _stats);
 
+	/// What the draws of the last frame made the Vulkan renderer do (all zero on other renderers): the CPU cost of a draw (docs/GFX.md "Vulkan draw cost").
+	struct DrawStats
+	{
+		uint32_t uniformBlocks;       //!< blocks of shader constants written to GPU memory
+		uint32_t uniformBlocksReused; //!< blocks a draw needed that were there already
+		uint32_t uniformBytes;
+		uint32_t setsCreated;         //!< descriptor sets allocated and written
+		uint32_t setBinds;            //!< vkCmdBindDescriptorSets
+		uint32_t vertexBinds;         //!< vkCmdBindVertexBuffers
+		uint32_t pipelineBinds;       //!< vkCmdBindPipeline
+		uint32_t depthBiasSets;       //!< vkCmdSetDepthBias
+		uint32_t pipelinesCreated;    //!< graphics pipelines made (first use of a combination of shaders, state, vertex layout and target)
+		uint32_t pipelinesSaved;      //!< of those, written to the application's cache because it did not have them yet
+		uint32_t imageViewsCreated;   //!< for textures; many in every frame: the cache of views is too small
+		uint32_t bufferCopies;        //!< buffer updates recorded
+		uint32_t bufferBarriers;      //!< barriers between two of them
+	};
+	bool getDrawStats(DrawStats* _stats);
+
 	/// GPU time of every render pass of a frame (Vulkan; a diagnostic, off unless asked for). A timestamp is written before each render pass begins and after it ends;
 	/// the results come back a few frames later. On a tile based GPU a pass is a fragment job that runs when the GPU gets to it, so `gpuNs` (end minus begin) is the
 	/// time from "everything before this pass is done" to "this pass is done": the cost of the pass when the GPU is busy, which is the case worth measuring.

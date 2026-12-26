@@ -104,10 +104,10 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
     if(NOT _have STREQUAL _want)
         set(_stale TRUE)
     endif()
-    _nue_bgfx_pristine("${BGFX_DIR}" ${_stale} bgfx_p.h bgfx.cpp renderer_d3d12.cpp renderer_d3d11.cpp renderer_vk.cpp renderer_mtl.cpp)
+    _nue_bgfx_pristine("${BGFX_DIR}" ${_stale} bgfx_p.h bgfx.cpp renderer_d3d12.cpp renderer_d3d11.cpp renderer_vk.h renderer_vk.cpp renderer_mtl.cpp)
     # ---- new files
     file(COPY "${PATCH_DIR}/include/bgfx/nue_native.h" DESTINATION "${BGFX_DIR}/include/bgfx")
-    file(COPY "${PATCH_DIR}/src/nue_native_p.h" "${PATCH_DIR}/src/nue_native.cpp" DESTINATION "${_src}")
+    file(COPY "${PATCH_DIR}/src/nue_native_p.h" "${PATCH_DIR}/src/nue_native.cpp" "${PATCH_DIR}/src/nue_vk_draw.h" DESTINATION "${_src}")
 
     # ---- core: the frame carries the passes scheduled before bgfx::frame
     _nue_bgfx_edit("${_src}/bgfx_p.h" p-include AFTER "#include <bgfx/bgfx.h>" [=[
@@ -125,6 +125,106 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 #include "nue_native_p.h" // NUE-PATCH:include]=])
     _nue_bgfx_edit("${_src}/bgfx.cpp" take BEFORE "		m_submit->m_capture = 0 != (_flags & BGFX_FRAME_DEBUG_CAPTURE);" [=[
 		nue::takePending(m_submit->m_nuePasses, &m_submit->m_nueNumPasses, m_viewOrder); // NUE-PATCH:take
+]=])
+
+    # ---- core: the render thread reads nothing of the API thread's frame buffer and texture tables. Frame::sort clipped the views with them, but it runs after bgfx::frame has returned:
+    # a frame buffer destroyed in that frame has given its handle back by then and the entry may be the next one's, half written (docs/GFX.md "The bgfx patch").
+    _nue_bgfx_edit("${_src}/bgfx.cpp" view-clip-function REPLACE [=[	void Frame::sort()
+	{
+		BGFX_PROFILER_SCOPE("bgfx/Sort", kColorSubmit);
+
+		for (uint32_t ii = 0, num = m_numUsedViews; ii < num; ++ii)
+		{
+			View& view = m_view[ii];
+			Rect rect(0, 0, uint16_t(m_mainSwapChain.width), uint16_t(m_mainSwapChain.height) );
+
+			if (isValid(view.m_fbh) )
+			{
+				const FrameBufferRef& fbr = s_ctx->m_frameBufferRef[view.m_fbh.idx];
+				const BackbufferRatio::Enum bbRatio = fbr.m_window
+					? BackbufferRatio::Count
+					: BackbufferRatio::Enum(s_ctx->m_textureRef[fbr.un.m_th[0].idx].m_bbRatio)
+					;
+
+				if (BackbufferRatio::Count != bbRatio)
+				{
+					getTextureSizeFromRatio(bbRatio, rect.m_width, rect.m_height);
+				}
+				else
+				{
+					rect.m_width  = fbr.m_width;
+					rect.m_height = fbr.m_height;
+				}
+			}
+
+			view.m_clippedRect = view.m_rect;
+			view.m_clippedRect.intersect(rect);
+
+			if (!view.m_scissor.isZero() )
+			{
+				view.m_scissor.intersect(rect);
+			}
+		}
+
+]=] [=[	/// NUE-PATCH:view-clip-function: clips a view to its target, on the API thread (Context::swap). Was the beginning of Frame::sort, on the render thread.
+	static void nueClipView(View& _view, const SwapChain& _mainSwapChain)
+	{
+		Rect rect(0, 0, uint16_t(_mainSwapChain.width), uint16_t(_mainSwapChain.height) );
+
+		if (isValid(_view.m_fbh) )
+		{
+			const FrameBufferRef& fbr = s_ctx->m_frameBufferRef[_view.m_fbh.idx];
+			const BackbufferRatio::Enum bbRatio = fbr.m_window
+				? BackbufferRatio::Count
+				: BackbufferRatio::Enum(s_ctx->m_textureRef[fbr.un.m_th[0].idx].m_bbRatio)
+				;
+
+			if (BackbufferRatio::Count != bbRatio)
+			{
+				getTextureSizeFromRatio(bbRatio, rect.m_width, rect.m_height);
+			}
+			else
+			{
+				rect.m_width  = fbr.m_width;
+				rect.m_height = fbr.m_height;
+			}
+		}
+
+		_view.m_clippedRect = _view.m_rect;
+		_view.m_clippedRect.intersect(rect);
+
+		if (!_view.m_scissor.isZero() )
+		{
+			_view.m_scissor.intersect(rect);
+		}
+	}
+
+	void Frame::sort()
+	{
+		BGFX_PROFILER_SCOPE("bgfx/Sort", kColorSubmit);
+
+]=])
+    _nue_bgfx_edit("${_src}/bgfx.cpp" view-clip AFTER [=[					&& !m_frameBufferHandle.isValid(view.m_fbh.idx) )
+					{
+						view.m_fbh = BGFX_INVALID_HANDLE;
+					}
+]=] [=[
+					nueClipView(view, m_submit->m_mainSwapChain); // NUE-PATCH:view-clip
+]=])
+    _nue_bgfx_edit("${_src}/bgfx_p.h" debug-text-flags-field AFTER "		uint32_t      m_nueNumPasses;" [=[
+
+		uint32_t      m_nueDebugTextFlags; // NUE-PATCH:debug-text-flags-field: of the surface the debug text is drawn on]=])
+    _nue_bgfx_edit("${_src}/bgfx.cpp" debug-text-flags-take AFTER "		m_submit->m_debugTextScale   = m_debugTextScale;" [=[
+
+		m_submit->m_nueDebugTextFlags = isValid(m_debugFrameBuffer) && m_frameBufferHandle.isValid(m_debugFrameBuffer.idx) // NUE-PATCH:debug-text-flags-take
+			? m_frameBufferRef[m_debugFrameBuffer.idx].m_swapChain.flags
+			: m_submit->m_reset
+			;]=])
+    _nue_bgfx_edit("${_src}/bgfx.cpp" debug-text-flags REPLACE [=[		const uint32_t surfaceFlags = isValid(_handle)
+			? s_ctx->m_frameBufferRef[_handle.idx].m_swapChain.flags
+			: s_ctx->m_init.reset
+			;
+]=] [=[		const uint32_t surfaceFlags = s_ctx->m_render->m_nueDebugTextFlags; // NUE-PATCH:debug-text-flags: on the render thread, where the table may hold the next frame buffer
 ]=])
 
     # ---- Direct3D 12
@@ -1172,5 +1272,474 @@ function(nue_bgfx_apply_patch BGFX_DIR PATCH_DIR)
 #endif // BX_PLATFORM_ANDROID
 				m_needToRecreateSwapchain = true;
 				break;]=])
+    # ---- Vulkan: what a draw costs (docs/GFX.md "Vulkan draw cost"). The code and what it remembers from draw to draw are in src/nue_vk_draw.h; the edits below put it in
+    # the place of bgfx's per-draw code: constants copied and descriptor sets, pipelines and vertex buffers looked up and bound only when they differ from the draw before.
+    _nue_bgfx_edit("${_src}/bgfx_p.h" uniform-version AFTER [=[			bx::memCopy(m_uniforms[_loc], _data, _size);]=] [=[
+
+			++m_nueUniformVersion[_loc]; // NUE-PATCH:uniform-version]=])
+    _nue_bgfx_edit("${_src}/bgfx_p.h" uniform-version-create AFTER [=[			m_uniforms[_handle.idx] = data;]=] [=[
+
+			++m_nueUniformVersion[_handle.idx]; // NUE-PATCH:uniform-version-create]=])
+    _nue_bgfx_edit("${_src}/bgfx_p.h" uniform-version-field AFTER [=[		void* m_uniforms[BGFX_CONFIG_MAX_UNIFORMS];]=] [=[
+
+		uint64_t m_nueUniformVersion[BGFX_CONFIG_MAX_UNIFORMS] = {}; // NUE-PATCH:uniform-version-field: counts the changes of each uniform, never starts again]=])
+    _nue_bgfx_edit("${_f}" vk-draw-uniform-cache AFTER [=[			bx::memCopy(m_uniforms[uci.m_handle], &_ucs.m_frame->m_uniformCacheFrame.m_data[uci.m_offset], uci.m_size);]=] [=[
+
+			++m_nueUniformVersion[uci.m_handle]; // NUE-PATCH:vk-draw-uniform-cache]=])
+    _nue_bgfx_edit("${_f}" vk-draw-include BEFORE "	static const PresentMode s_presentMode[] =" [=[#	include "nue_vk_draw.h" // NUE-PATCH:vk-draw-include
+
+]=])
+    _nue_bgfx_edit("${_f}" vk-draw-shader BEFORE [=[		release(shaderCode);]=] [=[		NueShader& nueShader = s_nueShader[s_renderVK->m_shaders.indexOf(*this)]; // NUE-PATCH:vk-draw-shader
+		nueShader.vertexIndex = VK_SHADER_STAGE_VERTEX_BIT != shaderStage || nue::spirvReadsVertexIndex( (const uint32_t*)shaderCode->data, shaderCode->size / 4);
+
+]=])
+    _nue_bgfx_edit("${_f}" vk-draw-shader-uniforms AFTER [=[		bx::read(&reader, m_size, &err);]=] [=[
+
+		nueShaderUniforms(nueShader, *this); // NUE-PATCH:vk-draw-shader-uniforms]=])
+    _nue_bgfx_edit("${_f}" vk-draw-program AFTER [=[		m_vsh = _vsh;]=] [=[
+
+
+		{ // NUE-PATCH:vk-draw-program
+			uint16_t* nueShaders = s_nueProgram[s_renderVK->m_program.indexOf(*this)];
+			nueShaders[0] = s_renderVK->m_shaders.indexOf(*_vsh);
+			nueShaders[1] = NULL != _fsh ? s_renderVK->m_shaders.indexOf(*_fsh) : 0;
+		}
+]=])
+    _nue_bgfx_edit("${_f}" vk-draw-frame AFTER [=[		m_descriptorSetMap.clear();]=] [=[
+
+		nueFrameBegin(); // NUE-PATCH:vk-draw-frame]=])
+    _nue_bgfx_edit("${_f}" vk-draw-view AFTER [=[					currentProgram = BGFX_INVALID_HANDLE;
+					hasPredefined = false;]=] [=[
+
+
+					s_nueBound.invalidate(); // NUE-PATCH:vk-draw-view: blits, resolves and native passes bind what they like
+					currentIndexFormat = VK_INDEX_TYPE_MAX_ENUM;]=])
+    _nue_bgfx_edit("${_f}" vk-draw-compute AFTER [=[						wasCompute = true;
+						currentBindHash = 0;]=] [=[
+
+						s_nueBound.invalidate(); // NUE-PATCH:vk-draw-compute: the constants go through the same scratch memory]=])
+    _nue_bgfx_edit("${_f}" vk-draw-streams REPLACE [=[					const bool bindAttribs = hasVertexStreamChanged(currentState, draw);]=] [=[					uint32_t nueFirstVertex = 0; // NUE-PATCH:vk-draw-streams]=])
+    _nue_bgfx_edit("${_f}" vk-draw-vertex-buffers REPLACE [=[					if (bindAttribs)
+					{
+						uint32_t numVertexBuffers = numStreams;
+
+						if (isValid(draw.m_instanceDataBuffer) )
+						{
+							streamOffsets[numVertexBuffers] = draw.m_instanceDataOffset;
+							streamBuffers[numVertexBuffers] = m_vertexBuffers[draw.m_instanceDataBuffer.idx].m_buffer;
+							numVertexBuffers++;
+						}
+
+						if (0 < numVertexBuffers)
+						{
+							vkCmdBindVertexBuffers(
+								  m_commandBuffer
+								, 0
+								, numVertexBuffers
+								, &streamBuffers[0]
+								, streamOffsets
+								);
+						}
+					}
+]=] [=[					{ // NUE-PATCH:vk-draw-vertex-buffers
+						uint32_t numVertexBuffers = numStreams;
+
+						if (isValid(draw.m_instanceDataBuffer) )
+						{
+							streamOffsets[numVertexBuffers] = draw.m_instanceDataOffset;
+							streamBuffers[numVertexBuffers] = m_vertexBuffers[draw.m_instanceDataBuffer.idx].m_buffer;
+							numVertexBuffers++;
+						}
+						else if (1 == numStreams
+						     &&  !isValid(draw.m_indirectBuffer)
+						     &&  !s_nueShader[s_nueProgram[key.m_program.idx][0] ].vertexIndex)
+						{
+							// The first vertex goes into the draw call: meshes that share a (dynamic) vertex buffer are drawn without binding it again.
+							nueFirstVertex   = draw.m_stream[bx::countTrailingZeros(draw.m_streamMask)].m_startVertex;
+							streamOffsets[0] = 0;
+						}
+
+						nueBindVertexBuffers(m_commandBuffer, numVertexBuffers, streamBuffers, streamOffsets);
+					}
+]=])
+    _nue_bgfx_edit("${_f}" vk-draw-pipeline REPLACE [=[						pipeline = getPipeline(state
+							, draw.m_rgba
+							, stencil
+							, numStreams
+							, layouts
+							, key.m_program
+							, numInstanceData
+							, depthClamp
+							, depthControl.m_constant
+							, depthControl.m_slopeScale
+							, depthControl.m_clamp
+							, sampleMask
+							);
+]=] [=[						// NUE-PATCH:vk-draw-pipeline: states come back many times in a frame; getPipeline hashes the shaders' attributes and the vertex layout every time
+						NuePipelineKey nueKey;
+						bx::memSet(&nueKey, 0, sizeof(nueKey) );
+						nueKey.layout          = uint64_t(uintptr_t(layouts[0]) );
+						nueKey.state           = state & ~BGFX_STATE_ALPHA_REF_MASK;
+						nueKey.stencil         = stencil & kStencilNoRefAndRwMask;
+						nueKey.rgba            = 0 != (BGFX_STATE_BLEND_INDEPENDENT & state) ? draw.m_rgba : 0;
+						nueKey.sampleMask      = sampleMask;
+						nueKey.depthBias       = nueBiased;
+						nueKey.program         = key.m_program.idx;
+						nueKey.framebuffer     = m_fbh.idx;
+						nueKey.numInstanceData = numInstanceData;
+						nueKey.depthClamp      = depthClamp;
+
+						const ::VkPipeline* nuePipeline = 1 == numStreams ? s_nuePipelines.find(nueKey) : NULL;
+
+						if (NULL != nuePipeline)
+						{
+							pipeline = *nuePipeline;
+						}
+						else
+						{
+							pipeline = getPipeline(state
+								, draw.m_rgba
+								, stencil
+								, numStreams
+								, layouts
+								, key.m_program
+								, numInstanceData
+								, depthClamp
+								, depthControl.m_constant
+								, depthControl.m_slopeScale
+								, depthControl.m_clamp
+								, sampleMask
+								);
+
+							if (1 == numStreams)
+							{
+								s_nuePipelines.add(nueKey, pipeline.vk);
+							}
+						}
+]=])
+    _nue_bgfx_edit("${_f}" vk-draw-pipeline-bind REPLACE [=[						vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+					}
+]=] [=[						++s_nueCount.pipelineBinds; // NUE-PATCH:vk-draw-pipeline-bind
+						s_nueDepthBias.known = false; // a pipeline without depth bias leaves the dynamic value undefined
+						vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+					}
+
+					if (nueBiased
+					&&  s_nueDepthBias.change(depthControl.m_constant, depthControl.m_slopeScale, depthControl.m_clamp) )
+					{
+						++s_nueCount.depthBiasSets;
+						vkCmdSetDepthBias(m_commandBuffer, float(depthControl.m_constant), depthControl.m_clamp, depthControl.m_slopeScale);
+					}
+]=])
+    # The depth bias is given while drawing, not compiled into the pipeline: a game that computes it per object made a pipeline for every value (docs/GFX.md "Vulkan draw cost").
+    _nue_bgfx_edit("${_src}/renderer_vk.h" vk-depth-bias-import BEFORE "			VK_IMPORT_DEVICE_FUNC(false, vkCmdSetBlendConstants);" [=[			VK_IMPORT_DEVICE_FUNC(false, vkCmdSetDepthBias); /* NUE-PATCH:vk-depth-bias-import */ \
+]=])
+    _nue_bgfx_edit("${_f}" vk-depth-bias-used BEFORE "					if (pipelineState.valid
+					&&  pipelineState.state           == state" [=[					const bool nueBiased = nueHasDepthBias(depthControl.m_constant, depthControl.m_slopeScale, depthControl.m_clamp); // NUE-PATCH:vk-depth-bias-used
+
+]=])
+    _nue_bgfx_edit("${_f}" vk-depth-bias-hash REPLACE [=[			murmur.add(_depthBias);
+			murmur.add(_slopeScale);
+			murmur.add(_biasClamp);
+]=] [=[			const bool nueBiased = nueHasDepthBias(_depthBias, _slopeScale, _biasClamp); // NUE-PATCH:vk-depth-bias-hash: whether, not how much (without bias the hash is bgfx's own)
+			murmur.add(int32_t(nueBiased) );
+			murmur.add(0.0f);
+			murmur.add(0.0f);
+]=])
+    _nue_bgfx_edit("${_f}" vk-depth-bias-dynamic REPLACE [=[				VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR, // optional
+]=] [=[				nueBiased ? VK_DYNAMIC_STATE_DEPTH_BIAS : VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR, // NUE-PATCH:vk-depth-bias-dynamic: both optional, the used ones first
+				VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR,
+]=])
+    _nue_bgfx_edit("${_f}" vk-depth-bias-count REPLACE "				(m_variableRateShadingSupported ? 0 : 1)" "				(m_variableRateShadingSupported ? 0 : 1) - (nueBiased ? 0 : 1) // NUE-PATCH:vk-depth-bias-count")
+    _nue_bgfx_edit("${_f}" vk-draw-constants REPLACE [=[					bool constantsChanged = false;
+					if (draw.m_uniformBegin < draw.m_uniformEnd
+					||  currentProgram.idx != key.m_program.idx
+					||  BGFX_STATE_ALPHA_REF_MASK & changedFlags)
+					{
+						currentProgram = key.m_program;
+						ProgramVK& program = m_program[currentProgram.idx];
+
+						UniformBuffer* vcb = program.m_vsh->m_constantBuffer;
+						if (NULL != vcb)
+						{
+							commit(*vcb);
+						}
+
+						if (NULL != program.m_fsh)
+						{
+							UniformBuffer* fcb = program.m_fsh->m_constantBuffer;
+							if (NULL != fcb)
+							{
+								commit(*fcb);
+							}
+						}
+
+						hasPredefined = 0 < program.m_numPredefined;
+						constantsChanged = true;
+					}
+
+					const ProgramVK& program = m_program[currentProgram.idx];
+
+					if (hasPredefined)
+					{
+						uint32_t ref = (draw.m_stateFlags & BGFX_STATE_ALPHA_REF_MASK) >> BGFX_STATE_ALPHA_REF_SHIFT;
+						viewState.m_alphaRef = ref / 255.0f;
+						viewState.setPredefined<4>(this, view, *renderView, program, _render, draw);
+					}
+
+					if (VK_NULL_HANDLE != program.m_descriptorSetLayout)
+					{
+						ChunkedScratchBufferOffset sbo;
+
+						const uint32_t vsSize = program.m_vsh->m_size;
+						const uint32_t fsSize = NULL != program.m_fsh ? program.m_fsh->m_size : 0;
+						uint32_t numOffsets = 0;
+
+						if (true
+						&& (constantsChanged || hasPredefined)
+						&& (0 < vsSize || 0 < fsSize)
+						   )
+						{
+							uniformScratchBuffer.write(sbo, m_vsScratch, vsSize, m_fsScratch, fsSize);
+							numOffsets = (0 < vsSize) + (0 < fsSize);
+						}
+
+						bx::HashMurmur2A hash;
+						hash.begin();
+						hash.add(program.m_descriptorSetLayout);
+						hash.add(program.m_msaaMask);
+						hash.add(bindIdx);
+						hash.add(sbo.buffer);
+						hash.add(vsSize);
+						hash.add(fsSize);
+
+						if (VK_IMAGE_LAYOUT_UNDEFINED != m_readOnlyDepthLayout)
+						{
+							hash.add(m_readOnlyDepthLayout);
+						}
+
+						const uint32_t bindHash = hash.end();
+
+						if (currentBindHash != bindHash)
+						{
+							currentBindHash = bindHash;
+
+							DescriptorSetMap::const_iterator it = m_descriptorSetMap.find(bindHash);
+							if (it == m_descriptorSetMap.end() )
+							{
+								VkDescriptorSet descriptorSet = getDescriptorSet(
+									  program
+									, renderBind
+									, sbo.buffer
+									, _render->m_colorPalette
+									);
+
+								m_descriptorSetMap.insert(stl::make_pair(bindHash, descriptorSet) );
+								currentDescriptorSet = descriptorSet;
+
+								descriptorSetCount++;
+							}
+							else
+							{
+								currentDescriptorSet = it->second;
+							}
+						}
+
+						vkCmdBindDescriptorSets(
+							  m_commandBuffer
+							, VK_PIPELINE_BIND_POINT_GRAPHICS
+							, program.m_pipelineLayout
+							, 0
+							, 1
+							, &currentDescriptorSet
+							, numOffsets
+							, sbo.offsets
+							);
+					}
+]=] [=[					{ // NUE-PATCH:vk-draw-constants
+						currentProgram = key.m_program;
+						const ProgramVK& program = m_program[currentProgram.idx];
+
+						if (VK_NULL_HANDLE != program.m_descriptorSetLayout)
+						{
+							const NueConstants constants = nueConstants(this, program, currentProgram.idx, [&]()
+								{
+									const uint32_t ref = (draw.m_stateFlags & BGFX_STATE_ALPHA_REF_MASK) >> BGFX_STATE_ALPHA_REF_SHIFT;
+									viewState.m_alphaRef = ref / 255.0f;
+									viewState.setPredefined<4>(this, view, *renderView, program, _render, draw);
+								});
+
+							NueSetKey nueKey;
+							nueKey.layout      = uint64_t(program.m_descriptorSetLayout.vk);
+							nueKey.buffer[0]   = uint64_t(constants.buffer[0]);
+							nueKey.buffer[1]   = uint64_t(constants.buffer[1]);
+							nueKey.size[0]     = constants.size[0];
+							nueKey.size[1]     = constants.size[1];
+							nueKey.bind        = bindIdx;
+							nueKey.msaaMask    = program.m_msaaMask;
+							nueKey.depthLayout = uint32_t(m_readOnlyDepthLayout);
+							nueKey.pad         = 0;
+
+							if (VK_NULL_HANDLE == s_nueBound.keySet
+							||  0 != bx::memCmp(&nueKey, &s_nueBound.key, sizeof(nueKey) ) )
+							{
+								const ::VkDescriptorSet* nueSet = s_nueSets.find(nueKey);
+
+								if (NULL != nueSet)
+								{
+									s_nueBound.keySet = *nueSet;
+								}
+								else
+								{
+									s_nueBound.keySet = getDescriptorSet(program, renderBind, constants.buffer[0], _render->m_colorPalette, constants.buffer[1]).vk;
+									s_nueSets.add(nueKey, s_nueBound.keySet);
+									++s_nueCount.setsCreated;
+									descriptorSetCount++;
+								}
+
+								s_nueBound.key = nueKey;
+							}
+
+							nueBindSet(m_commandBuffer, program.m_pipelineLayout, s_nueBound.keySet, constants);
+						}
+					}
+]=])
+    _nue_bgfx_edit("${_f}" vk-draw-first-vertex REPLACE [=[								, numVertices
+								, draw.m_numInstances
+								, 0
+								, 0
+								);]=] [=[								, numVertices
+								, draw.m_numInstances
+								, nueFirstVertex // NUE-PATCH:vk-draw-first-vertex
+								, 0
+								);]=])
+    _nue_bgfx_edit("${_f}" vk-draw-base-vertex REPLACE [=[								, draw.m_startIndex
+								, 0
+								, 0
+								);]=] [=[								, draw.m_startIndex
+								, int32_t(nueFirstVertex) // NUE-PATCH:vk-draw-base-vertex
+								, 0
+								);]=])
+    _nue_bgfx_edit("${_f}" vk-draw-set-fragment-parameter REPLACE "VkBuffer _uniformBuffer, const float _palette[][4])" [=[VkBuffer _uniformBuffer, const float _palette[][4], ::VkBuffer _fragmentBuffer = VK_NULL_HANDLE) // NUE-PATCH:vk-draw-set-fragment-parameter: the constants of the two stages need not be in one buffer]=])
+    _nue_bgfx_edit("${_f}" vk-draw-set-fragment REPLACE [=[			if (0 < fsSize)
+			{
+				bufferInfo[bufferCount].buffer = _uniformBuffer;]=] [=[			if (0 < fsSize)
+			{
+				bufferInfo[bufferCount].buffer = VK_NULL_HANDLE != _fragmentBuffer ? _fragmentBuffer : _uniformBuffer.vk; // NUE-PATCH:vk-draw-set-fragment]=])
+    _nue_bgfx_edit("${_f}" vk-draw-views REPLACE [=[		StateCacheLru<VkImageView, 1024> m_imageViewCache;]=] [=[		StateCacheLru<VkImageView, 8192> m_imageViewCache; // NUE-PATCH:vk-draw-views: with 1024 a scene with more textures than that destroys and creates views in every frame]=])
+    _nue_bgfx_edit("${_f}" vk-draw-view-fast BEFORE [=[			_stencil = _stencil && !!(texture.m_aspectFlags & VK_IMAGE_ASPECT_STENCIL_BIT);
+]=] [=[			// NUE-PATCH:vk-draw-view-fast: most lookups ask for what the last one of this texture asked for
+			NueView&       nueView    = s_nueView[_handle.idx];
+			const uint64_t nueViewKey = NueView::makeKey(_mip, _numMips, _type, _stencil, _firstLayer, _numLayers, 0 != (_samplerFlags & BGFX_SAMPLER_SRGB), _msaa);
+
+			if (nueView.key == nueViewKey)
+			{
+				return nueView.view;
+			}
+
+]=])
+    _nue_bgfx_edit("${_f}" vk-draw-view-fast-found REPLACE [=[				return *viewCached;
+]=] [=[				nueView = { nueViewKey, viewCached->vk }; // NUE-PATCH:vk-draw-view-fast-found
+				return *viewCached;
+]=])
+    _nue_bgfx_edit("${_f}" vk-draw-view-fast-gone AFTER [=[			m_imageViewCache.invalidateWithParent(_handle.idx);]=] [=[
+
+			s_nueView[_handle.idx].key = 0; // NUE-PATCH:vk-draw-view-fast-gone]=])
+    _nue_bgfx_edit("${_f}" vk-draw-sampler-fast REPLACE [=[			if (!needColor)
+			{
+				bx::HashMurmur2A hash;]=] [=[			// NUE-PATCH:vk-draw-sampler-fast
+			const uint64_t nueSamplerKey = UINT64_C(1) << 63 | uint64_t(_flags) << 16 | lod;
+			NueSampler&    nueSampler    = s_nueSampler[(nueSamplerKey * UINT64_C(0x9e3779b97f4a7c15) ) >> 56];
+
+			if (!needColor)
+			{
+				if (nueSampler.key == nueSamplerKey)
+				{
+					return nueSampler.sampler;
+				}
+
+				bx::HashMurmur2A hash;]=])
+    _nue_bgfx_edit("${_f}" vk-draw-sampler-fast-found REPLACE [=[			if (VK_NULL_HANDLE != sampler)
+			{
+				return sampler;
+			}
+
+			const uint32_t cmpFunc]=] [=[			if (VK_NULL_HANDLE != sampler)
+			{
+				if (!needColor) // NUE-PATCH:vk-draw-sampler-fast-found
+				{
+					nueSampler = { nueSamplerKey, sampler.vk };
+				}
+
+				return sampler;
+			}
+
+			const uint32_t cmpFunc]=])
+    _nue_bgfx_edit_all("${_f}" vk-draw-sampler-fast-gone 2 "m_samplerBorderColorCache.invalidate();" [=[m_samplerBorderColorCache.invalidate(), nueForgetObjects(); // NUE-PATCH:vk-draw-sampler-fast-gone]=])
+    _nue_bgfx_edit("${_f}" vk-draw-views-count BEFORE [=[			m_imageViewCache.add(hashKey, view, _handle.idx);]=] [=[			if (8192 == m_imageViewCache.getCount() ) // NUE-PATCH:vk-draw-views-count: the oldest view makes room, and s_nueView may know it
+			{
+				bx::memSet(s_nueView, 0, sizeof(s_nueView) );
+			}
+
+			++s_nueCount.imageViewsCreated;
+]=])
+    _nue_bgfx_edit("${_f}" vk-pipeline-save REPLACE [=[			if (0 < dataSize)
+			{
+				if (length < dataSize)
+				{
+					cachedData = bx::realloc(g_allocator, cachedData, dataSize);
+				}
+
+				VK_CHECK(vkGetPipelineCacheData(m_device, cache, &dataSize, cachedData) );
+				g_callback->cacheWrite(hash, cachedData, (uint32_t)dataSize);
+			}
+]=] [=[			++s_nueCount.pipelinesCreated;
+
+			if (0 < dataSize)
+			{ // NUE-PATCH:vk-pipeline-save: what came from the application's cache unchanged is not written back to it (a file per pipeline, on this thread)
+				void* nueData = bx::alloc(g_allocator, dataSize);
+				VK_CHECK(vkGetPipelineCacheData(m_device, cache, &dataSize, nueData) );
+
+				if (pcci.initialDataSize != dataSize
+				||  0 != bx::memCmp(nueData, pcci.pInitialData, dataSize) )
+				{
+					g_callback->cacheWrite(hash, nueData, (uint32_t)dataSize);
+					++s_nueCount.pipelinesSaved;
+				}
+
+				bx::free(g_allocator, nueData);
+			}
+]=])
+    _nue_bgfx_edit("${_f}" vk-buffer-update REPLACE [=[		vkCmdCopyBuffer(_commandBuffer, stagingBuffer.m_buffer, m_buffer, 1, &region);
+
+		setMemoryBarrier(
+			  _commandBuffer
+			, VK_PIPELINE_STAGE_TRANSFER_BIT
+			, VK_PIPELINE_STAGE_TRANSFER_BIT
+			);
+]=] [=[		if (s_nueCopies.add(m_buffer.vk, _offset, _size) ) // NUE-PATCH:vk-buffer-update: a barrier only between copies that write the same bytes; submit() has one after them all
+		{
+			++s_nueCount.bufferBarriers;
+			setMemoryBarrier(
+				  _commandBuffer
+				, VK_PIPELINE_STAGE_TRANSFER_BIT
+				, VK_PIPELINE_STAGE_TRANSFER_BIT
+				);
+		}
+
+		++s_nueCount.bufferCopies;
+		vkCmdCopyBuffer(_commandBuffer, stagingBuffer.m_buffer, m_buffer, 1, &region);
+]=])
+    _nue_bgfx_edit("${_f}" vk-buffer-update-end REPLACE [=[			, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT
+			);
+
+		VkRenderPassBeginInfo rpbi;]=] [=[			, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT // NUE-PATCH:vk-buffer-update-end
+			);
+
+		VkRenderPassBeginInfo rpbi;]=])
+    _nue_bgfx_edit("${_f}" vk-draw-stats BEFORE [=[			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);]=] [=[			nue::statsDraws(s_nueCount); // NUE-PATCH:vk-draw-stats
+			s_nueCount = {};
+
+]=])
     file(WRITE "${_src}/nue_patch.stamp" "${_want}\n")
 endfunction()
