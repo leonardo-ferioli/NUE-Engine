@@ -15,7 +15,7 @@ static PixelProgram modulate() {
 
 TEST_CASE(builder) {
     const PixelProgram p = modulate();
-    CHECK_STR(p.check().c_str(), "");
+    CHECK(p.check().empty());
     CHECK_EQ(p.operations.size(), size_t(5));
     CHECK_EQ(int(p.samplers()), 2);
     CHECK_EQ(p.constants(), 3u);
@@ -55,7 +55,7 @@ TEST_CASE(refusals) {
     p.operations[0].a.index = 0;
     CHECK(!p.check().empty());                       // the colour is an immediate that is not there
     p.color.source = Source::temp;
-    CHECK_STR(p.check().c_str(), "");
+    CHECK(p.check().empty());
     p.operations.push_back(p.operations[0]);          // the same temp again
     CHECK(!p.check().empty());
 }
