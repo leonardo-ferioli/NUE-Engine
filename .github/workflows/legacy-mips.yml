@@ -1,0 +1,166 @@
+# The consoles with a MIPS processor (owner: legacy-mips): PlayStation, PlayStation 2, PSP, Nintendo 64, and the modules they share. No game data, no SDL, no graphics card: guests are assembled by the
+# tests, recompiled by nue_mips_recomp and run. A file of its own; ci.yml does not build these modules.
+#   together   every module at once: the first job to look at. All compile errors are listed, not only the first
+#   alone      each module with its own option and nothing else, in a build folder of its own (src/legacy/mips/ci/alone.sh)
+#   bgfx       the output of the shared renderer, against NUE's bgfx
+name: legacy-mips
+
+on:
+  push:
+    branches: ["**"]
+    paths: &paths
+      - ".github/workflows/legacy-mips.yml"
+      - "include/nue/**"
+      - "include/nue_legacy/guest_memory.hpp"
+      - "include/nue_legacy/mips/**"
+      - "include/nue_legacy/raster/**"
+      - "include/nue_legacy/spu/**"
+      - "include/nue_legacy/disc/**"
+      - "include/nue_legacy/ps1/**"
+      - "include/nue_legacy/ps2/**"
+      - "include/nue_legacy/psp/**"
+      - "include/nue_legacy/n64/**"
+      - "src/legacy/mips/**"
+      - "src/legacy/raster/**"
+      - "src/legacy/spu/**"
+      - "src/legacy/disc/**"
+      - "src/legacy/ps1/**"
+      - "src/legacy/ps2/**"
+      - "src/legacy/psp/**"
+      - "src/legacy/n64/**"
+      - "tests/legacy/mips/**"
+      - "tests/legacy/raster/**"
+      - "tests/legacy/spu/**"
+      - "tests/legacy/disc/**"
+      - "tests/legacy/ps1/**"
+      - "tests/legacy/ps2/**"
+      - "tests/legacy/psp/**"
+      - "tests/legacy/n64/**"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: legacy-mips-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OPTIONS: -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF -DNUE_INSTALL=OFF
+
+jobs:
+  together:
+    name: ${{ matrix.preset }}-mips
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  preset: linux-x64 }
+          - { os: windows-latest, preset: windows-x64 }
+          - { os: ubuntu-latest,  preset: android-arm64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the clang of Visual Studio (see the desktop job in ci.yml)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: &clang |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
+          if (-not $vs) { throw "No Visual Studio with the VC.Llvm.Clang component on this runner" }
+          $bin = Join-Path $vs 'VC\Tools\Llvm\x64\bin'
+          if (-not (Test-Path (Join-Path $bin 'clang++.exe'))) { throw "No clang++.exe in $bin" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          & (Join-Path $bin 'clang++.exe') --version
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}" >> "$GITHUB_ENV"
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} $OPTIONS -DNUE_WITH_LEGACY_PS1=ON -DNUE_WITH_LEGACY_PS2=ON -DNUE_WITH_LEGACY_PSP=ON -DNUE_WITH_LEGACY_N64=ON
+      - name: Build
+        run: |
+          cmake --build build/${{ matrix.preset }} --target nue_legacy_mips_everything -- -k 0 2>&1 | tee build.log; code=${PIPESTATUS[0]}
+          if [ "$code" != 0 ]; then
+            echo "---------------- errors ----------------"
+            grep -aE '(error:|error LNK|undefined (reference|symbol)|CMake Error|^ERROR|FAILED:)' build.log | sort -u | head -400
+          fi
+          exit "$code"
+      - name: Test
+        if: matrix.preset != 'android-arm64'
+        run: ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_(mips|raster|spu|disc|ps1|ps2|psp|n64)' --no-tests=error --output-on-failure
+
+  alone:
+    name: ${{ matrix.preset }}-mips-alone
+    needs: together
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  preset: linux-x64 }
+          - { os: windows-latest, preset: windows-x64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the clang of Visual Studio (see the desktop job in ci.yml)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: *clang
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang ccache
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+      - name: ccache (the engine under the modules is the same in every build)
+        if: runner.os == 'Windows'
+        run: choco install ccache --no-progress -y
+      - name: Each module by itself
+        run: bash src/legacy/mips/ci/alone.sh ${{ matrix.preset }}
+
+  bgfx:
+    name: ${{ matrix.preset }}-raster-bgfx
+    needs: together
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  preset: linux-x64 }
+          - { os: windows-latest, preset: windows-x64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: NUE's bgfx (the other submodules are not needed)
+        run: git submodule update --init --depth 1 third_party/nue_bgfx
+      - name: Use the clang of Visual Studio (see the desktop job in ci.yml)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: *clang
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang libx11-dev libgl1-mesa-dev libwayland-dev
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} $OPTIONS -DNUE_WITH_LEGACY_RASTER_BGFX=ON
+      - name: Build
+        run: cmake --build build/${{ matrix.preset }} --target nue_legacy_mips_everything
+      - name: Test (what needs a graphics card reports itself as skipped)
+        run: ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_raster' --no-tests=error --output-on-failure
