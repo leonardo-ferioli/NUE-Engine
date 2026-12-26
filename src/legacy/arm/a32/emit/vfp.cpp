@@ -1,4 +1,4 @@
-// Written by the package arm-a32-v6vfp.
+// Written by the package arm-a32-vfp.
 #include "a32/emit/writer.hpp"
 
 namespace nue::legacy::arm::tool::a32 {

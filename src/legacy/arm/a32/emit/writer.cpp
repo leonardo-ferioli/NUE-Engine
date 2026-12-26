@@ -1,4 +1,5 @@
 #include "a32/emit/writer.hpp"
+#include "a32/passes/passes.hpp"
 
 namespace nue::legacy::arm::tool::a32 {
 
@@ -53,10 +54,13 @@ void Writer::unimplemented(const Instr& i) {
 
 void emit(Unit& unit, const Image& image, const Analysis& analysis, const CodeFunction& function) {
     Writer w{unit, image, analysis, function, {}};
+    const std::map<uint32_t, uint32_t> live = live_flags(function, analysis, unit.options.landings == Landings::All || unit.options.safe_points == SafePoints::Blocks);
     std::string text = fmt::format("A32_FUNC({}) {{\n", function.name);
     if (function.first() != (function.key & ~1u)) text += fmt::format("    goto {};\n", w.label(function.key & ~1u));
     for (const auto& [pc, i] : function.code) {
         w.text.clear();
+        const auto flags = live.find(pc);
+        w.live = flags == live.end() ? uint32_t(kNZCV) : flags->second;
         if (i.op == Op::Undefined) w.line("A32_UNDEFINED(0x{:X}u, 0x{:X}u);", i.pc, i.raw);
         else if (!emit_branch(w, i) && !emit_data(w, i) && !emit_multiply(w, i) && !emit_memory(w, i) && !emit_block(w, i) && !emit_system(w, i) && !emit_media(w, i) && !emit_vfp(w, i)) w.unimplemented(i);
         text += fmt::format("{}: ;", w.label(pc));
@@ -69,6 +73,7 @@ void emit(Unit& unit, const Image& image, const Analysis& analysis, const CodeFu
         }
     }
     text += "}\n";
+    if (unit.options.registers_as_locals) registers_to_locals(function, text);
     unit.code[function.key] = text;
     unit.names[function.key] = function.name;
     unit.entries.push_back({function.key, function.name});

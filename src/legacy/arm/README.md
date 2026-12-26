@@ -64,6 +64,12 @@ First version: a guest of each kind goes from its program folder through the rec
 | 32-bit | ARMv4T, ARMv5TE without its 16-bit multiplications; ARM and Thumb | ARMv6, VFP; jump tables beyond the ones given; flags that nobody reads are still stored; landings |
 | 64-bit | integers, loads and stores of general registers, branches, system registers | exclusives, floating point, Advanced SIMD; functions from unwind tables; jump tables; resume points |
 
+## The consoles
+
+Each has the same parts, a module and an option each: `loader`, `bridge`, `system`, `gfx`, `audio`, `input`, `net`, and `title`, which puts them together for a port. The parts of
+Game Boy Advance, Nintendo DS and Nintendo 3DS know neither processor nor bridge: they implement interfaces of `include/nue_legacy/<console>/parts.hpp`, which the system module calls. Those
+of the Switch have a core without a guest and, in `guest/`, a second library that joins it to the bridge.
+
 ## Adding to a console
 
 Every module has a line in `consoles.cmake` and a folder; its author adds sources there and tests in `tests/legacy/<console>/<part>/` and touches nothing else.

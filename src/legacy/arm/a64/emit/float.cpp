@@ -1,4 +1,4 @@
-// Written by the package arm-a64-simd.
+// Written by the package arm-a64-float.
 #include "a64/emit/writer.hpp"
 
 namespace nue::legacy::arm::tool::a64 {

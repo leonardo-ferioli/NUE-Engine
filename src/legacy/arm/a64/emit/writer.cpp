@@ -1,4 +1,5 @@
 #include "a64/emit/writer.hpp"
+#include "a64/passes/passes.hpp"
 
 namespace nue::legacy::arm::tool::a64 {
 
@@ -54,6 +55,7 @@ void emit(Unit& unit, const Image& image, const Analysis& analysis, const CodeFu
     }
     if (reached) text += fmt::format("    A64_JUMP({});\n", w.image_address(int64_t(function.offset) + function.size));       // on into the next function
     text += "}\n";
+    if (unit.options.registers_as_locals || unit.options.vectors_as_locals) registers_to_locals(function, unit.options.registers_as_locals, unit.options.vectors_as_locals, text);
     unit.code[function.offset] = text;
     unit.names[function.offset] = function.name;
     unit.entries.push_back({function.offset, function.name});

@@ -25,7 +25,7 @@ struct HostSymbol { const char* name; arm::A64Function function; State state = S
 
 class Service;                                  // service.hpp
 
-// What the parts of the console use of the kernel (switch/system). The tests of a part have a small one of their own (tests/legacy/switch/bridge/test_kernel.hpp).
+// What the parts of the console use of the kernel (switch/system). The tests of a part have a small one (tests/legacy/switch/test_kernel.hpp).
 class Kernel {
 public:
     virtual ~Kernel() = default;

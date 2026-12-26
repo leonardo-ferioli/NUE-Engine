@@ -1,5 +1,6 @@
 // The rows of the 32-bit tables by name, and the tables.
 #pragma once
+#include "a32/instr.hpp"
 #include "decode/matcher.hpp"
 
 namespace nue::legacy::arm::tool::a32 {
@@ -19,5 +20,10 @@ enum class VfpRow : uint16_t {
 const Table& arm_table();
 const Table& thumb_table();
 const Table& vfp_table();           // asked before arm_table() by the processors that have the unit
+
+// The groups that only the ARM11 has, in files of their own: they fill the record from the row and say so. pc, raw, size, thumb and cond are there already.
+bool decode_media(Instr& i, ArmRow row, uint32_t word);         // media.cpp
+bool decode_media(Instr& i, ThumbRow row, uint32_t half);
+bool decode_vfp(Instr& i, VfpRow row, uint32_t word);           // vfp.cpp
 
 }  // namespace nue::legacy::arm::tool::a32

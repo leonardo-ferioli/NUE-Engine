@@ -92,7 +92,7 @@ Instr decode_thumb(uint32_t pc, uint16_t h, uint16_t second, Isa isa) {
         }
         case ThumbRow::BL_second: i.op = Op::BlSecond; with(uint32_t(h & 0x7FF) << 1); break;
         case ThumbRow::BLX_second: i.op = Op::BlxSecond; with(uint32_t(h & 0x7FF) << 1); break;
-        default: break;
+        default: if (!decode_media(i, ThumbRow(row->op), h)) i.op = Op::Undefined; break;
     }
     if ((i.op == Op::Ldm || i.op == Op::Stm) && !i.list) i.op = Op::Undefined;
     return i;
@@ -103,7 +103,7 @@ bool Instr::writes_pc() const {
         case Op::B: case Op::Bx: case Op::Rfe: return true;
         case Op::Ldm: return list >> 15;
         case Op::Undefined: return true;
-        default: return rd == 15 && (data() || loads() || op == Op::Mrc);
+        default: return rd == 15 && (data() || loads());
     }
 }
 

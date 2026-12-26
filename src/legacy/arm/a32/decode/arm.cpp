@@ -1,4 +1,4 @@
-// ARM state: from the row of the table to the record. ARMv4T and ARMv5TE without what the package arm-a32-decode adds (docs/THIRD_PARTY_ARM.md, "Packages").
+// ARM state: from the row of the table to the record. ARMv4T and ARMv5TE without what the package arm-a32-decode adds.
 #include "a32/decode/tables.hpp"
 #include "a32/instr.hpp"
 
@@ -45,6 +45,12 @@ Instr decode_arm(uint32_t pc, uint32_t w, Isa isa) {
     i.raw = w;
     const Row* const row = arm_table().find(w, isa == Isa::V4T ? Since::V4 : isa == Isa::V5TE ? Since::V5 : Since::V6);
     const uint32_t cond = w >> 28;
+    if (isa != Isa::V4T && isa != Isa::V5TE && cond != 15 && (w >> 25 & 7) >= 6 && (w >> 24 & 15) != 15 && (w >> 9 & 7) == 5) {        // coprocessors 10 and 11
+        i.cond = uint8_t(cond);
+        const Row* const vfp = vfp_table().find(w, Since::V6);
+        if (!vfp || !decode_vfp(i, VfpRow(vfp->op), w)) i.op = Op::Undefined;
+        return i;
+    }
     if (!row || (cond == 15 && row->pattern[0] == 'c')) return i;
     i.cond = uint8_t(cond == 15 ? kAlways : cond);
     switch (ArmRow(row->op)) {
@@ -148,7 +154,7 @@ Instr decode_arm(uint32_t pc, uint32_t w, Isa isa) {
             i.crm = uint8_t(w & 15);
             i.op2 = uint8_t(w >> 5 & 7);
             break;
-        default: break;
+        default: if (!decode_media(i, ArmRow(row->op), w)) i.op = Op::Undefined; break;
     }
     return i;
 }

@@ -1,0 +1,1 @@
+nue_arm_part(switch_title LINK nue_legacy_switch_gfx_guest nue_legacy_switch_audio_guest nue_legacy_switch_input_guest nue_legacy_switch_net_guest)
