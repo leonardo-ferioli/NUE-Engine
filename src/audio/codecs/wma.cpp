@@ -21,45 +21,54 @@ constexpr int kExpMin = -60, kExpMax = 95;
 
 // Coefficient codes: symbol to run and level.
 struct CoefCode {
-    struct Pair { float level; uint32_t run; };
+    struct Pair { uint16_t level, run; };
     Vlc vlc;
+    using Quick = RunLevel<10>;
+    Quick quick;                                                   // the short ones
     std::vector<Pair> pairs;
     void build(const uint16_t* sym, const uint8_t* len, uint32_t n, const uint16_t* runs, uint32_t levels) {
         vlc.build(sym, len, n, 0);
-        pairs.assign(2, Pair{0.0f, 0});                            // escape, end of block
+        pairs.assign(2, Pair{0, 0});                               // escape, end of block
         for (uint32_t l = 0; l < levels; ++l)
-            for (uint32_t r = 0; r < runs[l]; ++r) pairs.push_back({float(l + 1), r});
+            for (uint32_t r = 0; r < runs[l]; ++r) pairs.push_back({uint16_t(l + 1), uint16_t(r)});
+        quick.build(sym, len, n, [&](uint32_t s) { return std::make_pair(uint32_t(pairs[s].run), uint32_t(pairs[s].level)); });
     }
 };
 
+// Everything below is made when the first stream that needs it is opened.
 struct Tables {
     Vlc exponent, gain;
-    CoefCode coef[6];
-    Imdct imdct[kSizes];                                           // 2048 .. 128
-    float win[kSizes][2][kMaxFrame / 2];                           // rising / falling halves of the sine windows
     float exp10_16[kExpMax - kExpMin + 1];                         // 10^(n / 16)
-    float noise[kNoise];                                           // uniform, power 1
     Tables() {
         exponent.build(kWmaExpSym, kWmaExpLen, uint32_t(sizeof(kWmaExpLen)), -60);
         gain.build(kWmaGainSym, kWmaGainLen, uint32_t(sizeof(kWmaGainLen)), -18);
-#define NUEA_COEF(i) coef[i].build(kWmaCoefSym##i, kWmaCoefLen##i, uint32_t(sizeof(kWmaCoefLen##i)), kWmaRuns##i, uint32_t(sizeof(kWmaRuns##i) / sizeof(kWmaRuns##i[0])))
-        NUEA_COEF(0); NUEA_COEF(1); NUEA_COEF(2); NUEA_COEF(3); NUEA_COEF(4); NUEA_COEF(5);
-#undef NUEA_COEF
-        for (uint32_t s = 0; s < kSizes; ++s) {
-            const uint32_t w = kMaxFrame >> s;
-            imdct[s].init(w);
-            for (uint32_t i = 0; i < w / 2; ++i) {
-                const double a = kPi * (i + 0.5) / (2.0 * w);
-                win[s][0][i] = float(std::sin(a)); win[s][1][i] = float(std::cos(a));
-            }
-        }
         for (int i = kExpMin; i <= kExpMax; ++i) exp10_16[i - kExpMin] = float(std::pow(10.0, i / 16.0));
-        uint32_t seed = 1;
-        for (float& v : noise) { seed = seed * 314159u + 1u; v = float(double(int32_t(seed)) * std::sqrt(3.0) / 2147483648.0); }
     }
 };
-
 const Tables& tables() { static const Tables t; return t; }
+
+// The codes of a stream: for the left channel or mid, for the right one or side.
+struct CoefPair { CoefCode code[2]; };
+const CoefPair& coef_pair(uint32_t set) {
+#define NUEA_COEF(p, c, i) p.code[c].build(kWmaCoefSym##i, kWmaCoefLen##i, uint32_t(sizeof(kWmaCoefLen##i)), kWmaRuns##i, uint32_t(sizeof(kWmaRuns##i) / sizeof(kWmaRuns##i[0])))
+    switch (set) {
+    case 0: { static const CoefPair t = [] { CoefPair p; NUEA_COEF(p, 0, 0); NUEA_COEF(p, 1, 1); return p; }(); return t; }
+    case 1: { static const CoefPair t = [] { CoefPair p; NUEA_COEF(p, 0, 2); NUEA_COEF(p, 1, 3); return p; }(); return t; }
+    default: { static const CoefPair t = [] { CoefPair p; NUEA_COEF(p, 0, 4); NUEA_COEF(p, 1, 5); return p; }(); return t; }
+    }
+#undef NUEA_COEF
+}
+
+// kNoise numbers, uniform, power 1.
+const float* noise_table() {
+    static const std::vector<float> t = [] {
+        std::vector<float> v(kNoise);
+        uint32_t seed = 1;
+        for (float& x : v) { seed = seed * 314159u + 1u; x = float(double(int32_t(seed)) * std::sqrt(3.0) / 2147483648.0); }
+        return v;
+    }();
+    return t.data();
+}
 
 // What depends on the block size: s = 0 is a whole frame, every step halves it.
 struct Layout {
@@ -69,7 +78,9 @@ struct Layout {
 
 struct Channel {
     alignas(16) float overlap[kMaxFrame / 2];                      // second half of the last transform, waiting for the next frame
-    alignas(16) float exponent[kMaxFrame];                         // the envelope as last transmitted, one value per coefficient
+    alignas(16) float exponent[kMaxFrame];                         // the envelope as last transmitted, one value per coefficient ...
+    float band[kMaxBands];                                         // ... or, with Huffman codes, one per band
+    bool stretched;                                                // band[] has been written out to exponent[]
     float exponent_max;
     uint32_t exponent_size;                                        // block size it was sent for
     bool have_exponents;
@@ -106,7 +117,8 @@ private:
     bool block_size(Bits& b, uint32_t& s) const { s = b.get(size_bits_); return s < sizes_; }
     bool exponents_huffman(Bits& b, Channel& c, uint32_t s) const;
     void exponents_lsp(Bits& b, Channel& c, uint32_t s) const;
-    bool coefficients(Bits& b, const CoefCode& code, float* out, uint32_t count, uint32_t level_bits) const;
+    void stretch(Channel& c) const;
+    NUEA_NOINLINE bool coefficients(Bits& bits, const CoefCode& code, float* out, uint32_t count, uint32_t level_bits) const;
     void skip_noise(uint32_t from) { noise_at_ = (from + frame_ * f_.channels) & (kNoise - 1); }      // as if a whole frame had used it
     void clear() { w_.blocks = 1; w_.size[0] = 0; for (auto& s : w_.silent) s[0] = true; }
     void synth(float* out);
@@ -114,12 +126,14 @@ private:
 
     WmaFormat f_;
     const Tables& t_;
-    uint32_t frame_ = 0, frame_bits_ = 0, shift_ = 0;              // shift_: size index of a whole frame in the shared tables
+    uint32_t frame_ = 0, frame_bits_ = 0;
     uint32_t sizes_ = 1, size_bits_ = 0, offset_bits_ = 0, coef_start_ = 0;
     bool noise_ = false;
     float noise_level_ = 0;
     const CoefCode* code_[2];
     Layout layout_[kSizes];
+    const WmaTransform* transform_[kSizes] = {};                   // by block size as in layout_
+    const float* noise_table_ = nullptr;
     std::vector<float> lsp_cos_;
 
     Channel ch_[kMaxCh];
@@ -144,7 +158,6 @@ Decoder::Decoder(const WmaFormat& f) : f_(f), t_(tables()) {
     const uint32_t rate = f.sample_rate;
     frame_bits_ = rate <= 16000 ? 9 : rate <= 22050 || (rate <= 32000 && f.version == 1) ? 10 : 11;
     frame_ = 1u << frame_bits_;
-    shift_ = 11 - frame_bits_;
     if (f.flags & 4) {
         const uint32_t steps = ((f.flags >> 3) & 3) + 1 + (f.bytes_per_second * 8 / f.channels >= 32000 ? 2 : 0);
         sizes_ = std::min(steps, frame_bits_ - 7) + 1;
@@ -171,7 +184,9 @@ Decoder::Decoder(const WmaFormat& f) : f_(f), t_(tables()) {
     const float high = noise_ ? float(float(rate * 0.5) * part) : float(rate * 0.5);
     noise_level_ = (f.flags & 1) ? 0.02f : 0.04f;
     const uint32_t set = rate >= 32000 ? (bps1 < 0.72 ? 0 : bps1 < 1.16 ? 1 : 2) : 2;
-    code_[0] = &t_.coef[2 * set]; code_[1] = &t_.coef[2 * set + 1];
+    for (uint32_t c = 0; c < 2; ++c) code_[c] = &coef_pair(set).code[c];
+    if (noise_) noise_table_ = noise_table();
+    for (uint32_t s = 0; s < sizes_; ++s) transform_[s] = &wma_transform(frame_ >> s);
 
     std::memset(layout_, 0, sizeof(layout_));
     for (uint32_t s = 0; s < sizes_; ++s) {
@@ -370,17 +385,25 @@ bool Decoder::parse_block(Bits& b, uint64_t end, uint32_t index, uint32_t at, ui
 
     for (uint32_t c = 0; c < channels; ++c) {
         if (!coded[c]) continue;
-        const Channel& ch = ch_[c];
+        Channel& ch = ch_[c];
         float* x = w_.coef[c] + at;
-        const float* env = ch.exponent;
         const uint32_t from = ch.exponent_size;
+        // The inverse transform has a factor 2 / len of its own; WMA 1 is scaled by the square root instead.
+        const float norm = (f_.version == 1 ? std::sqrt(float(l.len / 2)) : 1.0f) / (32768.0f * ch.exponent_max);
+        const float mult = float(std::pow(10.0, gain * 0.05)) * norm;
+        if (!noise_ && from == s && f_.version == 2 && (f_.flags & 1)) {               // the usual case; all edges are multiples of 4
+            for (uint32_t k = 0; k < l.bands; ++k) {
+                const f32x4 m = v_set1(ch.band[k] * mult);
+                for (uint32_t i = l.band[k]; i < l.band[k + 1]; i += 4) v_store(x + i, v_mul(v_load(x + i), m));
+            }
+            continue;
+        }
+        if (!ch.stretched) stretch(ch);
+        const float* env = ch.exponent;
         if (from != s) {
             for (uint32_t i = 0; i < l.len; ++i) env_[i] = env[(i << s) >> from];
             env = env_;
         }
-        // The inverse transform has a factor 2 / len of its own; WMA 1 is scaled by the square root instead.
-        const float norm = (f_.version == 1 ? std::sqrt(float(l.len / 2)) : 1.0f) / (32768.0f * ch.exponent_max);
-        const float mult = float(std::pow(10.0, gain * 0.05)) * norm;
         if (!noise_) {
             const f32x4 m = v_set1(mult);
             for (uint32_t i = 0; i < l.coef_end; i += 4) v_store(x + i, v_mul(v_mul(v_load(x + i), v_load(env + i)), m));      // both arrays go on to a multiple of 4
@@ -397,7 +420,7 @@ bool Decoder::parse_block(Bits& b, uint64_t end, uint32_t index, uint32_t at, ui
         }
         alignas(16) float y[kMaxFrame];
         const float* q = x;                                        // the coefficients are packed: noise bands have none
-        auto noise = [&](uint32_t i) { return t_.noise[(noise_at_ + i) & (kNoise - 1)]; };
+        auto noise = [&](uint32_t i) { return noise_table_[(noise_at_ + i) & (kNoise - 1)]; };
         auto coded_part = [&](uint32_t a, uint32_t e) { for (uint32_t i = a; i < e; ++i) y[i] = (*q++ + noise(i) * noise_level_) * env[i] * mult; };
         for (uint32_t i = 0; i < coef_start_; ++i) y[i] = noise(i) * noise_level_ * env[i] * mult;
         coded_part(coef_start_, l.high_start);
@@ -431,10 +454,17 @@ bool Decoder::exponents_huffman(Bits& b, Channel& c, uint32_t s) const {
         if (e < kExpMin || e > kExpMax) return false;
         const float v = t_.exp10_16[e - kExpMin];
         top = std::max(top, v);
-        for (uint32_t k = l.band[i]; k < l.band[i + 1]; ++k) c.exponent[k] = v;
+        c.band[i] = v;
     }
     c.exponent_max = top;
+    c.stretched = false;
     return true;
+}
+
+void Decoder::stretch(Channel& c) const {
+    const Layout& l = layout_[c.exponent_size];
+    for (uint32_t i = 0; i < l.bands; ++i) std::fill(c.exponent + l.band[i], c.exponent + l.band[i + 1], c.band[i]);
+    c.stretched = true;
 }
 
 // The envelope as an all-pole filter given by its line spectral pairs: value = |A(w)|^-1/2.
@@ -450,30 +480,44 @@ void Decoder::exponents_lsp(Bits& b, Channel& c, uint32_t s) const {
         top = std::max(top, c.exponent[k]);
     }
     c.exponent_max = top;
+    c.stretched = true;
 }
 
-bool Decoder::coefficients(Bits& b, const CoefCode& code, float* out, uint32_t count, uint32_t level_bits) const {
+bool Decoder::coefficients(Bits& bits, const CoefCode& code, float* out, uint32_t count, uint32_t level_bits) const {
+    Bits b = bits;                                                 // a copy that can live in registers
     const CoefCode::Pair* pairs = code.pairs.data();
-    for (uint32_t i = 0; i < count; ++i) {
-        // one window is enough: a code has up to 22 bits, an escape 24 more, and the sign
+    for (uint32_t at = 0; at < count;) {                           // a full block needs no end code
         uint64_t w = b.window();
-        const uint64_t before = b.pos();
-        const int sym = code.vlc.get(b, w);
-        if (sym == 1) return true;
-        w <<= b.pos() - before;
-        float v;
-        uint32_t used = 1;
-        if (sym > 1) { v = pairs[sym].level; i += pairs[sym].run; }
+        uint32_t used = 0;
+        for (int k = 0; k < CoefCode::Quick::kPerWindow; ++k) {
+            const CoefCode::Quick::Entry e = code.quick.at(w);
+            const uint32_t next = at + uint32_t(e.step[1]);
+            if (e.bits == 0 || next > count) goto other;
+            out[at + uint32_t(e.step[0]) - 1] = float(e.level[0]);
+            out[next - 1] = float(e.level[1]);
+            at = next; used += e.bits; w <<= e.bits;
+            if (at == count) break;
+        }
+        b.skip(used);
+        continue;
+    other:
+        b.skip(used);
+        w = b.window(); used = 0;                                  // one is enough: a code has up to 22 bits, an escape 24 more, and the sign
+        const int sym = code.vlc.take(w, used);
+        if (sym == 1) { b.skip(used); break; }
+        uint32_t level;
+        if (sym > 1) { level = pairs[sym].level; at += pairs[sym].run; }
         else {
-            v = float(uint32_t(w >> (64 - level_bits)));
-            i += uint32_t((w << level_bits) >> (64 - frame_bits_));
+            level = uint32_t(w >> (64 - level_bits)); w <<= level_bits;
+            at += uint32_t(w >> (64 - frame_bits_)); w <<= frame_bits_;
             used += level_bits + frame_bits_;
         }
-        if (i >= count) return false;
-        out[i] = (w << (used - 1)) >> 63 ? v : -v;
-        b.skip(used);
+        if (at >= count) return false;
+        out[at++] = w >> 63 ? float(int32_t(level)) : -float(int32_t(level));
+        b.skip(used + 1);
     }
-    return true;                                                   // a full block needs no end code
+    bits = b;
+    return true;
 }
 
 // ------------------------------------------------------------------------------------------------------------------------- spectra to samples
@@ -488,9 +532,9 @@ void Decoder::synth(float* out) {
             const uint32_t size = w_.size[i], len = frame_ >> size;
             float* x = buf + half_frame + at;
             if (w_.silent[c][i]) std::memset(x, 0, len * sizeof(float));
-            else t_.imdct[size + shift_].run(w_.coef[c] + at, x);
-            const uint32_t span = std::min(s.prev_len, len), ws = log2u(kMaxFrame / span);        // the shorter neighbour decides the window
-            overlap(x, span / 2, t_.win[ws][0], t_.win[ws][1]);
+            else Imdct::run(*transform_[size], w_.coef[c] + at, x);
+            const uint32_t span = std::min(s.prev_len, len), ws = log2u(frame_ / span);       // the shorter neighbour decides the window
+            overlap(x, span / 2, transform_[ws]->rise.data(), transform_[ws]->fall.data());
             s.prev_len = len;
             at += len;
         }

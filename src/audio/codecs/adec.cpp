@@ -286,15 +286,18 @@ NUE_API nue_result NUE_CALL nue_adec_decode_all_s16(nue_adec d, int16_t** out_sa
 
 // ------------------------------------------------------------------------------------------------------------------------- prefetch stream
 
+// The thread fills the ring, sleeps until half of it has been played (stream_pull wakes it) and fills it again: with the default ring of a second it wakes
+// twice a second. It decodes straight into the ring.
 struct nue_adec_stream_s {
     nue_adec dec = nullptr;
     uint32_t ch = 0;
     std::vector<float> ring;                // capacity frames * ch
     uint64_t cap = 0;
+    uint32_t chunk = 0, rate = 0;           // frames decoded at once, frames per second
     std::atomic<uint64_t> w{0}, r{0};       // frame counters (monotonic)
     std::atomic<uint64_t> gen{0}, gen_start{0}, underruns{0};
     uint64_t gen_seen = 0;
-    std::atomic<bool> eof{false}, quit{false};
+    std::atomic<bool> eof{false}, quit{false}, asleep{false};
     std::mutex mu;
     std::condition_variable cv;
     bool has_seek = false, has_loop = false;
@@ -303,7 +306,6 @@ struct nue_adec_stream_s {
     std::thread th;
 
     void run() {
-        std::vector<float> tmp(size_t(1024) * ch);
         std::unique_lock<std::mutex> lk(mu);
         while (!quit.load()) {
             if (has_seek || has_loop) {
@@ -318,19 +320,27 @@ struct nue_adec_stream_s {
             const uint64_t start = gen_start.load(std::memory_order_acquire);
             const uint64_t rd = std::max(r.load(std::memory_order_acquire), start);
             const uint64_t used = w.load(std::memory_order_relaxed) - rd;
-            if (eof.load() || cap - used < 1024) { cv.wait_for(lk, std::chrono::milliseconds(5)); continue; }
+            if (eof.load()) { cv.wait(lk); continue; }                                           // only a seek or the end of the stream matter now
+            if (cap - used < chunk) { sleep(lk, used); continue; }
             lk.unlock();
+            const uint64_t wi = w.load(std::memory_order_relaxed);
+            const uint32_t at = uint32_t(wi % cap), want = uint32_t(std::min<uint64_t>(chunk, cap - at));
             uint32_t got = 0;
-            nue_result rr = nue_adec_read_f32(dec, tmp.data(), 1024, &got);
-            if (got) {
-                uint64_t wi = w.load(std::memory_order_relaxed);
-                for (uint32_t i = 0; i < got; ++i) std::memcpy(&ring[size_t((wi + i) % cap) * ch], &tmp[size_t(i) * ch], ch * sizeof(float));
-                w.store(wi + got, std::memory_order_release);
-            }
-            if (got < 1024 || (NUE_FAILED(rr) && rr != NUE_ERR_CORRUPT)) eof.store(true);      // damage is not the end: the rest still plays
+            nue_result rr = nue_adec_read_f32(dec, &ring[size_t(at) * ch], want, &got);
+            w.store(wi + got, std::memory_order_release);
+            if (got < want || (NUE_FAILED(rr) && rr != NUE_ERR_CORRUPT)) eof.store(true);      // damage is not the end: the rest still plays
             lk.lock();
         }
     }
+    bool half_empty() const { return 2 * (w.load(std::memory_order_seq_cst) - r.load(std::memory_order_seq_cst)) <= cap; }
+    // The player's thread must not wait for a lock, so it notifies without one, and that can be lost while this one is on its way to sleep. Hence the time limit:
+    // at normal speed a quarter of the ring is left then.
+    void sleep(std::unique_lock<std::mutex>& lk, uint64_t used) {
+        asleep.store(true, std::memory_order_seq_cst);
+        if (!half_empty()) cv.wait_for(lk, std::chrono::milliseconds(std::max<uint64_t>(5, used > cap / 4 ? (used - cap / 4) * 1000 / rate : 0)));
+        asleep.store(false, std::memory_order_seq_cst);
+    }
+    void played() { if (asleep.load(std::memory_order_seq_cst) && half_empty() && asleep.exchange(false, std::memory_order_seq_cst)) cv.notify_one(); }
 };
 
 extern "C" {
@@ -342,6 +352,8 @@ NUE_API nue_result NUE_CALL nue_adec_stream_create(nue_adec dec, uint32_t ring_f
     s->dec = dec;
     s->ch = dec->be->info.spec.channels;
     s->cap = ring_frames ? ring_frames : std::max<uint32_t>(dec->be->info.spec.sample_rate, 4096);
+    s->rate = std::max<uint32_t>(dec->be->info.spec.sample_rate, 1);
+    s->chunk = uint32_t(std::min<uint64_t>(1024, (s->cap + 1) / 2));
     s->ring.assign(size_t(s->cap) * s->ch, 0.0f);
     s->th = std::thread([s] { s->run(); });
     *out = s;
@@ -388,8 +400,11 @@ static uint32_t stream_pull(nue_adec_stream s, float* out, uint32_t frames) {
     const uint64_t rd = s->r.load(std::memory_order_relaxed);
     const uint64_t avail = s->w.load(std::memory_order_acquire) - rd;
     const uint32_t n = uint32_t(std::min<uint64_t>(avail, frames));
-    for (uint32_t i = 0; i < n; ++i) std::memcpy(out + size_t(i) * s->ch, &s->ring[size_t((rd + i) % s->cap) * s->ch], s->ch * sizeof(float));
-    s->r.store(rd + n, std::memory_order_release);
+    const uint32_t at = uint32_t(rd % s->cap), first = uint32_t(std::min<uint64_t>(n, s->cap - at));
+    std::memcpy(out, s->ring.data() + size_t(at) * s->ch, size_t(first) * s->ch * sizeof(float));
+    std::memcpy(out + size_t(first) * s->ch, s->ring.data(), size_t(n - first) * s->ch * sizeof(float));
+    s->r.store(rd + n, std::memory_order_seq_cst);
+    s->played();
     if (n < frames) {
         if (s->eof.load() && s->w.load(std::memory_order_acquire) == rd + n) return n;       // real end
         s->underruns.fetch_add(1);

@@ -14,7 +14,10 @@
 //
 // Threads: ONE thread calls work() and wait(). Everything else may be called from any thread at any time. lock() and clear() return only when the unit is not
 // touching those contexts (at worst the time of one frame, some tens of microseconds), and it does not touch them again until the next kick(). work() never
-// allocates and never blocks; it takes no lock a game thread could hold.
+// blocks and takes no lock a game thread could hold. It allocates (about 10 KB) only when more contexts play at the same time than ever before.
+//
+// Wake-ups: a kick wakes the thread when its context is new or has less left than half a ring or than the game takes in three kicks. Otherwise it
+// only leaves a mark, and the next wake-up does the work of all marked contexts in one go.
 #pragma once
 
 #include <cstdint>
@@ -43,9 +46,11 @@ public:
         uint64_t corrupt_frames;                    // of those, replaced by silence
         uint64_t loops;                             // jumps back to a loop start
         uint64_t bad_contexts;                      // buffers dropped because their address or size made no sense
+        uint64_t wakes;                             // times a kick or wake() found the thread asleep and woke it
+        uint64_t voices;                            // contexts' worth of decoder memory allocated: the most that played at the same time
     };
 
-    static std::unique_ptr<XmaUnit> create(const Desc& desc);          // nullptr: bad description or no memory. About 10 KB per context
+    static std::unique_ptr<XmaUnit> create(const Desc& desc);          // nullptr: bad description or no memory
     ~XmaUnit();
     XmaUnit(const XmaUnit&) = delete;
     XmaUnit& operator=(const XmaUnit&) = delete;

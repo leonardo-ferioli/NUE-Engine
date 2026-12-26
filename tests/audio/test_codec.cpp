@@ -8,10 +8,12 @@
 #include "adpcm_vectors.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 static uint32_t fnv(const int16_t* s, size_t n) {
@@ -513,6 +515,53 @@ TEST_CASE(decode_all_and_prefetch_stream) {
     nue_adec_stream_destroy(s);
 }
 
+// Every frame carries its number, so what a player hears tells which frames were lost or repeated. Underruns are silence (0) and no fault here.
+TEST_CASE(prefetch_stream_loses_nothing_whatever_the_ring) {
+    constexpr uint32_t kFrames = 30000;
+    std::vector<int16_t> pcm(kFrames * 2);
+    for (uint32_t i = 0; i < kFrames; ++i) { pcm[i * 2] = int16_t(i + 1); pcm[i * 2 + 1] = int16_t(-int32_t(i + 1)); }
+    for (const uint32_t ring : {1u, 300u, 1024u, 1500u, 5000u, 0u}) {
+        nue_adec_raw_desc d = raw(NUE_ACODEC_PCM_S16LE, 2, 48000);
+        nue_adec dec = nullptr;
+        nue_adec_stream s = nullptr;
+        CHECK_EQ(nue_adec_open_raw_memory(pcm.data(), pcm.size() * 2, &d, &dec), NUE_OK);
+        if (!dec) return;
+        CHECK_EQ(nue_adec_stream_create(dec, ring, &s), NUE_OK);
+        if (!s) return;
+        const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        const auto play = [&](uint32_t next, uint32_t total, uint32_t block) {             // expects the frames next .. total in order
+            std::vector<float> blk(size_t(block) * 2);
+            uint32_t wrong = 0;
+            bool ended = false;
+            while (!ended && next < total && std::chrono::steady_clock::now() < limit) {
+                const uint32_t n = nue_adec_stream_pull_f32(s, blk.data(), block);
+                bool silent = false;
+                for (uint32_t i = 0; i < n; ++i) {
+                    const float l = blk[i * 2] * 32768.0f, r = blk[i * 2 + 1] * 32768.0f;
+                    if (l == 0.0f) { silent = true; continue; }
+                    if (l != float(next + 1) || r != -l) ++wrong;
+                    ++next;
+                }
+                ended = n < block;
+                if (silent) std::this_thread::sleep_for(std::chrono::microseconds(200));
+            }
+            CHECK_EQ(wrong, 0u);
+            CHECK(next >= total);
+        };
+        if (ring == 1) { play(0, 100, 64); nue_adec_stream_destroy(s); continue; }          // one frame at a time is slow: only the start
+        play(0, kFrames, 512);
+        float two[2] = {};
+        while (nue_adec_stream_pull_f32(s, two, 1) && std::chrono::steady_clock::now() < limit) std::this_thread::yield();
+        CHECK_EQ(nue_adec_stream_pull_f32(s, two, 1), 0u);                                  // the end stays the end ...
+        CHECK_EQ(nue_adec_stream_seek(s, 12000), NUE_OK);                                   // ... until a seek wakes the thread again
+        two[0] = 0.0f;
+        while (two[0] == 0.0f && std::chrono::steady_clock::now() < limit) { if (!nue_adec_stream_pull_f32(s, two, 1)) two[0] = 0.0f; std::this_thread::yield(); }
+        CHECK_EQ(two[0] * 32768.0f, 12001.0f);
+        play(12001, kFrames, 100);
+        nue_adec_stream_destroy(s);
+    }
+}
+
 // ------------------------------------------------------------------------------------------------------------ mixer hook-up
 
 TEST_CASE(decoder_feeds_a_callback_voice) {
@@ -560,5 +609,6 @@ TEST_MAIN_BEGIN
     RUN(wav_with_adpcm_smpl_loop_and_truncated_data);
     RUN(callback_source_gives_the_same_samples_as_memory);
     RUN(decode_all_and_prefetch_stream);
+    RUN(prefetch_stream_loses_nothing_whatever_the_ring);
     RUN(decoder_feeds_a_callback_voice);
 TEST_MAIN_END

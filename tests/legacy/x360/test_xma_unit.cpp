@@ -132,7 +132,7 @@ TEST_CASE(whole_buffer_and_small_pieces) {
             const std::vector<int16_t> want = part(reference(s), ch, 192, 192 + 24 * 512);
             Game g;
             for (uint32_t round = 0; round < 12; ++round) {
-                Voice v{&g, 0, round % 4 == 0 ? 30u : ch * (1 + rng() % 8), ch, &s};
+                Voice v{&g, 0, round % 4 == 0 ? 30u : ch * uint32_t(1 + rng() % 8), ch, &s};
                 v.start();
                 v.submit(round % 3 == 0 ? 60 : 1);
                 run(v, round % 3 == 0 ? 60 : round % 3 == 1 ? 1 : 0, rng);
@@ -237,6 +237,51 @@ TEST_CASE(a_locked_context_is_left_alone) {
     CHECK(v.out == want);
 }
 
+TEST_CASE(only_contexts_that_play_have_memory) {
+    const Stream s = make(2, 6);
+    const std::vector<int16_t> want = part(reference(s), 2, 192, 192 + 6 * 512);
+    std::mt19937 rng(3);
+    Game g(40);
+    CHECK_EQ(g.unit->stats().voices, 0u);
+    for (uint32_t round = 0; round < 40; ++round) {                // one after the other: the memory goes from context to context
+        Voice v{&g, round, 8, 2, &s};
+        v.start();
+        v.submit(60);
+        run(v, 60, rng);
+        CHECK(v.out == want);
+        g.clear(round);
+    }
+    CHECK_EQ(g.unit->stats().voices, 1u);
+    std::vector<Voice> v;
+    for (uint32_t i = 0; i < 5; ++i) { v.push_back({&g, i, 8, 2, &s}); v[i].start(); v[i].submit(60); }
+    while (g.unit->work()) {}
+    CHECK_EQ(g.unit->stats().voices, 5u);
+    for (Voice& x : v) { run(x, 60, rng); CHECK(x.out == want); }
+}
+
+// Kicks of contexts with enough in the ring wait for one that is in a hurry, and are not forgotten.
+TEST_CASE(a_full_ring_does_not_wake_the_thread) {
+    const Stream s = make(1, 20);
+    Game g(2);
+    Voice a{&g, 0, 8, 1, &s}, b{&g, 1, 8, 1, &s};
+    for (Voice* v : {&a, &b}) { v->start(); v->submit(60); }
+    CHECK(g.unit->wait(0));                                        // new contexts
+    while (g.unit->work()) {}
+    CHECK(!g.unit->wait(0));
+    CHECK_EQ(a.available(), 8u);
+    g.unit->work();                                                // the look around after a timeout: nothing to do
+    const auto kick = [&](Voice& v, uint32_t n) { v.consume(n); };
+    kick(a, 1); kick(b, 1);                                        // 7 of 8 left
+    CHECK(!g.unit->wait(0));
+    g.unit->work();                                                // timed out: more than half a ring is not worth the work
+    CHECK_EQ(a.available(), 7u);
+    kick(a, 4);                                                    // 3 left: now
+    CHECK(g.unit->wait(0));
+    while (g.unit->work()) {}
+    CHECK_EQ(a.available(), 8u);
+    CHECK_EQ(b.available(), 8u);                                   // in the same go
+}
+
 TEST_CASE(nonsense_is_survived) {
     Game g(4);
     std::mt19937 rng(11);
@@ -277,7 +322,7 @@ TEST_CASE(a_worker_thread_and_a_game_thread) {
     const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(60);
     for (uint32_t round = 0; round < 8; ++round) {
         std::vector<Voice> v;
-        for (uint32_t i = 0; i < kVoices; ++i) v.push_back({&g, i, (1 + i % 2) * (2 + rng() % 6), 1 + i % 2, &streams[i]});
+        for (uint32_t i = 0; i < kVoices; ++i) v.push_back({&g, i, (1 + i % 2) * uint32_t(2 + rng() % 6), 1 + i % 2, &streams[i]});
         for (Voice& x : v) { x.start(); x.submit(2); }
         for (uint32_t left = kVoices; left && std::chrono::steady_clock::now() < limit;) {
             left = 0;
@@ -310,6 +355,8 @@ TEST_MAIN_BEGIN
     RUN(loops_are_seamless);
     RUN(full_ring_and_registers);
     RUN(a_locked_context_is_left_alone);
+    RUN(only_contexts_that_play_have_memory);
+    RUN(a_full_ring_does_not_wake_the_thread);
     RUN(nonsense_is_survived);
     RUN(a_worker_thread_and_a_game_thread);
 TEST_MAIN_END

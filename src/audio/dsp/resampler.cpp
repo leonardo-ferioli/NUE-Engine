@@ -3,6 +3,7 @@
 // streams do not drift); the code is our own. Kernel length and Kaiser beta come from the standard Kaiser design formulas.
 #include "nue/audio_dsp.h"
 #include "dsp/common.hpp"
+#include "simd4.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -32,6 +33,57 @@ double kaiser_beta(double a) {
     if (a > 50.0) return 0.1102 * (a - 8.7);
     if (a >= 21.0) return 0.5842 * std::pow(a - 21.0, 0.4) + 0.07886 * (a - 21.0);
     return 0.0;
+}
+
+using namespace nuea;
+
+float sum_of(f32x4 a) { float t[4]; v_store(t, a); return (t[0] + t[2]) + (t[1] + t[3]); }
+
+// One output frame: the filter between the phases r0 and r0 + taps, at mu, applied to `taps` frames from x.
+void filter_mono(const float* r0, uint32_t taps, float mu, const float* x, float* out) {
+    const float* r1 = r0 + taps;
+    const f32x4 m = v_set1(mu);
+    f32x4 a = v_set1(0.0f), b = a;
+    uint32_t j = 0;
+    for (; j + 8 <= taps; j += 8) {
+        const f32x4 p = v_load(r0 + j), q = v_load(r0 + j + 4);
+        a = v_madd(a, v_madd(p, v_sub(v_load(r1 + j), p), m), v_load(x + j));
+        b = v_madd(b, v_madd(q, v_sub(v_load(r1 + j + 4), q), m), v_load(x + j + 4));
+    }
+    float s = sum_of(v_add(a, b));
+    for (; j < taps; ++j) s += (r0[j] + (r1[j] - r0[j]) * mu) * x[j];
+    out[0] = s;
+}
+void filter_stereo(const float* r0, uint32_t taps, float mu, const float* x, float* out) {
+    const float* r1 = r0 + taps;
+    const f32x4 m = v_set1(mu);
+    f32x4 a = v_set1(0.0f), b = a, c = a, d = a;                   // left and right alternate in all of them
+    uint32_t j = 0;
+    for (; j + 8 <= taps; j += 8) {
+        const f32x4 p = v_load(r0 + j), q = v_load(r0 + j + 4);
+        const f32x4 f = v_madd(p, v_sub(v_load(r1 + j), p), m), g = v_madd(q, v_sub(v_load(r1 + j + 4), q), m);
+        a = v_madd(a, v_twice_lo(f), v_load(x + 2 * j)); b = v_madd(b, v_twice_hi(f), v_load(x + 2 * j + 4));
+        c = v_madd(c, v_twice_lo(g), v_load(x + 2 * j + 8)); d = v_madd(d, v_twice_hi(g), v_load(x + 2 * j + 12));
+    }
+    float t[4];
+    v_store(t, v_add(v_add(a, b), v_add(c, d)));
+    float l = t[0] + t[2], r = t[1] + t[3];
+    for (; j < taps; ++j) { const float f = r0[j] + (r1[j] - r0[j]) * mu; l += f * x[2 * j]; r += f * x[2 * j + 1]; }
+    out[0] = l; out[1] = r;
+}
+void filter_any(const float* r0, uint32_t taps, float mu, const float* x, uint32_t ch, float* out) {
+    const float* r1 = r0 + taps;
+    uint32_t c = 0;
+    for (; c + 4 <= ch; c += 4) {                                  // four channels at a time
+        f32x4 a = v_set1(0.0f);
+        for (uint32_t j = 0; j < taps; ++j) a = v_madd(a, v_set1(r0[j] + (r1[j] - r0[j]) * mu), v_load(x + size_t(j) * ch + c));
+        v_store(out + c, a);
+    }
+    for (; c < ch; ++c) {
+        float s = 0;
+        for (uint32_t j = 0; j < taps; ++j) s += (r0[j] + (r1[j] - r0[j]) * mu) * x[size_t(j) * ch + c];
+        out[c] = s;
+    }
 }
 
 }  // namespace
@@ -165,31 +217,31 @@ NUE_API nue_result NUE_CALL nue_resampler_process(nue_resampler r, const float* 
     const uint32_t ch = r->ch, taps = r->taps, half = r->half;
     uint32_t used = 0, made = 0;
     while (made < out_cap) {
-        const uint64_t idx = r->pos >> 32;
         // output at `idx` needs frames idx - half + 1 .. idx + half
-        if (idx + half >= r->buf_frames) {
+        if ((r->pos >> 32) + half >= r->buf_frames) {
             if (used >= in_frames) break;
             const uint32_t chunk = std::min<uint32_t>(in_frames - used, 2048);
             r->buf.insert(r->buf.end(), in + size_t(used) * ch, in + size_t(used + chunk) * ch);
             r->buf_frames += chunk; used += chunk;
             continue;
         }
-        const double frac_phase = double(r->pos & 0xFFFFFFFFull) * (1.0 / 4294967296.0) * double(r->phases);
-        const uint32_t p0 = uint32_t(frac_phase);
-        const float mu = float(frac_phase - double(p0));
-        const float* r0 = &r->table[size_t(p0) * taps];
-        const float* r1 = r0 + taps;
-        const float* x = &r->buf[size_t(idx - (half - 1)) * ch];
-        for (uint32_t c = 0; c < ch; ++c) {
-            float a = 0, b = 0;
-            const float* xp = x + c;
-            for (uint32_t j = 0; j < taps; ++j, xp += ch) { a += r0[j] * *xp; b += r1[j] * *xp; }
-            out[size_t(made) * ch + c] = a + (b - a) * mu;
+        // as many frames as the input lasts
+        const uint64_t last = (r->buf_frames - half) << 32, step = r->step, phases = r->phases;
+        const float *table = r->table.data(), *buf = r->buf.data();
+        uint64_t pos = r->pos;
+        for (; made < out_cap && pos < last; ++made, pos += step) {
+            const uint64_t phase = (pos & 0xFFFFFFFFull) * phases;
+            const float mu = float(int64_t(phase & 0xFFFFFFFFull)) * (1.0f / 4294967296.0f);
+            const float* r0 = table + size_t(phase >> 32) * taps;
+            const float* x = buf + size_t((pos >> 32) - (half - 1)) * ch;
+            float* to = out + size_t(made) * ch;
+            if (ch == 2) filter_stereo(r0, taps, mu, x, to);
+            else if (ch == 1) filter_mono(r0, taps, mu, x, to);
+            else filter_any(r0, taps, mu, x, ch, to);
         }
-        ++made;
-        r->pos += r->step;
+        r->pos = pos;
         // drop frames that can no longer be needed (keep the history window)
-        const uint64_t keep_from = (r->pos >> 32) > r->keep_half ? (r->pos >> 32) - (r->keep_half - 1) : 0;
+        const uint64_t keep_from = (pos >> 32) > r->keep_half ? (pos >> 32) - (r->keep_half - 1) : 0;
         if (keep_from > 4096) {
             r->buf.erase(r->buf.begin(), r->buf.begin() + size_t(keep_from) * ch);
             r->buf_frames -= keep_from;
