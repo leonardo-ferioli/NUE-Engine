@@ -1,7 +1,7 @@
 # legacy_xone_xbox: the console's own classes (Windows.Xbox) of an Xbox One title. A module of its own over nue::legacy_xone. Added from the root CMakeLists.txt by
 # -DNUE_WITH_LEGACY_XONE_XBOX=ON. See docs/LEGACY_XONE_XBOX.md. One folder per namespace of the console, each with its own list of classes (module.cpp calls them):
 #   support/   what the classes share: identifiers that are not known, work that ends later
-#   system/    User                    input/    Controller, Gamepad          storage/    ConnectedStorageSpace         include/nue_legacy/xone_xbox/xbox.hpp
+#   system/ input/ storage/ services/ store/ deployment/ networking/ achievements/ media/ speech/               include/nue_legacy/xone_xbox/xbox.hpp
 get_filename_component(NUE_XONE_XBOX_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 if(NOT TARGET nue_legacy_xone)
     message(FATAL_ERROR "NUE_WITH_LEGACY_XONE_XBOX needs NUE_WITH_LEGACY_XONE")
