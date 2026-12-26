@@ -1,213 +1,267 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/nue-logo-dark.png">
-    <img alt="NUE Engine" src="assets/nue-logo-light.png" width="420">
+    <img alt="NUE Engine logo" src="assets/nue-logo-light.png" width="420">
   </picture>
 </p>
 
-<h3 align="center">The runtime for static recompilations.</h3>
+<h1 align="center">NUE Engine</h1>
+
+<h3 align="center">Every game is becoming native software.<br>NUE is the runtime underneath.</h3>
 
 <p align="center">
-  Bring the translated game code. NUE provides everything around it:<br>
-  window, input, audio, storage, power, graphics and Win32 / Direct3D 9 compatibility,<br>
-  on Windows, Linux (including SteamOS), Android and iOS.
+  Code from any console, running native on Windows, Linux, Steam Deck, Android, iOS and macOS.
 </p>
 
 <p align="center">
-  <a href="#why">Why</a> &middot;
-  <a href="#the-stack">The stack</a> &middot;
-  <a href="#beyond-direct3d-9">Beyond Direct3D 9</a> &middot;
-  <a href="#built-for-reverse-engineering">Reverse engineering</a> &middot;
-  <a href="#what-you-get">What you get</a> &middot;
-  <a href="#status">Status</a> &middot;
+  <b>English</b> &middot;
+  <a href="docs/i18n/README.es.md">Español</a> &middot;
+  <a href="docs/i18n/README.pt-BR.md">Português</a> &middot;
+  <a href="docs/i18n/README.zh.md">简体中文</a> &middot;
+  <a href="docs/i18n/README.ja.md">日本語</a>
+</p>
+
+<p align="center">
+  <a href="#what-is-nue-engine">What it is</a> &middot;
+  <a href="#any-console-in">Consoles</a> &middot;
+  <a href="#every-device-out">Devices</a> &middot;
+  <a href="#what-does-nue-give-a-game">The runtime</a> &middot;
+  <a href="#how-is-a-console-layer-written">Layers</a> &middot;
   <a href="#build">Build</a> &middot;
+  <a href="#faq">FAQ</a> &middot;
   <a href="#documentation">Documentation</a>
 </p>
 
 <p align="center">
-  <img alt="platforms" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android%20%7C%20iOS-555?style=flat-square">
-  <img alt="API" src="https://img.shields.io/badge/API-C%20%2B%20C%2B%2B%20wrapper-555?style=flat-square">
-  <img alt="base" src="https://img.shields.io/badge/base-SDL3%20%2B%20bgfx-555?style=flat-square">
+  <img alt="Runs on Windows, Linux, Steam Deck, Android, iOS and macOS" src="https://img.shields.io/badge/runs%20on-Windows%20%7C%20Linux%20%7C%20Steam%20Deck%20%7C%20Android%20%7C%20iOS%20%7C%20macOS-555?style=flat-square">
+  <img alt="C API with a C++ wrapper" src="https://img.shields.io/badge/API-C%20%2B%20C%2B%2B%20wrapper-555?style=flat-square">
+  <img alt="Built on SDL3 and bgfx" src="https://img.shields.io/badge/base-SDL3%20%2B%20bgfx-555?style=flat-square">
 </p>
 
-## Why
+<p align="center">
+  <img alt="Any console in, every device out: games from Xbox, PlayStation, Nintendo, Sega and Windows pass through NUE Engine and run native on Windows, Linux, Steam Deck, Android, iOS and macOS" src="assets/hero.svg" width="860">
+</p>
 
-A static recompilation turns a game's machine code into source code you can build for any target. The translated code is only part
-of the work. The original program still expects its operating system, its graphics, sound and input APIs, its file layout and its
-32-bit memory model, and every recompilation project ends up rewriting that same surface from scratch.
+## What is NUE Engine?
 
-NUE Engine is that surface, written once. A recompilation links against it and only has to supply what is specific to the game.
-There are two ways in:
+**NUE Engine is the runtime that statically recompiled games run on.**
 
-- **Port a Windows-era game.** Link the legacy ABI and the recompiled code keeps calling the Win32, Direct3D 9, DirectSound and
-  DirectInput functions it was built for, backed by the native modules underneath.
-- **Build something native.** Use the native C API directly (or the C++ wrapper) for a tool, a port or a new game that needs the
-  same platform services.
+Static recompilation turns the machine code of a console game into source code that builds for any device. What it leaves behind
+is the machine itself: its system, its graphics, its sound, its controllers and its memory. NUE is that machine, written once.
 
-## The stack
+A recompiled game links against NUE and becomes a native program. No emulator sits in between, and the original hardware is not
+needed.
+
+```
+ console game  ->  static recompiler  ->  the game's code as C or C++  ->  linked against NUE  ->  native game
+```
+
+## Any console in
+
+NUE is built for every machine games were written for. Each one gets a single legacy layer that answers the calls its games make:
+its graphics API, its audio hardware, its system and its memory map. Everything under that layer is shared, so a new console costs
+one layer.
+
+| Maker | Machines |
+|---|---|
+| Microsoft | Windows (Direct3D 9, Win32, DirectSound, DirectInput), Xbox, Xbox 360, Xbox One |
+| Sony | PlayStation, PlayStation 2, PlayStation 3, PlayStation 4, PSP |
+| Nintendo | Nintendo 64, GameCube, Wii, Wii U, Switch, Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS, Nintendo 3DS |
+| Sega | Saturn, Dreamcast |
+
+<p align="center">
+  <img alt="The legacy layer changes with the console a game came from while the native ABI and the platform layers stay the same" src="assets/legacy-layers.svg" width="860">
+</p>
+
+What a layer is made of is in [Writing a legacy layer](docs/LEGACY_LAYERS.md). The order of work is in the [roadmap](docs/ROADMAP.md).
+
+## Every device out
+
+The game's code is compiled for the device, and NUE meets it there with what that system really offers: Windows, Linux, SteamOS on
+the Steam Deck, Android, iOS and macOS, on x86-64 and arm64. A phone gets its thermal and frame pacing services, a Steam Deck gets
+gamescope and GameMode, a PC gets its own audio and display stack. The game sees one API everywhere.
+
+<p align="center">
+  <img alt="Native services NUE uses on Windows, Linux and SteamOS, Android, iOS and macOS" src="assets/platforms.svg" width="860">
+</p>
+
+## What does NUE give a game?
 
 <p align="center">
   <img alt="The NUE Engine stack: the recompiled game on top of the legacy ABI, the native ABI and the platform layers" src="assets/stack.svg" width="860">
 </p>
 
-The legacy ABI sits on top of the native one and never the other way round, so a native program links no legacy code. Platform
-code is isolated in one layer per operating system, with SDL3 underneath for the parts that are the same everywhere.
+| Part | What it does |
+|---|---|
+| Graphics | NUE's own bgfx renders through Vulkan, Direct3D 11, Direct3D 12, Metal and OpenGL ES, with Direct3D 11 style rendering on Vulkan for console titles. |
+| Direct3D 9 | A full translation layer with a shader translator (shader model 1 to 3 into SPIR-V, HLSL, MSL and GLSL). It also builds as a drop-in `d3d9.dll`. |
+| Upscaling | One API for FSR 1, FSR 2, FidelityFX CAS, NVIDIA Image Scaling, Snapdragon GSR 1 and 2 and Arm ASR. The game draws small and the upscaler fills the screen. |
+| Audio | Devices, streams and a mixer with 3D sound, HRTF, reverb with EAX and EFX presets, loudness and dynamics. |
+| Game audio formats | Decoders for what games shipped: Xbox 360 XMA, WMA, PlayStation, GameCube, Xbox and EA ADPCM, Ogg Vorbis, Opus, FLAC, MP3 and WAV. |
+| Windows APIs | DirectSound (also a drop-in `dsound.dll`), DirectInput 8 and the Win32 subset a game calls. |
+| Xbox 360 | A static recompiler from PowerPC to C++ and the console's XMA audio hardware. |
+| Guest memory | The address space the game expects, 32-bit or big-endian, inside a 64-bit host. |
+| Input | Keyboard, mouse, touch, sensors and gamepads, with the right button glyphs for the pad in your hands. |
+| Storage | A virtual file system with case-insensitive paths, mounts, async reads, packs and game data import. |
+| Textures | BC/DXT, ETC, ASTC and PVRTC. NUE checks what the GPU samples, transcodes the rest and caches the result. |
+| Power and lifecycle | Game mode, thermal and battery state, pause, resume and low memory as events, the same on every system. |
+| Two ways in | The legacy layers for recompiled code, and a stable native C API with a C++ wrapper for new games and tools. |
+| Tools and SDK | `nue_pack`, `nue_texconv`, `nue_audio`, `nue_x360_recomp` and `nue_replay`, and an SDK that a game finds with `find_package(nue)`. |
 
 This is how one call travels through it:
 
 <p align="center">
-  <img alt="A Direct3D 9 call travelling from the recompiled game through the legacy ABI, the native ABI and the platform layer to the GPU" src="assets/flow.gif" width="860">
+  <img alt="A Direct3D 9 call travelling from the recompiled game through the legacy ABI, the native ABI and the platform layer to the GPU" src="assets/flow.svg" width="860">
 </p>
 
-## Beyond Direct3D 9
+## How is a console layer written?
 
-Direct3D 9 is where NUE started, not where it ends. The plan is to extend the same engine to the machines games were written for,
-from Xbox One and PlayStation down to the Nintendo 64, handhelds included. Each source platform gets its own legacy layer, the
-equivalent of `nue_d3d9`, on top of the same native ABI. Only that layer is written again. Everything underneath, on the four
-platforms NUE runs on, stays the same.
-
-<p align="center">
-  <img alt="The legacy layer changes with the source platform while the native ABI and the platform layers stay the same" src="assets/legacy-layers.gif" width="860">
-</p>
-
-Every platform below is in scope, one by one, and each one gets its own legacy layer. The Direct3D 9 layer exists and Xbox 360 has its recompiler. All
-the others are planned and are written when a recompilation project needs them.
-
-| Maker | Platform | Year | Kind | Layer | State |
-|---|---|---|---|---|---|
-| Microsoft | Windows, Direct3D 9 | - | PC | `legacy_d3d9` | In development |
-| Microsoft | Windows, Win32 subset | - | PC | `legacy_win32` | Planned |
-| Microsoft | Windows, DirectSound | - | PC | `legacy_dsound` | Planned |
-| Microsoft | Windows, DirectInput | - | PC | `legacy_dinput` | Planned |
-| Microsoft | Xbox | 2001 | Console | `legacy_xbox` | Planned |
-| Microsoft | Xbox 360 | 2005 | Console | `legacy_x360` | Started: static recompiler |
-| Microsoft | Xbox One | 2013 | Console | `legacy_xone` | Planned |
-| Sony | PlayStation | 1994 | Console | `legacy_ps1` | Planned |
-| Sony | PlayStation 2 | 2000 | Console | `legacy_ps2` | Planned |
-| Sony | PlayStation 3 | 2006 | Console | `legacy_ps3` | Planned |
-| Sony | PlayStation 4 | 2013 | Console | `legacy_ps4` | Planned |
-| Sony | PSP | 2004 | Handheld | `legacy_psp` | Planned |
-| Nintendo | Nintendo 64 | 1996 | Console | `legacy_n64` | Planned |
-| Nintendo | GameCube | 2001 | Console | `legacy_gc` | Planned |
-| Nintendo | Wii | 2006 | Console | `legacy_wii` | Planned |
-| Nintendo | Wii U | 2012 | Console | `legacy_wiiu` | Planned |
-| Nintendo | Switch | 2017 | Console and handheld | `legacy_switch` | Planned |
-| Nintendo | Game Boy | 1989 | Handheld | `legacy_gb` | Planned |
-| Nintendo | Game Boy Color | 1998 | Handheld | `legacy_gbc` | Planned |
-| Nintendo | Game Boy Advance | 2001 | Handheld | `legacy_gba` | Planned |
-| Nintendo | Nintendo DS | 2004 | Handheld | `legacy_nds` | Planned |
-| Nintendo | Nintendo 3DS | 2011 | Handheld | `legacy_3ds` | Planned |
-| Sega | Saturn | 1994 | Console | `legacy_saturn` | Planned |
-| Sega | Dreamcast | 1998 | Console | `legacy_dc` | Planned |
-
-The design is in the [roadmap](docs/ROADMAP.md) and [how to write a legacy layer](docs/LEGACY_LAYERS.md) says what each one is made of.
-Consoles that share an architecture can share most of a layer, so this is a list of targets and not a list of separate pieces of work.
-
-## Built for reverse engineering
-
-Writing a layer means finding out what a game really asks of its platform. NUE is built around a loop that makes that quick:
-record the calls a game makes, keep them in a versioned trace, replay them with no game running, and compare the result with a
-reference. The loop exists today for Direct3D 9, with a call recorder, trace tools, a headless replay tool with a deterministic
-call hash, a bisect by draw range and ground-truth tests against the real runtime. The plan is the same loop for every layer.
+A layer is only as faithful as what it knows about the games that call it. NUE is built around a loop that finds that out fast:
+record the calls a game makes, keep them in a versioned trace, replay them with no game running, and compare the result with the
+original platform. A difference goes back to the start of the loop.
 
 <p align="center">
-  <img alt="The reverse engineering loop: record, trace, replay, compare, and a difference goes back to the start" src="assets/reverse-engineering.gif" width="860">
+  <img alt="The reverse engineering loop: record, trace, replay, compare, and a difference goes back to the start" src="assets/reverse-engineering.svg" width="860">
 </p>
 
 The tools and the workflow are in [Reverse engineering with NUE](docs/REVERSE_ENGINEERING.md).
 
-## Native on every platform
-
-NUE does not stop at the lowest common denominator. Each platform layer uses what that system actually offers, and the native API
-exposes the result the same way everywhere.
-
-<p align="center">
-  <img alt="Native services used on Windows, Linux and SteamOS, Android and iOS" src="assets/platforms.svg" width="860">
-</p>
-
-## What you get
-
-| Feature | What you get |
-|---|---|
-| Two ABIs | A stable native C API for new code and a legacy ABI for recompiled Windows-era games. |
-| Window and display | Windowed, borderless and full-screen modes, DPI, safe areas, refresh rate, multi-monitor. |
-| Input | Keyboard, mouse, gamepads, touch and sensors, with last-used-device detection for the right button glyphs. |
-| Audio | Devices and streams with a mixer, conversion and resampling, and latency control. |
-| Storage | A virtual file system for game data and user data with case-insensitive paths, async reads, mounts, manifests and per-platform data import. |
-| Power and game mode | Game mode on every platform, thermal and battery state, keep-awake and performance hints. |
-| Lifecycle | Pause, resume, low memory, focus and display changes as events, the same on every platform. |
-| Memory budgets | Budgets are runtime parameters with a default policy per platform. Nothing is hard-coded. |
-| Graphics | bgfx (Vulkan, Direct3D 11/12, Metal, OpenGL ES) and a Direct3D 9 layer with a shader translator. |
-| Textures | BC/DXT, ETC, ASTC and PVRTC: capability detection, transcoding and a cache. |
-| Assets | Open a game's resource files, convert them (textures included) and pack them into `.nuepack`, or back into the original format. A command-line tool, `nue_pack`, does the same. |
-| 32-bit guests | Handle tables and guest pointers for recompiled code that expects a 32-bit address space (planned, part of the legacy ABI). |
-| Diagnostics | Logging, crash reports and counters, with a deterministic null backend so tests need no window, sound card or GPU. |
-
-## Graphics
-
-Recompiled Windows games draw with Direct3D 9. The Direct3D 9 layer keeps that API and renders it through bgfx, so the recompiled
-code does not change per platform. Direct3D 11 is the backend exercised so far; the others come from bgfx.
-
-<p align="center">
-  <img alt="Direct3D 9 calls go through the Direct3D 9 layer and the shader translator to bgfx and the GPU" src="assets/graphics.svg" width="860">
-</p>
-
-## Textures
-
-Old games ship textures in formats that many GPUs do not sample. The texture module checks what the GPU supports, uploads what it
-can as is, transcodes the rest and caches the result.
-
-<p align="center">
-  <img alt="A texture goes through a capability check, then is uploaded as is or transcoded, cached and sent to the GPU" src="assets/textures.svg" width="860">
-</p>
-
-## Status
-
-| Module | State |
-|---|---|
-| Core | Tested on Windows x64 and x86, and on Linux |
-| SDL3 backend | Tested with SDL's dummy drivers |
-| Windows layer | Tested on Windows |
-| Textures | Tested on Windows |
-| Assets (NFSU2 BUN and LZC, JDLZ, `.nuepack`) | Tested on Windows, including byte-identical round trips on the game's own files |
-| Direct3D 9 layer | Builds on Windows and matches the system runtime in state tests |
-| Linux and SteamOS layer | In development |
-| Android layer | In development, builds for arm64 |
-| iOS layer | Builds on macOS, not yet run on a device |
-| Win32, DirectSound and DirectInput layers, guest memory | Planned |
-
-The per-feature breakdown is kept in [docs/STATUS.md](docs/STATUS.md).
-
-The first game running on NUE is the recompilation of *Need for Speed: Underground 2*, which drives the design of the legacy ABI.
-
 ## Build
 
 ```
+git clone https://github.com/leonardo-ferioli/NUE-Engine.git
+cd NUE-Engine
 git submodule update --init --depth 1 third_party/SDL
 cmake --preset windows-x64
 cmake --build --preset windows-x64
 ctest --preset windows-x64
 ```
 
-Presets: `windows-x86`, `windows-x64`, `linux-x64`, `android-arm64`, `ios-arm64`. The Direct3D 9 layer is built with
-`-DNUE_WITH_LEGACY_D3D9=ON` after initialising `third_party/bgfx.cmake`.
+Presets: `windows-x64`, `windows-x86`, `linux-x64`, `android-arm64`, `ios-arm64` and `host-debug`. The presets ending in `-gfx`
+(`windows-x64-gfx`, `android-arm64-gfx`, `ios-arm64-gfx`) add graphics:
+
+```
+git submodule update --init --depth 1 third_party/nue_bgfx
+cmake --preset windows-x64-gfx
+cmake --build --preset windows-x64-gfx
+```
+
+| Option | What it adds |
+|---|---|
+| `NUE_WITH_GFX` | The graphics module and the upscalers |
+| `NUE_WITH_LEGACY_D3D9` | The Direct3D 9 layer, and `d3d9.dll` on Windows |
+| `NUE_WITH_LEGACY_DSOUND` | The DirectSound layer, and `dsound.dll` on Windows |
+| `NUE_WITH_LEGACY_WIN32` | The Win32 subset and DirectInput layers |
+| `NUE_WITH_LEGACY_X360` | The Xbox 360 recompiler and XMA unit |
+
+The Android AAR and its sample app are built with Gradle from [`android/`](docs/PLATFORM_ANDROID.md). The iOS framework is built with
+Xcode from [`ios/`](docs/PLATFORM_IOS.md).
+
+## FAQ
+
+### What is static recompilation?
+
+Static recompilation translates a game's original machine code (PowerPC, x86, MIPS, ARM) into C or C++ source ahead of time. That
+source is compiled like any other program for the target device. The game's logic stays what its developers shipped, and only the
+processor it runs on changes.
+
+### Is NUE Engine an emulator?
+
+No. An emulator recreates a console in software and runs the original code inside it. NUE is linked into a game that has already
+been recompiled, so what you launch is the game itself.
+
+| | Emulator | Recompiled game on NUE |
+|---|---|---|
+| The game's code | Translated while the game runs | Translated once, ahead of time, and compiled for the device |
+| What you launch | The emulator, which loads the game | The game, a native program |
+| The console | Its hardware is modelled in software | Its APIs are answered by native code |
+| Code generation at run time | Usually a JIT | None, so it fits systems that forbid one, such as iOS |
+
+### Which consoles does NUE Engine target?
+
+Windows games (Direct3D 9, Win32, DirectSound, DirectInput), Xbox, Xbox 360, Xbox One, PlayStation 1 to 4, PSP, Nintendo 64,
+GameCube, Wii, Wii U, Switch, the Game Boy family, Nintendo DS and 3DS, Sega Saturn and Dreamcast. Each one is a legacy layer on the
+same runtime.
+
+### Which devices does a game on NUE run on?
+
+Windows, Linux, SteamOS on the Steam Deck, Android, iOS and macOS, on x86-64 and arm64 processors.
+
+### How is NUE different from a recompiler such as XenonRecomp or N64Recomp?
+
+A recompiler translates the game's code. NUE is what the translated code runs on: the graphics, audio, input, storage and system
+services the game expects from its console. NUE also carries its own Xbox 360 recompiler, which starts from ReXenon, a fork of
+XenonRecomp.
+
+### How is NUE different from Wine, Proton or DXVK?
+
+Those answer Windows calls for an unmodified Windows program, which still needs a processor that runs its original code. NUE is
+linked into recompiled code, so the result is a native program for the device, phones and ARM processors included. Like DXVK, NUE's
+Direct3D 9 layer can also be dropped next to a Windows game as `d3d9.dll`.
+
+### Can I use NUE for a new game or a tool?
+
+Yes. The native C API, with its C++ wrapper, gives a program the window, input, audio, storage, graphics and power services directly.
+A native program links no legacy code.
+
+### Does NUE Engine include games, firmware or SDK code?
+
+No. NUE contains no game data, no console firmware and no code taken from a console SDK. A recompilation project supplies its own
+game files.
+
+### Where can I see what runs today?
+
+[docs/STATUS.md](docs/STATUS.md) lists every module, layer and platform with what is tested.
 
 ## Documentation
 
+Start here:
+
 - [Architecture](docs/ARCHITECTURE.md)
-- [Native API](docs/API.md)
+- [Native API](docs/API.md) and [API changes](docs/API_CHANGES.md)
 - [The two ABIs](docs/ABI.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Status](docs/STATUS.md)
+
+Modules:
+
+- [Graphics](docs/GFX.md), [NUE's own bgfx](docs/NUE_BGFX.md) and [the Direct3D 9 seam](docs/GFX_D3D9_SEAM.md)
+- [Upscaling](docs/UPSCALING.md)
+- [Audio](docs/AUDIO.md)
+- [Textures](docs/TEXTURE.md)
+- [Asset formats](docs/ASSET_FORMATS.md) and [the `.nuepack` format](docs/NUEPACK.md)
+
+Legacy layers:
+
 - [Writing a legacy layer](docs/LEGACY_LAYERS.md)
 - [Reverse engineering with NUE](docs/REVERSE_ENGINEERING.md)
-- [Contributing](CONTRIBUTING.md)
+- [Guest memory](docs/GUEST_MEMORY.md)
+- [Direct3D 9](src/legacy/d3d9/docs/D3D9_BGFX.md)
+- [DirectSound](docs/LEGACY_DSOUND.md)
+- [Win32 and DirectInput](docs/LEGACY_WIN32.md)
+- [Xbox 360](docs/LEGACY_X360.md)
+
+Platforms:
+
+- [Windows](docs/PLATFORM_WINDOWS.md), [Linux and SteamOS](docs/PLATFORM_LINUX.md), [Android](docs/PLATFORM_ANDROID.md) and [iOS](docs/PLATFORM_IOS.md)
 - [Porting a platform](docs/PORTING.md)
-- [Graphics and the Direct3D 9 seam](docs/GFX_D3D9_SEAM.md)
-- [Status](docs/STATUS.md)
+
+Working on NUE:
+
+- [Contributing](CONTRIBUTING.md)
 - [Working in the repository](docs/AGENT_GUIDE.md)
 
 ## Built on
 
-[SDL3](https://github.com/libsdl-org/SDL), [bgfx](https://github.com/bkaradzic/bgfx) and SPIRV-Cross,
-[astc-encoder](https://github.com/ARM-software/astc-encoder), [etcpak](https://github.com/wolfpld/etcpak),
-[bcdec](https://github.com/iOrange/bcdec) and [stb_image](https://github.com/nothings/stb).
+- **Platform and graphics:** [SDL3](https://github.com/libsdl-org/SDL), [bgfx](https://github.com/bkaradzic/bgfx) and SPIRV-Cross.
+- **Textures:** [astc-encoder](https://github.com/ARM-software/astc-encoder), [etcpak](https://github.com/wolfpld/etcpak),
+  [bcdec](https://github.com/iOrange/bcdec) and [stb_image](https://github.com/nothings/stb).
+- **Audio:** [Opus](https://github.com/xiph/opus), [dr_flac](https://github.com/mackron/dr_libs), [stb_vorbis](https://github.com/nothings/stb),
+  [minimp3](https://github.com/lieff/minimp3), [libebur128](https://github.com/jiixyj/libebur128) and [libmysofa](https://github.com/hoene/libmysofa), among others.
+- **Xbox 360:** the recompiler starts from [ReXenon](https://github.com/zer0ducksgiven/ReXenon), a fork of
+  [XenonRecomp](https://github.com/hedge-dev/XenonRecomp).
+
+Versions, licences and the rest of the third-party code are listed per module: [graphics](docs/THIRD_PARTY_GFX.md),
+[upscaling](src/upscale/THIRD_PARTY_NOTICES.md), [audio](docs/THIRD_PARTY_AUDIO.md), [textures](docs/THIRD_PARTY_TEXTURE.md),
+[assets](docs/THIRD_PARTY_ASSETS.md), [DirectSound](docs/THIRD_PARTY_DSOUND.md), [Win32](docs/THIRD_PARTY_WIN32.md) and
+[Xbox 360](docs/THIRD_PARTY_X360.md).
