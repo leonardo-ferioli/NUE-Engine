@@ -39,3 +39,5 @@ From the modules of `src/legacy/ppc/consoles.cmake`. None of them stops the work
 - **`ci.yml`, `android.yml` and `nue-ios.yml` run on every push of every branch.** The branches of the console teams push often and change nothing those build, because
   every module is off by default. `paths-ignore` for `src/legacy/{ppc,spu,spirv_kit,dol,ps3,wiiu,wii,gamecube}/**` and their tests and headers would free the runners
   for the workflow that does build them, `legacy-ppc.yml`.
+- **`ci.yml`, job `*-x360`**: it builds `nue_test_legacy_x360` and not `nue_test_legacy_x360_fast`, so the five `fast` tests are "Not Run" and the job fails, on the base
+  of these branches already (run 52013725824). The missing word is `nue_test_legacy_x360_fast` in the `--target` list of its Build step.
