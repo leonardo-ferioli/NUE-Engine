@@ -93,9 +93,13 @@ Two things a port has to get right about the context array:
   guest memory at that register in little-endian order. A plain load does not go through `XmaUnit`; code that sends loads there gets the same value from `read_register`.
 - Physical address 0 means "no array yet" to `XmaUnit`: kicks are then ignored without a message. If the port's physical allocator starts at 0, keep the first page out of it.
 
-Threads: one thread calls `work()` and `wait()`; everything else may be called from any thread. `lock()` and `clear()` wait at most for the frame being decoded. `work()` does not
-allocate and takes no lock; `create()` allocates everything (about 10 KB per context). `wait()` wakes on a kick. A game that reads the ring without a kick is noticed at
-the timeout, so keep it at a few milliseconds.
+Threads: one thread calls `work()` and `wait()`; everything else may be called from any thread. `lock()` and `clear()` wait at most for the frame being decoded. `work()`
+takes no lock and allocates only when more contexts play at the same time than ever before (about 10 KB each; `stats().voices` counts them). A cleared context gives its
+memory to the next one that starts.
+
+A kick wakes `wait()` only when it is urgent: a new context, or less left in the ring than half of it or than the game takes in three kicks. Other kicks
+leave a mark, and the next wake-up works on all marked contexts in one go (`stats().wakes` counts the wake-ups). A game that reads the ring without a kick is noticed at the
+timeout, so keep it at a few milliseconds.
 
 What it does: both input buffers with frames that cross them, the output ring with its "full" state, loops with subframe exact start and end, sample rate and stereo bits,
 a decode position set by the game, bad data and bad addresses. Loops are seamless.
