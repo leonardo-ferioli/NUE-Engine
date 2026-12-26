@@ -5,7 +5,7 @@ bgfx. It follows the shape of [LEGACY_LAYERS.md](LEGACY_LAYERS.md). It knows no 
 
 > **State.** Level A, the shader translator and the renderer adapter work: the drawing tests and real game shaders give the pictures of the PC's Direct3D 11 on the
 > same GPU (AMD, Windows, Vulkan). The console's interface, memory the game places itself, tiled layouts and the window are written and tested with programs of our
-> own. The first game creates its device, shaders and resources with it and presents its first pictures; **no game has been played with it yet.** Everything compiles for Android ARM64; nothing has run on a phone, on Linux or on another GPU.
+> own. The first game gets as far as its first scene that can be driven; **no game has been played from start to end with it yet.** Everything compiles for Android ARM64; nothing has run on a phone, on Linux or on another GPU.
 
 ## Structure
 
@@ -65,10 +65,11 @@ nue_gfx_set_auto_events(gfx, NUE_TRUE);                                  // foll
 
 std::string why;
 auto screen = nue::d3d11x::BgfxScreen::create([] { nue_gfx_present(gfx, nullptr); }, &why);
-auto gpu = nue::d3d11x::create_bgfx_gpu({screen->sink(), log}, &why);     // both null, with the reason in `why`, when the GPU cannot do it
+auto gpu = nue::d3d11x::create_bgfx_gpu({.present = screen->sink(), .log = log, .read_while_written = true}, &why);     // both null, with the reason in `why`, when the GPU cannot do it
 
 nue::d3d11x::xone::HostDesc host;
 host.gpu = gpu.get(); host.probe = probe; host.log = log;
+host.hold_memory = nue::legacy::xone::hold_memory;                       // for titles that give memory back while they draw
 nue::d3d11x::xone::install(host);                                        // before xone::load_image()
 // ... load and start the title ...
 
@@ -104,6 +105,13 @@ Learned from public documentation and from the calls in game code; the confidenc
 * **Inline code writes into the context**: the topology at `+0x170` (the dword at `+0x174`, shifted right by 9, is the primitive type of the GPU: 1 points, 4 triangles,
   6 strip), and, depending on the flags in the byte at `+0x390`, shaders and resources as GPU packets. With that byte at 3, inline code calls functions
   (`SetFastResources`, `PSSetShader` ...) instead. The facade sets it to 3 and reads the topology at every draw. (high)
+
+* **A list goes on from the state of the context that runs it**, and that context has its own state again afterwards: titles set targets, viewports, states and shared
+  resources once and run hundreds of lists that say only what changes. A list that wants default state begins with `ClearState`. (high: without it their pictures are empty)
+* **`CreateDeferredContext` with flag `0x20000`** (seen in `0xa0000` and `0x60000`): the targets set in the list are textures of 1 x 1 with the right formats, and stand for the
+  caller's. `ClearState` in such a list leaves the targets alone. What `0x40000` and `0x80000` say is not known. (medium-high)
+
+In Level A both are `ListRules` of `Device::create_deferred`; without them a list is one of Direct3D 11.
 
 | Slots | Method | Confidence |
 |---|---|---|
@@ -144,7 +152,21 @@ A title gets the numbers from `xg_x.dll`, writes the texels in tile order itself
 `PlacedGpu` gives each resource over the title's memory a twin in the renderer. Constant buffers are compared with their last upload at every use, since titles write them
 without telling anyone. Textures and large buffers are uploaded, on the CPU, at the first use, and again when samples of them changed after `memory_changed()` (the title
 flushed GPU caches or filled memory). Targets and depth live in the renderer only: **the title cannot read what the GPU drew in its own memory**, and two textures over the same
-memory do not see each other. A fill of a depth texture's plane becomes a clear.
+memory do not see each other, except depth.
+
+* **Depth textures at the same address share one texture of the renderer** when size, layers, mips, samples and the family of the format are the same: titles draw depth through
+  one and read it through another. Several of different sizes can live at one address, as in the console's fast memory. A fill of a depth plane becomes a clear of each of them.
+* **Memory that goes away.** Titles that stream give the memory of large levels back and go on drawing with the small ones. With `HostDesc::hold_memory`
+  (`PlacedGpu::set_hold_memory`) textures and buffers over 64 KB are read only while the system layer keeps that memory; what is gone is left alone, and the renderer goes on with
+  what it has (`PlacedStats::absent`). Buffers up to 64 KB are read at every use without asking, which would cost too much there: a title that frees one and draws with it stops.
+* **Levels that are not loaded.** Titles make a texture with all its levels, load the small ones first and the large ones later or never. How the console keeps the GPU from
+  reading the others is **not known**: nothing was found that the title writes for it. The layer goes by what is in the memory: views that shaders read begin at the finest level
+  that is loaded, and are made again, under the same number, when levels arrive. A level counts as not loaded when some layer has only zeros in it and something else in a coarser
+  level; before that is believed all of the level is read, so one texel is enough. Afterwards 32 samples, 1,024 if those are zero, and the next 64 KB of it are looked at each
+  time memory changed, so a level with a few texels in it can take some draws to appear.
+
+  What this gets wrong: a large level that is meant to be all zeros over smaller ones that are not is hidden; and while levels are hidden the shader's level numbers count from
+  the first visible one, so `GetDimensions`, `Load` and `SampleLevel` see a smaller texture. A view of one level shows that level, loaded or not.
 
 ## What the GPU notes about multisampled textures
 
@@ -174,7 +196,8 @@ Done: works and is compared with Direct3D 11, unless the note says otherwise.
 | Blend, depth, stencil, raster state, scissors, 8 targets, storage views with hidden counters | done; wireframe and line drawing not compared |
 | Draw, DrawIndexed, instanced, indirect; Dispatch, indirect | done |
 | Constant buffers with offsets | done |
-| Deferred contexts, lists, inherited bindings | done |
+| Deferred contexts, lists, inherited bindings | done; lists that go on from the caller's state are compared with the same calls without lists |
+| Compute shaders that read a texture they also write (one level from another) | with `BgfxGpuDesc::read_while_written`; without it they read nothing, as on the PC |
 | Clears of targets, depth, storage | done |
 | Queries: occlusion, predicate, timestamp, event | done; pipeline statistics give zeros |
 | Fences, write at end of pipe | done; each one submits the work recorded so far |
@@ -242,9 +265,9 @@ A pack is a file the user makes from their own copy of a game: repeated `{u32 si
 installed (`VK_ADD_LAYER_PATH`); its errors fail the test. `NUE_D3D11X_MINIMUM=1` keeps the renderer to the least
 Vulkan allows a device to have and `NUE_D3D11X_UNIFORM_RANGE=16` reads every constant buffer as a storage buffer. `NUE_D3D11X_DUMP`, `NUE_D3D11X_REFERENCE=warp` and `NUE_D3D11X_GAME_ONLY` help to look at one case.
 
-Results on 2026-12-25 (AMD integrated GPU, Windows 11, no validation errors):
+Results on 2026-12-25 (AMD integrated GPU, Windows 11, no validation errors), `draw` on 2026-12-26:
 
-* `draw`: 15 drawings, every image equal to Direct3D 11 (at most one step of 1/255 at the edges of a blend, a filter or a resolve).
+* `draw`: 16 drawings, every image equal to Direct3D 11 (at most one step of 1/255 at the edges of a blend, a filter or a resolve). The last one has its textures in memory of the caller.
 * 6,115 shaders of a game: all translated. SPIRV-Tools found 6,114 of them valid; the last one, with `sample_pos`, runs without a word from the validation layer.
 * `game_draw`: 111 pixel shaders, 248 vertex shaders and 10 vertex and pixel shader pairs that fit each other, a sample over the whole pack: no value more than
   1/255 away. 15 pixel shaders and 11 pairs were left out because WARP does not finish them with made-up inputs, 4 because they write neither colour nor depth.

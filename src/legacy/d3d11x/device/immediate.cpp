@@ -45,6 +45,7 @@ void ImmediateContext::set_vertex_buffers(uint32_t first, std::span<const Vertex
 void ImmediateContext::set_index_buffer(ResourceId r, IndexSize size, uint32_t offset) { s_.index_buffer = r; s_.index_size = size; s_.index_offset = offset; dirty_ |= DirtyVertexInput; }
 void ImmediateContext::set_topology(Topology t) { if (s_.topology != t) { s_.topology = t; dirty_ |= DirtyFixed; } }
 void ImmediateContext::set_render_targets(std::span<const ViewId> t, ViewId depth) {
+    if (fixed_targets_) return;
     if (t.size() > kTargets) reject();
     for (size_t i = 0; i < kTargets; ++i) {
         const ViewId v = i < t.size() ? t[i] : ViewId{};
@@ -65,7 +66,12 @@ void ImmediateContext::set_scissors(std::span<const Rect> v) {
     for (uint32_t i = 0; i < kViewports; ++i) s_.scissors[i] = i < s_.scissor_count ? v[i] : Rect{};
     dirty_ |= DirtyViewports;
 }
-void ImmediateContext::clear_state() { s_ = {}; dirty_ = DirtyAll; }
+void ImmediateContext::clear_state() {
+    PipelineState fresh;
+    if (fixed_targets_) { fresh.targets = s_.targets; fresh.depth_target = s_.depth_target; }   // the list could not set them again
+    s_ = fresh;
+    dirty_ = DirtyAll;
+}
 
 // ---- work. A draw without a vertex shader or a topology does nothing in Direct3D; the renderer never sees it.
 bool ImmediateContext::ready_to_draw() { if (s_.stage(Stage::Vertex).shader && s_.topology != Topology::Undefined) return true; reject(); return false; }
@@ -142,7 +148,8 @@ void ImmediateContext::hint(Hint, uint64_t) { ++counters_.hints; }
 void ImmediateContext::write_when_done(void* where, uint64_t value, uint32_t bytes) { if (where && (bytes == 4 || bytes == 8)) gpu_.write_when_done(where, value, bytes); }
 void ImmediateContext::flush() { gpu_.flush(); }
 
-// A list starts from default state plus what it inherits, and leaves the caller's state (restore) or default state behind.
+// A list starts from default state plus what it inherits, and leaves the caller's state (restore) or default state behind. One that continues starts from the
+// caller's state and always leaves that.
 void ImmediateContext::execute(ListId id, bool restore) {
     std::shared_ptr<const CommandStream> stream;
     {
@@ -153,11 +160,14 @@ void ImmediateContext::execute(ListId id, bool restore) {
     ++counters_.lists;
     const PipelineState mine = s_, outside = std::exchange(outer_, s_);
     ++depth_;
-    clear_state();
+    const ListRules rules = stream->rules;
+    const bool fixed = std::exchange(fixed_targets_, !rules.own_targets);
+    if (!rules.continues) clear_state();
     if (!replay(stream->bytes, *this)) reject();
     --depth_;
     outer_ = outside;
-    s_ = restore ? mine : PipelineState{};
+    fixed_targets_ = fixed;
+    s_ = restore || rules.continues ? mine : PipelineState{};
     dirty_ = DirtyAll;
 }
 

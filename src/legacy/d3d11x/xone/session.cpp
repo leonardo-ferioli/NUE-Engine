@@ -16,7 +16,7 @@ void say(const std::string& text) {
 }
 static void note(const std::string& text) { t_reason = text; say(text); }
 
-Session::Session(const HostDesc& h) : host(h), gpu(*h.gpu, note), device(gpu, {note}) {}
+Session::Session(const HostDesc& h) : host(h), gpu(*h.gpu, note), device(gpu, {note}) { gpu.set_hold_memory(h.hold_memory); }
 Session::~Session() { delete immediate; delete device_object; }
 
 void Session::pace(uint32_t interval) {

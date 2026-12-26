@@ -179,8 +179,8 @@ const TranslatedShader* Device::describe(ShaderId s) const { std::shared_lock lo
 // ---- contexts and lists
 Context& Device::immediate() { return impl_->context; }
 const PipelineState& Device::state() const { return impl_->context.state(); }
-std::unique_ptr<Recorder> Device::create_deferred() {
-    auto r = std::make_unique<Recorder>(*this);
+std::unique_ptr<Recorder> Device::create_deferred(ListRules rules) {
+    auto r = std::make_unique<Recorder>(*this, rules);
     std::unique_lock lock(impl_->objects.mutex);
     r->began_ = std::make_shared<std::atomic<uint64_t>>(impl_->objects.serial);
     impl_->objects.recordings.push_back(r->began_);

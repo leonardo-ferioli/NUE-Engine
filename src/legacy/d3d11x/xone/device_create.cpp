@@ -151,9 +151,13 @@ HResult DeviceObject::CreateQuery(const QueryDescAbi* d, void** out) {
 }
 
 // ---- contexts
-HResult DeviceObject::CreateDeferredContext(uint32_t, void** out) {
+// A list goes on from the state of the context that runs it: titles set targets, viewports, states and shared resources once and run hundreds of lists, and a list
+// that wants defaults begins with ClearState. With this flag (seen as 0xa0000 and 0x60000) the targets set in the list are 1 x 1 textures of the right formats, and
+// the caller's are the ones to draw to. What 0x40000 and 0x80000 say is not known.
+static constexpr uint32_t kStandInTargets = 0x20000;
+HResult DeviceObject::CreateDeferredContext(uint32_t flags, void** out) {
     if (!out) return abi::E_InvalidArg;
-    *out = (new ContextObject(live().device.create_deferred()))->guest();
+    *out = (new ContextObject(live().device.create_deferred({.continues = true, .own_targets = !(flags & kStandInTargets)})))->guest();
     return abi::S_Ok;
 }
 HResult DeviceObject::CreateDmaEngineContext(const void*, void** out) {

@@ -81,6 +81,48 @@ TEST_CASE(lists_and_state) {
     CHECK_EQ(w.device.stats().lists, uint64_t(2));
 }
 
+TEST_CASE(lists_that_continue) {
+    // What a console title does: state once, then lists that only say what changes. The same drawings as without lists.
+    World a, b;
+    a.scene(); b.scene();
+    a.bind(a.device.immediate()); b.bind(b.device.immediate());
+    const PipelineState before = b.device.state();
+    const ViewId stand_in = b.device.create_view(b.device.create_resource({.kind = ResourceKind::Texture2D, .width = 1, .height = 1, .format = Format::R8G8B8A8_UNORM, .bind = BindRenderTarget}), ViewKind::RenderTarget);
+    CHECK(stand_in);
+    auto d = b.device.create_deferred({.continues = true, .own_targets = false});
+    d->set_render_targets({&stand_in, 1}, {});
+    d->set_topology(Topology::TriangleStrip); d->draw({3});
+    const ListId l = b.device.finish(*d);
+    for (int i = 0; i < 2; ++i) {                                    // the second finds what the first found, restored or not
+        b.device.immediate().execute(l, i != 0);
+        CHECK(b.device.state().targets == before.targets); CHECK(b.device.state().depth_target == before.depth_target);
+        CHECK(b.device.state().topology == before.topology); CHECK(b.device.state().stage(Stage::Pixel).shader == before.stage(Stage::Pixel).shader);
+        a.device.immediate().set_topology(Topology::TriangleStrip); a.device.immediate().draw({3}); a.device.immediate().set_topology(before.topology);
+    }
+    CHECK_EQ(b.device.stats().draws, uint64_t(2)); CHECK_EQ(a.device.stats().draws, uint64_t(2)); CHECK_EQ(b.device.stats().rejected, uint64_t(0));
+    // A list that begins with ClearState still draws to the caller's targets: those it sets afterwards are stand-ins as well.
+    struct Targets : NullGpu {
+        std::array<ViewId, kTargets> seen{}; ViewId depth;
+        void draw(const PipelineState& s, uint32_t dirty, const DrawArgs& x) override { seen = s.targets; depth = s.depth_target; NullGpu::draw(s, dirty, x); }
+    } gpu;
+    Device device{gpu};
+    Scene scene{device};
+    scene.scene();
+    auto clears = device.create_deferred({.continues = true, .own_targets = false});
+    clears->clear_state();
+    clears->set_shader(Stage::Vertex, scene.vs); clears->set_topology(Topology::TriangleList);
+    clears->set_render_targets({&scene.image_view, 1}, {}); clears->draw({3});
+    device.immediate().execute(device.finish(*clears), false);
+    CHECK(gpu.seen[0] == scene.target); CHECK(gpu.depth == scene.depth);
+
+    b.device.immediate().set_render_targets({&stand_in, 1}, {});     // the caller itself can still change them
+    CHECK(b.device.state().targets[0] == stand_in);
+    auto own = b.device.create_deferred({.continues = true});
+    own->set_render_targets(before.targets, before.depth_target); own->clear_state();
+    b.device.immediate().execute(b.device.finish(*own), false);
+    CHECK(b.device.state().targets[0] == stand_in); CHECK(b.device.state().topology == before.topology);
+}
+
 TEST_CASE(inherited_bindings) {
     // Direct: the list takes the frame constants and the texture the immediate context has when it is executed.
     World a, b;
@@ -139,6 +181,7 @@ TEST_MAIN_BEGIN
 RUN(a_replayed_stream_makes_the_same_calls);
 RUN(damaged_streams_stop);
 RUN(lists_and_state);
+RUN(lists_that_continue);
 RUN(inherited_bindings);
 RUN(maps_of_a_deferred_context);
 RUN(recording_on_threads);

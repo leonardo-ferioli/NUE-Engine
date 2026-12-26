@@ -133,7 +133,8 @@ TEST_CASE(deferred_contexts) {
     t.scene(); d.scene.scene();
     void* deferred = t.create(27, 0x60000u);
     CHECK_EQ(t.on<uint32_t>(deferred, 112), 1u);
-    auto recorder = d.device.create_deferred();
+    auto recorder = d.device.create_deferred({.continues = true, .own_targets = false});
+    t.bind(t.context); d.scene.bind(d.device.immediate());
     void* list = nullptr;
     std::thread([&] {                               // recorded on another thread, as titles do
         t.bind(deferred);

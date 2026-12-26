@@ -18,14 +18,19 @@ enum class Command : uint16_t {
     CopyRegion = 28, CopyCounter = 29, Resolve = 30, GenerateMips = 31, BeginQuery = 32, EndQuery = 33, Hint = 34, WriteWhenDone = 35, Execute = 36, Flush = 37,
 };
 
-struct CommandStream { std::vector<std::byte> bytes; uint32_t commands = 0; };
+// How a list meets the context that runs it. As in Direct3D 11: it starts from default state and sets its own targets.
+struct ListRules {
+    bool continues = false;     // it goes on from the caller's state, and the caller has that state again afterwards (consoles: the commands follow the caller's)
+    bool own_targets = true;    // false: the targets it sets only stand for the caller's
+};
+struct CommandStream { std::vector<std::byte> bytes; uint32_t commands = 0; ListRules rules{}; };
 
 // Gives the recorder the size of what is mapped.
 class ResourceLookup { public: virtual ~ResourceLookup() = default; virtual const ResourceDesc* describe(ResourceId r) const = 0; };
 
 class Recorder final : public Context {
 public:
-    explicit Recorder(const ResourceLookup& resources) : resources_(resources) {}
+    explicit Recorder(const ResourceLookup& resources, ListRules rules = {}) : resources_(resources), rules_(rules) {}
     CommandStream take();                                    // the stream so far; the recorder starts again empty
     uint32_t rejected() const { return rejected_; }          // maps a recorded context cannot do
 
@@ -73,6 +78,7 @@ private:
     struct Shadow { std::vector<std::byte> bytes; bool open = false; };
     void put(Command c, std::span<const std::byte> a, std::span<const std::byte> b = {}, std::span<const std::byte> d = {});
     const ResourceLookup& resources_;
+    ListRules rules_;
     CommandStream stream_;
     std::map<std::pair<uint32_t, uint32_t>, Shadow> maps_;   // what WriteNoOverwrite after WriteDiscard goes on writing
     uint32_t rejected_ = 0;

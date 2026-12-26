@@ -1,6 +1,7 @@
 // Runs the same Level A calls on two renderers and compares what they leave behind.
 #pragma once
 #include "common.hpp"
+#include "nue_legacy/d3d11x/placed_gpu.hpp"
 #include <cmath>
 #include <functional>
 #include <map>
@@ -73,6 +74,16 @@ inline Difference compare(const Image& a, const Image& b, double tolerance) {
     return d;
 }
 
-struct Drawing { const char* name; std::function<Images(Device&)> run; double tolerance = 2; double allowed = 0.002; };   // allowed: part of the values, for edges
+struct Drawing {
+    const char* name;
+    std::function<Images(Device&)> run;
+    double tolerance = 2, allowed = 0.002;                              // allowed: part of the values, for edges
+    std::function<Images(Device&, PlacedGpu&)> placed = nullptr;        // in place of run: with resources in memory of the caller
+    Images operator()(Gpu& gpu, const std::function<void(const std::string&)>& log) const {
+        PlacedGpu p(gpu, log);
+        Device d(placed ? static_cast<Gpu&>(p) : gpu, {log});
+        return placed ? placed(d, p) : run(d);
+    }
+};
 std::vector<Drawing> drawings();
 }  // namespace d3d11x_test

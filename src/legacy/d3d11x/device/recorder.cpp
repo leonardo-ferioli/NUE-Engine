@@ -25,7 +25,12 @@ void Recorder::put(Command c, std::span<const std::byte> a, std::span<const std:
     ++stream_.commands;
 }
 
-CommandStream Recorder::take() { maps_.clear(); return std::exchange(stream_, {}); }
+CommandStream Recorder::take() {
+    maps_.clear();
+    CommandStream s = std::exchange(stream_, {});
+    s.rules = rules_;
+    return s;
+}
 
 void Recorder::set_shader(Stage s, ShaderId id) { put(Command::SetShader, raw(TwoWords{uint32_t(s), id.id})); }
 void Recorder::set_constant_buffers(Stage s, uint32_t first, std::span<const ConstantRange> b) { put(Command::SetConstantBuffers, raw(Bind{uint32_t(s), first, uint32_t(b.size()), 0}), raw(b)); }

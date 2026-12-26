@@ -43,7 +43,7 @@ public:
 
     Context& immediate();
     const PipelineState& state() const;                                // the Get functions of the immediate context
-    std::unique_ptr<Recorder> create_deferred();
+    std::unique_ptr<Recorder> create_deferred(ListRules rules = {});
     ListId finish(Recorder& deferred);                                 // FinishCommandList: the recorder starts again with default state
 
     bool query_result(QueryId q, std::span<std::byte> out);

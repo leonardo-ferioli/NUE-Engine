@@ -65,11 +65,8 @@ void ContextObject::ResolveSubresource(Resource* d, uint32_t ds, Resource* s, ui
 
 // ---- lists
 void ContextObject::ExecuteCommandList(CommandList* list, uint32_t restore) {
-    {
-        const auto l = work();
-        to_->execute(handle(list), restore != 0);
-    }
-    if (!restore) forget();
+    const auto l = work();
+    to_->execute(handle(list), restore != 0);
 }
 HResult ContextObject::FinishCommandList(uint32_t restore, void** out) {
     if (!recorder_) return HResult(0x887A0001);                         // DXGI_ERROR_INVALID_CALL

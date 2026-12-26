@@ -1,5 +1,6 @@
 // What is drawn. Every function starts from an empty device and gives back the images to compare.
 #include "draw/harness.hpp"
+#include "nue_legacy/d3d11x/tiling.hpp"
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -422,11 +423,69 @@ Images fragments(Device& d, uint32_t samples) {
     return {read_texture(d, resolved, "resolved"), read_texture(d, positions, "sample positions")};
 }
 
+// Levels of a texture that arrive while it stays bound, and depth that is drawn through one texture and read through another in the same memory.
+Images memory_of_the_title(Device& d, PlacedGpu& placed) {
+    Tool t(d);
+    Context& c = d.immediate();
+    ResourceDesc rd;
+    rd.kind = ResourceKind::Texture2D; rd.width = rd.height = 64; rd.mips = 3; rd.format = Format::R8G8B8A8_UNORM; rd.bind = BindShaderResource;
+    tiling::Layout l;
+    CHECK(tiling::compute(rd, tiling::Thin2D, l));
+    std::vector<std::byte> memory(l.size);
+    const auto load = [&](uint32_t mip, uint32_t colour) {
+        const tiling::Level& x = l.planes[0].levels[mip];
+        for (uint64_t i = 0; i < x.slice_bytes; i += 4) std::memcpy(memory.data() + x.offset + i, &colour, 4);
+        placed.memory_changed();
+    };
+    const ViewId image = d.create_view(d.create_placed(rd, {memory, tiling::Thin2D}), ViewKind::ShaderResource);
+    const ResourceId colour = t.texture(64, 16, Format::R8G8B8A8_UNORM, BindRenderTarget);
+    const ViewId v = t.target(colour);
+    SamplerDesc point;
+    point.filter = 0;
+    const SamplerId s = d.create_sampler(point);
+    c.clear_color(v, {});
+    t.use(64, 16, {&v, 1});
+    c.set_shader_resources(Stage::Pixel, 0, {&image, 1}); c.set_samplers(Stage::Pixel, 0, {&s, 1});
+    // Nothing is bound again between these: only the memory changes.
+    const uint32_t arrives[4][2] = {{2, 0xff0000ff}, {1, 0xff00ff00}, {0, 0xffff0000}, {0, 0}};
+    for (uint32_t i = 0; i < 4; ++i) { load(arrives[i][0], arrives[i][1]); t.quad({{-1 + 0.5f * float(i), 1, -0.5f + 0.5f * float(i), -1}, {1, 1, 1, 1}, 0.5f, 1}); }
+    Images out = {read_texture(d, colour, "levels that arrive")};
+    for (uint32_t i = 0; i < 4 && out[0].bytes.size() >= 64 * 16 * 4; ++i) {
+        uint32_t seen;
+        std::memcpy(&seen, &out[0].bytes[(8 * 64 + 8 + 16 * i) * 4], 4);
+        CHECK_EQ(seen, i < 3 ? arrives[i][1] : arrives[1][1]);          // the last one: the large level is empty again
+    }
+
+    rd.width = 96; rd.height = 64; rd.mips = 1; rd.format = Format::D32_FLOAT; rd.bind = BindDepthStencil;
+    CHECK(tiling::compute(rd, tiling::Depth2D0, l));
+    std::vector<std::byte> fast(l.size);
+    const ResourceId drawn = d.create_placed(rd, {fast, tiling::Depth2D0});
+    rd.format = Format::R32_TYPELESS; rd.bind |= BindShaderResource;
+    const ResourceId read = d.create_placed(rd, {fast, tiling::Depth2D0});
+    ViewDesc dd, sd;
+    dd.kind = ViewKind::DepthStencil; dd.format = Format::D32_FLOAT; sd.format = Format::R32_FLOAT;
+    const ViewId dv = d.create_view(drawn, dd), depth = d.create_view(read, sd);
+    const ResourceId shown = t.texture(96, 64, Format::R32G32B32A32_FLOAT, BindRenderTarget), other = t.texture(96, 64, Format::R8G8B8A8_UNORM, BindRenderTarget);
+    const ViewId sv = t.target(shown), ov = t.target(other);
+    c.set_shader_resources(Stage::Pixel, 0, {&image, 1});
+    c.clear_depth(dv, ClearDepth, 1, 0);
+    t.use(96, 64, {&ov, 1}, dv);
+    t.quad({{-0.5f, 0.5f, 0.5f, -0.5f}, {1, 1, 1, 1}, 0.25f});
+    t.use(96, 64, {&sv, 1});
+    c.set_shader_resources(Stage::Pixel, 0, {&depth, 1});
+    t.quad({{-1, 1, 1, -1}, {1, 1, 1, 1}, 0.5f, 1});
+    out.push_back(read_texture(d, shown, "depth through another"));
+    float centre = 0;
+    if (out[1].bytes.size() >= 96 * 64 * 16) std::memcpy(&centre, &out[1].bytes[(32 * 96 + 48) * 16], 4);
+    CHECK_EQ(centre, 0.25f);
+    return out;
+}
+
 }  // namespace
 
 std::vector<Drawing> drawings() {
     return {{"textured", textured, 6, 0.01}, {"blending", blending}, {"depth and stencil", depth_and_stencil}, {"copies and mips", copies_and_mips, 3, 0.01}, {"constants with offsets", constants_with_offsets},
             {"recorded lists", recorded_lists}, {"points", plain_points}, {"indirect work and answers", indirect_and_answers}, {"points to layers", points_to_layers}, {"every instruction", every_instruction, 1, 0.01}, {"compute", [](Device& d) { return compute(d, false); }}, {"indirect compute", [](Device& d) { return compute(d, true); }},
-            {"2 fragments", [](Device& d) { return fragments(d, 2); }}, {"4 fragments", [](Device& d) { return fragments(d, 4); }}, {"8 fragments", [](Device& d) { return fragments(d, 8); }}};
+            {"2 fragments", [](Device& d) { return fragments(d, 2); }}, {"4 fragments", [](Device& d) { return fragments(d, 4); }}, {"8 fragments", [](Device& d) { return fragments(d, 8); }}, {"memory of the title", nullptr, 2, 0.002, memory_of_the_title}};
 }
 }  // namespace d3d11x_test

@@ -27,9 +27,8 @@ int main(int argc, char** argv) {
         if (argc > 1 && !std::strstr(d.name, argv[1])) continue;
         std::printf("[ test] %s\n", d.name);
         const auto log = [](const std::string& s) { std::printf("  %s\n", s.c_str()); };
-        Images a, b;
-        { Device x(*reference, {log}); a = d.run(x); }
-        { Device y(candidate.fresh(log), {log}); b = d.run(y); candidate.done(); }
+        const Images a = d(*reference, log), b = d(candidate.fresh(log), log);
+        candidate.done();
         CHECK_EQ(a.size(), b.size());
         for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
             const Difference x = compare(a[i], b[i], d.tolerance);

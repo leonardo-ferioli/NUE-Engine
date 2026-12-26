@@ -14,6 +14,7 @@ struct BgfxGpuDesc {
     std::function<void(bgfx::nue::d3d::Texture* image, uint32_t interval)> present;   // after the frame's work was submitted, on the title's thread. Not a Shared texture: copy it to show it
     std::function<void(const std::string&)> log;
     uint32_t max_uniform_range = 65536;   // constant buffers larger than this, or than the device allows, are read as storage buffers
+    bool read_while_written = false;      // compute shaders read textures they also write, as on the console: titles make the levels of a texture like that. false: they read nothing, as on the PC
 };
 
 class BgfxGpu : public Gpu {

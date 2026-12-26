@@ -12,6 +12,7 @@ std::unique_ptr<BgfxGpu> create_bgfx_gpu(BgfxGpuDesc desc, std::string* why) {
 
 BgfxGpuImpl::BgfxGpuImpl(BgfxGpuDesc desc) : desc_(std::move(desc)), caps_(d3d::getCaps()) {
     list_ = d3d::createCommandList("legacy_d3d11x");
+    d3d::setReadWhileWritten(list_, desc_.read_while_written);
     d3d::begin(list_);
 }
 BgfxGpuImpl::~BgfxGpuImpl() {

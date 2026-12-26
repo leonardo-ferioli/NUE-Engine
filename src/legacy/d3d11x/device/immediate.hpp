@@ -64,6 +64,7 @@ private:
     PipelineState outer_;            // while a list runs: the state it was executed with, what inherit() reads
     uint32_t dirty_ = DirtyAll;
     uint32_t depth_ = 0;             // of nested lists
+    bool fixed_targets_ = false;     // the list that runs draws to the targets of its caller
 };
 
 }  // namespace nue::d3d11x

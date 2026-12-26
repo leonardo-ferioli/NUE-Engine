@@ -10,12 +10,17 @@
 
 namespace nue::d3d11x {
 
-struct PlacedStats { uint64_t constant_uploads = 0, uploads = 0, uploaded_bytes = 0, checks = 0; };
+// Calls `use` while the game cannot take these bytes back, and returns true; false, without a call, when some of them are not there now. Titles that stream give the
+// large levels of a texture back and go on drawing with the small ones.
+using HoldMemory = std::function<bool(const void* memory, uint64_t bytes, const std::function<void()>& use)>;
+
+struct PlacedStats { uint64_t constant_uploads = 0, uploads = 0, uploaded_bytes = 0, checks = 0, absent = 0; };
 
 class PlacedGpu final : public Gpu {
 public:
     explicit PlacedGpu(Gpu& inner, std::function<void(const std::string&)> log = {});
     ~PlacedGpu() override;
+    void set_hold_memory(HoldMemory hold);          // before the first draw. Without it all of a resource's memory is there for as long as the resource
     // Any thread: the game says that memory changed (cache flushes, copies made by the CPU).
     void memory_changed();
     // Work thread: a fill of memory. True when it is a plane of a placed depth texture: that one was cleared instead, and the memory needs no fill.
