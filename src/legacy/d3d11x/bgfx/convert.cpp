@@ -23,7 +23,7 @@ d3d::TextureDesc convert(const ResourceDesc& d) {
     t.format = storage_format(d.format, depth);
     t.flags = 0;
     if (d.bind & BindShaderResource) t.flags |= T::Sampled;
-    if (d.bind & BindRenderTarget) t.flags |= T::ColorTarget | T::Shared;   // what is shown has to be a bgfx texture too
+    if (d.bind & BindRenderTarget) t.flags |= T::ColorTarget;
     if (depth) t.flags |= T::DepthTarget;
     if (d.bind & BindUnorderedAccess) t.flags |= T::Storage;
     if (d.misc & MiscTextureCube) t.flags |= T::Cube;

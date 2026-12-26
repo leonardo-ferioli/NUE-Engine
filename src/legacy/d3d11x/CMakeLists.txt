@@ -30,7 +30,7 @@ if(NUE_BGFX_CMAKE_DIR AND EXISTS "${NUE_BGFX_CMAKE_DIR}/bgfx/include/bgfx/nue_d3
     file(GLOB NUE_D3D11X_BGFX_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/bgfx/*.cpp")
     add_library(nue_legacy_d3d11x_bgfx STATIC ${NUE_D3D11X_BGFX_SOURCES})
     add_library(nue::legacy_d3d11x_bgfx ALIAS nue_legacy_d3d11x_bgfx)
-    target_include_directories(nue_legacy_d3d11x_bgfx PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+    target_include_directories(nue_legacy_d3d11x_bgfx PRIVATE "${CMAKE_CURRENT_LIST_DIR}" "${NUE_BGFX_CMAKE_DIR}/bgfx/examples/common")
     target_link_libraries(nue_legacy_d3d11x_bgfx PUBLIC nue_legacy_d3d11x bgfx bx bimg)
     set_target_properties(nue_legacy_d3d11x_bgfx PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()

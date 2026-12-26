@@ -19,6 +19,12 @@ static void note(const std::string& text) { t_reason = text; say(text); }
 Session::Session(const HostDesc& h) : host(h), gpu(*h.gpu, note), device(gpu, {note}) {}
 Session::~Session() { delete immediate; delete device_object; }
 
+void Session::pace(uint32_t interval) {
+    const int64_t now = nue_time_ns(), due = host.refresh && interval ? last_present_ + int64_t(interval) * 1000000000 / host.refresh : 0;
+    if (due > now) nue_sleep_until_ns(due, NUE_SLEEP_PRECISE);
+    last_present_ = std::max(now, due);     // a late frame does not make the next one come early
+}
+
 Session* session() { return g_session.get(); }
 Session& live() { if (!g_session) abi::fatal("legacy_d3d11x: nobody called nue::d3d11x::xone::install()"); return *g_session; }
 

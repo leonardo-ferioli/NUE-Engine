@@ -21,8 +21,11 @@ struct Session {
     Device device;
     std::mutex work;                        // whoever makes the renderer work: the immediate context, the DMA contexts, fences, present
     std::atomic<uint64_t> frames{0};
+    void pace(uint32_t interval);           // waits until the present before this one has been on the screen for that long
     DeviceObject* device_object = nullptr;  // made with the session, live as long as it
     ContextObject* immediate = nullptr;
+private:
+    std::atomic<int64_t> last_present_{0};
 };
 Session* session();                         // null: nothing is installed
 Session& live();                            // stops the title if nothing is

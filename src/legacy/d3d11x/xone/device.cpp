@@ -30,7 +30,7 @@ static const uint64_t* device_table() {
         t.set<I, &D::CreateDmaEngineContext>(59, "CreateDmaEngineContext").set<I, &D::IsFencePending>(60, "IsFencePending").set<I, &D::IsResourcePending>(61, "IsResourcePending");
         t.set<I, &D::CreatePlacementBuffer>(62, "CreatePlacementBuffer").set<I, &D::CreatePlacementTexture1D>(63, "CreatePlacementTexture1D");
         t.set<I, &D::CreatePlacementTexture2D>(64, "CreatePlacementTexture2D").set<I, &D::CreatePlacementTexture3D>(65, "CreatePlacementTexture3D");
-        t.set<I, &D::CreateSamplerStateX>(67, "CreateSamplerStateX");
+        t.set<I, &D::CreateSamplerStateX>(67, "CreateSamplerStateX").set<I, &D::Slot69>(69, "slot 69");
         return t.finish();
     }();
     return table;

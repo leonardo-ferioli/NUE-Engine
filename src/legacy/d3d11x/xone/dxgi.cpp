@@ -46,6 +46,7 @@ public:
     HResult GetDesc1(SwapChainDescAbi* out) { *out = desc_; return abi::S_Ok; }
     HResult Present(uint32_t interval, uint32_t) {
         Session& s = live();
+        s.pace(interval);                   // before the mutex: other threads work meanwhile
         std::lock_guard l(s.work);
         s.device.present(image_->handle(), interval);
         ++s.frames;

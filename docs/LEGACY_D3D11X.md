@@ -3,19 +3,21 @@
 `legacy_d3d11x` answers the calls of Direct3D 11.X, the Xbox One variant of Direct3D 11, for statically recompiled games, and carries them out with NUE's own
 bgfx. It follows the shape of [LEGACY_LAYERS.md](LEGACY_LAYERS.md). It knows no game, no guest pointer and no Windows type.
 
-> **State.** First stage. Level A, the shader translator and the renderer adapter work: the drawing tests and real game shaders give the pictures of the PC's
-> Direct3D 11 on the same GPU (AMD, Windows, Vulkan). **No game has run on it yet.** Missing: the COM facade, memory the game places itself, tiled layouts, a
-> window. The library compiles for Android ARM64 without the adapter; nothing has run on a phone, on Linux or on another GPU.
+> **State.** Level A, the shader translator and the renderer adapter work: the drawing tests and real game shaders give the pictures of the PC's Direct3D 11 on the
+> same GPU (AMD, Windows, Vulkan). The console's interface, memory the game places itself, tiled layouts and the window are written and tested with programs of our
+> own. **No game has drawn with it yet.** Everything compiles for Android ARM64; nothing has run on a phone, on Linux or on another GPU.
 
 ## Structure
 
 ```
  recompiled game
-   |  D3D11.X objects                       facade: not written yet; thin, apart from the library, over the bridge of legacy_xone
+   |  d3d11_x.dll, xg_x.dll                 include/nue_legacy/d3d11x/xone.hpp, src/legacy/d3d11x/xone/      thin, over the bridge of legacy_xone
  Level A   Device, Context                  include/nue_legacy/d3d11x/{device,context}.hpp       handles and spans
    |       immediate, recorded lists        src/legacy/d3d11x/device/
    |       DXBC -> SPIR-V                   src/legacy/d3d11x/{dxbc,spirv}/                      no dependency
+   |       tiled layouts                    src/legacy/d3d11x/tiling/
  Level B   Gpu                              include/nue_legacy/d3d11x/gpu.hpp
+   |-- PlacedGpu                            src/legacy/d3d11x/placed/   resources in memory the game chose, over any other Gpu
    |-- NullGpu                              src/legacy/d3d11x/null/     hashes every call, no window or GPU
    `-- BgfxGpu                              src/legacy/d3d11x/bgfx/     over <bgfx/nue_d3d.h>
 ```
@@ -24,6 +26,7 @@ bgfx. It follows the shape of [LEGACY_LAYERS.md](LEGACY_LAYERS.md). It knows no 
 |---|---|
 | `nue::legacy_d3d11x` | everything but the output; `-DNUE_WITH_LEGACY_D3D11X=ON` |
 | `nue::legacy_d3d11x_bgfx` | the output. Exists when the bgfx of the build has `bgfx/nue_d3d.h`: `-DNUE_BGFX_FORK=ON`, or `-DNUE_BGFX_CMAKE_DIR=<folder>` |
+| `nue::legacy_d3d11x_xone` | the console's interface. Exists when `legacy_xone` is built too (`-DNUE_WITH_LEGACY_XONE=ON`) |
 
 There is no ABI promise for these headers.
 
@@ -44,6 +47,51 @@ It does not fit, and squeezing it in would mean repacking every shader and textu
 renderer has to be kept in step with the first on every platform. The choice: NUE keeps **its own fork of bgfx** (`third_party/nue_bgfx`, see `docs/NUE_BGFX.md`
 of that branch) with an interface for this kind of work, `bgfx::nue::d3d`: sparse slots per stage, constant buffers with offsets, separate samplers, SPIR-V, command
 lists, fences. This layer calls only that interface. It has no Vulkan or Direct3D code, and making draws cheaper is the business of the fork.
+
+## A title with a window
+
+The title runs on its own threads (`docs/LEGACY_XONE.md`). The main thread has the window and bgfx, and shows each picture when the title presents it:
+
+```cpp
+#include "nue_legacy/d3d11x/bgfx_screen.hpp"
+#include "nue_legacy/d3d11x/xone.hpp"
+
+// window: a nue_window. bgfx must be NUE's (NUE_BGFX_FORK=ON), on Vulkan, and render on the thread that calls it
+nue::d3d11x::prepare_bgfx();
+nue_gfx_desc g; NUE_STRUCT_INIT(&g);
+g.window = window; g.renderer = NUE_RENDERER_VULKAN; g.flags = NUE_GFX_VSYNC | NUE_GFX_SINGLE_THREADED;
+nue_gfx_create(&g, &gfx);
+nue_gfx_set_auto_events(gfx, NUE_TRUE);                                  // follows the window's size
+
+std::string why;
+auto screen = nue::d3d11x::BgfxScreen::create([] { nue_gfx_present(gfx, nullptr); }, &why);
+auto gpu = nue::d3d11x::create_bgfx_gpu({screen->sink(), log}, &why);     // both null, with the reason in `why`, when the GPU cannot do it
+
+nue::d3d11x::xone::HostDesc host;
+host.gpu = gpu.get(); host.probe = probe; host.log = log;
+nue::d3d11x::xone::install(host);                                        // before xone::load_image()
+// ... load and start the title ...
+
+while (!xone::wait_title(0, &code)) {
+    nue_pump_events();
+    int32_t w = 0, h = 0;
+    nue_window_get_pixel_size(window, &w, &h);
+    screen->show(10, w, h);                                              // waits for a picture, up to 10 ms
+}
+```
+
+When the title is over: `screen->close()` (a title that waits for the window goes on), stop the title, `xone::uninstall()`, then destroy `gpu`, `screen` and `gfx` in this order.
+
+The picture is copied on the GPU into one of two textures of the screen, so the title does not wait for the display unless it is a whole picture ahead.
+
+Without a window, `NullGpu` in place of `create_bgfx_gpu` lets the title run and draws nothing. The title draws at the size it chose; `show()` fits that into the
+window with black bars. Presenting with interval 1 or 2 takes one or two periods of 60 Hz (`HostDesc::refresh`), whatever the renderer and the real screen are.
+
+What is missing stops the title with its name (`ID3D11Device::CheckFormatSupport (slot 29) is not written`). `HostDesc::probe` logs each missing thing once and returns 0,
+and gives objects that do nothing for creations that failed: the title never gets a null pointer it did not ask for.
+
+One mutex guards the renderer's work: the immediate context, the DMA contexts and fences may be called from different threads. Recording on deferred contexts and
+creating objects take no part in it.
 
 ## The console's interface
 
@@ -71,11 +119,29 @@ Learned from public documentation and from the calls in game code; the confidenc
 | 208 | room in the inline command buffer | high |
 | 209 | SetFastResources: a table of 20-byte entries `{u32 op; u64 object; u64 extra}`, `op = kind << 24 \| stage << 16 \| slot << 8 \| 1`; kind 0x80 resource, 0x90 constant buffer, 0xa0 sampler, 0x91 vertex buffer (`extra` = stride << 48) | high |
 | 214 | write a value at the end of the pipe | medium-high |
-| 222, 223, 240 | not known: a mask, (memory, float), a barrier | low |
+| 22 DrawInstanced | (vertices; `first instance << 32 \| first vertex`; instances) | high |
+| 222, 223, 240, DeviceX 69 | not known: a mask, (memory, float), a barrier, (0). They are accepted | low |
 | Device | PC methods in PC slots, seen for 3 to 13, 15, 18, 20 to 24 and 27; GetImmediateContext is 41, one later than on the PC | high |
 | DeviceX 59 to 65, 67 | CreateDmaEngineContext, IsFencePending, IsResourcePending, CreatePlacementBuffer, CreatePlacementTexture1D, 2D, 3D, CreateSamplerStateX (raw GPU sampler) | high; 67 medium-high |
 | DMA context 9, 16 to 19, 22, 24 | CopyResource, InsertFence, InsertWaitOnFence, Submit, last error, FillMemoryWithValue, LZDecompress | 18, 19 medium; 24 medium-high; others high |
 | Free functions | D3D11XCreateDeviceX, DXGIXPresentArray, D3DMapEsramMemory, XGComputeOptimalTileMode, XGComputeOptimalDepthStencilTileModes, XGComputeTexture2DLayout / 3DLayout, XGCreateTexture1D/2D/3DComputer | high (imports) |
+
+## Textures in the console's memory
+
+A title gets the numbers from `xg_x.dll`, writes the texels in tile order itself or reads them from its disc like that, and makes the texture over that memory.
+
+* The GPU is of AMD's "Sea Islands" family. Modes, sizes and the order inside an 8 x 8 tile follow its public register reference and the open source drivers' descriptions.
+* **The equation that picks pipe and bank was measured**, not looked up: 258 textures of a user's own copy of a game were untiled with candidate equations, and the
+  right one is the one that leaves no jumps between neighbouring tiles. With it, differences across tile borders are those inside a tile (ratio 0.94 to 1.08 for elements of
+  1, 4, 8 and 16 bytes), and all 258 have the size the game's files say. `test_tiling` repeats that with `NUE_D3D11X_TEXTURE_PACK`.
+* Not confirmed by any sample: elements of 2 bytes, how banks rotate over the slices of an array in 2D modes, depth textures' own order (nothing reads them). Thick modes of
+  volumes (19, 20) are not written.
+* **ESRAM** is ordinary memory: the title reserves an address for it, and that is where the resource is.
+
+`PlacedGpu` gives each resource over the title's memory a twin in the renderer. Constant buffers are compared with their last upload at every use, since titles write them
+without telling anyone. Textures and large buffers are uploaded, on the CPU, at the first use, and again when samples of them changed after `memory_changed()` (the title
+flushed GPU caches or filled memory). Targets and depth live in the renderer only: **the title cannot read what the GPU drew in its own memory**, and two textures over the same
+memory do not see each other. A fill of a depth texture's plane becomes a clear.
 
 ## Coverage
 
@@ -93,12 +159,12 @@ Done: works and is compared with Direct3D 11, unless the note says otherwise.
 | Clears of targets, depth, storage | done |
 | Queries: occlusion, predicate, timestamp, event | done; pipeline statistics give zeros |
 | Fences, write at end of pipe | done; each one submits the work recorded so far |
-| Present | a callback with the texture; no window has been tried |
+| Present | done: `BgfxScreen`, one image, paced to 60 Hz. Tried with a window on Windows, no validation errors |
 | Cache flushes, WaitUntilIdle, WriteEvent, Suspend, Resume, automatic flushing | accepted, counted and ignored: the renderer does its own synchronisation |
-| Resources in memory of the game (CreatePlacement*) | missing: `create_placed` exists in the interface, the adapter refuses it |
-| `XG*` layouts and tiling, ESRAM, raw GPU samplers | missing. ESRAM will be ordinary memory |
-| DMA contexts, LZDecompress | missing |
-| COM facade, SetFastResources, inline topology | missing |
+| Resources in memory of the game (CreatePlacement*) | done, one way: from the game's memory to the GPU |
+| `XG*` layouts and tiling, ESRAM, raw GPU samplers | done, except thick modes |
+| DMA contexts | copies, fills, fences; LZDecompress answers with an error, and the title decompresses by itself |
+| Objects, SetFastResources, inline topology | done; Get functions of a context: pixel shader's textures and samplers, shaders, targets, states, viewports |
 | Hull and domain shaders | missing (none in the shaders examined) |
 
 ## Shaders
@@ -144,7 +210,8 @@ ctest --test-dir build/d3d11x -R legacy_d3d11x
 
 | Test | What it does |
 |---|---|
-| `format`, `shaders`, `context`, `lists`, `objects` | no GPU: null adapter and translator, with shaders of our own (`shaders/*.hlsl`, compiled into `fixtures.inc` by `make_fixtures.py`) |
+| `format`, `shaders`, `context`, `lists`, `objects`, `tiling`, `placed` | no GPU: null adapter and translator, with shaders of our own (`shaders/*.hlsl`, compiled into `fixtures.inc` by `make_fixtures.py`) |
+| `xone_start`, `xone_frame` | with `legacy_xone`: a title's calls through the bridge must reach the renderer as the same calls as through Level A (hashes of the null adapter) |
 | `draw` | Windows: the same Level A calls on the PC's Direct3D 11 and on NUE's bgfx, images compared. Without the fork it compares the driver with WARP, which checks the drawings |
 | `game_shaders` | translates every shader of a pack; skipped without one |
 | `game_draw` | Windows: runs the shaders of a pack with made-up inputs on both. Every shader is tried on WARP first, so one that does not end never reaches the GPU, and WARP has the casting vote when the driver of Direct3D 11 and NUE do not agree: under load that driver sometimes draws half the points of one shader |

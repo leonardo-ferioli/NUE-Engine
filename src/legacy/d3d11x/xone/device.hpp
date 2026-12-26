@@ -57,6 +57,7 @@ public:
     HResult GetDeviceRemovedReason() { return abi::S_Ok; }
     uint32_t IsFencePending(uint64_t fence);
     uint32_t IsResourcePending(void* resource, uint32_t type);
+    uint64_t Slot69(uint64_t) { return 0; }                                                // not known what it is for; titles call it with 0 and go on
 
     // IDXGIDevice1 (dxgi.cpp)
     HResult GetParent(const Guid* iid, void** out);

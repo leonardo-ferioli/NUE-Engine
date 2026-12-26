@@ -16,6 +16,7 @@ namespace nue::d3d11x::xone {
 struct HostDesc {
     Gpu* gpu = nullptr;                                         // belongs to the host, which keeps it until uninstall()
     bool probe = false;                                         // development: what is missing is logged once and returns 0 instead of stopping the title
+    uint32_t refresh = 60;                                      // Hz of the screen the title believes in: presenting with interval N takes N of its periods. 0: no waiting
     std::function<void(const std::string&)> log;                // default: NUE's log
 };
 bool install(const HostDesc& host);                             // false: no renderer, or installed already
