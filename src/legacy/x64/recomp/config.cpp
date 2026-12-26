@@ -48,7 +48,7 @@ bool abi_named(const std::string& name, Abi& out) {
 
 void read(const toml::table& file, Config& out) {
     static constexpr const char* kKeys[] = {"abi", "functions", "no_return", "no_return_names", "jump_tables", "resume_points", "setjmp_names", "host_functions", "plain_memory",
-                                            "flags_cross_calls", "flags_dead_at_calls", "chunk_bytes", "emit_analysis_path", "exact_estimates", "comments", "allow_unresolved", "raw"};
+                                            "flags_cross_calls", "flags_dead_at_calls", "chunk_bytes", "emit_analysis_path", "registers_in_locals", "exact_estimates", "comments", "allow_unresolved", "raw"};
     for (auto&& [key, value] : file) {
         bool known = false;
         for (const char* k : kKeys) known = known || key.str() == k;
@@ -84,6 +84,7 @@ void read(const toml::table& file, Config& out) {
     names(file, "no_return_names", out.no_return_names);
     names(file, "setjmp_names", out.setjmp_names);
     flag(file, "flags_dead_at_calls", out.flags_dead_at_calls);
+    flag(file, "registers_in_locals", out.registers_in_locals);
     flag(file, "exact_estimates", out.exact_estimates);
     flag(file, "comments", out.comments);
     flag(file, "allow_unresolved", out.allow_unresolved);
@@ -100,7 +101,7 @@ void read(const toml::table& file, Config& out) {
 }  // namespace
 
 const char* usage() {
-    return "nue_x64_recomp <image> --name <name> --out <folder> [--config file.toml] [--abi win64|sysv] [--jobs N] [--allow-unresolved] [--raw]\n"
+    return "nue_x64_recomp <image> --name <name> --out <folder> [--config file.toml] [--abi win64|sysv] [--jobs N] [--allow-unresolved] [--raw] [--fast]\n"
            "  Translates an x86-64 executable (PE, PlayStation 4 ELF) to C++. src/legacy/x64/README.md has the keys of the configuration.\n";
 }
 
@@ -128,6 +129,7 @@ bool parse_command_line(int argc, char** argv, Config& out, std::string& error) 
         else if (a == "--jobs") { if (!value(text)) return false; out.jobs = static_cast<unsigned>(std::strtoul(text.c_str(), nullptr, 10)); }
         else if (a == "--allow-unresolved") out.allow_unresolved = true;
         else if (a == "--raw") out.raw = true;
+        else if (a == "--fast") out.registers_in_locals = true;
         else if (!a.empty() && a[0] == '-') { error = "unknown option " + a; return false; }
         else if (out.image_path.empty()) out.image_path = a;
         else { error = "more than one image: " + a; return false; }

@@ -18,7 +18,7 @@ any 64-bit processor, and no x86 code is ever run. `nue::legacy_x64` is what tha
 ## Use
 
 ```
-nue_x64_recomp <image> --name eboot --out code [--config eboot.toml] [--abi win64|sysv] [--jobs N] [--allow-unresolved] [--raw]
+nue_x64_recomp <image> --name eboot --out code [--config eboot.toml] [--abi win64|sysv] [--jobs N] [--allow-unresolved] [--raw] [--fast]
 ```
 
 In CMake, `nue_x64_recompile(<variable> <name> <image> <folder> [CONFIG file] [FILES n])` does it at build time, and `nue_x64_generated_options(<target>)` sets the compiler options the
@@ -40,6 +40,7 @@ TOML; every address is relative to the start of the image. An unknown key is an 
 | `host_functions` | `{ address = , symbol = "..." }`: the port has its own version |
 | `plain_memory` | functions whose memory accesses need no ordering on ARM (decompressors) |
 | `flags_cross_calls`, `flags_dead_at_calls` | functions that give or take a result in the flags |
+| `registers_in_locals` | the same as `--fast` (missing: it changes nothing yet) |
 | `chunk_bytes`, `comments`, `emit_analysis_path`, `exact_estimates`, `allow_unresolved`, `abi`, `raw` | see `recomp/config.h` |
 
 ## How the generated code works

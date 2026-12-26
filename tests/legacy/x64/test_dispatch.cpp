@@ -101,9 +101,9 @@ TEST_CASE(processor) {
         const x64::HostFloatMode keep;
         x64::apply_mxcsr(0x3F80);                      // round down
         volatile float a = 1.0f, b = 3.0f;
-        const float down = a / b;
+        volatile float down = a / b;                   // volatile, or the compiler may divide after the next call: it does not know what the call does to arithmetic
         x64::apply_mxcsr(0x5F80);                      // round up
-        const float up = a / b;
+        volatile float up = a / b;
         CHECK(down < up);
     }
     volatile float a = 1.0f, b = 3.0f;

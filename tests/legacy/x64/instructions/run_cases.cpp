@@ -11,7 +11,7 @@
 
 using namespace nue::x64test;
 
-struct Case { uint64_t rva; const char* text; uint8_t code[16]; size_t length; uint32_t ignored_flags; const char* set; bool estimate; };
+struct Case { uint64_t rva; const char* text; uint8_t code[16]; size_t length; uint32_t ignored_flags; const char* set; bool estimate, string; };
 static const Case kCases[] = {
 #include "cases.inc"
 };
@@ -88,6 +88,11 @@ int main() {
             start.r[X64_R12] = random.next() & 7;
             const uint64_t f = random.next();
             start.cf = f & 1; start.zf = f >> 1 & 1; start.sf = f >> 2 & 1; start.of = f >> 3 & 1; start.pf = f >> 4 & 1; start.af = f >> 5 & 1;
+            if (k.string) {                            // a few elements, both directions, and a quarter of the time a destination that overlaps the source
+                start.r[X64_RCX] &= 31;
+                start.df = f >> 6 & 1;
+                if ((f >> 7 & 3) == 0) start.r[X64_RDI] = start.r[X64_RSI] + (f >> 9 & 7);
+            }
             start.mxcsr = 0x1F80;
             start.fcw = 0x037F;
 

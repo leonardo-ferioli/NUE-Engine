@@ -9,6 +9,7 @@
 //
 // What run_cases.cpp gives every case: random registers (many of them 0, 1, -1 and the largest and smallest numbers of each width), random vectors, flags, and 4 KiB of
 // random memory. rbx, rsi and rdi point into that memory and r12 is a small index, so a memory operand is data(...) or one over those registers; rsp points into a stack.
+// String instructions get a small rcx, both directions, and sometimes a destination that overlaps the source.
 // Do not write rbx, rsp, rsi, rdi or r12 before using them as an address in the same case; jumps, calls and rip-relative operands belong in pipeline/.
 #pragma once
 #include "support/assembler.hpp"

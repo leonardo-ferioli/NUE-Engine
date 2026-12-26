@@ -1,6 +1,6 @@
 // What nue_x64_recomp is asked to do: the command line and the optional TOML file.
 //
-//   nue_x64_recomp <image> --name <name> --out <folder> [--config file.toml] [--abi win64|sysv] [--jobs N] [--allow-unresolved] [--raw]
+//   nue_x64_recomp <image> --name <name> --out <folder> [--config file.toml] [--abi win64|sysv] [--jobs N] [--allow-unresolved] [--raw] [--fast]
 //
 // The same recompiler serves both consoles of the family; what differs between them is data: the format of the image, the unwind tables, the functions that
 // never return, which segment register is the thread pointer. Every address in the file is an RVA, written in hexadecimal.
@@ -44,6 +44,7 @@ struct Config {
     bool flags_dead_at_calls = true;
     uint64_t chunk_bytes = 0x20000;              // image bytes per generated file, so that a changed function rebuilds one file
     std::string emit_analysis_path;              // write what the analysis found (functions, tables) to this TOML file
+    bool registers_in_locals = false;            // --fast: registers and flags live in C++ variables and go to the context where somebody else can see them
     bool exact_estimates = false;                // rcpps and rsqrtps as the console's processor computes them, where the tables are known
     bool comments = true;                        // one comment per instruction with its address and text
 };
