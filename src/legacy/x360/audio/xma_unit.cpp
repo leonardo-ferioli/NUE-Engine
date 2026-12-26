@@ -50,8 +50,10 @@ constexpr uint32_t kRates[4] = {24000, 32000, 44100, 48000}, kLoopForever = 255;
 // The large part of what a sound needs, about 10 KB. Only contexts that play have one.
 struct Voice {
     nue_xma_decoder dec = nullptr;
-    alignas(16) int16_t carry[kCarry * 2];                         // last samples of the previous frame
-    alignas(16) int16_t pcm[6 * kSub * 2];
+    // The last kCarry samples of the previous frame, then the frame: that is its subframes 2 and 3 and ours 0 and 1, one after the other.
+    alignas(16) int16_t line[(kCarry + kFrame) * 2];
+    alignas(16) int16_t pcm[6 * kSub * 2];                         // the subframes to deliver when it is not just those four
+    const int16_t* out;                                            // line or pcm
     uint8_t held[2 * kPayload + 8];
 
     static std::unique_ptr<Voice> create() {
@@ -163,7 +165,7 @@ struct XmaUnit::Impl {
     bool same_sound(const Slot& s, const uint32_t* w);
     bool deliver(Slot& s, uint32_t* c, uint32_t* w);
     void put(Slot& s, const int16_t* pcm, uint32_t subframes);
-    void emit(Slot& s, const int16_t* pcm, uint32_t first, uint32_t last);
+    void emit(Slot& s, uint32_t first, uint32_t last, bool more);
     void emit_tail(Slot& s);
     enum class Step { kDecoded, kMoved, kNothing };
     Step decode(Slot& s, uint32_t* c, uint32_t* w);
@@ -239,7 +241,7 @@ bool XmaUnit::Impl::deliver(Slot& s, uint32_t* c, uint32_t* w) {
     if (room == 0) room = blocks;                                  // equal offsets with the ring valid: empty
     const uint32_t n = std::min(room / ch, s.ready - s.delivered);
     if (n == 0) return false;
-    const int16_t* p = s.v->pcm + size_t(s.delivered) * kSub * ch;
+    const int16_t* p = s.v->out + size_t(s.delivered) * kSub * ch;
     for (uint32_t k = 0; k < n * ch; ++k, p += kRingBlock / 2) {
         uint8_t* out = ring + write * kRingBlock;
         uint16_t t[kRingBlock / 2];
@@ -266,17 +268,16 @@ void XmaUnit::Impl::put(Slot& s, const int16_t* pcm, uint32_t subframes) {
     s.ready += subframes;
 }
 
-// A decoded frame whose subframes first..last are to be played.
-void XmaUnit::Impl::emit(Slot& s, const int16_t* pcm, uint32_t first, uint32_t last) {
-    const uint32_t ch = s.channels;
-    if (s.have_prev) {
-        alignas(16) int16_t two[2 * kSub * 2];                     // subframes 2 and 3 of the previous frame
-        std::memcpy(two, s.v->carry, kCarry * ch * sizeof(int16_t));
-        std::memcpy(two + kCarry * ch, pcm, (2 * kSub - kCarry) * ch * sizeof(int16_t));
-        for (uint32_t k = 2; k < 4; ++k) if (k >= s.prev_first && k <= s.prev_last) put(s, two + (k - 2) * kSub * ch, 1);
+// A decoded frame, in line after the carry, whose subframes first..last are to be played. more: emit_tail() follows.
+void XmaUnit::Impl::emit(Slot& s, uint32_t first, uint32_t last, bool more) {
+    const uint32_t size = kSub * s.channels;
+    const int16_t* line = s.v->line;
+    if (s.have_prev && s.prev_first <= 2 && s.prev_last == 3 && first == 0 && last > 0 && !more) { s.v->out = line; s.ready = 4; }       // nearly always
+    else {
+        s.v->out = s.v->pcm;
+        if (s.have_prev) for (uint32_t k = 2; k < 4; ++k) if (k >= s.prev_first && k <= s.prev_last) put(s, line + (k - 2) * size, 1);
+        for (uint32_t k = 0; k < 2; ++k) if (k >= first && k <= last) put(s, line + (k + 2) * size, 1);
     }
-    for (uint32_t k = 0; k < 2; ++k) if (k >= first && k <= last) put(s, pcm + (NUE_XMA_POSITION_DELAY + k * kSub) * ch, 1);
-    std::memcpy(s.v->carry, pcm + (kFrame - kCarry) * ch, kCarry * ch * sizeof(int16_t));
     s.have_prev = true; s.prev_first = first; s.prev_last = last;
 }
 
@@ -284,7 +285,8 @@ void XmaUnit::Impl::emit(Slot& s, const int16_t* pcm, uint32_t first, uint32_t l
 void XmaUnit::Impl::emit_tail(Slot& s) {
     const uint32_t ch = s.channels;
     alignas(16) int16_t two[(kCarry + NUE_XMA_TAIL_SAMPLES) * 2];
-    std::memcpy(two, s.v->carry, kCarry * ch * sizeof(int16_t));
+    std::memcpy(two, s.v->line + kFrame * ch, kCarry * ch * sizeof(int16_t));
+    if (s.ready == 0) s.v->out = s.v->pcm;
     nue_xma_decoder_tail_s16(s.v->dec, two + kCarry * ch);
     for (uint32_t k = 2; k < 4; ++k) if (k >= s.prev_first && k <= s.prev_last) put(s, two + (k - 2) * kSub * ch, 1);
     s.have_prev = false;
@@ -383,17 +385,19 @@ XmaUnit::Impl::Step XmaUnit::Impl::decode(Slot& s, uint32_t* c, uint32_t* w) {
         next_bit = 0;                                              // the header of that packet says where its first frame is
         s.partial = 0;
     }
-    alignas(16) int16_t pcm[kFrame * 2];
+    int16_t* line = s.v->line;
+    const size_t carry = size_t(kCarry) * s.channels, samples = size_t(kFrame) * s.channels;
+    if (s.have_prev) std::memcpy(line, line + samples, carry * sizeof(int16_t));
     nue_xma_frame f{};
-    const nue_result r = nue_xma_decode_frame_s16(s.v->dec, data, size, at, pcm, &f);
-    if (r == NUE_ERR_END_OF_DATA) std::memset(pcm, 0, sizeof(pcm));
+    const nue_result r = nue_xma_decode_frame_s16(s.v->dec, data, size, at, line + carry, &f);
+    if (r == NUE_ERR_END_OF_DATA) std::memset(line + carry, 0, samples * sizeof(int16_t));
     if (r != NUE_OK) corrupt.fetch_add(1, std::memory_order_relaxed);
     frames.fetch_add(1, std::memory_order_relaxed);
-    set(c, w, kMetadata, h.metadata);
+    if (kMetadata.of(w) != h.metadata) set(c, w, kMetadata, h.metadata);
 
     const uint32_t first = s.skip, last = looped ? kLoopEndSub.of(w) : 3;
     s.skip = 0;
-    emit(s, pcm, first, last);
+    emit(s, first, last, looped || f.trim_end);
     s.advance = true; s.next_swap = s.next_loop = false;
     if (looped) {
         emit_tail(s);                                              // the decoder keeps its overlap: a loop start without skipped subframes blends with it
