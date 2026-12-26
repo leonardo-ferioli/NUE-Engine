@@ -77,6 +77,21 @@
 #define PPC_LOAD_U64(x) __builtin_bswap64(PPC_GUEST_LOAD(uint64_t, base + (x)))
 #endif
 
+// Accesses at a constant offset from r1 under volatile_as_local: the function's own frame, which no
+// other thread changes while it isn't calling anything, so the compiler may merge and drop them.
+#ifndef PPC_STACK_LOAD_U8
+#define PPC_STACK_LOAD_U8(x) (*(uint8_t*)(base + (x)))
+#define PPC_STACK_LOAD_U16(x) __builtin_bswap16(*(uint16_t*)(base + (x)))
+#define PPC_STACK_LOAD_U32(x) __builtin_bswap32(*(uint32_t*)(base + (x)))
+#define PPC_STACK_LOAD_U64(x) __builtin_bswap64(*(uint64_t*)(base + (x)))
+#define PPC_STACK_STORE_U8(x, y) (void)(*(uint8_t*)(base + (x)) = uint8_t(y))
+#define PPC_STACK_STORE_U16(x, y) (void)(*(uint16_t*)(base + (x)) = __builtin_bswap16(y))
+#define PPC_STACK_STORE_U32(x, y) (void)(*(uint32_t*)(base + (x)) = __builtin_bswap32(y))
+#define PPC_STACK_STORE_U64(x, y) (void)(*(uint64_t*)(base + (x)) = __builtin_bswap64(y))
+#define PPC_STACK_VLOAD(p) simde_mm_load_si128((const simde__m128i*)(p))
+#define PPC_STACK_VSTORE(p, v) simde_mm_store_si128((simde__m128i*)(p), (v))
+#endif
+
 // TODO: Implement.
 // These are currently unused. However, MMIO loads could possibly be handled statically with some profiling and a fallback.
 // The fallback would be a runtime exception handler which will intercept reads from MMIO regions 
@@ -680,6 +695,76 @@ inline uint8_t VectorMaskL[] =
     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F, 0x0E,
     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F,
 };
+
+// Shifts of four words, each by the lower five bits of its own count. Clang's vectors: one instruction on both kinds of processor.
+typedef uint32_t ppc_u32x4 __attribute__((vector_size(16)));
+typedef int32_t ppc_s32x4 __attribute__((vector_size(16)));
+inline simde__m128i ppc_shift_left(simde__m128i a, simde__m128i n) { return (simde__m128i)((ppc_u32x4)a << ((ppc_u32x4)n & 31u)); }
+inline simde__m128i ppc_shift_right(simde__m128i a, simde__m128i n) { return (simde__m128i)((ppc_u32x4)a >> ((ppc_u32x4)n & 31u)); }
+inline simde__m128i ppc_shift_right_signed(simde__m128i a, simde__m128i n) { return (simde__m128i)((ppc_s32x4)a >> ((ppc_s32x4)n & 31)); }
+
+// One word of a register that need not be in memory for it.
+inline uint32_t ppc_word(simde__m128i v, uint32_t i) { return ((ppc_u32x4)v)[i & 3]; }
+
+// vupkd3d128 of a colour: a, r, g, b in the lowest word to 1 + n / 2^23 each
+inline simde__m128i ppc_unpack_color(simde__m128i v)
+{
+    const simde__m128i order = simde_mm_setr_epi8(3, -1, -1, -1, 0, -1, -1, -1, 1, -1, -1, -1, 2, -1, -1, -1);
+    return simde_mm_or_si128(simde_mm_shuffle_epi8(v, order), simde_mm_set1_epi32(0x3F800000));
+}
+
+// vmsum3fp128: x, y and z are lanes 3, 2 and 1
+inline simde__m128 ppc_dot3(simde__m128 a, simde__m128 b)
+{
+#ifdef __aarch64__
+    return (simde__m128)vdupq_n_f32(vaddvq_f32(vsetq_lane_f32(0.0f, vmulq_f32((float32x4_t)a, (float32x4_t)b), 0)));
+#else
+    return simde_mm_dp_ps(a, b, 0xEF);
+#endif
+}
+
+// Unaligned vector accesses. In a register the bytes are in reverse order: byte 15 is the one at the lowest address.
+#define PPC_HALF_VLOAD(p) simde_mm_load_si128((const simde__m128i*)(p))
+
+// lvlx at `left` and lvrx at `right`, joined. `a` and `b` are the two halves, for when the addresses are not 16 apart.
+__attribute__((always_inline)) inline simde__m128i ppc_load_pair(const uint8_t* base, uint32_t left, uint32_t right, simde__m128i a, simde__m128i b)
+{
+    if (right == left + 16) [[likely]]
+        return simde_mm_shuffle_epi8(simde_mm_loadu_si128((const simde__m128i*)(base + left)), simde_mm_load_si128((const simde__m128i*)VectorMaskL));
+    return simde_mm_or_si128(a, b);
+}
+
+inline void ppc_store_bytes(uint8_t* to, const uint8_t* from, uint32_t n)      // n < 16
+{
+    if (n >= 8) { std::memcpy(to, from, 8); std::memcpy(to + n - 8, from + n - 8, 8); }
+    else if (n >= 4) { std::memcpy(to, from, 4); std::memcpy(to + n - 4, from + n - 4, 4); }
+    else for (uint32_t i = 0; i < n; ++i) to[i] = from[i];
+}
+
+// stvlx: from ea to the end of its block
+__attribute__((noinline)) inline void ppc_store_left(uint8_t* base, uint32_t ea, simde__m128i v)
+{
+    alignas(16) uint8_t bytes[16];
+    simde_mm_store_si128((simde__m128i*)bytes, simde_mm_shuffle_epi8(v, simde_mm_load_si128((const simde__m128i*)VectorMaskL)));
+    if ((ea & 15) == 0) std::memcpy(base + ea, bytes, 16);
+    else ppc_store_bytes(base + ea, bytes, 16 - (ea & 15));
+}
+
+// stvrx: from the start of the block to ea
+__attribute__((noinline)) inline void ppc_store_right(uint8_t* base, uint32_t ea, simde__m128i v)
+{
+    const uint32_t n = ea & 15;
+    alignas(16) uint8_t bytes[16];
+    simde_mm_store_si128((simde__m128i*)bytes, simde_mm_shuffle_epi8(v, simde_mm_load_si128((const simde__m128i*)VectorMaskL)));
+    ppc_store_bytes(base + ea - n, bytes + 16 - n, n);
+}
+
+__attribute__((always_inline)) inline void ppc_store_pair(uint8_t* base, uint32_t left, uint32_t right, simde__m128i v)
+{
+    if (right == left + 16) [[likely]]
+        simde_mm_storeu_si128((simde__m128i*)(base + left), simde_mm_shuffle_epi8(v, simde_mm_load_si128((const simde__m128i*)VectorMaskL)));
+    else { ppc_store_left(base, left, v); ppc_store_right(base, right, v); }
+}
 
 inline uint8_t VectorMaskR[] =
 {

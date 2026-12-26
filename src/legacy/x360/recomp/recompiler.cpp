@@ -1070,14 +1070,14 @@ bool Recompiler::Recompile(
                         println("\t{{ // {} keeps these registers in ctx", targetSymbol->name);
                         for (auto& n : names)
                             println("\t\tconst auto saved_{0} = ctx.{0}; ctx.{0} = {0};", n);
-                        println("\t\t{}(ctx, base);", targetSymbol->name);
+                        println("\t\t{}(ctx, base);", CalledName(address, targetSymbol->name));
                         for (auto& n : names)
                             println("\t\t{0} = ctx.{0}; ctx.{0} = saved_{0};", n);
                         println("\t}}");
                     }
                     else
                     {
-                        println("\t{}(ctx, base);", targetSymbol->name);
+                        println("\t{}(ctx, base);", CalledName(address, targetSymbol->name));
                     }
                 }
                 else
@@ -1112,6 +1112,8 @@ bool Recompiler::Recompile(
 
     auto printSetFlushMode = [&](bool enable)
         {
+            if (config.skipFlushMode)
+                return;
             auto newState = enable ? CSRState::VMX : CSRState::FPU;
             if (csrState != newState)
             {
@@ -3161,37 +3163,29 @@ bool Recompiler::Recompile(
         if (insn.operands[1] != 0)
             print("{}.u32 + ", r(insn.operands[1]));
         println("{}.u32) & ~0x3;", r(insn.operands[2]));
-        println("\tPPC_STORE_U32(ea, {}.u32[3 - (({} & 0xF) >> 2)]);", v(insn.operands[0]), ea());
+        println("\tPPC_STORE_U32(ea, ppc_word(simde_mm_load_si128((simde__m128i*){}.u8), 3 - (({} & 0xF) >> 2)));", v(insn.operands[0]), ea());
         break;
 
     case PPC_INST_STVLX:
     case PPC_INST_STVLX128:
     case PPC_INST_STVLXL:
     case PPC_INST_STVLXL128:
-        // TODO: vectorize
-        // NOTE: accounting for the full vector reversal here
         print("\t{} = ", ea());
         if (insn.operands[1] != 0)
             print("{}.u32 + ", r(insn.operands[1]));
         println("{}.u32;", r(insn.operands[2]));
-
-        println("\tfor (size_t i = 0; i < (16 - ({} & 0xF)); i++)", ea());
-        println("\t\tPPC_STORE_U8({} + i, {}.u8[15 - i]);", ea(), v(insn.operands[0]));
+        println("\tppc_store_left(base, {}, simde_mm_load_si128((simde__m128i*){}.u8));", ea(), v(insn.operands[0]));
         break;
 
     case PPC_INST_STVRX:
     case PPC_INST_STVRX128:
     case PPC_INST_STVRXL:
     case PPC_INST_STVRXL128:
-        // TODO: vectorize
-        // NOTE: accounting for the full vector reversal here
         print("\t{} = ", ea());
         if (insn.operands[1] != 0)
             print("{}.u32 + ", r(insn.operands[1]));
         println("{}.u32;", r(insn.operands[2]));
-
-        println("\tfor (size_t i = 0; i < ({} & 0xF); i++)", ea());
-        println("\t\tPPC_STORE_U8({} - i - 1, {}.u8[i]);", ea(), v(insn.operands[0]));
+        println("\tppc_store_right(base, {}, simde_mm_load_si128((simde__m128i*){}.u8));", ea(), v(insn.operands[0]));
         break;
 
     case PPC_INST_STVX:
@@ -3261,6 +3255,14 @@ bool Recompiler::Recompile(
         break;
 
     case PPC_INST_SUBFE:
+        if (insn.operands[1] == insn.operands[2])
+        {
+            // The compilers' "CA - 1" idiom: the register's value doesn't matter, and CA stays as it is.
+            println("\t{}.s64 = int64_t({}.ca) - 1;", r(insn.operands[0]), xer());
+            if (strchr(insn.opcode->name, '.'))
+                println("\t{}.compare<int32_t>({}.s32, 0, {});", cr(0), r(insn.operands[0]), xer());
+            break;
+        }
         println("\t{}.u8 = (~{}.u32 + {}.u32 < ~{}.u32) | (~{}.u32 + {}.u32 + {}.ca < {}.ca);", temp(), r(insn.operands[1]), r(insn.operands[2]), r(insn.operands[1]), r(insn.operands[1]), r(insn.operands[2]), xer(), xer());
         println("\t{}.u64 = ~{}.u64 + {}.u64 + {}.ca;", r(insn.operands[0]), r(insn.operands[1]), r(insn.operands[2]), xer());
         println("\t{}.ca = {}.u8;", xer(), temp());
@@ -3525,7 +3527,7 @@ bool Recompiler::Recompile(
     case PPC_INST_VMSUM3FP128:
         // NOTE: accounting for full vector reversal here. should dot product yzw instead of xyz
         printSetFlushMode(true);
-        println("\tsimde_mm_store_ps({}.f32, simde_mm_dp_ps(simde_mm_load_ps({}.f32), simde_mm_load_ps({}.f32), 0xEF));", v(insn.operands[0]), v(insn.operands[1]), v(insn.operands[2]));
+        println("\tsimde_mm_store_ps({}.f32, ppc_dot3(simde_mm_load_ps({}.f32), simde_mm_load_ps({}.f32)));", v(insn.operands[0]), v(insn.operands[1]), v(insn.operands[2]));
         break;
 
     case PPC_INST_VMSUM4FP128:
@@ -3755,9 +3757,7 @@ bool Recompiler::Recompile(
 
     case PPC_INST_VSLW:
     case PPC_INST_VSLW128:
-        // TODO: vectorize, ensure endianness is correct
-        for (size_t i = 0; i < 4; i++)
-            println("\t{}.u32[{}] = {}.u32[{}] << ({}.u8[{}] & 0x1F);", v(insn.operands[0]), i, v(insn.operands[1]), i, v(insn.operands[2]), i * 4);
+        println("\tsimde_mm_store_si128((simde__m128i*){}.u8, ppc_shift_left(simde_mm_load_si128((simde__m128i*){}.u8), simde_mm_load_si128((simde__m128i*){}.u8)));", v(insn.operands[0]), v(insn.operands[1]), v(insn.operands[2]));
         break;
 
     case PPC_INST_VSPLTB:
@@ -3856,16 +3856,12 @@ bool Recompiler::Recompile(
 
     case PPC_INST_VSRAW:
     case PPC_INST_VSRAW128:
-        // TODO: vectorize, ensure endianness is correct
-        for (size_t i = 0; i < 4; i++)
-            println("\t{}.s32[{}] = {}.s32[{}] >> ({}.u8[{}] & 0x1F);", v(insn.operands[0]), i, v(insn.operands[1]), i, v(insn.operands[2]), i * 4);
+        println("\tsimde_mm_store_si128((simde__m128i*){}.u8, ppc_shift_right_signed(simde_mm_load_si128((simde__m128i*){}.u8), simde_mm_load_si128((simde__m128i*){}.u8)));", v(insn.operands[0]), v(insn.operands[1]), v(insn.operands[2]));
         break;
 
     case PPC_INST_VSRW:
     case PPC_INST_VSRW128:
-        // TODO: vectorize, ensure endianness is correct
-        for (size_t i = 0; i < 4; i++)
-            println("\t{}.u32[{}] = {}.u32[{}] >> ({}.u8[{}] & 0x1F);", v(insn.operands[0]), i, v(insn.operands[1]), i, v(insn.operands[2]), i * 4);
+        println("\tsimde_mm_store_si128((simde__m128i*){}.u8, ppc_shift_right(simde_mm_load_si128((simde__m128i*){}.u8), simde_mm_load_si128((simde__m128i*){}.u8)));", v(insn.operands[0]), v(insn.operands[1]), v(insn.operands[2]));
         break;
 
     case PPC_INST_VSUBFP:
@@ -3897,12 +3893,7 @@ bool Recompiler::Recompile(
         switch (insn.operands[2] >> 2)
         {
         case 0: // D3D color
-            for (size_t i = 0; i < 4; i++)
-            {
-                constexpr size_t indices[] = { 3, 0, 1, 2 };
-                println("\t{}.u32[{}] = {}.u8[{}] | 0x3F800000;", vTemp(), i, v(insn.operands[1]), indices[i]);
-            }
-            println("\t{} = {};", v(insn.operands[0]), vTemp());
+            println("\tsimde_mm_store_si128((simde__m128i*){}.u8, ppc_unpack_color(simde_mm_load_si128((simde__m128i*){}.u8)));", v(insn.operands[0]), v(insn.operands[1]));
             break;
 
         case 1: // 2 shorts
@@ -4224,7 +4215,10 @@ bool Recompiler::Recompile(const Function& fn)
     }
 
 #ifdef NUE_X360_RECOMP_USE_ALIAS
-    println("__attribute__((alias(\"__imp__{}\"))) PPC_WEAK_FUNC({});", name, name);
+    if (CalledName(fn.base, name) != name)
+        println("__attribute__((alias(\"__imp__{}\"))) PPC_FUNC({});", name, name);
+    else
+        println("__attribute__((alias(\"__imp__{}\"))) PPC_WEAK_FUNC({});", name, name);
 #endif
 
     println("PPC_FUNC_IMPL(__imp__{}) {{", name);
@@ -4335,13 +4329,13 @@ bool Recompiler::Recompile(const Function& fn)
                     println("\t{{ // {} keeps these registers in ctx", next->name);
                     for (auto& n : names)
                         println("\t\tconst auto saved_{0} = ctx.{0}; ctx.{0} = {0};", n);
-                    println("\t\t{}(ctx, base);", next->name);
+                    println("\t\t{}(ctx, base);", CalledName(end, next->name));
                     for (auto& n : names)
                         println("\t\t{0} = ctx.{0}; ctx.{0} = saved_{0};", n);
                     println("\t}}");
                 }
                 else
-                    println("\t{}(ctx, base);", next->name);
+                    println("\t{}(ctx, base);", CalledName(end, next->name));
                 println("\treturn;");
                 ++fallThroughs;
             }
@@ -4356,7 +4350,7 @@ bool Recompiler::Recompile(const Function& fn)
     println("}}\n");
 
 #ifndef NUE_X360_RECOMP_USE_ALIAS
-    println("PPC_WEAK_FUNC({}) {{", name);
+    println("{}({}) {{", CalledName(fn.base, name) != name ? "PPC_FUNC" : "PPC_WEAK_FUNC", name);
     println("\t__imp__{}(ctx, base);", name);
     println("}}\n");
 #endif
@@ -4437,6 +4431,8 @@ bool Recompiler::Recompile(const std::filesystem::path& headerFilePath)
             println("#define PPC_CONFIG_HARDWARE_FENCES");
         if (config.nonArgumentRegistersAsLocalVariables)
             println("#define PPC_CONFIG_NON_ARGUMENT_AS_LOCAL");   
+        if (config.volatileRegistersAsLocalVariables)
+            println("#define PPC_CONFIG_VOLATILE_AS_LOCAL");
         if (config.nonVolatileRegistersAsLocalVariables)
         {
             println("#define PPC_CONFIG_NON_VOLATILE_AS_LOCAL");
@@ -4522,6 +4518,13 @@ bool Recompiler::Recompile(const std::filesystem::path& headerFilePath)
 
         for (auto& symbol : image.symbols)
             println("PPC_EXTERN_FUNC({});", symbol.name);
+        if (config.directCalls)
+            for (const auto& fn : functions)
+            {
+                auto symbol = image.symbols.find(fn.base);
+                if (symbol != image.symbols.end() && symbol->address == fn.base && CalledName(fn.base, symbol->name) != symbol->name)
+                    println("extern \"C\" PPC_FUNC(__imp__{});", symbol->name);
+            }
 
         SaveCurrentOutData("ppc_recomp_shared.h");
     }
@@ -4559,6 +4562,12 @@ bool Recompiler::Recompile(const std::filesystem::path& headerFilePath)
             println("{:X}", address);
         SaveCurrentOutData("ppc_elided_functions.txt");
         fmt::println("Eliding calls to {} empty functions", sorted.size());
+    }
+
+    if (config.volatileRegistersAsLocalVariables && (!config.directCalls || config.chunkByAddress == 0))
+    {
+        fmt::println("ERROR: volatile_as_local needs direct_calls = true and chunk_by_address");
+        return false;
     }
 
     if (config.nonVolatileRegistersAsLocalVariables)
@@ -4611,6 +4620,14 @@ bool Recompiler::Recompile(const std::filesystem::path& headerFilePath)
     return true;
 }
 
+// The name a call uses: the function itself under direct_calls, unless the port replaces it.
+std::string Recompiler::CalledName(size_t address, const std::string& name) const
+{
+    if (!config.directCalls || config.hostFunctions.count(uint32_t(address)) || name.starts_with("__imp__"))
+        return name;
+    return "__imp__" + name;
+}
+
 void Recompiler::RecompileChunkedByAddress()
 {
     size_t codeStart = SIZE_MAX;
@@ -4634,11 +4651,34 @@ void Recompiler::RecompileChunkedByAddress()
 
     std::set<std::string> written;
     size_t done = 0, nextReport = 0;
+    std::vector<std::string> texts;     // volatile_as_local works on all the functions at once
+    if (config.volatileRegistersAsLocalVariables)
+    {
+        texts.resize(functions.size());
+        for (size_t i = 0; i < functions.size(); i++)
+        {
+            out.clear();
+            Recompile(functions[i]);
+            texts[i] = out;
+        }
+        out.clear();
+        size_t loads = 0, stores = 0;
+        for (std::string& text : texts)
+            FuseUnalignedVectors(text, loads, stores);
+        fmt::println("unaligned vectors: {} loads and {} stores in one piece", loads, stores);
+        VolatileRegistersToLocals(texts);
+        for (std::string& text : texts)
+            WholeRegisters(text);
+    }
+
     for (const auto& [index, members] : chunks)
     {
         for (size_t i : members)
         {
-            Recompile(functions[i]);
+            if (!texts.empty())
+                out += texts[i];
+            else
+                Recompile(functions[i]);
             if (++done >= nextReport || done == functions.size())
             {
                 fmt::println("Recompiling functions... {}%", static_cast<float>(done) / functions.size() * 100.0f);
@@ -4647,7 +4687,7 @@ void Recompiler::RecompileChunkedByAddress()
         }
 
         // Declare every function this chunk names (calls, tail calls, its own definitions).
-        std::set<std::string_view> referenced;
+        std::set<std::string_view> referenced, direct;
         const std::string body = std::move(out);
         out.clear();
         for (size_t p = 0; p < body.size(); )
@@ -4660,9 +4700,12 @@ void Recompiler::RecompileChunkedByAddress()
             size_t e = p;
             while (e < body.size() && isIdentifier(body[e]))
                 ++e;
-            auto name = names.find(std::string_view(body).substr(p, e - p));
+            const std::string_view word = std::string_view(body).substr(p, e - p);
+            auto name = names.find(word);
             if (name != names.end())
                 referenced.insert(*name);
+            else if (config.directCalls && word.starts_with("__imp__") && names.count(word.substr(7)))
+                direct.insert(word);
             p = e;
         }
 
@@ -4670,6 +4713,8 @@ void Recompiler::RecompileChunkedByAddress()
         println("#include \"ppc_context.h\"\n");
         for (auto name : referenced)
             println("PPC_EXTERN_FUNC({});", name);
+        for (auto name : direct)
+            println("extern \"C\" PPC_FUNC({});", name);
         println("");
         out += body;
 

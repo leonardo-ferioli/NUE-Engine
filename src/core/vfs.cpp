@@ -15,8 +15,9 @@ namespace nuei {
 namespace {
 
 struct Mount {
-    std::string native;
-    nue_mount_flags flags = 0;
+    std::string native;                                   // directory, or the provider's name
+    nue_mount_flags flags = 0;                            // a provider's always have NUE_MOUNT_READ_ONLY
+    std::shared_ptr<Provider> provider;
 };
 
 struct DirCache {
@@ -167,28 +168,85 @@ bool split_root(const std::string& path, std::string* root, std::string* rel) {
     return true;
 }
 
-nue_result resolve_path(const std::string& path, bool for_write, std::string* native_out) {
-    std::string root, rel;
-    if (!split_root(path, &root, &rel)) { *native_out = path; return NUE_OK; }   // native path: untouched
-    std::string norm;
-    if (!normalize_relative(rel, &norm)) return fail(NUE_ERR_ACCESS_DENIED, "path '%s' climbs above its root", path.c_str());
+// The mounts of a "root:rel" path, highest priority first, and its normalised relative part.
+static nue_result mounts_of(const std::string& path, const std::string& root, const std::string& rel, std::vector<Mount>* mounts, std::string* norm) {
+    if (!normalize_relative(rel, norm)) return fail(NUE_ERR_ACCESS_DENIED, "path '%s' climbs above its root", path.c_str());
+    VfsState& v = V();
+    std::lock_guard<std::mutex> lock(v.mutex);
+    auto it = v.roots.find(root);
+    if (it == v.roots.end()) return fail(NUE_ERR_NOT_FOUND, "unknown storage root '%s' in path '%s'", root.c_str(), path.c_str());
+    *mounts = it->second;
+    return NUE_OK;
+}
+
+static nue_result provider_stat(const Provider& p, const std::string& rel, nue_stat* out) {
+    std::memset(out, 0, sizeof(*out));
+    out->struct_size = uint32_t(sizeof(*out));
+    nue_result r = p.ops.stat(p.userdata, rel.c_str(), out);
+    if (NUE_SUCCEEDED(r)) out->read_only = NUE_TRUE;
+    return r;
+}
+
+nue_result locate(const std::string& path, Location* out) {
+    *out = Location();
+    std::string root, rel, norm;
+    if (!split_root(path, &root, &rel)) { out->native = path; return NUE_OK; }   // native path: untouched
     std::vector<Mount> mounts;
-    {
-        VfsState& v = V();
-        std::lock_guard<std::mutex> lock(v.mutex);
-        auto it = v.roots.find(root);
-        if (it == v.roots.end()) return fail(NUE_ERR_NOT_FOUND, "unknown storage root '%s' in path '%s'", root.c_str(), path.c_str());
-        mounts = it->second;
-    }
-    if (for_write) {
-        for (const Mount& m : mounts) {
-            if (m.flags & NUE_MOUNT_READ_ONLY) continue;
-            return resolve_in_mount(m, norm, false, native_out) ? NUE_OK : NUE_ERR_FAILED;
+    if (nue_result r = mounts_of(path, root, rel, &mounts, &norm); NUE_FAILED(r)) return r;
+    for (const Mount& m : mounts) {
+        if (m.provider) {
+            nue_stat st;
+            nue_result r = provider_stat(*m.provider, norm, &st);
+            if (r == NUE_ERR_NOT_FOUND) continue;
+            if (NUE_FAILED(r)) return fail(r, "'%s' cannot be looked up in '%s'", norm.c_str(), m.native.c_str());
+            out->provider = m.provider;
+            out->rel = norm;
+            return NUE_OK;
         }
-        return fail(NUE_ERR_ACCESS_DENIED, "storage root '%s' is read-only", root.c_str());
+        if (resolve_in_mount(m, norm, true, &out->native)) return NUE_OK;
     }
-    for (const Mount& m : mounts) if (resolve_in_mount(m, norm, true, native_out)) return NUE_OK;
     return fail(NUE_ERR_NOT_FOUND, "'%s' was not found in root '%s'", norm.c_str(), root.c_str());
+}
+
+nue_result stat_location(const Location& at, nue_stat* out) {
+    if (at.provider) return provider_stat(*at.provider, at.rel, out);
+    return os_stat_path(at.native, out) ? NUE_OK : NUE_ERR_NOT_FOUND;
+}
+
+nue_result open_location(const Location& at, nue_open_flags flags, FileObj* out) {
+    out->flags = flags;
+    if (!at.provider) {
+        out->native_path = at.native;
+        return os_file_open(at.native, flags, &out->handle);
+    }
+    void* file = nullptr;
+    uint64_t size = 0;
+    nue_result r = at.provider->ops.open(at.provider->userdata, at.rel.c_str(), &file, &size);
+    if (NUE_FAILED(r)) return r;
+    out->provider_file = file;
+    out->provider_size = size;
+    out->provider = at.provider;   // last: from here on the destructor closes the file
+    return NUE_OK;
+}
+
+nue_result resolve_path(const std::string& path, bool for_write, std::string* native_out) {
+    if (!for_write) {
+        Location at;
+        nue_result r = locate(path, &at);
+        if (NUE_FAILED(r)) return r;
+        if (at.provider) return fail(NUE_ERR_UNSUPPORTED, "'%s' is inside '%s' and has no native path", path.c_str(), at.provider->name.c_str());
+        *native_out = at.native;
+        return NUE_OK;
+    }
+    std::string root, rel, norm;
+    if (!split_root(path, &root, &rel)) { *native_out = path; return NUE_OK; }   // native path: untouched
+    std::vector<Mount> mounts;
+    if (nue_result r = mounts_of(path, root, rel, &mounts, &norm); NUE_FAILED(r)) return r;
+    for (const Mount& m : mounts) {
+        if (m.flags & NUE_MOUNT_READ_ONLY) continue;
+        return resolve_in_mount(m, norm, false, native_out) ? NUE_OK : NUE_ERR_FAILED;
+    }
+    return fail(NUE_ERR_ACCESS_DENIED, "storage root '%s' is read-only", root.c_str());
 }
 
 std::string resolve_native_path(const char* path, bool for_write) {
@@ -217,7 +275,7 @@ void add_mount(const std::string& root, const std::string& native, nue_mount_fla
     VfsState& v = V();
     std::lock_guard<std::mutex> lock(v.mutex);
     auto& list = v.roots[lower_ascii(root)];
-    for (const Mount& m : list) if (m.native == clean) return;
+    for (const Mount& m : list) if (!m.provider && m.native == clean) return;
     Mount m;
     m.native = clean;
     m.flags = flags;
@@ -304,12 +362,19 @@ void vfs_init(const InitInfo& info) {
 
 void vfs_shutdown() {
     VfsState& v = V();
+    // Everything that may run a provider's code is destroyed outside the locks. The mounts go first: a provider without open files then closes the files
+    // it holds itself, and they are not reported as leaks.
+    std::map<std::string, std::vector<Mount>> roots;
+    { std::lock_guard<std::mutex> lock(v.mutex); roots.swap(v.roots); }
+    roots.clear();
     size_t open_files = 0;
+    std::vector<std::shared_ptr<FileObj>> files;
     {
         std::lock_guard<std::mutex> lock(v.files_mutex);
-        for (auto& f : v.files) if (f) { ++open_files; f.reset(); }
-        v.files.clear(); v.generations.clear(); v.free_slots.clear();
+        files.swap(v.files);
+        v.generations.clear(); v.free_slots.clear();
     }
+    for (auto& f : files) if (f) { ++open_files; f.reset(); }
     if (open_files) NUE_LOGW("storage", "%zu file handle(s) were still open at shutdown and were closed", open_files);
     size_t open_maps = 0;
     {
@@ -324,7 +389,6 @@ void vfs_shutdown() {
     std::string owned;
     {
         std::lock_guard<std::mutex> lock(v.mutex);
-        v.roots.clear();
         v.dir_cache.clear();
         owned.swap(v.owned_temp);
     }
@@ -345,17 +409,41 @@ NUE_API nue_result NUE_CALL nue_vfs_mount(const nue_mount_desc* desc) {
     return NUE_OK;
 }
 
+NUE_API nue_result NUE_CALL nue_vfs_mount_provider(const char* root, const char* name, const nue_vfs_provider_ops* ops, void* userdata, nue_mount_flags flags) {
+    if (!root || !name || !*name || !ops) return fail(NUE_ERR_INVALID_ARGUMENT, "nue_vfs_mount_provider: root, name and ops are required");
+    if (!valid_root_name(root)) return fail(NUE_ERR_INVALID_ARGUMENT, "invalid root name '%s' (letters, digits, '_' and '-' only)", root);
+    nue_vfs_provider_ops copy{};
+    std::memcpy(&copy, ops, ops->struct_size < sizeof(copy) ? ops->struct_size : sizeof(copy));
+    if (!copy.stat || !copy.open || !copy.read_at || !copy.close || !copy.list) return fail(NUE_ERR_INVALID_ARGUMENT, "nue_vfs_mount_provider: only release may be missing");
+    Mount m;
+    m.native = name;
+    std::replace(m.native.begin(), m.native.end(), '\\', '/');   // as nue_vfs_unmount does with what it gets
+    m.flags = NUE_MOUNT_READ_ONLY;
+    VfsState& v = V();
+    std::lock_guard<std::mutex> lock(v.mutex);
+    auto& list = v.roots[lower_ascii(root)];
+    for (const Mount& o : list) if (o.native == m.native) return fail(NUE_ERR_ALREADY_EXISTS, "root '%s' already has a mount '%s'", root, name);
+    m.provider = std::make_shared<Provider>();
+    m.provider->name = name;
+    m.provider->userdata = userdata;
+    m.provider->ops = copy;
+    if (flags & NUE_MOUNT_APPEND) list.push_back(std::move(m)); else list.insert(list.begin(), std::move(m));
+    return NUE_OK;
+}
+
 NUE_API nue_result NUE_CALL nue_vfs_unmount(const char* root, const char* native_path) {
     if (!root) return NUE_ERR_INVALID_ARGUMENT;
     VfsState& v = V();
+    std::vector<Mount> gone;   // destroyed after the lock: a provider's release may call NUE
     std::lock_guard<std::mutex> lock(v.mutex);
     auto it = v.roots.find(lower_ascii(root));
     if (it == v.roots.end()) return NUE_ERR_NOT_FOUND;
-    if (!native_path) { v.roots.erase(it); return NUE_OK; }
+    if (!native_path) { gone.swap(it->second); v.roots.erase(it); return NUE_OK; }
     std::string clean = native_path;
     std::replace(clean.begin(), clean.end(), '\\', '/');
     auto& list = it->second;
     size_t before = list.size();
+    for (const Mount& m : list) if (m.native == clean) gone.push_back(m);
     list.erase(std::remove_if(list.begin(), list.end(), [&](const Mount& m) { return m.native == clean; }), list.end());
     if (list.empty()) v.roots.erase(it);
     return list.size() < before || v.roots.find(lower_ascii(root)) == v.roots.end() ? NUE_OK : NUE_ERR_NOT_FOUND;
@@ -376,7 +464,8 @@ NUE_API nue_result NUE_CALL nue_vfs_get_root_path(const char* root, char* buffer
         std::lock_guard<std::mutex> lock(v.mutex);
         auto it = v.roots.find(lower_ascii(root));
         if (it == v.roots.end() || it->second.empty()) return fail(NUE_ERR_NOT_FOUND, "unknown storage root '%s'", root);
-        p = it->second.front().native;
+        for (const Mount& m : it->second) if (!m.provider) { p = m.native; break; }
+        if (p.empty()) return fail(NUE_ERR_UNSUPPORTED, "storage root '%s' has no directory, only providers", root);
     }
     return copy_out_string(p, buffer, capacity, out_size);
 }
@@ -426,18 +515,17 @@ NUE_API nue_result NUE_CALL nue_file_open(const char* path, nue_open_flags flags
     *out = 0;
     if (!(flags & (NUE_OPEN_READ | NUE_OPEN_WRITE | NUE_OPEN_APPEND))) return fail(NUE_ERR_INVALID_ARGUMENT, "nue_file_open: no access flags");
     const bool writing = (flags & (NUE_OPEN_WRITE | NUE_OPEN_APPEND)) != 0;
-    std::string native;
-    nue_result r = (flags & NUE_OPEN_RAW) ? (native = path, NUE_OK) : resolve_path(path, writing, &native);
+    Location at;
+    nue_result r = (flags & NUE_OPEN_RAW) ? (at.native = path, NUE_OK) : writing ? resolve_path(path, true, &at.native) : locate(path, &at);
     if (NUE_FAILED(r)) return r;
-    if (writing && (flags & NUE_OPEN_CREATE)) os_make_parent_dirs(native);
+    if (writing && (flags & NUE_OPEN_CREATE)) os_make_parent_dirs(at.native);
     std::shared_ptr<FileObj> f = std::make_shared<FileObj>();
     uint32_t oflags = flags;
     if (flags & NUE_OPEN_APPEND) oflags |= NUE_OPEN_WRITE | NUE_OPEN_CREATE;
-    r = os_file_open(native, oflags, &f->handle);
-    if (NUE_FAILED(r)) return fail(r, "cannot open '%s' (%s)", path, native.c_str());
+    r = open_location(at, oflags, f.get());
+    if (NUE_FAILED(r)) return fail(r, "cannot open '%s' (%s)", path, at.provider ? at.provider->name.c_str() : at.native.c_str());
     f->flags = flags;
-    f->native_path = native;
-    if (writing) invalidate_parent_of(native);
+    if (writing) invalidate_parent_of(at.native);
     VfsState& v = V();
     std::lock_guard<std::mutex> lock(v.files_mutex);
     uint32_t slot;
@@ -479,7 +567,7 @@ NUE_API nue_result NUE_CALL nue_file_read_at(nue_file id, uint64_t offset, void*
     GET_FILE(f, id);
     if (!(f->flags & NUE_OPEN_READ)) return fail(NUE_ERR_ACCESS_DENIED, "file was not opened for reading");
     size_t got = 0;
-    nue_result r = os_file_read_at(f->handle, offset, buffer, size, &got);
+    nue_result r = f->read_at(offset, buffer, size, &got);
     if (out_read) *out_read = got;
     if (NUE_FAILED(r)) return r;
     if (got == 0 && size > 0) return NUE_ERR_END_OF_DATA;
@@ -491,7 +579,7 @@ NUE_API nue_result NUE_CALL nue_file_read(nue_file id, void* buffer, size_t size
     std::lock_guard<std::mutex> lock(f->pos_mutex);
     size_t got = 0;
     if (!(f->flags & NUE_OPEN_READ)) return fail(NUE_ERR_ACCESS_DENIED, "file was not opened for reading");
-    nue_result r = os_file_read_at(f->handle, f->pos, buffer, size, &got);
+    nue_result r = f->read_at(f->pos, buffer, size, &got);
     f->pos += got;
     if (out_read) *out_read = got;
     if (NUE_FAILED(r)) return r;
@@ -525,7 +613,7 @@ NUE_API nue_result NUE_CALL nue_file_seek(nue_file id, int64_t offset, nue_seek_
     std::lock_guard<std::mutex> lock(f->pos_mutex);
     int64_t base = 0;
     if (origin == NUE_SEEK_CUR) base = int64_t(f->pos);
-    else if (origin == NUE_SEEK_END) { uint64_t sz = 0; nue_result r = os_file_size(f->handle, &sz); if (NUE_FAILED(r)) return r; base = int64_t(sz); }
+    else if (origin == NUE_SEEK_END) { uint64_t sz = 0; nue_result r = f->size(&sz); if (NUE_FAILED(r)) return r; base = int64_t(sz); }
     else if (origin != NUE_SEEK_SET) return NUE_ERR_INVALID_ARGUMENT;
     int64_t target = base + offset;
     if (target < 0) return fail(NUE_ERR_INVALID_ARGUMENT, "seek before the start of the file");
@@ -544,7 +632,7 @@ NUE_API nue_result NUE_CALL nue_file_tell(nue_file id, uint64_t* out_pos) {
 NUE_API nue_result NUE_CALL nue_file_size(nue_file id, uint64_t* out_size) {
     GET_FILE(f, id);
     uint64_t sz = 0;
-    nue_result r = os_file_size(f->handle, &sz);
+    nue_result r = f->size(&sz);
     if (out_size) *out_size = sz;
     return r;
 }
@@ -556,10 +644,11 @@ NUE_API nue_result NUE_CALL nue_file_set_size(nue_file id, uint64_t size) {
 }
 
 NUE_API nue_result NUE_CALL nue_file_flush(nue_file id) { GET_FILE(f, id); (void)f; return NUE_OK; }   // no user space buffering
-NUE_API nue_result NUE_CALL nue_file_sync(nue_file id) { GET_FILE(f, id); return os_file_sync(f->handle); }
+NUE_API nue_result NUE_CALL nue_file_sync(nue_file id) { GET_FILE(f, id); return f->provider ? NUE_OK : os_file_sync(f->handle); }
 
 NUE_API nue_result NUE_CALL nue_file_get_native_path(nue_file id, char* buffer, size_t capacity, size_t* out_size) {
     GET_FILE(f, id);
+    if (f->provider) return fail(NUE_ERR_UNSUPPORTED, "the file is inside '%s' and has no native path", f->provider->name.c_str());
     return copy_out_string(f->native_path, buffer, capacity, out_size);
 }
 
@@ -609,7 +698,7 @@ NUE_API nue_result NUE_CALL nue_file_map(nue_file id, uint64_t offset, size_t si
     if (!out) return NUE_ERR_INVALID_ARGUMENT;
     GET_FILE(f, id);
     uint64_t total = 0;
-    nue_result r = os_file_size(f->handle, &total);
+    nue_result r = f->size(&total);
     if (NUE_FAILED(r)) return r;
     if (offset > total) return fail(NUE_ERR_INVALID_ARGUMENT, "map offset beyond the end of the file");
     uint64_t len = size ? size : total - offset;
@@ -620,7 +709,7 @@ NUE_API nue_result NUE_CALL nue_file_map(nue_file id, uint64_t offset, size_t si
     VfsState::MapRecord rec;
     const void* data = nullptr;
     bool emulated = false;
-    if (len > 0) {
+    if (len > 0 && !f->provider) {
         r = os_file_map(f->handle, offset, size_t(len), &data, &rec.mapping);
         if (NUE_FAILED(r)) {
             NUE_LOGD("storage", "mmap of %llu bytes failed (%d): falling back to a heap copy", (unsigned long long)len, int(r));
@@ -632,7 +721,7 @@ NUE_API nue_result NUE_CALL nue_file_map(nue_file id, uint64_t offset, size_t si
         void* mem = nue_alloc(size_t(len) + 1, 64);
         if (!mem) return NUE_ERR_OUT_OF_MEMORY;
         size_t got = 0;
-        r = len ? os_file_read_at(f->handle, offset, mem, size_t(len), &got) : NUE_OK;
+        r = len ? f->read_at(offset, mem, size_t(len), &got) : NUE_OK;
         if (NUE_FAILED(r) || got != len) { nue_free(mem); return NUE_FAILED(r) ? r : NUE_ERR_IO; }
         static_cast<char*>(mem)[len] = 0;
         data = mem;
@@ -676,11 +765,11 @@ NUE_API nue_bool NUE_CALL nue_vfs_exists(const char* path) {
 
 NUE_API nue_result NUE_CALL nue_vfs_stat(const char* path, nue_stat* out) {
     if (!path || !out) return NUE_ERR_INVALID_ARGUMENT;
-    std::string native;
-    nue_result r = resolve_path(path, false, &native);
+    Location at;
+    nue_result r = locate(path, &at);
     if (NUE_FAILED(r)) return r;
     nue_stat st;
-    if (!os_stat_path(native, &st)) return fail(NUE_ERR_NOT_FOUND, "'%s' does not exist", path);
+    if (NUE_FAILED(stat_location(at, &st))) return fail(NUE_ERR_NOT_FOUND, "'%s' does not exist", path);
     uint32_t keep = out->struct_size ? out->struct_size : uint32_t(sizeof(st));
     std::memcpy(out, &st, keep < sizeof(st) ? keep : sizeof(st));
     out->struct_size = keep;
@@ -769,31 +858,40 @@ static bool wildcard_match(const std::string& pat, size_t pi, const std::string&
 static nue_result list_impl(const char* path, const char* pattern, nue_dir_callback cb, void* ud) {
     if (!path || !cb) return NUE_ERR_INVALID_ARGUMENT;
     std::string root, rel;
-    std::vector<std::string> dirs;
+    std::vector<Location> dirs;
     if (split_root(path, &root, &rel)) {
         std::string norm;
-        if (!normalize_relative(rel, &norm)) return fail(NUE_ERR_ACCESS_DENIED, "path '%s' climbs above its root", path);
         std::vector<Mount> mounts;
-        {
-            VfsState& v = V();
-            std::lock_guard<std::mutex> lock(v.mutex);
-            auto it = v.roots.find(root);
-            if (it == v.roots.end()) return fail(NUE_ERR_NOT_FOUND, "unknown storage root '%s'", root.c_str());
-            mounts = it->second;
-        }
+        if (nue_result r = mounts_of(path, root, rel, &mounts, &norm); NUE_FAILED(r)) return r;
         for (const Mount& m : mounts) {
-            std::string native;
-            if (resolve_in_mount(m, norm, true, &native) && native_is_dir(native)) dirs.push_back(native);
+            Location at;
+            nue_stat st;
+            if (m.provider) {
+                if (NUE_FAILED(provider_stat(*m.provider, norm, &st)) || st.kind != NUE_ENTRY_DIRECTORY) continue;
+                at.provider = m.provider;
+                at.rel = norm;
+            } else if (!resolve_in_mount(m, norm, true, &at.native) || !native_is_dir(at.native)) continue;
+            dirs.push_back(std::move(at));
         }
         if (dirs.empty()) return fail(NUE_ERR_NOT_FOUND, "directory '%s' does not exist", path);
     } else {
         if (!native_is_dir(path)) return fail(NUE_ERR_NOT_FOUND, "directory '%s' does not exist", path);
-        dirs.push_back(path);
+        dirs.emplace_back();
+        dirs.back().native = path;
     }
     std::map<std::string, OsDirEntry> merged;   // folded name -> entry; first mount wins
-    for (const std::string& d : dirs) {
+    for (const Location& d : dirs) {
         std::vector<OsDirEntry> entries;
-        os_list_dir(d, &entries);
+        if (d.provider) d.provider->ops.list(d.provider->userdata, d.rel.c_str(), [](void* p, const nue_dir_entry* e) -> nue_bool {
+            OsDirEntry o;
+            o.name = e->name;
+            o.kind = e->kind;
+            o.size = e->size;
+            o.modified_unix_ms = e->modified_unix_ms;
+            static_cast<std::vector<OsDirEntry>*>(p)->push_back(std::move(o));
+            return NUE_TRUE;
+        }, &entries);
+        else os_list_dir(d.native, &entries);
         for (OsDirEntry& e : entries) merged.emplace(fold_case_utf8(e.name), std::move(e));
     }
     const std::string pat = pattern ? fold_case_utf8(pattern) : std::string();

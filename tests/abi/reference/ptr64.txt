@@ -2,7 +2,7 @@
 # Regenerate with  NUE_ABI_UPDATE=1 ctest -R nue_test_abi  after bumping the API version (docs/ABI.md, "ABI guard").
 version assets 3
 version audio 9
-version core 8193
+version core 8194
 version texture 2
 assets define NUE_ASSET_NO_NODE 4294967295
 assets define NUE_ASSET_OPEN_COPY 16
@@ -2406,6 +2406,13 @@ core field nue_verify_result.files_missing off=8 size=4
 core field nue_verify_result.files_size_mismatch off=12 size=4
 core field nue_verify_result.first_bad_path off=20 size=260
 core field nue_verify_result.struct_size off=0 size=4
+core field nue_vfs_provider_ops.close off=32 size=8
+core field nue_vfs_provider_ops.list off=40 size=8
+core field nue_vfs_provider_ops.open off=16 size=8
+core field nue_vfs_provider_ops.read_at off=24 size=8
+core field nue_vfs_provider_ops.release off=48 size=8
+core field nue_vfs_provider_ops.stat off=8 size=8
+core field nue_vfs_provider_ops.struct_size off=0 size=4
 core field nue_vm_info.address_bits off=12 size=4
 core field nue_vm_info.address_limit_bytes off=24 size=8
 core field nue_vm_info.committed_bytes off=40 size=8
@@ -2866,6 +2873,7 @@ core function nue_vfs_glob
 core function nue_vfs_has_root
 core function nue_vfs_list
 core function nue_vfs_mount
+core function nue_vfs_mount_provider
 core function nue_vfs_remove
 core function nue_vfs_remove_tree
 core function nue_vfs_rename
@@ -3025,6 +3033,7 @@ core struct nue_upscaler_info size=200 align=4
 core struct nue_vec3 size=12 align=4
 core struct nue_verify_progress size=40 align=8
 core struct nue_verify_result size=280 align=4
+core struct nue_vfs_provider_ops size=56 align=8
 core struct nue_vm_info size=64 align=8
 core struct nue_vm_region_info size=48 align=8
 core struct nue_vm_reserve_desc size=48 align=8

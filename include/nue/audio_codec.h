@@ -301,7 +301,7 @@ NUE_DEFINE_HANDLE(nue_adec_stream);
 
 /* Moves decoding to a worker thread that keeps a ring of `ring_frames` decoded frames (0 = 1 second) ahead of the audio thread. Takes
  * ownership of the decoder. Reads from the audio thread (nue_adec_stream_pull_f32) are wait free; underruns deliver silence and are
- * counted. Seek/loop commands are processed by the worker and the ring is flushed. */
+ * counted. The worker sleeps until half of the ring has been played; the read that gets there wakes it, without a lock. Seek/loop commands are processed by the worker and the ring is flushed. */
 NUE_API nue_result NUE_CALL nue_adec_stream_create(nue_adec dec, uint32_t ring_frames, nue_adec_stream* out);
 NUE_API void NUE_CALL nue_adec_stream_destroy(nue_adec_stream s);                      /* destroys the decoder too */
 NUE_API nue_result NUE_CALL nue_adec_stream_seek(nue_adec_stream s, uint64_t frame);
