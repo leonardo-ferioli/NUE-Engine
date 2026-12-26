@@ -68,6 +68,7 @@ struct Impl {
     double st_gpu_sum = 0, st_gpu_max = 0, st_render_sum = 0, st_render_max = 0, st_api_sum = 0, st_api_max = 0, st_wait_render_sum = 0, st_wait_submit_sum = 0;
     uint64_t st_draws = 0, st_gpu_frames = 0;
     uint64_t st_passes = 0, st_same = 0, st_cload = 0, st_cclear = 0, st_dload = 0, st_dstored = 0, st_kpix = 0, st_sload = 0;      // Vulkan render passes (bgfx patch), sums
+    bool backbuffer_depth = true;                                       // the window has a depth-stencil buffer (config gfx.backbuffer_depth)
     uint64_t st_draw_work[13] = {};                                     // bgfx::nue::DrawStats, sums, in the order of its fields
     bool prerotate = false;                                             // config gfx.vk_prerotate: Vulkan swap chain in the panel's orientation (bgfx patch)
     uint32_t prerotate_sim = 0;                                         // config gfx.vk_prerotate_simulate (90, 180, 270): tests on a surface that is never rotated
@@ -245,8 +246,13 @@ nue_result be_init(nue_gfx g, nue_renderer r, std::string& error) {
         bgfx::nue::setVulkanSwapChainAttachmentOnly(only);
         if (only) NUE_LOGI("gfx", "Vulkan swap chain images: colour attachment only (config)");
     }
-    // config gfx.vk_max_anisotropy = N: with NUE_GFX_MAXANISOTROPY, anisotropic samplers get at most N instead of the device's limit (16); it changes the picture, so the app decides
-    bgfx::nue::setMaxAnisotropy(r == NUE_RENDERER_VULKAN ? float(std::max<int64_t>(0, nue_config_get_int("gfx.vk_max_anisotropy", 0))) : 0.0f);
+    // config gfx.anisotropy_limit = N: with NUE_GFX_MAXANISOTROPY, anisotropic samplers get at most N instead of the device's limit (16); it changes the picture, so the app decides.
+    // Direct3D 11, 12 and Vulkan; gfx.vk_max_anisotropy is its name from when it was for Vulkan alone, and still is that.
+    {
+        int64_t limit = nue_config_get_int("gfx.anisotropy_limit", 0);
+        if (limit <= 0 && r == NUE_RENDERER_VULKAN) limit = nue_config_get_int("gfx.vk_max_anisotropy", 0);
+        bgfx::nue::setMaxAnisotropy(float(std::clamp<int64_t>(limit, 0, 16)));
+    }
 
     if (g->flags & NUE_GFX_SINGLE_THREADED) bgfx::renderFrame();      // before init: no render thread, the backend runs inside bgfx::frame (the calling thread must stay the same)
 
@@ -276,6 +282,9 @@ nue_result be_init(nue_gfx g, nue_renderer r, std::string& error) {
     init.swapChain.width = offscreen ? 0u : uint32_t(std::max(turned ? g->applied_height : g->applied_width, 1));
     init.swapChain.height = offscreen ? 0u : uint32_t(std::max(turned ? g->applied_width : g->applied_height, 1));
     init.swapChain.flags = impl->swap_flags;
+    // config gfx.backbuffer_depth = 0: an app that draws its scene into targets of its own and only copies the result to the window needs no depth-stencil buffer there (4 bytes per pixel)
+    impl->backbuffer_depth = nue_config_get_bool("gfx.backbuffer_depth", NUE_TRUE) != NUE_FALSE;
+    if (!impl->backbuffer_depth) init.swapChain.formatDepthStencil = bgfx::TextureFormat::Count;
     init.platformData.type = nw.kind == NUE_NATIVE_WAYLAND_SURFACE ? bgfx::NativeWindowHandleType::Wayland : bgfx::NativeWindowHandleType::Default;
     init.reset = global_reset_flags(g);
     if (g->desc.transient_vertex_mb) init.limits.minTransientVbSize = g->desc.transient_vertex_mb << 20;
@@ -336,6 +345,7 @@ nue_result be_reset(nue_gfx g, bool surface_changed) {
     sc.width = offscreen ? 0u : uint32_t(std::max(turned ? g->applied_height : g->applied_width, 1));
     sc.height = offscreen ? 0u : uint32_t(std::max(turned ? g->applied_width : g->applied_height, 1));
     sc.flags = impl->swap_flags;
+    if (!impl->backbuffer_depth) sc.formatDepthStencil = bgfx::TextureFormat::Count;
     bgfx::reset(global_reset_flags(g), &sc);
     return NUE_OK;
 }

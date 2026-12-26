@@ -220,6 +220,7 @@ static void run_on(nue_renderer rend, bool required) {
             pipe.quad(0, 0, 0, float(W), float(H), 0xff00ff00u /* green */, pipe.white);
             pipe.quad(1, W * 0.25f, H * 0.25f, W * 0.5f, H * 0.5f, 0xff0000ffu /* red */, pipe.white);
         };
+        const bool depth = nue_config_get_bool("gfx.backbuffer_depth", NUE_TRUE) != NUE_FALSE;
         bgfx::nue::PassStats ps = {};
         CHECK(capture_of(g, no_clear, cap, &ps));
         if (cap.got) {
@@ -260,7 +261,7 @@ static void run_on(nue_renderer rend, bool required) {
         CHECK(capture_of(g, two_passes, cap, &ps));
         if (cap.got) {
             CHECK(near(at(cap, 4, 4), {0x00, 0xff, 0x00}));
-            CHECK(near(at(cap, cap.w / 2, cap.h / 2), {0xff, 0x00, 0x00}));        // the red quad of the first pass is in front
+            CHECK(near(at(cap, cap.w / 2, cap.h / 2), depth ? Rgb{0xff, 0x00, 0x00} : Rgb{0x00, 0xff, 0x00}));   // the red quad of the first pass is in front, when the window has a depth buffer
         }
         if (rend == NUE_RENDERER_VULKAN) {
             std::printf("  two passes on the window: %u passes, colour loaded %u cleared %u, depth loaded %u cleared %u written back %u\n", ps.passes, ps.colorLoaded,
@@ -268,9 +269,9 @@ static void run_on(nue_renderer rend, bool required) {
             CHECK_EQ(ps.passes, 3u);
             CHECK_EQ(ps.colorLoaded, 1u);                                          // the second pass on the window
             CHECK_EQ(ps.colorCleared, 2u);
-            CHECK_EQ(ps.depthCleared, 1u);
-            CHECK_EQ(ps.depthLoaded, 1u);
-            CHECK_EQ(ps.depthStored, 1u);                                          // by the first pass only
+            CHECK_EQ(ps.depthCleared, depth ? 1u : 0u);
+            CHECK_EQ(ps.depthLoaded, depth ? 1u : 0u);
+            CHECK_EQ(ps.depthStored, depth ? 1u : 0u);                                          // by the first pass only
         }
         for (bgfx::ViewId v = 0; v < 3; ++v) bgfx::setViewFrameBuffer(v, BGFX_INVALID_HANDLE);
         bgfx::destroy(other);
@@ -381,6 +382,10 @@ TEST_CASE(all_renderers_on_hidden_windows) {
     run_on(NUE_RENDERER_VULKAN, false);
     run_on(NUE_RENDERER_D3D12, false);
     run_on(NUE_RENDERER_OPENGL, false);
+    nue_config_set_bool("gfx.backbuffer_depth", NUE_FALSE);    // the same pictures from a window without a depth-stencil buffer
+    run_on(NUE_RENDERER_D3D11, true);
+    run_on(NUE_RENDERER_VULKAN, false);
+    run_on(NUE_RENDERER_D3D12, false);
     nue_shutdown();
     std::error_code ec;
     std::filesystem::remove_all(g_root, ec);
