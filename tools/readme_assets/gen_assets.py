@@ -119,13 +119,14 @@ def dm(text, x, y, p=3.0, fill=INK, anchor="start", extra="", maxw=None):
 
 
 def mono(x, y, text, size=10, fill=MUTE, anchor="start", weight=400, ls=0.6, extra="", maxw=None, tr=True):
-    """A line of monospace text. With maxw, a text that would be wider is squeezed into it."""
+    """A line of monospace text. With maxw, a text that would be wider is set smaller to fit."""
     if tr: text = t(text)
     a = "" if anchor == "start" else ' text-anchor="%s"' % anchor
-    fit = ""
-    if maxw and tw(text, size, ls) > maxw: fit = ' textLength="%s" lengthAdjust="spacingAndGlyphs"' % n(maxw)
-    return '<text x="%s" y="%s" font-size="%s" fill="%s" font-weight="%s" letter-spacing="%s"%s%s%s>%s</text>' % (
-        n(x), n(y), n(size), fill, weight, n(ls), a, fit, (" " + extra) if extra else "", esc(text))
+    if maxw and tw(text, size, ls) > maxw:      # smaller letters and spacing: textLength and letter-spacing do not add up the same everywhere
+        k = maxw / tw(text, size, ls)
+        size, ls = size * k, ls * k
+    return '<text x="%s" y="%s" font-size="%s" fill="%s" font-weight="%s" letter-spacing="%s"%s%s>%s</text>' % (
+        n(x), n(y), n(size), fill, weight, n(ls), a, (" " + extra) if extra else "", esc(text))
 
 
 def rect(x, y, w, h, stroke=LINE, fill="none", rx=3, extra=""):
@@ -355,8 +356,8 @@ def legacy_layers():
     c, _ = chips(x + 16, 362, ["WINDOWS", "LINUX + STEAMOS", "ANDROID", "iOS", "macOS"], size=8.5, h=20, gap=6, pad=7, maxx=x + w - 12); b.append(c)
     # what changes, what stays
     r = x + w + 14
-    b.append(line("M%d 152h8v86h-8" % r, AMBER)); b.append(mono(r + 16, 191, "THE ONLY PART", 8.5, AMBER, weight=700, ls=1.6, maxw=106)); b.append(mono(r + 16, 203, "WRITTEN AGAIN", 8.5, AMBER, weight=700, ls=1.6, maxw=106))
-    b.append(line("M%d 254h8v140h-8" % r, DIM)); b.append(mono(r + 16, 321, "SHARED BY", 8.5, MUTE, ls=1.6, maxw=106)); b.append(mono(r + 16, 333, "EVERY CONSOLE", 8.5, MUTE, ls=1.6, maxw=106))
+    b.append(line("M%d 152h8v86h-8" % r, AMBER)); b.append(mono(r + 16, 191, "THE ONLY PART", 8.5, AMBER, weight=700, ls=1.6, maxw=100)); b.append(mono(r + 16, 203, "WRITTEN AGAIN", 8.5, AMBER, weight=700, ls=1.6, maxw=100))
+    b.append(line("M%d 254h8v140h-8" % r, DIM)); b.append(mono(r + 16, 321, "SHARED BY", 8.5, MUTE, ls=1.6, maxw=100)); b.append(mono(r + 16, 333, "EVERY CONSOLE", 8.5, MUTE, ls=1.6, maxw=100))
     b.append(pulse("M%d 136V152M%d 238V254M%d 316V332" % (x + w / 2, x + w / 2, x + w / 2), 1.6, 0, 60, dash=8))
     figure("legacy-layers.svg", h, "".join(b), "ONE LAYER PER CONSOLE", "FIG.01 / SOURCES", "The legacy layer changes with the console a game came from while the native ABI and the platform layers stay the same")
 
