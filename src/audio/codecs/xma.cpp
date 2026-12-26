@@ -127,12 +127,13 @@ struct nue_xma_decoder_s {
         for (Channel& c : ch) { std::memset(&c, 0, sizeof(c)); c.prev_len = kFrame; c.sf_step = 1; }
     }
     bool layout(Bits& b, Work& w) const;
-    bool parse(Bits& b, uint64_t end, Work& w, nue_xma_frame& info);
+    bool parse(Bits b, uint64_t end, Work& w, nue_xma_frame& info);
     bool subframe(Bits& b, uint64_t end, Work& w, const uint32_t* who, uint32_t n, uint32_t offset, uint32_t len);
     const int32_t* scale_factors(Bits& b, Channel& c, uint32_t size, bool first, bool& have) const;
     NUEA_NOINLINE Bits coefficients(Bits b, float* out, uint32_t len, uint32_t vec_count, bool vec_explicit) const;
     NUEA_NOINLINE Bits runs(Bits b, float* out, uint32_t at, uint32_t len, uint32_t set) const;
-    void synth(const Work& w, float* out);
+    void synth(const Work& w, uint32_t c, float* buf);
+    nue_result decode(const uint8_t* p, size_t size, uint64_t bit, Work& w, nue_xma_frame* info);
     void tail(float* out) const;
 };
 
@@ -255,19 +256,29 @@ const int32_t* nue_xma_decoder_s::scale_factors(Bits& b, Channel& c, uint32_t si
     if (!have) {
         c.sf_step = b.get(2) + 1;
         int32_t v = int32_t(45 / c.sf_step);
-        for (uint32_t i = 0; i < n; ++i) work[i] = v += t->sf.get(b);
+        for (uint32_t i = 0; i < n;) {
+            uint64_t w = b.window();
+            uint32_t used = 0;
+            for (const uint32_t stop = std::min(i + 3, n); i < stop; ++i) work[i] = v += t->sf.take(w, used);              // up to 19 bits each
+            b.skip(used);
+        }
     } else {
+        uint64_t w = b.window();
+        uint32_t used = 0;
         for (uint32_t i = 0; i < n; ++i) {
-            const int s = t->sf_run.get(b);
-            uint32_t skip, plus;
-            int32_t v;
+            if (used > 57 - 35) { b.skip(used); used = 0; w = b.window(); }        // up to 21 bits of code and 14 more
+            const int s = t->sf_run.take(w, used);
             if (s == 1) break;
-            if (s == 0) { const uint32_t e = b.get(14); v = int32_t(e >> 6); plus = e & 1; skip = (e & 0x3f) >> 1; }
-            else { skip = kSfRunRun[s]; v = kSfRunLevel[s]; plus = b.bit(); }
+            uint32_t skip, plus, bits;
+            int32_t v;
+            if (s == 0) { const uint32_t e = uint32_t(w >> 50); v = int32_t(e >> 6); plus = e & 1; skip = (e & 0x3f) >> 1; bits = 14; }
+            else { skip = kSfRunRun[s]; v = kSfRunLevel[s]; plus = uint32_t(w >> 63); bits = 1; }
+            w <<= bits; used += bits;
             i += skip;
             if (i >= n) return nullptr;
             work[i] += plus ? v : -v;
         }
+        b.skip(used);
     }
     c.sf_saved ^= 1; c.sf_size = size;                             // kept for the next subframes
     have = true;
@@ -358,7 +369,7 @@ bool nue_xma_decoder_s::subframe(Bits& b, uint64_t end, Work& w, const uint32_t*
 }
 
 // Bits to spectra. b stands at the length field of the frame; `end` is the bit after the frame.
-bool nue_xma_decoder_s::parse(Bits& b, uint64_t end, Work& w, nue_xma_frame& info) {
+bool nue_xma_decoder_s::parse(Bits b, uint64_t end, Work& w, nue_xma_frame& info) {
     b.skip(NUE_XMA_FRAME_LENGTH_BITS);
     if (!layout(b, w)) return false;
     if (channels > 1 && b.bit() && b.bit()) b.skip(4 * channels * channels);       // post-processing matrix, not used
@@ -383,26 +394,41 @@ bool nue_xma_decoder_s::parse(Bits& b, uint64_t end, Work& w, nue_xma_frame& inf
     return b.pos() + 2 == end;                                     // one spare bit and the "more frames" bit; anything else means the bits were not what they seemed
 }
 
-// Spectra to samples: out receives 512 planar samples per channel.
-void nue_xma_decoder_s::synth(const Work& w, float* out) {
-    for (uint32_t c = 0; c < channels; ++c) {
-        Channel& s = ch[c];
-        alignas(16) float buf[kFrame + kHalf];                     // [0, 256) overlap of the previous frame, then this frame's transforms
-        std::memcpy(buf, s.overlap, sizeof(s.overlap));
-        uint32_t offset = 0;
-        for (uint32_t i = 0; i < w.subs[c]; ++i) {
-            const uint32_t len = w.len[c][i], size = size_of(len);
-            float* x = buf + kHalf + offset;
-            if (w.silent[c][i]) std::memset(x, 0, len * sizeof(float));
-            else t->imdct[size].run(w.coef[c] + offset, x);
-            const uint32_t span = std::min(s.prev_len, len), half = span / 2, ws = size_of(span);      // the shorter neighbour decides the window
-            overlap(x, half, t->win[ws][0], t->win[ws][1]);
-            s.prev_len = len;
-            offset += len;
-        }
-        if (out) std::memcpy(out + size_t(c) * kFrame, buf, kFrame * sizeof(float));
-        std::memcpy(s.overlap, buf + kFrame, sizeof(s.overlap));
+// The frame at `bit`: its spectra, or silence if it is damaged.
+nue_result nue_xma_decoder_s::decode(const uint8_t* p, size_t size, uint64_t bit, Work& w, nue_xma_frame* info) {
+    nue_xma_frame f;
+    std::memset(&f, 0, sizeof(f));
+    f.length_bits = nue_xma_frame_length(p, size, bit);
+    const uint64_t end = bit + f.length_bits;
+    if (info) *info = f;
+    if (f.length_bits == 0 || end > uint64_t(size) * 8) return NUE_ERR_END_OF_DATA;
+    f.more = Bits(p, size, end - 1).bit() ? NUE_TRUE : NUE_FALSE;
+    const bool ok = parse(Bits(p, size, bit), end, w, f);
+    if (!ok) {
+        f.trim_start = f.trim_end = 0;
+        for (uint32_t c = 0; c < channels; ++c) { w.subs[c] = 1; w.len[c][0] = uint16_t(kFrame); w.silent[c][0] = true; }
     }
+    if (info) *info = f;
+    return ok ? NUE_OK : NUE_ERR_CORRUPT;
+}
+
+// Spectra of one channel to samples: the first 512 of buf, which has room for kSynth.
+constexpr uint32_t kSynth = kFrame + kHalf;                        // the overlap of the previous frame goes to [0, 256), then come this frame's transforms
+void nue_xma_decoder_s::synth(const Work& w, uint32_t c, float* buf) {
+    Channel& s = ch[c];
+    std::memcpy(buf, s.overlap, sizeof(s.overlap));
+    uint32_t offset = 0;
+    for (uint32_t i = 0; i < w.subs[c]; ++i) {
+        const uint32_t len = w.len[c][i], size = size_of(len);
+        float* x = buf + kHalf + offset;
+        if (w.silent[c][i]) std::memset(x, 0, len * sizeof(float));
+        else t->imdct[size].run(w.coef[c] + offset, x);
+        const uint32_t span = std::min(s.prev_len, len), half = span / 2, ws = size_of(span);      // the shorter neighbour decides the window
+        overlap(x, half, t->win[ws][0], t->win[ws][1]);
+        s.prev_len = len;
+        offset += len;
+    }
+    std::memcpy(s.overlap, buf + kFrame, sizeof(s.overlap));
 }
 
 // What the last transform leaves for the samples after the frame, without a next frame to overlap with. Exact up to half a window before the middle of the
@@ -418,15 +444,15 @@ void nue_xma_decoder_s::tail(float* out) const {
     }
 }
 
-// Planar f32 to interleaved s16, rounded to nearest and saturated. `n` is a multiple of 8, pcm is aligned.
-static void to_s16(const float* pcm, uint32_t ch, uint32_t n, int16_t* out) {
+// Planar f32, the channels `stride` apart, to interleaved s16, rounded to nearest and saturated. `n` and `stride` are multiples of 8, pcm is aligned.
+static void to_s16(const float* pcm, uint32_t ch, uint32_t n, uint32_t stride, int16_t* out) {
 #if defined(NUEA_SIMD_SSE2)
     const __m128 k = _mm_set1_ps(32768.0f), top = _mm_set1_ps(32767.0f);
     auto four = [&](const float* p) { return _mm_cvtps_epi32(_mm_min_ps(_mm_mul_ps(_mm_load_ps(p), k), top)); };
     for (uint32_t i = 0; i < n; i += 8) {
         const __m128i a = _mm_packs_epi32(four(pcm + i), four(pcm + i + 4));
         if (ch == 1) { _mm_storeu_si128(reinterpret_cast<__m128i*>(out + i), a); continue; }
-        const __m128i z = _mm_packs_epi32(four(pcm + n + i), four(pcm + n + i + 4));
+        const __m128i z = _mm_packs_epi32(four(pcm + stride + i), four(pcm + stride + i + 4));
         _mm_storeu_si128(reinterpret_cast<__m128i*>(out + 2 * i), _mm_unpacklo_epi16(a, z));
         _mm_storeu_si128(reinterpret_cast<__m128i*>(out + 2 * i + 8), _mm_unpackhi_epi16(a, z));
     }
@@ -436,13 +462,13 @@ static void to_s16(const float* pcm, uint32_t ch, uint32_t n, int16_t* out) {
     };
     for (uint32_t i = 0; i < n; i += 8) {
         if (ch == 1) { vst1q_s16(out + i, eight(pcm + i)); continue; }
-        int16x8x2_t v; v.val[0] = eight(pcm + i); v.val[1] = eight(pcm + n + i);
+        int16x8x2_t v; v.val[0] = eight(pcm + i); v.val[1] = eight(pcm + stride + i);
         vst2q_s16(out + 2 * i, v);
     }
 #else
     for (uint32_t c = 0; c < ch; ++c)
         for (uint32_t i = 0; i < n; ++i) {
-            const float x = pcm[size_t(c) * n + i] * 32768.0f;
+            const float x = pcm[size_t(c) * stride + i] * 32768.0f;
             out[size_t(i) * ch + c] = int16_t(std::lrintf(x < -32768.0f ? -32768.0f : x > 32767.0f ? 32767.0f : x));
         }
 #endif
@@ -493,31 +519,25 @@ NUE_API void NUE_CALL nue_xma_decoder_reset(nue_xma_decoder d) { if (d) d->reset
 
 NUE_API nue_result NUE_CALL nue_xma_decode_frame_f32(nue_xma_decoder d, const void* data, size_t size, uint64_t bit, float* out_planar, nue_xma_frame* info) {
     if (!d || !data) return NUE_ERR_INVALID_ARGUMENT;
-    nue_xma_frame f;
-    std::memset(&f, 0, sizeof(f));
-    f.length_bits = nue_xma_frame_length(data, size, bit);
-    const uint64_t end = bit + f.length_bits;
-    if (info) *info = f;
-    if (f.length_bits == 0 || end > uint64_t(size) * 8) return NUE_ERR_END_OF_DATA;
-    const uint8_t* p = static_cast<const uint8_t*>(data);
-    f.more = Bits(p, size, end - 1).bit() ? NUE_TRUE : NUE_FALSE;
     Work w;
-    Bits b(p, size, bit);
-    const bool ok = d->parse(b, end, w, f);
-    if (!ok) {
-        f.trim_start = f.trim_end = 0;
-        for (uint32_t c = 0; c < d->channels; ++c) { w.subs[c] = 1; w.len[c][0] = uint16_t(kFrame); w.silent[c][0] = true; }
+    const nue_result r = d->decode(static_cast<const uint8_t*>(data), size, bit, w, info);
+    if (r != NUE_OK && r != NUE_ERR_CORRUPT) return r;
+    for (uint32_t c = 0; c < d->channels; ++c) {
+        alignas(16) float buf[kSynth];
+        d->synth(w, c, buf);
+        if (out_planar) std::memcpy(out_planar + size_t(c) * kFrame, buf, kFrame * sizeof(float));
     }
-    d->synth(w, out_planar);
-    if (info) *info = f;
-    return ok ? NUE_OK : NUE_ERR_CORRUPT;
+    return r;
 }
 
 NUE_API nue_result NUE_CALL nue_xma_decode_frame_s16(nue_xma_decoder d, const void* data, size_t size, uint64_t bit, int16_t* out_interleaved, nue_xma_frame* info) {
-    alignas(16) float pcm[kMaxCh * kFrame];
-    const nue_result r = nue_xma_decode_frame_f32(d, data, size, bit, out_interleaved ? pcm : nullptr, info);
-    if (!out_interleaved || (r != NUE_OK && r != NUE_ERR_CORRUPT)) return r;
-    to_s16(pcm, d->channels, kFrame, out_interleaved);
+    if (!d || !data) return NUE_ERR_INVALID_ARGUMENT;
+    Work w;
+    const nue_result r = d->decode(static_cast<const uint8_t*>(data), size, bit, w, info);
+    if (r != NUE_OK && r != NUE_ERR_CORRUPT) return r;
+    alignas(16) float buf[kMaxCh][kSynth];
+    for (uint32_t c = 0; c < d->channels; ++c) d->synth(w, c, buf[c]);
+    if (out_interleaved) to_s16(buf[0], d->channels, kFrame, kSynth, out_interleaved);
     return r;
 }
 
@@ -527,7 +547,7 @@ NUE_API void NUE_CALL nue_xma_decoder_tail_s16(nue_xma_decoder d, int16_t* out_i
     if (!d || !out_interleaved) return;
     alignas(16) float pcm[kMaxCh * kHalf];
     d->tail(pcm);
-    to_s16(pcm, d->channels, kHalf, out_interleaved);
+    to_s16(pcm, d->channels, kHalf, kHalf, out_interleaved);
 }
 
 }  // extern "C"
