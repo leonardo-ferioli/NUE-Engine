@@ -1,0 +1,10 @@
+LIBRARY helper.dll
+EXPORTS
+  helper_threads
+  helper_mix
+  helper_apply
+  helper_name
+  helper_data DATA
+  helper_ordinal @77 NONAME
+  helper_ordinal_by_name = helper_ordinal
+  helper_forwarded = helper.helper_name

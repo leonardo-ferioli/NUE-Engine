@@ -30,6 +30,9 @@ Internal contracts for implementers: `src/core/internal/backend.h` (devices) and
   * Other hosts without a platform layer's `sleep_until` (Android, iOS, macOS): the busy wait before the deadline follows how late the OS really wakes the thread (last peak,
     decaying 1/8 per sleep; 50 us to 1.5 ms) instead of a fixed 1.5 ms of yields, and it is a CPU pause loop. Not measured on those hosts.
   * New test `precise_sleep_holds_with_every_core_busy` (two busy threads per hardware thread; on Windows the median must stay under 1 ms); the first test's median limit is 1 ms again.
+* `NUE_SLEEP_COARSE` is one OS wait on every host, as `core.h` says: it no longer goes to a platform layer's `sleep_until`, whose busy end (0.2 ms on Windows, 0.15 ms on Linux) was most of
+  a short sleep. Such a sleep may now end up to one step of the OS timer late (0.5 ms on Windows) instead of on the dot; code that needs the instant asks for `NUE_SLEEP_PRECISE`.
+  New test `coarse_sleep_rests`: the processor time of 500 sleeps of 0.2 ms.
 * `nue_init` creates the upscale provider registry once (`nuei::upscale_registry_init`, after the diag subsystem, before any gfx can exist): `nue_upscale_builtin_providers()` of the upscale module runs then, so a builtin provider can register `nue_gfx_add_pre_device_hook` / `nue_gfx_add_vulkan_extension` (Streamline's slInit for DLSS, the instance/device extensions ANF asks for) before `nue_gfx_create` makes the device. Idempotent; the registry survives `nue_shutdown`. `nue_upscale_builtin_providers()` runs under the core's init lock and must not call `nue_init` / `nue_shutdown`. No public API change.
 * Portable mode (explicit `user_data_path`) keeps cache, settings and temp below it even when a platform layer is linked (the platform layer is not asked for those roots).
 

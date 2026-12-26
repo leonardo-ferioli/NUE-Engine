@@ -1,6 +1,7 @@
-# legacy_d3d11x (owner: legacy-d3d11x): the Direct3D 11.X layer of Xbox One games, its adapter over NUE's bgfx and its tests. A file of its own: ci.yml does not build it.
+# legacy_d3d11x (owner: legacy-d3d11x): the Direct3D 11.X layer of Xbox One games, its adapter over NUE's bgfx, the console's interface over legacy_xone, and their tests. A file
+# of its own: ci.yml does not build it, and tests legacy_xone itself.
 # What needs a graphics card (label gpu: drawings next to the PC's Direct3D 11) is built on Windows and not run; the shaders of a title are not in the repository, so
-# test_game_shaders reports itself as skipped. The console's interface (nue_legacy_d3d11x_xone) is not here: it needs legacy_xone. No SDL.
+# test_game_shaders reports itself as skipped. No SDL.
 name: legacy-d3d11x
 
 on:
@@ -13,6 +14,7 @@ on:
       - "include/**"
       - "src/core/**"
       - "src/legacy/d3d11x/**"
+      - "src/legacy/xone/**"
       - "tests/legacy/d3d11x/**"
       - "third_party/nue_bgfx"
   pull_request:
@@ -62,10 +64,10 @@ jobs:
           sudo apt-get install -y ninja-build libx11-dev libgl1-mesa-dev libwayland-dev
           echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}" >> "$GITHUB_ENV"
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }} -DNUE_WITH_LEGACY_D3D11X=ON -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF
-      # Both targets by name: without a bgfx the adapter is left out of the build without an error, and here that has to fail.
-      - name: Build the layer and the adapter
-        run: cmake --build build/${{ matrix.preset }} --target nue_legacy_d3d11x nue_legacy_d3d11x_bgfx
+        run: cmake --preset ${{ matrix.preset }} -DNUE_WITH_LEGACY_D3D11X=ON -DNUE_WITH_LEGACY_XONE=ON -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF
+      # By name: without a bgfx the adapter is left out of the build without an error, and without legacy_xone the interface is. Here that has to fail.
+      - name: Build the layer, the adapter and the interface
+        run: cmake --build build/${{ matrix.preset }} --target nue_legacy_d3d11x nue_legacy_d3d11x_bgfx nue_legacy_d3d11x_xone
       - name: Build the tests
         if: matrix.preset != 'android-arm64'
         run: cmake --build build/${{ matrix.preset }} --target src/legacy/d3d11x/tests/all

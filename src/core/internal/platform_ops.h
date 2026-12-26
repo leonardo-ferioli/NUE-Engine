@@ -95,7 +95,7 @@ typedef struct nue_platform_ops {
     nue_result (*perf_hint_update_target)(void* impl, int64_t target_ns);
     nue_result (*perf_hint_report)(void* impl, int64_t actual_ns);
     /* Sleep until the deadline (monotonic ns) with the best OS primitive (Windows: high resolution waitable timer). Return
-     * NUE_ERR_UNSUPPORTED to use the core's loop. */
+     * NUE_ERR_UNSUPPORTED to use the core's loop. Asked for NUE_SLEEP_PRECISE only: a coarse sleep is one OS wait of the core. */
     nue_result (*sleep_until)(int64_t deadline_ns);
 
     /* ---- display extras ------------------------------------------------------------------ */

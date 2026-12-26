@@ -123,6 +123,6 @@ touched. Please keep new code out of `gfx.cpp` and tell me if `internal/core_int
 
 ## To the main session (CI)
 
-* Add a job step `cmake --preset <p> -DNUE_WITH_GFX=ON` after the submodule `third_party/bgfx.cmake` is initialised **recursively** (`git submodule update --init --recursive --depth 1
-  third_party/bgfx.cmake`). Android and iOS only build; nothing runs there. The new ctest entries are `nue_gfx_test_lifecycle` and (module on) `nue_gfx_smoke`.
+* Add a job step `cmake --preset <p> -DNUE_WITH_GFX=ON` after the submodule `third_party/nue_bgfx` is initialised (`git submodule update --init --depth 1
+  third_party/nue_bgfx`). Android and iOS only build; nothing runs there. The new ctest entries are `nue_gfx_test_lifecycle` and (module on) `nue_gfx_smoke`.
 * The shallow clone of `bgfx` is ~100 MB; the Windows runners need it only when the module is on.
