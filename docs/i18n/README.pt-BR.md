@@ -34,14 +34,14 @@
 </p>
 
 <p align="center">
-  <img alt="Roda em Windows, Linux, Steam Deck, Android, iOS e macOS" src="../../assets/badge-runs-on.svg" height="28">
-  <img alt="API em C com wrapper em C++" src="../../assets/badge-api.svg" height="28">
-  <img alt="Construído sobre SDL3 e bgfx" src="../../assets/badge-base.svg" height="28">
-  <img alt="Licença: AGPL-3.0 ou comercial" src="../../assets/badge-licence.svg" height="28">
+  <img alt="Roda em Windows, Linux, Steam Deck, Android, iOS e macOS" src="../../assets/i18n/pt-BR/badge-runs-on.svg" height="28">
+  <img alt="API em C com wrapper em C++" src="../../assets/i18n/pt-BR/badge-api.svg" height="28">
+  <img alt="Construído sobre SDL3 e bgfx" src="../../assets/i18n/pt-BR/badge-base.svg" height="28">
+  <img alt="Licença: AGPL-3.0 ou comercial" src="../../assets/i18n/pt-BR/badge-licence.svg" height="28">
 </p>
 
 <p align="center">
-  <img alt="Qualquer console na entrada, todo dispositivo na saída: jogos de Xbox, PlayStation, Nintendo, Sega e Windows passam pelo NUE Engine e rodam nativos em Windows, Linux, Steam Deck, Android, iOS e macOS" src="../../assets/hero.svg" width="860">
+  <img alt="Qualquer console na entrada, todo dispositivo na saída: jogos de Xbox, PlayStation, Nintendo, Sega e Windows passam pelo NUE Engine e rodam nativos em Windows, Linux, Steam Deck, Android, iOS e macOS" src="../../assets/i18n/pt-BR/hero.svg" width="860">
 </p>
 
 <a name="what-is-nue-engine"></a>
@@ -57,7 +57,7 @@ Um jogo recompilado é vinculado ao NUE e se torna um programa nativo. Nenhum em
 necessário.
 
 <p align="center">
-  <img alt="De um jogo de console a um jogo nativo: o recompilador estático transforma o código de máquina do jogo em C ou C++, que é vinculado ao NUE" src="../../assets/pipeline.svg" width="860">
+  <img alt="De um jogo de console a um jogo nativo: o recompilador estático transforma o código de máquina do jogo em C ou C++, que é vinculado ao NUE" src="../../assets/i18n/pt-BR/pipeline.svg" width="860">
 </p>
 
 <a name="any-console-in"></a>
@@ -76,7 +76,7 @@ uma camada.
 | Sega | Saturn, Dreamcast |
 
 <p align="center">
-  <img alt="A camada legacy muda conforme o console de onde o jogo veio, enquanto a ABI nativa e as camadas de plataforma permanecem as mesmas" src="../../assets/legacy-layers.svg" width="860">
+  <img alt="A camada legacy muda conforme o console de onde o jogo veio, enquanto a ABI nativa e as camadas de plataforma permanecem as mesmas" src="../../assets/i18n/pt-BR/legacy-layers.svg" width="860">
 </p>
 
 Do que uma camada é feita está em [Como escrever uma camada legacy](../LEGACY_LAYERS.md). A ordem do trabalho está no [roadmap](../ROADMAP.md).
@@ -90,7 +90,7 @@ Steam Deck, Android, iOS e macOS, em x86-64 e arm64. Um celular recebe seus serv
 gamescope e GameMode, um PC recebe sua própria pilha de áudio e de exibição. O jogo vê uma única API em toda parte.
 
 <p align="center">
-  <img alt="Serviços nativos que o NUE usa em Windows, Linux e SteamOS, Android, iOS e macOS" src="../../assets/native-systems.svg" width="860">
+  <img alt="Serviços nativos que o NUE usa em Windows, Linux e SteamOS, Android, iOS e macOS" src="../../assets/i18n/pt-BR/native-systems.svg" width="860">
 </p>
 
 <a name="what-does-nue-give-a-game"></a>
@@ -100,7 +100,7 @@ gamescope e GameMode, um PC recebe sua própria pilha de áudio e de exibição.
 Um console é um processador, um chip gráfico, um chip de som, controles e um sistema. Um jogo recompilado continua esperando cada um deles. O NUE coloca no lugar os do dispositivo.
 
 <p align="center">
-  <img alt="A pilha do NUE Engine: o jogo recompilado sobre uma camada legacy por console, a ABI nativa e as camadas de plataforma" src="../../assets/runtime-stack.svg" width="860">
+  <img alt="A pilha do NUE Engine: o jogo recompilado sobre uma camada legacy por console, a ABI nativa e as camadas de plataforma" src="../../assets/i18n/pt-BR/runtime-stack.svg" width="860">
 </p>
 
 | O console tinha | O NUE dá ao jogo |
@@ -117,7 +117,7 @@ Jogos e ferramentas novos chegam ao mesmo runtime diretamente, por uma API está
 É assim que uma chamada atravessa tudo isso:
 
 <p align="center">
-  <img alt="Uma chamada Direct3D 9 indo do jogo recompilado, pela ABI legacy, pela ABI nativa e pela camada de plataforma, até a GPU" src="../../assets/flow.svg" width="860">
+  <img alt="Uma chamada Direct3D 9 indo do jogo recompilado, pela ABI legacy, pela ABI nativa e pela camada de plataforma, até a GPU" src="../../assets/i18n/pt-BR/flow.svg" width="860">
 </p>
 
 <a name="upscaling-and-frame-generation"></a>
@@ -127,7 +127,7 @@ Jogos e ferramentas novos chegam ao mesmo runtime diretamente, por uma API está
 Um jogo no NUE desenha em um tamanho e é exibido em outro. O upscaler preenche a tela, o gerador de quadros preenche o tempo entre dois quadros, e os dois ficam atrás de uma única API e de uma única chave no menu do jogo. O NUE pergunta ao dispositivo o que ele consegue rodar e escolhe o mais forte.
 
 <p align="center">
-  <img alt="Uma única API de upscaling e geração de quadros à frente de AMD FSR, NVIDIA DLSS e RTX Remix, Intel XeSS, Qualcomm Snapdragon GSR, Arm ASR e Apple MetalFX" src="../../assets/upscaling.svg" width="860">
+  <img alt="Uma única API de upscaling e geração de quadros à frente de AMD FSR, NVIDIA DLSS e RTX Remix, Intel XeSS, Qualcomm Snapdragon GSR, Arm ASR e Apple MetalFX" src="../../assets/i18n/pt-BR/upscaling.svg" width="860">
 </p>
 
 | De | Upscaling | Geração de quadros e além |
@@ -155,7 +155,7 @@ gravar as chamadas que um jogo faz, mantê-las em um trace versionado, reproduzi
 plataforma original. Uma diferença volta ao início do ciclo.
 
 <p align="center">
-  <img alt="O ciclo de engenharia reversa: gravação, trace, reprodução, comparação, e uma diferença volta ao início" src="../../assets/reverse-engineering.svg" width="860">
+  <img alt="O ciclo de engenharia reversa: gravação, trace, reprodução, comparação, e uma diferença volta ao início" src="../../assets/i18n/pt-BR/reverse-engineering.svg" width="860">
 </p>
 
 As ferramentas e o fluxo de trabalho estão em [Engenharia reversa com o NUE](../REVERSE_ENGINEERING.md).

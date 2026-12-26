@@ -34,14 +34,14 @@
 </p>
 
 <p align="center">
-  <img alt="Windows、Linux、Steam Deck、Android、iOS、macOS で動作" src="../../assets/badge-runs-on.svg" height="28">
-  <img alt="C API と C++ ラッパー" src="../../assets/badge-api.svg" height="28">
-  <img alt="SDL3 と bgfx の上に構築" src="../../assets/badge-base.svg" height="28">
-  <img alt="ライセンス：AGPL-3.0 または商用" src="../../assets/badge-licence.svg" height="28">
+  <img alt="Windows、Linux、Steam Deck、Android、iOS、macOS で動作" src="../../assets/i18n/ja/badge-runs-on.svg" height="28">
+  <img alt="C API と C++ ラッパー" src="../../assets/i18n/ja/badge-api.svg" height="28">
+  <img alt="SDL3 と bgfx の上に構築" src="../../assets/i18n/ja/badge-base.svg" height="28">
+  <img alt="ライセンス：AGPL-3.0 または商用" src="../../assets/i18n/ja/badge-licence.svg" height="28">
 </p>
 
 <p align="center">
-  <img alt="あらゆるゲーム機から、あらゆるデバイスへ：Xbox、PlayStation、任天堂、セガ、Windows のゲームが NUE Engine を通り、Windows、Linux、Steam Deck、Android、iOS、macOS でネイティブに動く" src="../../assets/hero.svg" width="860">
+  <img alt="あらゆるゲーム機から、あらゆるデバイスへ：Xbox、PlayStation、任天堂、セガ、Windows のゲームが NUE Engine を通り、Windows、Linux、Steam Deck、Android、iOS、macOS でネイティブに動く" src="../../assets/i18n/ja/hero.svg" width="860">
 </p>
 
 <a name="what-is-nue-engine"></a>
@@ -57,7 +57,7 @@
 間にエミュレーターは入らず、実機も必要ありません。
 
 <p align="center">
-  <img alt="ゲーム機のゲームからネイティブゲームへ：静的リコンパイラがゲームの機械語を C または C++ に変換し、それを NUE とリンクする" src="../../assets/pipeline.svg" width="860">
+  <img alt="ゲーム機のゲームからネイティブゲームへ：静的リコンパイラがゲームの機械語を C または C++ に変換し、それを NUE とリンクする" src="../../assets/i18n/ja/pipeline.svg" width="860">
 </p>
 
 <a name="any-console-in"></a>
@@ -76,7 +76,7 @@ NUE は、ゲームが書かれてきたすべてのマシンのために作ら�
 | セガ | セガサターン、ドリームキャスト |
 
 <p align="center">
-  <img alt="レガシーレイヤーはゲームの元のゲーム機によって変わり、ネイティブ ABI とプラットフォームレイヤーは同じまま" src="../../assets/legacy-layers.svg" width="860">
+  <img alt="レガシーレイヤーはゲームの元のゲーム機によって変わり、ネイティブ ABI とプラットフォームレイヤーは同じまま" src="../../assets/i18n/ja/legacy-layers.svg" width="860">
 </p>
 
 レイヤーが何でできているかは、[レガシーレイヤーの書き方](../LEGACY_LAYERS.md)にあります。作業の順序は[ロードマップ](../ROADMAP.md)にあります。
@@ -90,7 +90,7 @@ NUE は、ゲームが書かれてきたすべてのマシンのために作ら�
 ゲームから見える API は、どこでも 1 つです。
 
 <p align="center">
-  <img alt="NUE が Windows、Linux と SteamOS、Android、iOS、macOS で使うネイティブサービス" src="../../assets/native-systems.svg" width="860">
+  <img alt="NUE が Windows、Linux と SteamOS、Android、iOS、macOS で使うネイティブサービス" src="../../assets/i18n/ja/native-systems.svg" width="860">
 </p>
 
 <a name="what-does-nue-give-a-game"></a>
@@ -100,7 +100,7 @@ NUE は、ゲームが書かれてきたすべてのマシンのために作ら�
 ゲーム機とは、プロセッサ、グラフィックスチップ、サウンドチップ、コントローラー、そしてシステムです。リコンパイルされたゲームは、今もそのすべてを必要とします。NUE は、デバイス自身のものをその場所に据えます。
 
 <p align="center">
-  <img alt="NUE Engine のスタック：リコンパイルされたゲームの下に、ゲーム機ごとのレガシーレイヤー、ネイティブ ABI、プラットフォームレイヤーが並ぶ" src="../../assets/runtime-stack.svg" width="860">
+  <img alt="NUE Engine のスタック：リコンパイルされたゲームの下に、ゲーム機ごとのレガシーレイヤー、ネイティブ ABI、プラットフォームレイヤーが並ぶ" src="../../assets/i18n/ja/runtime-stack.svg" width="860">
 </p>
 
 | ゲーム機にあったもの | NUE がゲームに与えるもの |
@@ -117,7 +117,7 @@ NUE は、ゲームが書かれてきたすべてのマシンのために作ら�
 1 つの呼び出しは、次のように NUE の中を通ります。
 
 <p align="center">
-  <img alt="Direct3D 9 の呼び出しが、リコンパイルされたゲームからレガシー ABI、ネイティブ ABI、プラットフォームレイヤーを通って GPU に届くまで" src="../../assets/flow.svg" width="860">
+  <img alt="Direct3D 9 の呼び出しが、リコンパイルされたゲームからレガシー ABI、ネイティブ ABI、プラットフォームレイヤーを通って GPU に届くまで" src="../../assets/i18n/ja/flow.svg" width="860">
 </p>
 
 <a name="upscaling-and-frame-generation"></a>
@@ -127,7 +127,7 @@ NUE は、ゲームが書かれてきたすべてのマシンのために作ら�
 NUE 上のゲームは、ある解像度で描画し、別の解像度で表示します。アップスケーラーが画面を埋め、フレーム生成が 2 つのフレームの間の時間を埋めます。どちらも 1 つの API と、ゲームのメニューにある 1 つのスイッチの裏にあります。NUE はデバイスに何が動くかを問い合わせ、最も強力なものを選びます。
 
 <p align="center">
-  <img alt="1 つのアップスケーリング／フレーム生成 API の先に、AMD FSR、NVIDIA DLSS と RTX Remix、Intel XeSS、Qualcomm Snapdragon GSR、Arm ASR、Apple MetalFX が並ぶ" src="../../assets/upscaling.svg" width="860">
+  <img alt="1 つのアップスケーリング／フレーム生成 API の先に、AMD FSR、NVIDIA DLSS と RTX Remix、Intel XeSS、Qualcomm Snapdragon GSR、Arm ASR、Apple MetalFX が並ぶ" src="../../assets/i18n/ja/upscaling.svg" width="860">
 </p>
 
 | 提供元 | アップスケーリング | フレーム生成とその先 |
@@ -155,7 +155,7 @@ NUE は、それを素早く突き止めるループを中心に作られてい�
 差分は、ループの先頭に戻ります。
 
 <p align="center">
-  <img alt="リバースエンジニアリングのループ：記録、トレース、再生、比較。差分は先頭に戻る" src="../../assets/reverse-engineering.svg" width="860">
+  <img alt="リバースエンジニアリングのループ：記録、トレース、再生、比較。差分は先頭に戻る" src="../../assets/i18n/ja/reverse-engineering.svg" width="860">
 </p>
 
 ツールとワークフローは [NUE によるリバースエンジニアリング](../REVERSE_ENGINEERING.md)にあります。

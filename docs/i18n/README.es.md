@@ -34,14 +34,14 @@
 </p>
 
 <p align="center">
-  <img alt="Funciona en Windows, Linux, Steam Deck, Android, iOS y macOS" src="../../assets/badge-runs-on.svg" height="28">
-  <img alt="API en C con un wrapper de C++" src="../../assets/badge-api.svg" height="28">
-  <img alt="Construido sobre SDL3 y bgfx" src="../../assets/badge-base.svg" height="28">
-  <img alt="Licencia: AGPL-3.0 o comercial" src="../../assets/badge-licence.svg" height="28">
+  <img alt="Funciona en Windows, Linux, Steam Deck, Android, iOS y macOS" src="../../assets/i18n/es/badge-runs-on.svg" height="28">
+  <img alt="API en C con un wrapper de C++" src="../../assets/i18n/es/badge-api.svg" height="28">
+  <img alt="Construido sobre SDL3 y bgfx" src="../../assets/i18n/es/badge-base.svg" height="28">
+  <img alt="Licencia: AGPL-3.0 o comercial" src="../../assets/i18n/es/badge-licence.svg" height="28">
 </p>
 
 <p align="center">
-  <img alt="Entra cualquier consola, sale en todos los dispositivos: los juegos de Xbox, PlayStation, Nintendo, Sega y Windows pasan por NUE Engine y se ejecutan de forma nativa en Windows, Linux, Steam Deck, Android, iOS y macOS" src="../../assets/hero.svg" width="860">
+  <img alt="Entra cualquier consola, sale en todos los dispositivos: los juegos de Xbox, PlayStation, Nintendo, Sega y Windows pasan por NUE Engine y se ejecutan de forma nativa en Windows, Linux, Steam Deck, Android, iOS y macOS" src="../../assets/i18n/es/hero.svg" width="860">
 </p>
 
 <a name="what-is-nue-engine"></a>
@@ -57,7 +57,7 @@ Un juego recompilado se enlaza con NUE y se convierte en un programa nativo. No 
 falta.
 
 <p align="center">
-  <img alt="De un juego de consola a un juego nativo: el recompilador estático convierte el código máquina del juego en C o C++, que se enlaza con NUE" src="../../assets/pipeline.svg" width="860">
+  <img alt="De un juego de consola a un juego nativo: el recompilador estático convierte el código máquina del juego en C o C++, que se enlaza con NUE" src="../../assets/i18n/es/pipeline.svg" width="860">
 </p>
 
 <a name="any-console-in"></a>
@@ -76,7 +76,7 @@ una capa.
 | Sega | Saturn, Dreamcast |
 
 <p align="center">
-  <img alt="La capa legacy cambia según la consola de la que viene el juego, mientras que la ABI nativa y las capas de plataforma se mantienen iguales" src="../../assets/legacy-layers.svg" width="860">
+  <img alt="La capa legacy cambia según la consola de la que viene el juego, mientras que la ABI nativa y las capas de plataforma se mantienen iguales" src="../../assets/i18n/es/legacy-layers.svg" width="860">
 </p>
 
 De qué se compone una capa está en [Escribir una capa legacy](../LEGACY_LAYERS.md). El orden del trabajo está en la [hoja de ruta](../ROADMAP.md).
@@ -90,7 +90,7 @@ la Steam Deck, Android, iOS y macOS, en x86-64 y arm64. Un teléfono recibe sus 
 gamescope y GameMode, una PC recibe su propia pila de audio y de pantalla. El juego ve una sola API en todas partes.
 
 <p align="center">
-  <img alt="Servicios nativos que NUE usa en Windows, Linux y SteamOS, Android, iOS y macOS" src="../../assets/native-systems.svg" width="860">
+  <img alt="Servicios nativos que NUE usa en Windows, Linux y SteamOS, Android, iOS y macOS" src="../../assets/i18n/es/native-systems.svg" width="860">
 </p>
 
 <a name="what-does-nue-give-a-game"></a>
@@ -100,7 +100,7 @@ gamescope y GameMode, una PC recibe su propia pila de audio y de pantalla. El ju
 Una consola es un procesador, un chip gráfico, un chip de sonido, controles y un sistema. Un juego recompilado sigue esperando cada uno de ellos. NUE pone en su lugar los del dispositivo.
 
 <p align="center">
-  <img alt="La pila de NUE Engine: el juego recompilado sobre una capa legacy por consola, la ABI nativa y las capas de plataforma" src="../../assets/runtime-stack.svg" width="860">
+  <img alt="La pila de NUE Engine: el juego recompilado sobre una capa legacy por consola, la ABI nativa y las capas de plataforma" src="../../assets/i18n/es/runtime-stack.svg" width="860">
 </p>
 
 | La consola tenía | NUE le da al juego |
@@ -117,7 +117,7 @@ Los juegos y las herramientas nuevos llegan al mismo runtime directamente, a tra
 Así lo atraviesa una llamada:
 
 <p align="center">
-  <img alt="Una llamada de Direct3D 9 que viaja desde el juego recompilado, a través de la ABI legacy, la ABI nativa y la capa de plataforma, hasta la GPU" src="../../assets/flow.svg" width="860">
+  <img alt="Una llamada de Direct3D 9 que viaja desde el juego recompilado, a través de la ABI legacy, la ABI nativa y la capa de plataforma, hasta la GPU" src="../../assets/i18n/es/flow.svg" width="860">
 </p>
 
 <a name="upscaling-and-frame-generation"></a>
@@ -127,7 +127,7 @@ Así lo atraviesa una llamada:
 Un juego sobre NUE dibuja a un tamaño y se muestra a otro. El reescalador llena la pantalla, el generador de fotogramas llena el tiempo entre dos fotogramas, y los dos están detrás de una sola API y de un solo interruptor en el menú del juego. NUE le pregunta al dispositivo qué puede ejecutar y elige el más potente.
 
 <p align="center">
-  <img alt="Una sola API de reescalado y generación de fotogramas delante de AMD FSR, NVIDIA DLSS y RTX Remix, Intel XeSS, Qualcomm Snapdragon GSR, Arm ASR y Apple MetalFX" src="../../assets/upscaling.svg" width="860">
+  <img alt="Una sola API de reescalado y generación de fotogramas delante de AMD FSR, NVIDIA DLSS y RTX Remix, Intel XeSS, Qualcomm Snapdragon GSR, Arm ASR y Apple MetalFX" src="../../assets/i18n/es/upscaling.svg" width="860">
 </p>
 
 | De | Reescalado | Generación de fotogramas y más allá |
@@ -155,7 +155,7 @@ grabar las llamadas que hace un juego, guardarlas en una traza versionada, repro
 plataforma original. Una diferencia vuelve al inicio del ciclo.
 
 <p align="center">
-  <img alt="El ciclo de ingeniería inversa: grabar, trazar, reproducir, comparar, y una diferencia vuelve al inicio" src="../../assets/reverse-engineering.svg" width="860">
+  <img alt="El ciclo de ingeniería inversa: grabar, trazar, reproducir, comparar, y una diferencia vuelve al inicio" src="../../assets/i18n/es/reverse-engineering.svg" width="860">
 </p>
 
 Las herramientas y el flujo de trabajo están en [Ingeniería inversa con NUE](../REVERSE_ENGINEERING.md).

@@ -34,14 +34,14 @@
 </p>
 
 <p align="center">
-  <img alt="运行于 Windows、Linux、Steam Deck、Android、iOS 和 macOS" src="../../assets/badge-runs-on.svg" height="28">
-  <img alt="C API，附带 C++ 封装" src="../../assets/badge-api.svg" height="28">
-  <img alt="基于 SDL3 和 bgfx 构建" src="../../assets/badge-base.svg" height="28">
-  <img alt="许可证：AGPL-3.0 或商业许可" src="../../assets/badge-licence.svg" height="28">
+  <img alt="运行于 Windows、Linux、Steam Deck、Android、iOS 和 macOS" src="../../assets/i18n/zh/badge-runs-on.svg" height="28">
+  <img alt="C API，附带 C++ 封装" src="../../assets/i18n/zh/badge-api.svg" height="28">
+  <img alt="基于 SDL3 和 bgfx 构建" src="../../assets/i18n/zh/badge-base.svg" height="28">
+  <img alt="许可证：AGPL-3.0 或商业许可" src="../../assets/i18n/zh/badge-licence.svg" height="28">
 </p>
 
 <p align="center">
-  <img alt="任何主机进，所有设备出：来自 Xbox、PlayStation、任天堂、世嘉和 Windows 的游戏经过 NUE Engine，在 Windows、Linux、Steam Deck、Android、iOS 和 macOS 上原生运行" src="../../assets/hero.svg" width="860">
+  <img alt="任何主机进，所有设备出：来自 Xbox、PlayStation、任天堂、世嘉和 Windows 的游戏经过 NUE Engine，在 Windows、Linux、Steam Deck、Android、iOS 和 macOS 上原生运行" src="../../assets/i18n/zh/hero.svg" width="860">
 </p>
 
 <a name="what-is-nue-engine"></a>
@@ -55,7 +55,7 @@
 重编译后的游戏链接到 NUE，成为原生程序。中间没有模拟器，也不需要原始硬件。
 
 <p align="center">
-  <img alt="从主机游戏到原生游戏：静态重编译器把游戏的机器码转成 C 或 C++，再与 NUE 链接" src="../../assets/pipeline.svg" width="860">
+  <img alt="从主机游戏到原生游戏：静态重编译器把游戏的机器码转成 C 或 C++，再与 NUE 链接" src="../../assets/i18n/zh/pipeline.svg" width="860">
 </p>
 
 <a name="any-console-in"></a>
@@ -72,7 +72,7 @@ NUE 为每一台曾有游戏为之编写的机器而建。每台机器对应一�
 | 世嘉 | Saturn、Dreamcast |
 
 <p align="center">
-  <img alt="legacy 层随游戏所来自的主机而变，原生 ABI 和平台层保持不变" src="../../assets/legacy-layers.svg" width="860">
+  <img alt="legacy 层随游戏所来自的主机而变，原生 ABI 和平台层保持不变" src="../../assets/i18n/zh/legacy-layers.svg" width="860">
 </p>
 
 一个层由什么构成，见[编写 legacy 层](../LEGACY_LAYERS.md)。工作的先后顺序见[路线图](../ROADMAP.md)。
@@ -84,7 +84,7 @@ NUE 为每一台曾有游戏为之编写的机器而建。每台机器对应一�
 游戏的代码为设备而编译，NUE 在那里与它会合，带来该系统真正提供的东西：Windows、Linux、Steam Deck 上的 SteamOS、Android、iOS 和 macOS，运行在 x86-64 和 arm64 上。手机得到它的温控和帧节奏服务，Steam Deck 得到 gamescope 和 GameMode，PC 得到它自己的音频和显示栈。无论在哪里，游戏看到的都是同一套 API。
 
 <p align="center">
-  <img alt="NUE 在 Windows、Linux 与 SteamOS、Android、iOS 和 macOS 上使用的原生服务" src="../../assets/native-systems.svg" width="860">
+  <img alt="NUE 在 Windows、Linux 与 SteamOS、Android、iOS 和 macOS 上使用的原生服务" src="../../assets/i18n/zh/native-systems.svg" width="860">
 </p>
 
 <a name="what-does-nue-give-a-game"></a>
@@ -94,7 +94,7 @@ NUE 为每一台曾有游戏为之编写的机器而建。每台机器对应一�
 一台主机就是处理器、图形芯片、声音芯片、手柄和系统。重编译后的游戏仍然需要其中每一样。NUE 用设备自己的来顶替它们。
 
 <p align="center">
-  <img alt="NUE Engine 的层次结构：重编译的游戏位于每台主机各自的 legacy 层之上，其下是原生 ABI 和平台层" src="../../assets/runtime-stack.svg" width="860">
+  <img alt="NUE Engine 的层次结构：重编译的游戏位于每台主机各自的 legacy 层之上，其下是原生 ABI 和平台层" src="../../assets/i18n/zh/runtime-stack.svg" width="860">
 </p>
 
 | 主机原有的 | NUE 给游戏的 |
@@ -111,7 +111,7 @@ NUE 为每一台曾有游戏为之编写的机器而建。每台机器对应一�
 一次调用是这样穿过它的：
 
 <p align="center">
-  <img alt="一次 Direct3D 9 调用从重编译后的游戏出发，经过 legacy ABI、原生 ABI 和平台层，到达 GPU" src="../../assets/flow.svg" width="860">
+  <img alt="一次 Direct3D 9 调用从重编译后的游戏出发，经过 legacy ABI、原生 ABI 和平台层，到达 GPU" src="../../assets/i18n/zh/flow.svg" width="860">
 </p>
 
 <a name="upscaling-and-frame-generation"></a>
@@ -121,7 +121,7 @@ NUE 为每一台曾有游戏为之编写的机器而建。每台机器对应一�
 NUE 上的游戏以一种尺寸绘制，以另一种尺寸显示。超分算法铺满屏幕，帧生成填满两帧之间的时间，两者都在同一个 API 和游戏菜单里的同一个开关之后。NUE 询问设备能运行什么，并选出最强的那个。
 
 <p align="center">
-  <img alt="一个超分辨率与帧生成 API，其后是 AMD FSR、NVIDIA DLSS 与 RTX Remix、Intel XeSS、Qualcomm Snapdragon GSR、Arm ASR 和 Apple MetalFX" src="../../assets/upscaling.svg" width="860">
+  <img alt="一个超分辨率与帧生成 API，其后是 AMD FSR、NVIDIA DLSS 与 RTX Remix、Intel XeSS、Qualcomm Snapdragon GSR、Arm ASR 和 Apple MetalFX" src="../../assets/i18n/zh/upscaling.svg" width="860">
 </p>
 
 | 来自 | 超分辨率 | 帧生成及更多 |
@@ -147,7 +147,7 @@ NUE 上的游戏以一种尺寸绘制，以另一种尺寸显示。超分算法�
 一个层对调用它的游戏了解多少，它就有多忠实。NUE 围绕一个能快速摸清这一点的循环而建：录制游戏发出的调用，存入带版本的 trace，在不运行游戏的情况下回放，再把结果与原始平台对比。有差异，就回到循环的起点。
 
 <p align="center">
-  <img alt="逆向工程循环：录制、trace、回放、对比，有差异就回到起点" src="../../assets/reverse-engineering.svg" width="860">
+  <img alt="逆向工程循环：录制、trace、回放、对比，有差异就回到起点" src="../../assets/i18n/zh/reverse-engineering.svg" width="860">
 </p>
 
 工具和工作流程见[用 NUE 做逆向工程](../REVERSE_ENGINEERING.md)。
