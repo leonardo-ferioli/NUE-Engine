@@ -139,7 +139,7 @@ void ImmediateContext::generate_mips(ViewId v) { if (is_view(v, ViewKind::Shader
 void ImmediateContext::begin_query(QueryId q) { if (q) gpu_.begin_query(q); }
 void ImmediateContext::end_query(QueryId q) { if (q) gpu_.end_query(q); }
 void ImmediateContext::hint(Hint, uint64_t) { ++counters_.hints; }
-void ImmediateContext::write_when_done(uint64_t* where, uint64_t value) { if (where) gpu_.write_when_done(where, value); }
+void ImmediateContext::write_when_done(void* where, uint64_t value, uint32_t bytes) { if (where && (bytes == 4 || bytes == 8)) gpu_.write_when_done(where, value, bytes); }
 void ImmediateContext::flush() { gpu_.flush(); }
 
 // A list starts from default state plus what it inherits, and leaves the caller's state (restore) or default state behind.

@@ -31,9 +31,9 @@ uint64_t BgfxGpuImpl::insert_fence() { return submit(); }
 bool BgfxGpuImpl::fence_done(uint64_t f) { return reached(f, false); }
 void BgfxGpuImpl::wait_fence(uint64_t f) { reached(f, true); }
 void BgfxGpuImpl::flush() { submit(); }
-void BgfxGpuImpl::write_when_done(uint64_t* where, uint64_t v) {
+void BgfxGpuImpl::write_when_done(void* where, uint64_t v, uint32_t bytes) {
     submit();
-    completion_.add(d3d::getLastSubmitted(), where, v);
+    completion_.add(d3d::getLastSubmitted(), where, v, bytes);
 }
 
 void BgfxGpuImpl::begin_query(QueryId id) { const NativeQuery* q = queries_.get(id.id); if (q && q->query && q->type != QueryType::Timestamp) d3d::beginQuery(list_, q->query); }

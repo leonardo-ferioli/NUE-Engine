@@ -67,6 +67,9 @@ uint32_t subresource_count(const ResourceDesc& d);
 struct SubresourceLayout { size_t offset = 0; uint32_t row_pitch = 0, slice_pitch = 0, rows = 0, width = 0, height = 0, depth = 0; size_t size = 0; };
 SubresourceLayout subresource_layout(const ResourceDesc& d, uint32_t subresource);   // tightly packed, subresources one after the other (all mips of layer 0, then layer 1 ...)
 
+// Memory of the caller that a resource lives in, laid out as tiling::compute(description, tile_mode, layout, pitch) says; buffers have no layout.
+struct Placement { std::span<std::byte> memory; uint32_t tile_mode = 0, pitch = 0; };
+
 struct SubresourceData { std::span<const std::byte> bytes; uint32_t row_pitch = 0, slice_pitch = 0; };
 struct Box { uint32_t left = 0, top = 0, front = 0, right = 0, bottom = 0, back = 0; };
 

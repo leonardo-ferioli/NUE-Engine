@@ -17,7 +17,7 @@ public:
 
     GpuCaps caps() const override;
     bool create_resource(ResourceId, const ResourceDesc&, std::span<const SubresourceData>) override;
-    bool create_placed(ResourceId, const ResourceDesc&, std::span<std::byte>) override;
+    bool create_placed(ResourceId, const ResourceDesc&, const Placement&) override;
     bool create_view(ViewId, ResourceId, const ViewDesc&) override;
     bool create_sampler(SamplerId, const SamplerDesc&) override;
     bool create_blend(BlendId, const BlendDesc&) override;
@@ -49,7 +49,7 @@ public:
     uint64_t insert_fence() override;
     bool fence_done(uint64_t) override;
     void wait_fence(uint64_t) override;
-    void write_when_done(uint64_t*, uint64_t) override;
+    void write_when_done(void*, uint64_t, uint32_t) override;
     void flush() override;
     void present(ResourceId, uint32_t) override;
 

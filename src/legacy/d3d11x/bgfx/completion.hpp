@@ -10,9 +10,9 @@ namespace nue::d3d11x {
 class Completion {
 public:
     ~Completion();   // finishes what is queued
-    void add(::bgfx::nue::d3d::Serial after, uint64_t* where, uint64_t value);
+    void add(::bgfx::nue::d3d::Serial after, void* where, uint64_t value, uint32_t bytes);
 private:
-    struct Item { ::bgfx::nue::d3d::Serial after; uint64_t* where; uint64_t value; };
+    struct Item { ::bgfx::nue::d3d::Serial after; void* where; uint64_t value; uint32_t bytes; };
     void run();
     std::mutex mutex_;
     std::condition_variable changed_;

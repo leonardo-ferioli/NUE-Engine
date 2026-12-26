@@ -90,7 +90,7 @@ bool run(Command c, Payload p, Context& to) {
         case Command::BeginQuery: { const auto a = p.take<QueryId>(); if (p.ok) to.begin_query(a); return p.ok; }
         case Command::EndQuery: { const auto a = p.take<QueryId>(); if (p.ok) to.end_query(a); return p.ok; }
         case Command::Hint: { const auto a = p.take<HintArgs>(); if (!p.ok || a.hint > uint32_t(Hint::Unknown)) return false; to.hint(Hint(a.hint), a.argument); return true; }
-        case Command::WriteWhenDone: { const auto a = p.take<WhenDoneArgs>(); if (p.ok) to.write_when_done(reinterpret_cast<uint64_t*>(uintptr_t(a.where)), a.value); return p.ok; }
+        case Command::WriteWhenDone: { const auto a = p.take<WhenDoneArgs>(); if (p.ok) to.write_when_done(reinterpret_cast<void*>(uintptr_t(a.where)), a.value, a.bytes); return p.ok; }
         case Command::Execute: { const auto a = p.take<TwoWords>(); if (p.ok) to.execute({a.a}, a.b != 0); return p.ok; }
         case Command::Flush: to.flush(); return true;
     }

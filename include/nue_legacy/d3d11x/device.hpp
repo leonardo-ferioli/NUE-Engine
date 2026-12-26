@@ -20,7 +20,7 @@ public:
 
     // Every create function returns an empty handle when the description is not valid or the renderer refuses it.
     ResourceId create_resource(const ResourceDesc& d, std::span<const SubresourceData> data = {});
-    ResourceId create_placed(const ResourceDesc& d, std::span<std::byte> memory);
+    ResourceId create_placed(const ResourceDesc& d, const Placement& where);
     ViewId create_view(ResourceId r, const ViewDesc& d);
     ViewId create_view(ResourceId r, ViewKind kind);                   // the view a null description gives: the whole resource
     SamplerId create_sampler(const SamplerDesc& d);

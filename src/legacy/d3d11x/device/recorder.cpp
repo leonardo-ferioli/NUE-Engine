@@ -86,7 +86,7 @@ void Recorder::generate_mips(ViewId v) { put(Command::GenerateMips, raw(v)); }
 void Recorder::begin_query(QueryId q) { put(Command::BeginQuery, raw(q)); }
 void Recorder::end_query(QueryId q) { put(Command::EndQuery, raw(q)); }
 void Recorder::hint(Hint h, uint64_t argument) { put(Command::Hint, raw(HintArgs{uint32_t(h), 0, argument})); }
-void Recorder::write_when_done(uint64_t* where, uint64_t value) { put(Command::WriteWhenDone, raw(WhenDoneArgs{uint64_t(reinterpret_cast<uintptr_t>(where)), value})); }
+void Recorder::write_when_done(void* where, uint64_t value, uint32_t bytes) { put(Command::WriteWhenDone, raw(WhenDoneArgs{uint64_t(reinterpret_cast<uintptr_t>(where)), value, bytes, 0})); }
 void Recorder::execute(ListId l, bool restore) { put(Command::Execute, raw(TwoWords{l.id, restore})); }
 void Recorder::flush() { put(Command::Flush, {}); }
 

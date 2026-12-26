@@ -47,7 +47,7 @@ public:
     void begin_query(QueryId) override;
     void end_query(QueryId) override;
     void hint(Hint, uint64_t) override;
-    void write_when_done(uint64_t*, uint64_t) override;
+    void write_when_done(void*, uint64_t, uint32_t) override;
     void execute(ListId, bool) override;
     void flush() override;
 

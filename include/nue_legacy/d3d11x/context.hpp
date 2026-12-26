@@ -61,7 +61,7 @@ public:
     virtual void begin_query(QueryId q) = 0;
     virtual void end_query(QueryId q) = 0;
     virtual void hint(Hint h, uint64_t argument) = 0;
-    virtual void write_when_done(uint64_t* where, uint64_t value) = 0;
+    virtual void write_when_done(void* where, uint64_t value, uint32_t bytes = 8) = 0;
     virtual void execute(ListId list, bool restore_state) = 0;
     virtual void flush() = 0;
 };

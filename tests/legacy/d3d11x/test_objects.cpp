@@ -96,9 +96,9 @@ TEST_CASE(placed_resources_use_the_callers_memory) {
     std::vector<std::byte> memory(256);
     ResourceDesc d;
     d.width = 256; d.bind = BindVertexBuffer;
-    const ResourceId r = w.device.create_placed(d, memory);
+    const ResourceId r = w.device.create_placed(d, {memory});
     memory[3] = std::byte{9};
-    CHECK_EQ(int(w.gpu.memory(r)[3]), 9); CHECK(!w.device.create_placed(d, {}));
+    CHECK_EQ(int(w.gpu.memory(r)[3]), 9); CHECK(!w.device.create_placed(d, Placement{}));
 }
 
 TEST_MAIN_BEGIN

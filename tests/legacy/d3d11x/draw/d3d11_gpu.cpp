@@ -181,7 +181,7 @@ public:
     uint64_t insert_fence() override { return ++fence_; }
     bool fence_done(uint64_t) override { return true; }
     void wait_fence(uint64_t) override {}
-    void write_when_done(uint64_t* where, uint64_t value) override { *where = value; }
+    void write_when_done(void* where, uint64_t value, uint32_t bytes) override { std::memcpy(where, &value, bytes); }
     void flush() override { context->Flush(); }
     void present(ResourceId, uint32_t) override { context->Flush(); }
 

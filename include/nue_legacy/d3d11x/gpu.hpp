@@ -50,8 +50,8 @@ public:
     virtual GpuCaps caps() const = 0;
 
     virtual bool create_resource(ResourceId id, const ResourceDesc& d, std::span<const SubresourceData> data) = 0;
-    // `memory` belongs to the caller: it holds the data the console would have placed there and may be written at any time.
-    virtual bool create_placed(ResourceId, const ResourceDesc&, std::span<std::byte> /*memory*/) { return false; }
+    // The memory belongs to the caller, who may write it at any time while the resource exists. PlacedGpu does this for a renderer that cannot.
+    virtual bool create_placed(ResourceId, const ResourceDesc&, const Placement&) { return false; }
     virtual bool create_view(ViewId id, ResourceId resource, const ViewDesc& d) = 0;          // ranges are resolved: no kAll, no Unknown format
     virtual bool create_sampler(SamplerId id, const SamplerDesc& d) = 0;
     virtual bool create_blend(BlendId id, const BlendDesc& d) = 0;
@@ -88,8 +88,8 @@ public:
     virtual uint64_t insert_fence() = 0;                                     // grows by at least one each time
     virtual bool fence_done(uint64_t fence) = 0;
     virtual void wait_fence(uint64_t fence) = 0;                             // the CPU waits
-    // Writes `value` to `*where` once everything before it has finished on the GPU.
-    virtual void write_when_done(uint64_t* where, uint64_t value) = 0;
+    // Writes the low `bytes` (4 or 8) of `value` to `where` once everything before it has finished on the GPU.
+    virtual void write_when_done(void* where, uint64_t value, uint32_t bytes) = 0;
     virtual void flush() = 0;
     virtual void present(ResourceId image, uint32_t interval) = 0;           // also the end of the frame
 };

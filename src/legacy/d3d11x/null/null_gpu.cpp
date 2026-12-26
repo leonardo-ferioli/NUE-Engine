@@ -1,4 +1,5 @@
 #include "nue_legacy/d3d11x/null_gpu.hpp"
+#include "device/store.hpp"
 #include <algorithm>
 #include <cstring>
 #include <map>
@@ -28,7 +29,8 @@ struct NullGpu::Impl {
     std::map<uint32_t, Object> resources;
     std::map<uint32_t, std::vector<ShaderBinding>> shaders;
     std::map<uint32_t, uint64_t> queries;                              // id -> number of draws between begin and end
-    std::vector<std::pair<uint64_t*, uint64_t>> writes;
+    struct Write { void* where; uint64_t value; uint32_t bytes; };
+    std::vector<Write> writes;
     uint64_t draws = 0;
 
     template <class... T> void call(uint32_t code, const T&... v) { ++calls; h.add(code, v...); }
@@ -100,7 +102,7 @@ std::span<const std::byte> NullGpu::memory(ResourceId r) const { const Object* o
 void NullGpu::set_fences_done(bool automatic) { impl_->automatic = automatic; }
 void NullGpu::finish_fences() {
     impl_->done = impl_->fence;
-    for (const auto& [where, value] : impl_->writes) *where = value;
+    for (const Impl::Write& w : impl_->writes) store_release(w.where, w.value, w.bytes);
     impl_->writes.clear();
 }
 GpuCaps NullGpu::caps() const { return impl_->caps; }
@@ -116,9 +118,9 @@ bool NullGpu::create_resource(ResourceId id, const ResourceDesc& d, std::span<co
     if (!data.empty()) impl_->h.bytes(o.memory);
     return true;
 }
-bool NullGpu::create_placed(ResourceId id, const ResourceDesc& d, std::span<std::byte> memory) {
-    impl_->resources[id.id] = {d, {}, memory};
-    impl_->call(2, id.id, uint32_t(d.kind), d.width, d.height, d.depth, d.layers, d.mips, uint32_t(d.format), uint64_t(memory.size()));
+bool NullGpu::create_placed(ResourceId id, const ResourceDesc& d, const Placement& p) {
+    impl_->resources[id.id] = {d, {}, p.memory};
+    impl_->call(2, id.id, uint32_t(d.kind), d.width, d.height, d.depth, d.layers, d.mips, uint32_t(d.format), uint64_t(p.memory.size()));
     return true;
 }
 bool NullGpu::create_view(ViewId id, ResourceId r, const ViewDesc& d) {
@@ -222,7 +224,7 @@ bool NullGpu::query_result(QueryId q, std::span<std::byte> out) {
 uint64_t NullGpu::insert_fence() { impl_->call(42); ++impl_->fence; if (impl_->automatic) finish_fences(); return impl_->fence; }
 bool NullGpu::fence_done(uint64_t f) { return f <= impl_->done; }
 void NullGpu::wait_fence(uint64_t f) { impl_->call(43); if (f > impl_->done) finish_fences(); }
-void NullGpu::write_when_done(uint64_t* where, uint64_t value) { impl_->call(44, value); if (impl_->automatic) *where = value; else impl_->writes.emplace_back(where, value); }
+void NullGpu::write_when_done(void* where, uint64_t value, uint32_t bytes) { impl_->call(44, value); if (impl_->automatic) store_release(where, value, bytes); else impl_->writes.push_back({where, value, bytes}); }
 void NullGpu::flush() { impl_->call(45); }
 void NullGpu::present(ResourceId r, uint32_t interval) { impl_->call(46, r.id, interval); if (impl_->automatic) finish_fences(); }
 

@@ -16,7 +16,7 @@ struct UpdateArgs { uint32_t resource, subresource, has_box; Box box; uint32_t r
 struct CopyArgs { uint32_t dst, dst_sub, x, y, z, src, src_sub, has_box; Box box; };
 struct ResolveArgs { uint32_t dst, dst_sub, src, src_sub, format; };
 struct HintArgs { uint32_t hint, zero; uint64_t argument; };
-struct WhenDoneArgs { uint64_t where, value; };
+struct WhenDoneArgs { uint64_t where, value; uint32_t bytes, zero; };
 constexpr size_t padded(size_t n) { return (n + 7) & ~size_t(7); }
 static_assert(sizeof(ConstantRange) == 12 && sizeof(VertexBuffer) == 12 && sizeof(Viewport) == 24 && sizeof(Rect) == 16 && sizeof(Box) == 24 && sizeof(ViewId) == 4);
 }

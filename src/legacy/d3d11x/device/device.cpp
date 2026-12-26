@@ -98,11 +98,11 @@ ResourceId Device::create_resource(const ResourceDesc& desc, std::span<const Sub
     if (!data.empty() && data.size() < subresource_count(d)) { impl_->reject("initial data for some subresources only"); return {}; }
     return impl_->create<ResourceId>(impl_->objects.resources, d, "resource", [&](ResourceId id) { return impl_->gpu.create_resource(id, d, data); });
 }
-ResourceId Device::create_placed(const ResourceDesc& desc, std::span<std::byte> memory) {
+ResourceId Device::create_placed(const ResourceDesc& desc, const Placement& where) {
     ResourceDesc d = desc;
     if (const std::string why = complete(d); !why.empty()) { impl_->reject(why); return {}; }
-    if (memory.empty()) { impl_->reject("placed resource without memory"); return {}; }
-    return impl_->create<ResourceId>(impl_->objects.resources, d, "placed resource", [&](ResourceId id) { return impl_->gpu.create_placed(id, d, memory); });
+    if (where.memory.empty()) { impl_->reject("placed resource without memory"); return {}; }
+    return impl_->create<ResourceId>(impl_->objects.resources, d, "placed resource", [&](ResourceId id) { return impl_->gpu.create_placed(id, d, where); });
 }
 ViewId Device::create_view(ResourceId r, const ViewDesc& desc) {
     ViewDesc v = desc;
