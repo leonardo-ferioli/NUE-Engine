@@ -271,7 +271,7 @@ jobs:
         run: |
           compared=0 failed=""
           for t in $(ctest --preset "$PRESET" -N -R '^nue_test_legacy_xone.*_windows$' | sed -n 's/^ *Test *#[0-9]*: //p'); do
-            if [ ! -d "recorded/$t" ]; then echo "::warning title=$t::not compared, it was skipped on Windows too"; continue; fi
+            if [ ! -d "recorded/$t" ]; then echo "::warning title=$t::not compared, the Windows job recorded nothing for it"; continue; fi
             export NUE_XONE_RECORDED="$GITHUB_WORKSPACE/recorded/$t" TZ=UTC0
             ctest --preset "$PRESET" -R "^$t\$" --output-on-failure || failed="$failed $t"
             compared=$((compared + 1))
