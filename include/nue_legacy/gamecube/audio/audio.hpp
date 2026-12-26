@@ -3,6 +3,9 @@
 #include "nue_legacy/dol/audio/audio.hpp"
 #include "nue_legacy/dol/bridge/guest.hpp"
 
+#include <memory>
+#include <span>
+
 namespace nue::legacy::gamecube {
 
 struct AudioDesc { dol::SoundSink* sink = nullptr; /* null: NUE's mixer */ dol::AudioInterface::Fetch stream; /* DiscInterface::stream */ };

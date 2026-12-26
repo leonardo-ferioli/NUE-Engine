@@ -2,6 +2,9 @@
 #pragma once
 #include "nue_legacy/ps3/bridge/runtime.hpp"
 
+#include <memory>
+#include <string>
+
 namespace nue::legacy::ps3 {
 
 enum class Reach : uint32_t { Machine, LocalNetwork, Internet };                             // how far the guest's packets may go. The default everywhere: Machine

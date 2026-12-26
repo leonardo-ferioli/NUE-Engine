@@ -3,6 +3,8 @@
 #include "nue_legacy/dol/audio/audio.hpp"
 #include "nue_legacy/dol/bridge/guest.hpp"
 
+#include <memory>
+#include <span>
 #include <vector>
 
 namespace nue::legacy::wii {

@@ -3,6 +3,9 @@
 #include "nue_legacy/ps3/bridge/runtime.hpp"
 #include "nue_legacy/spu/runtime.hpp"
 
+#include <functional>
+#include <memory>
+
 namespace nue::legacy::ps3 {
 
 class Spus {

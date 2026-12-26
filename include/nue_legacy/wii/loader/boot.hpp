@@ -5,6 +5,9 @@
 #include "nue_legacy/dol/loader/executables.hpp"
 
 #include <array>
+#include <span>
+#include <string>
+#include <vector>
 
 namespace nue::legacy::wii {
 

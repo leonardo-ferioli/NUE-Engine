@@ -2,6 +2,7 @@
 #pragma once
 #include "nue_legacy/dol/bridge/bus.hpp"
 
+#include <functional>
 #include <map>
 #include <vector>
 

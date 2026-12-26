@@ -4,6 +4,9 @@
 #include "nue_legacy/wiiu/bridge/runtime.hpp"
 #include "nue_legacy/wiiu/gfx/latte.hpp"
 
+#include <functional>
+#include <memory>
+
 namespace nue::legacy::wiiu {
 
 struct GfxDesc {

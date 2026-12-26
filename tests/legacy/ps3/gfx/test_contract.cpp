@@ -2,6 +2,7 @@
 #include "nue_legacy/ps3/gfx/gfx.hpp"
 #include "nue_legacy/ps3/gfx/rsx.hpp"
 #include "nue_legacy/ps3/gfx/shaders.hpp"
+#include "nue_legacy/ps3/gfx/textures.hpp"
 #include "nue_test.h"
 
 #include <type_traits>

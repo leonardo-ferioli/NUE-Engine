@@ -4,6 +4,7 @@
 #include "nue_legacy/d3d11x/spirv.hpp"
 #include "nue_legacy/dol/gfx/state.hpp"
 
+#include <array>
 #include <compare>
 
 namespace nue::legacy::dol::gx {

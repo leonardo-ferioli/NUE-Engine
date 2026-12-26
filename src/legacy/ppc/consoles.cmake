@@ -52,4 +52,10 @@ nue_ppc_module(gamecube_audio gamecube/audio "GameCube: the audio microcodes of 
 nue_ppc_module(gamecube_input gamecube/input "GameCube: its controllers (src/legacy/gamecube/input)" NEEDS gamecube_bridge dol_input)
 nue_ppc_module(gamecube_net gamecube/net "GameCube: Broadband Adapter and the Game Boy Advance cable (src/legacy/gamecube/net)" NEEDS gamecube_bridge dol_system dol_input)
 
+# ---- a whole console: the modules above put together in one call, and the tests that run a program from its file to its last picture
+nue_ppc_module(ps3_console ps3/console "PlayStation 3, all of it (src/legacy/ps3/console)" NEEDS ps3_loader ps3_bridge ps3_system ps3_spu ps3_spurs ps3_gfx ps3_audio ps3_input ps3_net)
+nue_ppc_module(wiiu_console wiiu/console "Wii U, all of it (src/legacy/wiiu/console)" NEEDS wiiu_loader wiiu_bridge wiiu_system wiiu_gfx wiiu_audio wiiu_input wiiu_net)
+nue_ppc_module(wii_console wii/console "Wii, all of it (src/legacy/wii/console)" NEEDS wii_loader wii_bridge wii_system wii_gfx wii_audio wii_input wii_net)
+nue_ppc_module(gamecube_console gamecube/console "GameCube, all of it (src/legacy/gamecube/console)" NEEDS gamecube_loader gamecube_bridge gamecube_system gamecube_gfx gamecube_audio gamecube_input gamecube_net)
+
 nue_ppc_add_modules()

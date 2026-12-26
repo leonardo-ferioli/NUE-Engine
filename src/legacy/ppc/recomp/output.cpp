@@ -44,9 +44,12 @@ bool write_files(Unit& u, std::string* error) {
     for (const auto& [address, f] : u.functions) { low = std::min(low, address); high = std::max(high, address + f.size); }
     const uint64_t part = u.functions.empty() ? 1 : (uint64_t(high - low) + u.options.files - 1) / u.options.files;
     std::vector<std::string> files(u.options.files, head);
+    Texts texts;
+    for (const auto& [address, f] : u.functions) texts.emplace(address, translate(u, f));
+    improve(u, texts);
+    for (const auto& [address, text] : texts) files[size_t((address - low) / part)] += text;
     std::string table;
     for (const auto& [address, f] : u.functions) {
-        files[size_t((address - low) / part)] += translate(u, f);
         table += fmt::format("    {{0x{:X}, kPpcAbsolute, reinterpret_cast<PPCAnyFunction>(&{})}},\n", address, f.name);
         for (const uint32_t entry : f.entries) table += fmt::format("    {{0x{:X}, kPpcAbsolute, reinterpret_cast<PPCAnyFunction>(&{})}},\n", entry, f.name);
     }

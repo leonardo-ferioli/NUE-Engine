@@ -61,7 +61,10 @@ struct Unit {
     std::map<uint32_t, Function> functions;     // by address; they do not overlap
     std::map<uint32_t, JumpTable> jump_tables;  // by the address of the bctr
     std::unordered_map<uint32_t, const Import*> imports;        // by address
-    std::unordered_map<uint32_t, const Target*> targets;        // by the address of the word
+    std::unordered_map<uint32_t, const Target*> targets;        // by the address of the word: relocated branches (R_PPC_REL24, REL14)
+    std::unordered_map<uint32_t, const Target*> immediates;     // relocatable programs: 16-bit halves of addresses that are known when the game has linked the module
+    std::unordered_set<uint32_t> pipe_stores;   // analysis: stores whose address is proved to be options.gather_pipe
+    bool gqr_known[8] = {};                     // analysis: no instruction writes this GQR, so options.gqr[n] is its value
     std::vector<std::string> problems;          // what cannot be translated faithfully: the tool fails unless allow_unresolved
 
     void problem(std::string text) { problems.push_back(std::move(text)); }
@@ -77,7 +80,9 @@ struct Unit {
 };
 
 bool open_program(Unit& unit, std::string* error);      // reads options.program and fills cpu, imports, targets
-void find_functions(Unit& unit);                        // analyse/: functions and jump tables
+void find_functions(Unit& unit);                        // analyse/: functions, jump tables, what is constant
+using Texts = std::map<uint32_t, std::string>;          // the C++ of every function, by address
+void improve(Unit& unit, Texts& texts);                 // passes/: registers into locals and the rest, as the options ask
 bool write_files(Unit& unit, std::string* error);       // translates everything into options.out. Files that would not change are left alone
 
 }  // namespace nue::legacy::ppc::tool

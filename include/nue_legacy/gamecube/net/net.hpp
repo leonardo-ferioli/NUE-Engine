@@ -5,6 +5,10 @@
 #include "nue_legacy/dol/input/serial.hpp"
 #include "nue_legacy/dol/system/expansion.hpp"
 
+#include <functional>
+#include <memory>
+#include <span>
+
 namespace nue::legacy::gamecube {
 
 enum class Reach : uint32_t { Machine, LocalNetwork, Internet };        // how far the guest's packets may go. The default everywhere: Machine

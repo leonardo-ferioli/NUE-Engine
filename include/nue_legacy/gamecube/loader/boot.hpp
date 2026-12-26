@@ -4,6 +4,9 @@
 #include "nue_legacy/dol/loader/disc.hpp"
 #include "nue_legacy/dol/loader/executables.hpp"
 
+#include <span>
+#include <string>
+
 namespace nue::legacy::gamecube {
 
 struct BootOptions { uint32_t tv = 0 /* 0 NTSC, 1 PAL, 2 MPAL */; uint32_t console_type = 0x10000006; int64_t start_time = 0 /* seconds since 2000-01-01, 0: the host's clock */; };

@@ -4,6 +4,9 @@
 #include "nue_legacy/dol/bridge/guest.hpp"
 #include "nue_legacy/dol/gfx/processor.hpp"
 
+#include <functional>
+#include <memory>
+
 namespace nue::legacy::gamecube {
 
 struct GfxDesc {

@@ -9,12 +9,12 @@ bool emit_integer(Emitter& e) {
     const bool overflow = (info(i.op).modifiers & kOe) && i.overflow();
     switch (i.op) {
         case Op::addi:
-            if (i.ra() == 0) e.line("{}.s64 = {};", e.r(i.rd()), i.simm());
-            else e.line("{}.s64 = {}.s64 + {};", e.r(i.rd()), e.r(i.ra()), i.simm());
+            if (i.ra() == 0) e.line("{}.s64 = {};", e.r(i.rd()), e.immediate());
+            else e.line("{}.s64 = {}.s64 + {};", e.r(i.rd()), e.r(i.ra()), e.immediate());
             return true;
         case Op::addis:
-            if (i.ra() == 0) e.line("{}.s64 = {};", e.r(i.rd()), int32_t(i.uimm() << 16));
-            else e.line("{}.s64 = {}.s64 + {};", e.r(i.rd()), e.r(i.ra()), int32_t(i.uimm() << 16));
+            if (i.ra() == 0) e.line("{}.s64 = int32_t({}) * 65536;", e.r(i.rd()), e.immediate());
+            else e.line("{}.s64 = {}.s64 + int32_t({}) * 65536;", e.r(i.rd()), e.r(i.ra()), e.immediate());
             return true;
         case Op::add:
             if (overflow) return false;
@@ -32,7 +32,7 @@ bool emit_integer(Emitter& e) {
             if (i.record()) e.record(i.ra());
             return true;
         case Op::ori:
-            if (i.word != 0x60000000) e.line("{}.u64 = {}.u64 | {};", e.r(i.ra()), e.r(i.rd()), i.uimm());
+            if (i.word != 0x60000000) e.line("{}.u64 = {}.u64 | uint16_t({});", e.r(i.ra()), e.r(i.rd()), e.immediate());
             return true;
         default: return false;
     }

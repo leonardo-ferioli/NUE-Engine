@@ -4,6 +4,8 @@
 #include "nue_legacy/ps3/bridge/runtime.hpp"
 #include "nue_legacy/ps3/gfx/rsx.hpp"
 
+#include <memory>
+
 namespace nue::legacy::ps3 {
 
 struct GfxDesc { d3d11x::Gpu* gpu = nullptr; uint32_t width = 1280, height = 720; double refresh = 59.94; uint32_t scale = 1; };

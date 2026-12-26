@@ -4,6 +4,8 @@
 #include "nue_legacy/ps3/audio/ports.hpp"
 #include "nue_legacy/ps3/bridge/runtime.hpp"
 
+#include <memory>
+
 namespace nue::legacy::ps3 {
 
 struct AudioDesc { uint32_t channels = 2; /* of the output: 2, 6 or 8 */ audio::Sink* sink = nullptr; /* null: NUE's mixer */ };

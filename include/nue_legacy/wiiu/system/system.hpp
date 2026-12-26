@@ -3,7 +3,10 @@
 #include "nue_legacy/wiiu/bridge/runtime.hpp"
 
 #include <functional>
+#include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 
 namespace nue::legacy::wiiu {
 

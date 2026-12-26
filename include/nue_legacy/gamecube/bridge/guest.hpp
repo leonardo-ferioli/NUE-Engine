@@ -2,6 +2,9 @@
 #pragma once
 #include "nue_legacy/dol/bridge/guest.hpp"
 
+#include <memory>
+#include <string>
+
 namespace nue::legacy::gamecube {
 
 dol::GuestDesc guest_desc();

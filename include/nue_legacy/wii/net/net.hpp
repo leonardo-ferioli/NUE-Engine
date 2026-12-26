@@ -2,6 +2,8 @@
 #pragma once
 #include "nue_legacy/wii/bridge/ios.hpp"
 
+#include <memory>
+
 namespace nue::legacy::wii {
 
 enum class Reach : uint32_t { Machine, LocalNetwork, Internet };        // how far the guest's packets may go. The default everywhere: Machine

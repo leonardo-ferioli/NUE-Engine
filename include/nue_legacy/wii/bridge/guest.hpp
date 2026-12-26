@@ -3,6 +3,9 @@
 #include "nue_legacy/dol/bridge/guest.hpp"
 #include "nue_legacy/wii/bridge/ios.hpp"
 
+#include <memory>
+#include <string>
+
 namespace nue::legacy::wii {
 
 class Guest {

@@ -6,6 +6,11 @@
 #include "nue_legacy/wii/bridge/guest.hpp"
 
 #include <array>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace nue::legacy::wii {
 

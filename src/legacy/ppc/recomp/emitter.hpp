@@ -39,8 +39,22 @@ public:
     std::string xer() const { return "ctx.xer"; }
     // rA|0: "0" when the field is 0
     std::string r_or_zero(uint32_t n) const { return n == 0 ? std::string("0") : r(n) + ".u32"; }
+    // The signed 16-bit immediate of the present instruction, as text: a number, or, where a relocation of a module that has no address yet fills it, an expression.
+    // Every instruction with such a field takes it from here (addi, addis, ori, loads and stores with a displacement).
+    std::string immediate() const {
+        const auto t = unit.immediates.find(i.address);
+        if (t == unit.immediates.end()) return fmt::format("{}", i.simm());
+        const Target& a = *t->second;
+        const std::string target = a.target_section == kPpcAbsolute ? fmt::format("0x{:X}u", a.target) : fmt::format("({}_bases[{}] + 0x{:X}u)", unit.program.name, a.target_section, a.target);
+        return fmt::format("int16_t({})", a.type == 6 ? fmt::format("({} + 0x8000u) >> 16", target) : a.type == 5 ? target + " >> 16" : target);      // R_PPC_ADDR16_HA, _HI, _LO
+    }
     // The effective address, 32 bits: of a displacement form, and of an indexed form.
-    std::string address(int32_t offset) const {
+    std::string address() const {
+        const std::string offset = immediate();
+        if (i.ra() == 0) return fmt::format("uint32_t({})", offset);
+        return offset == "0" ? r(i.ra()) + ".u32" : fmt::format("{}.u32 + {}", r(i.ra()), offset);
+    }
+    std::string address(int32_t offset) const {             // of the forms with another displacement: ds of ld and std, 12 bits of psq_l
         if (i.ra() == 0) return fmt::format("0x{:X}u", uint32_t(offset));
         return offset == 0 ? r(i.ra()) + ".u32" : fmt::format("{}.u32 + {}", r(i.ra()), offset);
     }
