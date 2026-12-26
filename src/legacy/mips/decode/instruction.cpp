@@ -21,11 +21,26 @@ static void configure() {
 
 static void initialise(RabbitizerInstruction* r, Profile profile, uint32_t address, uint32_t word) {
     switch (profile) {
-    case Profile::r3000a:   RabbitizerInstructionR3000GTE_init(r, word, address); break;
-    case Profile::r5900:    RabbitizerInstructionR5900_init(r, word, address); break;
-    case Profile::allegrex: RabbitizerInstructionR4000Allegrex_init(r, word, address); break;
-    case Profile::rsp:      RabbitizerInstructionRsp_init(r, word, address); break;
-    default:                RabbitizerInstruction_init(r, word, address); break;
+    case Profile::r3000a:
+        RabbitizerInstructionR3000GTE_init(r, word, address);
+        RabbitizerInstructionR3000GTE_processUniqueId(r);
+        break;
+    case Profile::r5900:
+        RabbitizerInstructionR5900_init(r, word, address);
+        RabbitizerInstructionR5900_processUniqueId(r);
+        break;
+    case Profile::allegrex:
+        RabbitizerInstructionR4000Allegrex_init(r, word, address);
+        RabbitizerInstructionR4000Allegrex_processUniqueId(r);
+        break;
+    case Profile::rsp:
+        RabbitizerInstructionRsp_init(r, word, address);
+        RabbitizerInstructionRsp_processUniqueId(r);
+        break;
+    default:
+        RabbitizerInstruction_init(r, word, address);
+        RabbitizerInstruction_processUniqueId(r);
+        break;
     }
 }
 
