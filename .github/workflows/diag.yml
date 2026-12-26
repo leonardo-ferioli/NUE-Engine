@@ -1,43 +1,43 @@
-# Temporary: repeats a test that fails now and then, with the fix and without it on the same machine. Removed once the cause is known.
+# Temporary: looks for a runner whose disk answers slowly and runs the SDL3 test there with and without the fix. Removed once that is confirmed.
 name: diag
 on:
   push:
     branches: ["claude/ci-repairs-*"]
     paths: [".github/workflows/diag.yml"]
 jobs:
-  x86-dump:
+  slow-disk:
     strategy:
       fail-fast: false
-      matrix: { copy: [1, 2, 3, 4] }
-    runs-on: windows-latest
+      matrix: { copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] }
+    runs-on: ubuntu-latest
     env: { SDL_VIDEODRIVER: dummy, SDL_AUDIODRIVER: dummy }
     steps:
-      - uses: actions/checkout@v4
+      - id: disk
+        run: |
+          worst=0
+          for f in /sys/class/hwmon/hwmon*/temp*_input; do
+            [ -e "$f" ] || continue
+            for i in 1 2 3; do
+              a=$(date +%s%N); timeout 60 cat "$f" || true; ms=$((($(date +%s%N) - a) / 1000000))
+              echo "SENSOR $(cat "$(dirname "$f")/name") $f $ms ms"; [ $ms -gt $worst ] && worst=$ms
+            done
+          done
+          echo "SLOWEST $worst ms"
+          [ $worst -ge 200 ] && echo "slow=yes" >> "$GITHUB_OUTPUT" || true
+      - if: steps.disk.outputs.slow == 'yes'
+        uses: actions/checkout@v4
         with: { submodules: recursive, fetch-depth: 0 }
-      - shell: pwsh
+      - if: steps.disk.outputs.slow == 'yes'
         run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
-          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $vs 'VC\Tools\Llvm\x64\bin')
-      - run: cmake --preset windows-x86
-      - name: Build with and without the fix
-        shell: pwsh
-        run: |
-          cmake --build --preset windows-x86 --target platform_glue_tests
-          $exe = (Get-ChildItem build -Recurse -Filter platform_glue_tests.exe | Select-Object -First 1).FullName
-          Copy-Item $exe with.exe
-          git checkout 9983b3e -- src/platform/windows/diag.cpp
-          cmake --build --preset windows-x86 --target platform_glue_tests
-          Copy-Item $exe without.exe
-      - name: Repeat and count failures
-        shell: pwsh
-        run: |
-          $n = @{}; $bad = @{ with = 0; without = 0 }; $end = (Get-Date).AddMinutes(8); $runs = 0
-          while ((Get-Date) -lt $end) {
-            $runs++
-            foreach ($k in 'with', 'without') {
-              $out = & ".\$k.exe" 2>&1
-              if ($LASTEXITCODE -ne 0) { $bad[$k]++; if ($k -eq 'with') { $out | Select-String 'FAIL' | ForEach-Object { Write-Host "  $k $_" } } }
-            }
-          }
-          Write-Host "RESULT $runs runs each: with the fix $($bad.with) failures, without it $($bad.without)"
-          exit 0
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxss-dev libxfixes-dev libxtst-dev libwayland-dev libxkbcommon-dev libdbus-1-dev libudev-dev
+          cmake --preset linux-x64
+          cmake --build --preset linux-x64 --target nue_test_sdl3
+          exe="$(find "$PWD/build" -name nue_test_sdl3 -type f | head -1)"; cp "$exe" with
+          git checkout dcb8842 -- src/platform/linux
+          cmake --build --preset linux-x64 --target nue_test_sdl3
+          cp "$exe" without
+          for k in with without with without; do
+            a=$(date +%s%N); rc=0; timeout 60 ./$k > $k.log 2>&1 || rc=$?
+            echo "RESULT $k the fix: exit $rc after $((($(date +%s%N) - a) / 1000000)) ms"
+          done
