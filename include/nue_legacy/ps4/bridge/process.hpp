@@ -6,6 +6,10 @@
 //   start_title({});                                                                    its own thread: the host's main thread is free for the window
 //   while (!wait_title(0, &code)) pump_events();
 //
+// The host program loads every module that has recompiled code, also those the title asks for by name while it runs: only the program can bring their C++. What start_title starts
+// is the program and what it needs, directly or through others (the `needed` list of the files). The rest is linked and waits: sceKernelLoadStartModule finds it with module_named
+// and runs its start with start_module. A path nobody loaded is an error of the title's own kind (ENOENT) and a line in the log that names the file to recompile.
+//
 // The code of an image is never run: it is there because programs keep constants and tables next to it. An import is looked for in the title's own modules first, then
 // in the layer's libraries (library.hpp): the C library a game ships with is its own.
 #pragma once
@@ -30,6 +34,7 @@ struct Module {
     uint64_t base = 0, size = 0;
     std::vector<ModuleSegment> segments;
     bool program = false, started = false;
+    bool needed = false;                                                // by the program, directly or not: start_title starts it. Known after link_modules
     uint64_t entry = 0, init = 0, fini = 0;                             // addresses; 0: none
     std::vector<uint64_t> init_array, fini_array;
     uint64_t process_param = 0, module_param = 0;                       // addresses
@@ -54,7 +59,7 @@ struct TitleOptions {
     std::vector<std::string> arguments;                                 // argv[1] and on; argv[0] is the program's path
     uint64_t stack_bytes = 2 << 20;                                     // the program's own parameters win over it
 };
-bool start_title(const TitleOptions& options);                          // starts every module in the order of its dependencies, then the program's entry point
+bool start_title(const TitleOptions& options);                          // starts the modules the program needs in the order of their dependencies, then its entry point
 bool wait_title(uint32_t milliseconds, int* code);                      // true when it has ended
 
 // How a title ends: exit, sceKernelTerminate... `handler` may stop the host its own way; without it, or if it returns, the process ends.

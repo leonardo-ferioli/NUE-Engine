@@ -36,11 +36,42 @@ int main() {
     ps4::add_network();
     std::string error;
     ps4::load_module(libc.data(), libc.size(), {"/app0/sce_module/libc.prx", &libc_module}, &error);       // decrypted files, from the port's own copy of the game
-    ps4::load_module(eboot.data(), eboot.size(), {"/app0/eboot.bin", &eboot_module}, &error);
+    ps4::load_module(eboot.data(), eboot.size(), {"/app0/eboot.bin", &eboot_module}, &error);              // and every module the title loads by name while it runs
     ps4::link_modules(&error);
     ps4::start_title({});
     for (int code; !ps4::wait_title(0, &code);) { nue_pump_events(); /* and show the picture */ }
 }
 ```
+
+## Which part answers for which library
+
+A library has one owner, so that no two parts give a title two answers. A name of `libkernel` is in the folder of its subject; the same function can be under several libraries.
+
+| Libraries of the console | Folder |
+|---|---|
+| `libkernel`, `libScePosix`, and the same functions under `libkernel_unity`, `libkernel_exception`, `libkernel_dmem_aliasing2`, `libkernel_cpumode_platform` | `system/` by subject: `memory/`, `threads/`, `sync/`, `files/`, `process/`, `exceptions/`, `time/`; sockets: `net/socket/` |
+| `libSceSysmodule`, `libSceRandom`, `libSceCoredump`, `libSceOpenPsId` | `system/process/` |
+| `libSceRtc` | `system/time/` |
+| `libSceFiber`, `libSceUlt`, `libSceJobManager` | `system/fiber/` |
+| `libSceLibcInternal` | `system/libc/` |
+| `libSceUserService`, `libSceSystemService`, `libSceSysUtil` | `system/service/` |
+| `libSceAppContent`, `libScePlayGo`, `libSceScreenShot`, `libSceVideoRecording`, `libSceGameLiveStreaming`, `libSceSharePlay`, `libSceRemoteplay`, `libSceContentExport`, `libSceContentSearch`, `libSceUsbd`, `libSceCamera`, `libSceHmd`, `libSceHmdSetupDialog`, `libSceVrTracker`, `libSceSystemGesture`, `libSceIduUtil`, `libScePerf`, `libSceRazorCpu` | `system/app/` |
+| `libSceSaveData`, `libSceSaveDataDialog` | `system/save_data/` |
+| `libSceCommonDialog`, `libSceMsgDialog`, `libSceErrorDialog`, `libSceIme`, `libSceImeDialog`, `libSceWebBrowserDialog`, `libSceSigninDialog`, `libSceLoginDialog` | `system/dialogs/` |
+| `libSceAvPlayer`, `libSceVideodec`, `libSceVideodec2`, `libScePngDec`, `libScePngEnc`, `libSceJpegDec`, `libSceJpegEnc`, `libSceFont`, `libSceFontFt`, `libSceFreeTypeOt`, `libSceZlib` | `system/media/` |
+| `libSceVideoOut` | `gfx/video/` |
+| `libSceGnmDriver`, `libSceRazorGpu...` | `gfx/driver/` |
+| `libSceAudioOut`, `libSceAudioIn`, `libSceVoice`, `libSceVoiceQoS` | `audio/out/` |
+| `libSceAjm`, `libSceAudiodec` | `audio/ajm/` |
+| `libSceNgs2` | `audio/ngs2/` |
+| `libSceAudio3d` | `audio/audio3d/` |
+| `libScePad`, `libScePadTracker`, `libSceMove`, `libSceMoveTracker` | `input/pad/` |
+| `libSceMouse`, `libSceKeyboard`, `libSceDbgKeyboard` | `input/desktop/` |
+| `libSceNet`, POSIX sockets | `net/socket/` |
+| `libSceNetCtl`, `libSceNetCtlApDialogIpcInt` | `net/control/` |
+| `libSceHttp`, `libSceHttp2`, `libSceSsl`, `libSceSsl2` | `net/http/` |
+| `libSceNp*` with their dialogs, `libSceInvitationDialog`, `libSceRudp` | `net/online/` |
+
+Nobody has `libSceJson`, `libSceJson2` and `libSceXml` (C++ libraries, by mangled name) yet; `libSceFios2`, `libc` and the middleware are the title's own files and are recompiled with it.
 
 NUE decrypts nothing and has no keys: the project that ports a game brings its files decrypted. Origins and licences: [docs/THIRD_PARTY_PS4.md](../../../docs/THIRD_PARTY_PS4.md).

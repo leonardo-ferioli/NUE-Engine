@@ -1,13 +1,16 @@
 // The pieces of the backend and what each asks of the others. backend.cpp owns one of each and is the only file that sees them all.
 //
-//   state.cpp       registers -> PipelineState: blend, depth, raster, viewports, scissors, topology; cached state objects           StateCache      ps4-gfx-render-state
-//   targets.cpp     registers -> the views a draw writes: colour targets, depth                                                                 ps4-gfx-render-state
-//   draw.cpp        one draw or dispatch from end to end; indirect ones; primitives the renderer has not (rectangles, quads, fans)              ps4-gfx-render-state
-//   shaders.cpp     program addresses -> translated shaders, by the hash of the code and the options                                ShaderCache     ps4-gfx-render-state
+//   state.cpp       registers -> PipelineState: blend, depth, raster, viewports, scissors, topology; cached state objects           state.hpp       ps4-gfx-render-state
+//   targets.cpp     registers -> ResourceCache::Target: colour targets, depth, fast clears                                          state.hpp       ps4-gfx-render-state
+//   primitives.cpp  what the renderer has not: rectangles, quads, fans, polygons                                                    primitives.hpp  ps4-gfx-render-state
+//   draw.cpp        one draw or dispatch from end to end; indirect ones                                                                         ps4-gfx-render-draw
+//   shaders.cpp     program addresses -> translated shaders, by the hash of the code and the options                                ShaderCache     ps4-gfx-render-draw
 //   resources.cpp   descriptors -> resources and views over the title's memory, through d3d11x::PlacedGpu                           ResourceCache   ps4-gfx-render-resources
 //   present.cpp     display buffers -> pictures: what was drawn at that address, or what the title's code wrote there                           ps4-gfx-render-resources
 //
-// Everything here runs on the command processor's thread except present, which the display's thread calls: ResourceCache locks for it.
+// Threads: the command processor's calls draw and the rest of Backend, the display's calls Presenter, and the renderer below (PlacedGpu, the adapter over bgfx) takes one caller at a
+// time. backend.cpp has one mutex and holds it for the whole of each call it gets from either side. So nothing below backend.cpp locks, and nothing there waits for the title: a wait
+// for the GPU is `at_end` with a fence that later calls look at.
 #pragma once
 #include "module.hpp"
 
@@ -49,6 +52,7 @@ public:
     virtual void fill(uint64_t to, uint32_t value, uint64_t bytes) = 0;
     // The picture at a display buffer's address: the target drawn there, or the memory uploaded (linear or tiled).
     virtual d3d::ResourceId picture(const DisplayBuffer& b) = 0;
+    virtual void forget_picture(const DisplayBuffer& b) = 0;                                                         // the title unregistered it
     virtual void end_submission() = 0;                                                                               // forgets what was not used for a while
 };
 std::unique_ptr<ResourceCache> create_resource_cache(d3d::PlacedGpu& gpu);

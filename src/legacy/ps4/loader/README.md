@@ -15,7 +15,7 @@ relocations. Reads `param.sfo`. Knows no thread, no library and no recompiled co
 | | State |
 |---|---|
 | `param.sfo` | written, tested, also with 3,000 damaged files |
-| `parse_module`, `copy_image`, `relocate`, SELF | declared only |
+| `parse_module`, `copy_image`, `relocate`, SELF | declared; they refuse every file until they are written |
 | Encrypted or compressed segments | refused, by design: NUE has no keys |
 
 ## Tests

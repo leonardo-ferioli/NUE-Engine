@@ -22,9 +22,10 @@ void add_exceptions(Services& s);    // exceptions/ signal handlers and sceKerne
 // ---- other system libraries
 void add_fiber(Services& s);         // fiber/      libSceFiber, libSceUlt
 void add_libc(Services& s);          // libc/       libSceLibcInternal: the system's own C library, which other modules import
-void add_service(Services& s);       // service/    libSceSystemService, libSceUserService, libSceNpCommonDialog's "who is signed in"
+void add_service(Services& s);       // service/    libSceSystemService, libSceUserService
 void add_save_data(Services& s);     // save_data/  libSceSaveData and its dialog
 void add_app(Services& s);           // app/        libSceAppContent, libScePlayGo, libSceGameLiveStreaming and what else answers "nothing to do"
 void add_dialogs(Services& s);       // dialogs/    libSceCommonDialog, libSceMsgDialog, libSceErrorDialog, libSceImeDialog, libSceIme
+void add_media(Services& s);         // media/      libSceAvPlayer, libSceVideodec, libScePngDec, libSceJpegDec, libSceFont, libSceZlib
 
 }  // namespace nue::legacy::ps4::system

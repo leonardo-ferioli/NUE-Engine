@@ -16,6 +16,16 @@ Until then `src/legacy/ps4/bridge/memory` has it for itself (package `ps4-bridge
 `libSceAjm` and `libSceNgs2` decode ATRAC9; PS Vita and Switch middleware use it too. The decoder (LibAtrac9, MIT) is brought into `src/legacy/ps4/audio/third_party` behind
 `codecs/codec.hpp`. It belongs next to the ADPCM, XMA and WMA decoders of `include/nue/audio_codec.h`; so does an AAC-LC decoder if one with a clear licence is found.
 
+## To core or audio: a place for the H.264 decoder (2026-12-26)
+
+Package `ps4-media-h264` brings one (libavc, Apache-2.0) into `src/legacy/ps4/system/media/h264` behind `VideoDecoder` of `nue_legacy/ps4/system/media.hpp`. The movies of PlayStation 3, PSP,
+Wii U, Switch, Nintendo 3DS and Xbox One are H.264 too: it knows nothing of PlayStation 4 and belongs in a module of its own that all of them can use.
+
+## To ci.yml: run by hand (2026-12-26)
+
+`ci.yml` has no `workflow_dispatch`. The x86-64 team cancels the runs of `ci`, `android` and `nue-ios` that its own pushes start, because six teams share the runners, and wants to start one whole
+run when a stage is done, without an empty commit.
+
 ## To legacy-d3d11x (2026-12-26)
 
 1. **A public place for the SPIR-V writer.** `src/legacy/d3d11x/spirv/module.hpp` (`spv::Module`) knows nothing of Direct3D, and the shader translator of PlayStation 4 writes with it.

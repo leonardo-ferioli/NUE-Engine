@@ -76,6 +76,9 @@ struct ResourceUse {
     gpu::ShaderStage stage = gpu::ShaderStage::Pixel;
     uint8_t dimension = 0;                               // textures: descriptors.hpp, TextureType the code samples it as
     bool written = false, atomic = false, comparison = false, typed = false;   // typed: buffer_load_format; the format is the descriptor's, so it is part of the options
+    // ConstantBuffer only: not 0 when the code reads numbers straight through a pointer (s_load_dword). `place` then leads to the pointer, not to a descriptor, and these are the bytes
+    // from there that the code can reach; whoever draws binds that piece of memory (a BufferDescriptor with that address, stride 0 and `records` = pointer_bytes).
+    uint32_t pointer_bytes = 0;
 };
 // What of the state changes the translation. Two draws with equal options and equal code can use the same result: hash and compare it.
 struct TranslateOptions {

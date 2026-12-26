@@ -21,7 +21,8 @@ struct DisplayBuffer { uint64_t address = 0; uint32_t width = 0, height = 0, pit
 class Presenter {
 public:
     virtual ~Presenter() = default;
-    // On the thread that flips. Shows what the GPU drew at that address, if it drew there, else what is in the memory.
+    // On the display's thread, or on the one that flips when the display has no beat (GraphicsConfig::refresh 0); it may come in the middle of a draw of the command processor's
+    // thread, and waits for it (render/render.hpp, "Threads"). Shows what the GPU drew at that address, if it drew there, else what is in the memory.
     virtual void present(const DisplayBuffer& buffer) = 0;
     virtual void forget(const DisplayBuffer& buffer) = 0;                      // it was unregistered
 };

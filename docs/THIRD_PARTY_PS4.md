@@ -12,6 +12,10 @@ Each package that brings code adds its row, with the licence text next to the co
 | (planned) ATRAC9 decoder | `audio/third_party/libatrac9` | [Thealexbarney/LibAtrac9](https://github.com/Thealexbarney/LibAtrac9) `efca2e3af35562a09a9bb6deed90e45b4b824dc4`, `C/src` | MIT | **yes** |
 | (planned) register numbers and fields of the GPU, a list made from | `gfx/pm4/registers.hpp` | [GPUOpen-Drivers/pal](https://github.com/GPUOpen-Drivers/pal) `2de164b431f8a27652e63513ae73338dc512e5bf`, `src/core/hw/gfxip/gfx6/chip/` | MIT | **yes** |
 
+| (planned) H.264 decoder for movies | `system/media/h264/third_party/libavc` | [ittiam-systems/libavc](https://github.com/ittiam-systems/libavc) `c8c4f6c1b7af9c92dcb7df5bd916b5bb4026e69f` (the decoder of Android), `common/` and `decoder/`, the C files without assembly | Apache-2.0 (`LICENSE`, `NOTICE`) | **yes** |
+| (planned) AAC-LC and HE-AAC decoder | `audio/third_party/pv_aacdec` | Android 4.0.4, [platform/frameworks/base](https://android.googlesource.com/platform/frameworks/base) tag `android-4.0.4_r2.1`, `media/libstagefright/codecs/aacdec` | Apache-2.0 (file headers, "Copyright (C) 1998-2009 PacketVideo") | **yes** |
+| (planned) TrueType reader for `libSceFont` | `system/media/third_party/stb` | [nothings/stb](https://github.com/nothings/stb) `21866938dc8288aec83f31bb02e655a0d3847cd7`, `stb_truetype.h`. PNG, JPEG and inflate: the copy of `stb_image.h` that `src/texture/third_party/stb` already has | MIT or public domain | **yes** |
+
 ## Read, and written again
 
 | Project | Commit read | Licence | Case |
@@ -30,9 +34,11 @@ Each package that brings code adds its row, with the licence text next to the co
    them; they are the same for all programs and decrypt nothing. Without them no import can be bound. NUE has it: say if it must go.
 2. **Names behind the hashes.** The lists that exist (idc/ps4libdoc `8bff4863`, those inside shadPS4 and PS4Recomp) have no licence of their own. NUE needs none, because it hashes the
    names of what it implements; a list would only put a name in the message about a function that is missing. Not brought. `set_nid_names` lets a project give its own.
-3. **AAC** (`libSceAjm`, movies). FFmpeg's decoder is LGPL; Fraunhofer's has a licence of its own that is none of the usual ones. PacketVideo's, in Android up to 4.0, is Apache-2.0:
-   package `ps4-audio-codecs` looks at it, and if it does not hold, AAC stays pending here.
-4. **Video** (`libSceAvPlayer`, `libSceVideodec`: H.264, HEVC). Nothing in NUE decodes it, and the projects read use FFmpeg or the system's decoder. Pending.
+3. **AAC** (`libSceAjm`, movies). FFmpeg's decoder is LGPL; Fraunhofer's has a licence of its own that is none of the usual ones. PacketVideo's, in Android up to 4.0, has Apache-2.0
+   headers, seen in the file `pvmp4audiodecoderframe.cpp`; a comment there says "modified from original shareware code", which nobody has explained. Package `ps4-audio-codecs` brings it.
+4. **Video** (`libSceAvPlayer`, `libSceVideodec`). H.264: Android's libavc, Apache-2.0, is brought by package `ps4-media-h264`. HEVC (`libSceVideodec2`): its sister `libhevc` has the same
+   licence and is not brought. **Patents**: H.264 and AAC are covered by patent pools (Via LA) whatever the licence of the code says; whether a port that ships a decoder owes anything is
+   for the owner to look at. A host program can give the machine's own decoder instead (`set_video_decoder`).
 5. **The driver's default GPU state** (`sceGnmDrawInitDefaultHardwareState*`). The exact words the console writes are in shadPS4's GPL file `gnmdriver_init.h`. NUE writes a packet of its
    own and takes the defaults from AMD's public documents; which other default a title needs is found by running it.
 6. **Kyty's tables for tiled textures** (`src/Graphics/Tables/TileTextureInfo_*.inc`): MIT as the repository, but where the numbers come from is not said. Not used: the tiling of
