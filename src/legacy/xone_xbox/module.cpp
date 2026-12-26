@@ -13,6 +13,7 @@ void add_xbox(const XboxConfig& config) {
     achievements::add_notifier();
     media::add_transport_controls();
     networking::add_association_template();
+    multiplayer::add_party();
     speech::add_recognizer();
     services::add_configuration();
 }

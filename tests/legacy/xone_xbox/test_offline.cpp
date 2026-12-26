@@ -41,6 +41,30 @@ static void event(X64Context& c, void* object, unsigned add) {
     CHECK(method(c, object, add + 1, token) == S_Ok);
 }
 
+// The party: there is none, which is an answer and not a failure, and nothing can be done to it.
+static void party(X64Context& c) {
+    const char16_t* const name = u"Windows.Xbox.Multiplayer.Party";
+    const GuestRef first = factory(c, name, {0xE6110C4C, 0x3660, 0x4230, {0x98, 0x80, 0x20, 0x8B, 0x14, 0x9A, 0x3C, 0xA4}}), second = factory(c, name, {0x15946429, 0x17A1, 0x4FDF, {0x9D, 0x67, 0x76, 0x6E, 0xD0, 0xF4, 0xB8, 0x68}}),
+                   third = factory(c, name, {0x87521843, 0x2298, 0x43C4, {0x81, 0xF1, 0xC7, 0xC5, 0x0A, 0xB7, 0x94, 0xE1}}), fourth = factory(c, name, {0x4B907F32, 0x9165, 0x4193, {0x9C, 0xCE, 0x1D, 0x5C, 0xCD, 0xDD, 0x06, 0x0E}});
+    void* const nobody = nullptr;
+    for (unsigned add : {16u, 18u, 20u, 22u, 24u}) event(c, first.get(), add);
+    for (const GuestRef& view : {object(c, third.get(), 6, 0), object(c, fourth.get(), 10, nobody, static_cast<HString>(Text("a party")))}) {
+        CHECK_EQ(finish(c, view.get()), 1);
+        void* none = &none;
+        CHECK(method(c, view.get(), 8, &none) == S_Ok && !none);
+    }
+    const auto refused = [&](const GuestRef& operation, bool list) {
+        CHECK_EQ(finish(c, operation.get()), 3);
+        void* none = nullptr;
+        CHECK((list ? method(c, operation.get(), 8, &none) : method(c, operation.get(), 8)) == int32_t(0x800704CF) && !none);
+    };
+    for (unsigned place : {6u, 7u, 10u, 11u, 12u}) refused(object(c, first.get(), place, nobody, nobody), false);
+    refused(object(c, first.get(), 13, nobody), true);
+    refused(object(c, second.get(), 6, nobody), false);
+    refused(object(c, second.get(), 8, nobody, nobody), false);
+    refused(object(c, fourth.get(), 8, nobody, nobody), true);
+}
+
 int main() {
     nue_test::Engine engine;
     manifest();
@@ -80,11 +104,15 @@ int main() {
     CHECK(value<uint32_t>(c, object(c, manager.get(), 6, 0).get(), 7) == 0);
     event(c, manager.get(), 7);
 
+    party(c);
+
     // achievements, the player's buttons on the side, voice
     const GuestRef notifier = factory(c, u"Windows.Xbox.Achievements.AchievementNotifier", {0x82CA180B, 0x30E2, 0x4EA0, {0xA6, 0x2E, 0xB6, 0x16, 0x97, 0xA2, 0xF3, 0x34}});
     event(c, object(c, notifier.get(), 6).get(), 6);
     const GuestRef controls = as(c, object(c, factory(c, u"Windows.Xbox.Media.GameTransportControls", activation).get(), 6).get(), {0xF5BA60D7, 0x9303, 0x44CD, {0xAC, 0x0C, 0x4E, 0x53, 0x27, 0x02, 0xCD, 0x00}});
-    CHECK(method(c, controls.get(), 14, true) == S_Ok);
+    CHECK(!value<bool>(c, controls.get(), 13));
+    CHECK(method(c, controls.get(), 14, true) == S_Ok && value<bool>(c, controls.get(), 13));
+    CHECK(method(c, controls.get(), 14, false) == S_Ok && !value<bool>(c, controls.get(), 13));
     event(c, controls.get(), 25);
     none = &none;
     CHECK(method(c, factory(c, u"Windows.Xbox.Speech.Recognition.SpeechRecognizerFactory", {0x9D99295C, 0xECD0, 0x44E5, {0x9F, 0x3D, 0x61, 0x30, 0xAC, 0xFF, 0x3A, 0x18}}).get(), 6, uint16_t(0x0C0A), &none) == S_Ok && !none);

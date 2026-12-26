@@ -2,6 +2,8 @@
 #include "module.hpp"
 #include "support/object.hpp"
 
+#include <atomic>
+
 namespace nue::legacy::xone::xbox::media {
 namespace {
 struct IActivationFactory; struct IControls; struct IControlsUsed;
@@ -12,13 +14,15 @@ public:
     static constexpr Guid kIids[] = {kIidNotKnown, {0xF5BA60D7, 0x9303, 0x44CD, {0xAC, 0x0C, 0x4E, 0x53, 0x27, 0x02, 0xCD, 0x00}}};
     Controls() {
         Interface<IControls>::vtable = vtable_partial<Interface<IControls>, 40, NUE_XONE_IINSPECTABLE(Controls)>("IGameTransportControls");
-        Interface<IControlsUsed>::vtable = vtable_partial<Interface<IControlsUsed>, 40, NUE_XONE_IINSPECTABLE(Controls), Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{},
-            &Controls::put_Enabled, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, &Controls::add_ButtonPressed, &Controls::remove_ButtonPressed>("IGameTransportControls2");
+        Interface<IControlsUsed>::vtable = vtable_partial<Interface<IControlsUsed>, 40, NUE_XONE_IINSPECTABLE(Controls), Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{},
+            &Controls::get_Enabled, &Controls::put_Enabled, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, &Controls::add_ButtonPressed, &Controls::remove_ButtonPressed>("IGameTransportControls2");
     }
-    HResult put_Enabled(bool) { return S_Ok; }              // the title turns it on when it starts and off when it ends; the name is a guess
+    HResult get_Enabled(bool* out) { return give_value(enabled_.load(std::memory_order_acquire), out); }           // the title turns it on and off, and looks first how it is;
+    HResult put_Enabled(bool on) { enabled_.store(on, std::memory_order_release); return S_Ok; }                    // the name is a guess
     HResult add_ButtonPressed(void* handler, int64_t* token) { return pressed_.add(handler, token); }
     HResult remove_ButtonPressed(int64_t token) { return pressed_.remove(token); }
 private:
+    std::atomic<bool> enabled_{false};
     EventList pressed_;
 };
 class ControlsFactory final : public XboxObject<ControlsFactory, Interface<IActivationFactory>> {

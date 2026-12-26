@@ -21,6 +21,9 @@ then fails. `set_user_present(false)` takes the profile away and the title hears
   corrects it for the title. A title that asks a controller whether it is a wheel is told it is not.
 - **Saves** are folders under `SystemConfig::save_root`, one per container, with a file per blob and an `index`. An update is all or nothing, also when the program ends in
   the middle. The quota is `XboxConfig::save_quota`.
+- **The party** is empty. The operation that asks for it ends well and gives no object, which titles read as "no party"; joining, inviting and lists end in "no
+  connection". Its events can be listened to and never come.
+- **No Kinect.** `Windows.Kinect.KinectSensor` is not there, and the title seen takes that failure for a console without a sensor.
 - **The title's manifest** (`AppxManifest.xml` next to the program) says which secure associations have which names and ports. A name that is not there is not found.
 
 ## Inside
@@ -36,6 +39,7 @@ One folder per namespace of the console, each with its own classes; `module.cpp`
 | `services/` | `Services.XboxLiveConfiguration` |
 | `store/`, `deployment/` | `ApplicationModel.Store.Product`, `Management.Deployment.DownloadableContentPackageManager` |
 | `networking/` | `Networking.SecureDeviceAssociationTemplate`, over `manifest.*` |
+| `multiplayer/` | `Multiplayer.Party`: nobody is in a party |
 | `achievements/`, `media/`, `speech/` | `Achievements.AchievementNotifier`, `Media.GameTransportControls`, `Speech.Recognition.SpeechRecognizerFactory` |
 
 A place of a table that no title has been seen using answers `E_NOTIMPL` and writes in the log which place it was, from where, and with what. An interface that nobody
@@ -77,11 +81,16 @@ Places count from 0, with the six of `IInspectable` first.
 | Its [13], a socket description, and that one's [8], the port | [8] used: the title listens on it. That [13] is the accepting socket and not the calling one is likely; the title seen has the same port in both |
 | The code for a template that is not in the manifest | Guess: "element not found". The title tries names in turn, so it needs a failure |
 | `AchievementNotifier` static [6], and the event at [6] | Used |
-| `GameTransportControls` [14], [25] | Used; the names are guesses |
+| `GameTransportControls` [13], [14], [25] | Used: [13] reads what [14] writes, and the title turns it on and off by looking first. The names are guesses |
+| `Party`: identifiers of its four static interfaces | Proven: the title asks for them by class name |
+| `PartyView`: its identifier | Proven: the one of the operation made from it is in the title |
+| `Party`: places of the operations and the five events | Used. The types of the results are proven by the handlers; the names of the operations are likely |
+| That "no party" is an operation that ends well without an object | Likely: the title has a path of its own for it, and goes on |
+| The type of the lists of `Party` | Its identifier is not known (the title only waits for the failure) |
 | `SpeechRecognizerFactory` static [6] | Used. That a console answers with no object is a guess; the title looks for one before it uses voice |
 
 ## Tests
 
 `ctest -R legacy_xone_xbox`: the classes used through their tables of functions, as a title does. `users`, `controllers` (NUE's null gamepads), `saves` (also with the
-leftovers of an update cut in the middle) and `offline`, the ones that need what is not there. No window, no network.
+leftovers of an update cut in the middle) and `offline`, the ones that need what is not there (services, shop, party). No window, no network.
 On ARM64: `python tests/legacy/xone/run_arm64.py --module xone_xbox <Windows build> <Android arm64 build>`.
