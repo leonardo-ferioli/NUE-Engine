@@ -89,7 +89,7 @@ def dm_cells(text):
     return out
 
 
-def dm(text, x, y, p=3.0, fill=INK, anchor="start", extra="", maxw=None):
+def dm(text, x, y, p=3.0, fill=INK, anchor="start", extra="", maxw=None, dot=0.78):
     """Dot matrix text. (x, y) is the top left of the first glyph, or the top right when anchor is "end". Accents sit above
     the 5x7 cell. A text with letters the matrix does not have (Chinese, Japanese) is set in the system's bold face."""
     text = t(text)
@@ -106,7 +106,7 @@ def dm(text, x, y, p=3.0, fill=INK, anchor="start", extra="", maxw=None):
     w = dm_width(text, p)
     if anchor == "end": x -= w
     elif anchor == "middle": x -= w / 2
-    d, out = p * 0.78, []
+    d, out = p * dot, []
     dot = lambda cx, cy: out.append("M%s %sh%sv%sh-%sz" % (n(cx), n(cy), n(d), n(d), n(d)))
     for i, (ch, accent, cedilla) in enumerate(cells):
         for r, row in enumerate(FONT[ch].split() + (["..#..", ".#..."] if cedilla else [])):
@@ -529,26 +529,21 @@ def social():
     """The picture GitHub shows where the repository is linked: 1280 x 640, set by hand in Settings > Social preview.
     GitHub wants a PNG; make one from this file with a browser, for example
     msedge --headless --window-size=1280,640 --screenshot=social-preview.png social-preview.svg"""
+    # A link preview is shown 200 to 500 pixels wide: three things, each large. Nothing here is smaller than a title.
     w, h, m, s = 1280, 640, 36, 34
     b = ['<rect width="%d" height="%d" fill="%s"/><rect width="%d" height="%d" fill="url(#grid)"/>' % (w, h, BG, w, h)]
     b.append(line("".join("M%d %dh%dM%d %dv%d" % (cx, cy, dx * s, cx, cy, dy * s)
-                          for cx, cy, dx, dy in ((m, m, 1, 1), (w - m, m, -1, 1), (m, h - m, 1, -1), (w - m, h - m, -1, -1))), AMBER, 3))
-    lw, ly = 560, 92
+                          for cx, cy, dx, dy in ((m, m, 1, 1), (w - m, m, -1, 1), (m, h - m, 1, -1), (w - m, h - m, -1, -1))), AMBER, 4))
+    lw, ly = 700, 78
     lx = (w - lw) / 2
-    runs, lh = logo_runs(lx, ly, lw, every=3)
+    runs, lh = logo_runs(lx, ly, lw, every=3, fill_ratio=0.7)
     b.append('<path d="%s" fill="%s"/>' % (runs, INK))
-    b.append('<clipPath id="wm"><path d="%s"/></clipPath><g clip-path="url(#wm)"><rect x="%s" y="%s" width="%d" height="38" fill="%s"/></g>'
+    b.append('<clipPath id="wm"><path d="%s"/></clipPath><g clip-path="url(#wm)"><rect x="%s" y="%s" width="%d" height="46" fill="%s"/></g>'
              % (runs, n(lx), n(ly + lh * 0.34), lw, AMBER))
-    b.append(mono(w / 2 + 10, ly + lh + 48, "RUNTIME", 22, AMBER, "middle", weight=700, ls=20))
-    y = ly + lh + 96
-    b.append(dm("EVERY GAME IS BECOMING NATIVE SOFTWARE.", w / 2, y, 4.4, anchor="middle"))
-    b.append(dm("NUE IS THE RUNTIME UNDERNEATH.", w / 2, y + 54, 4.4, fill=AMBER, anchor="middle"))
-    y2 = h - 92
-    b.append(line("M96 %dH%d" % (y2 - 36, w - 96), DIM, 1.5, extra='stroke-dasharray="3 8"'))
-    b.append(mono(96, y2, "ANY CONSOLE IN", 15, AMBER, weight=700, ls=3))
-    b.append(mono(330, y2, "XBOX · PLAYSTATION · NINTENDO · SEGA · WINDOWS", 17, INK, ls=1.5))
-    b.append(mono(96, y2 + 36, "EVERY DEVICE OUT", 15, AMBER, weight=700, ls=3))
-    b.append(mono(330, y2 + 36, "WINDOWS · LINUX · STEAM DECK · ANDROID · iOS · macOS", 17, INK, ls=1.5))
+    y = ly + lh + 62
+    b.append(dm("EVERY GAME IS BECOMING", w / 2, y, 7.4, anchor="middle", dot=0.86))
+    b.append(dm("NATIVE SOFTWARE.", w / 2, y + 70, 7.4, anchor="middle", dot=0.86))
+    b.append(dm("NUE IS THE RUNTIME UNDERNEATH.", w / 2, y + 160, 5.9, fill=AMBER, anchor="middle", dot=0.86))
     svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d" role="img" aria-label="%s" font-family="%s">'
            '<defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="2" height="2" fill="#211f1b"/></pattern></defs>'
            % (w, h, w, h, "NUE Engine: every game is becoming native software, NUE is the runtime underneath", MONO)) + "".join(b) + "</svg>\n"
