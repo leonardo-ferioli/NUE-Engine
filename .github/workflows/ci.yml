@@ -199,10 +199,10 @@ jobs:
           cmake --preset ios-arm64
           cmake --build --preset ios-arm64
 
-  # ---- Linux layer extras (owner: linux session). Only on the linux and main branches and on pull requests: they build SDL3 or pull containers.
+  # ---- Linux layer extras (owner: linux session). Only on the linux and main branches, on claude/ci-* (repairs of these jobs) and on pull requests: they build SDL3 or pull containers.
   linux-sanitizers:
     name: linux-sanitizers
-    if: github.ref_name == 'linux' || github.ref_name == 'main' || github.event_name == 'pull_request'
+    if: github.ref_name == 'linux' || github.ref_name == 'main' || startsWith(github.ref_name, 'claude/ci-') || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -227,7 +227,7 @@ jobs:
   # musl (Alpine): same sources without glibc extensions (execinfo.h is absent: the crash handler then writes no backtrace)
   linux-musl:
     name: linux-musl
-    if: github.ref_name == 'linux' || github.ref_name == 'main' || github.event_name == 'pull_request'
+    if: github.ref_name == 'linux' || github.ref_name == 'main' || startsWith(github.ref_name, 'claude/ci-') || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     container: alpine:3.20
     steps:
@@ -244,7 +244,7 @@ jobs:
   # This is a stand-in for the distribution and its libc/toolchain only. It is NOT a Steam Deck (no gamescope, Steam Input, logind suspend, steamos-manager).
   linux-arch:
     name: linux-arch-steamos-standin
-    if: github.ref_name == 'linux' || github.ref_name == 'main' || github.event_name == 'pull_request'
+    if: github.ref_name == 'linux' || github.ref_name == 'main' || startsWith(github.ref_name, 'claude/ci-') || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
@@ -266,7 +266,7 @@ jobs:
   # Packaging: SDK + runtime tarballs, AppImage, then the headless smoke test in clean containers.
   linux-packaging:
     name: linux-packaging
-    if: github.ref_name == 'linux' || github.ref_name == 'main' || github.event_name == 'pull_request'
+    if: github.ref_name == 'linux' || github.ref_name == 'main' || startsWith(github.ref_name, 'claude/ci-') || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -295,7 +295,7 @@ jobs:
 
   linux-flatpak:
     name: linux-flatpak
-    if: github.ref_name == 'linux' || github.ref_name == 'main' || github.event_name == 'pull_request'
+    if: github.ref_name == 'linux' || github.ref_name == 'main' || startsWith(github.ref_name, 'claude/ci-') || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08
