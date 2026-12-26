@@ -123,6 +123,73 @@ TEST_CASE(lists_that_continue) {
     CHECK(b.device.state().targets[0] == stand_in); CHECK(b.device.state().topology == before.topology);
 }
 
+// A renderer that only looks at what is said to have changed, as real ones do: it has to end up with the same state.
+struct FollowingGpu : NullGpu {
+    PipelineState have;
+    uint32_t wrong = 0, draws = 0;
+    void draw(const PipelineState& s, uint32_t dirty, const DrawArgs&) override {
+        for (uint32_t i = 0; i < uint32_t(Stage::Compute); ++i) if (dirty & DirtyStage << i) have.stages[i] = s.stages[i];
+        if (dirty & DirtyVertexInput) { have.layout = s.layout; have.vertex_buffers = s.vertex_buffers; have.index_buffer = s.index_buffer; have.index_size = s.index_size; have.index_offset = s.index_offset; }
+        if (dirty & DirtyTargets) { have.targets = s.targets; have.depth_target = s.depth_target; }
+        if (dirty & DirtyFixed) { have.topology = s.topology; have.raster = s.raster; have.depth = s.depth; have.stencil_ref = s.stencil_ref; have.blend = s.blend; have.blend_factor = s.blend_factor; have.sample_mask = s.sample_mask; }
+        if (dirty & DirtyViewports) { have.viewports = s.viewports; have.viewport_count = s.viewport_count; have.scissors = s.scissors; have.scissor_count = s.scissor_count; }
+        have.stage(Stage::Compute) = s.stage(Stage::Compute); have.pixel_storage = s.pixel_storage; have.compute_storage = s.compute_storage;
+        ++draws; wrong += !alike(have, s);
+    }
+    static bool alike(const PipelineState& a, const PipelineState& b) { return !std::memcmp(static_cast<const void*>(&a), &b, sizeof a); }
+};
+static_assert(std::has_unique_object_representations_v<StageState>);
+
+// State, draws and lists in lists, against a plain copy of the state around each list.
+struct Dice {
+    uint32_t seed = 7;
+    uint32_t operator()(uint32_t n) { seed = seed * 1664525u + 1013904223u; return (seed >> 8) % n; }
+};
+static void random_step(Context& c, const Scene& w, Dice& dice) {
+    const Stage stage = dice(2) ? Stage::Vertex : Stage::Pixel;
+    const ViewId view = dice(3) ? w.image_view : ViewId{};
+    switch (dice(12)) {
+        case 0: c.set_topology(dice(2) ? Topology::TriangleList : Topology::TriangleStrip); break;
+        case 1: { const ConstantRange r{w.palette, dice(3), 4}; c.set_constant_buffers(stage, dice(4), {&r, 1}); break; }
+        case 2: c.set_shader_resources(stage, dice(6), {&view, 1}); break;
+        case 3: { const VertexBuffer v{w.vertices, 16, dice(3) * 16}; c.set_vertex_buffers(dice(2), {&v, 1}); break; }
+        case 4: c.set_blend({}, {float(dice(3)), 0, 0, 0}, 0xff); break;
+        case 5: { const Viewport v{0, 0, float(1 + dice(3)), 9, 0, 1}; c.set_viewports({&v, 1}); break; }
+        case 6: { const Rect r{0, 0, int32_t(dice(3)), 9}; c.set_scissors({&r, 1}); break; }
+        case 7: c.set_depth({}, dice(3)); break;
+        case 8: c.set_index_buffer(w.indices, IndexSize::Bits16, dice(3) * 2); break;
+        case 9: if (!dice(4)) c.clear_state(); else const_cast<Scene&>(w).bind(c); break;
+        default: c.draw({3}); break;
+    }
+}
+TEST_CASE(lists_inside_lists_at_random) {
+    FollowingGpu gpu;
+    Device device(gpu, {});
+    Scene w(device);
+    w.scene();
+    Dice dice;
+    Context& c = device.immediate();
+    std::vector<ListId> lists;
+    std::vector<bool> continues;
+    bool restored = true;
+    for (int i = 0; i < 400; ++i) {
+        auto d = device.create_deferred({.continues = dice(3) != 0, .own_targets = dice(2) != 0});
+        const uint32_t steps = dice(12);
+        for (uint32_t k = 0; k < steps; ++k) {
+            if (dice(4) || lists.empty()) random_step(*d, w, dice);
+            else d->execute(lists[lists.size() - 1 - dice(uint32_t(std::min<size_t>(lists.size(), 5)))], dice(2) != 0);
+        }
+        lists.push_back(device.finish(*d));
+        random_step(c, w, dice);
+        const PipelineState before = device.state();
+        c.execute(lists.back(), true);
+        restored &= FollowingGpu::alike(before, device.state());
+        c.draw({3});
+    }
+    CHECK(restored);
+    CHECK(gpu.draws > 1000); CHECK_EQ(gpu.wrong, 0u);
+}
+
 TEST_CASE(inherited_bindings) {
     // Direct: the list takes the frame constants and the texture the immediate context has when it is executed.
     World a, b;
@@ -182,6 +249,7 @@ RUN(a_replayed_stream_makes_the_same_calls);
 RUN(damaged_streams_stop);
 RUN(lists_and_state);
 RUN(lists_that_continue);
+RUN(lists_inside_lists_at_random);
 RUN(inherited_bindings);
 RUN(maps_of_a_deferred_context);
 RUN(recording_on_threads);

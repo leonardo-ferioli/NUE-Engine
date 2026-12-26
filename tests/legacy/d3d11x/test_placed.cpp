@@ -71,6 +71,116 @@ TEST_CASE(textures_lose_their_tiles) {
     CHECK_EQ(w.placed.stats().uploads, uint64_t(4)); CHECK_EQ(w.placed.stats().checks, uint64_t(2));
 }
 
+TEST_CASE(only_what_changed_is_looked_at) {
+    PlacedWorld w;
+    w.scene.scene();
+    ResourceDesc d;
+    d.kind = ResourceKind::Texture2D; d.width = d.height = 64; d.format = Format::R8G8B8A8_UNORM; d.bind = BindShaderResource;
+    tiling::Layout l;
+    CHECK(tiling::compute(d, tiling::Thin2D, l));
+    ResourceDesc b;
+    b.width = 131072; b.bind = BindVertexBuffer;
+    std::vector<std::byte> memory(l.size + b.width, std::byte{1});
+    const std::span<std::byte> texels{memory.data(), size_t(l.size)}, vertices{memory.data() + l.size, b.width};
+    const ResourceId r = w.device.create_placed(d, {texels, tiling::Thin2D}), vb = w.device.create_placed(b, {vertices});
+    const ViewId v = w.device.create_view(r, ViewKind::ShaderResource);
+    CHECK(r && vb && v);
+    uint32_t slot = 0;
+    for (const ShaderBinding& s : w.device.describe(w.scene.ps)->bindings) if (s.kind == BindingKind::Texture) slot = s.slot;
+    Context& c = w.device.immediate();
+    const VertexBuffer input{vb, 16, 0};
+    c.set_shader_resources(Stage::Pixel, slot, {&v, 1}); c.set_vertex_buffers(0, {&input, 1});
+    const auto uploads = [&] { std::fill(memory.begin(), memory.end(), std::byte(uint8_t(memory[0]) + 1)); };
+    const auto checks = [&] { const uint64_t before = w.placed.stats().checks; c.draw({3}); c.draw({3}); return w.placed.stats().checks - before; };
+    CHECK_EQ(checks(), uint64_t(2));
+    CHECK_EQ(checks(), uint64_t(0));
+    uploads(); w.placed.buffers_changed();
+    CHECK_EQ(checks(), uint64_t(1));
+    CHECK_EQ(int(w.gpu.memory(vb)[9]), 2); CHECK_EQ(int(w.gpu.memory(r)[9]), 1);
+    w.placed.memory_changed(texels.data() + 100, 4);
+    CHECK_EQ(checks(), uint64_t(1));
+    CHECK_EQ(int(w.gpu.memory(r)[9]), 2);
+    w.placed.memory_changed(vertices.data(), b.width);
+    CHECK_EQ(checks(), uint64_t(1));
+    w.placed.memory_changed(memory.data() + memory.size(), 4096);
+    CHECK_EQ(checks(), uint64_t(0));
+    uploads();
+    for (int i = 0; i < 300; ++i) w.placed.memory_changed(memory.data() + memory.size(), 4096);      // more than it remembers
+    CHECK_EQ(checks(), uint64_t(2));
+    CHECK_EQ(int(w.gpu.memory(r)[9]), 3);
+    // A texture that stays the same is looked at once in a picture, and then the change shows in the next one.
+    for (int i = 0; i < 8; ++i) { w.placed.memory_changed(); CHECK_EQ(checks(), uint64_t(2)); }
+    w.placed.memory_changed();
+    CHECK_EQ(checks(), uint64_t(1));
+    uploads(); w.placed.memory_changed(); w.placed.present(r, 0);
+    CHECK_EQ(checks(), uint64_t(2));
+    CHECK_EQ(int(w.gpu.memory(r)[9]), 4);
+    uploads(); w.placed.memory_changed();               // and one that changed is looked at every time
+    CHECK_EQ(checks(), uint64_t(2));
+    CHECK_EQ(int(w.gpu.memory(r)[9]), 5);
+}
+
+// A texture that was the same for long is looked at less often. What changes in it still has to show, also when nothing is bound or said to have changed again.
+TEST_CASE(changes_of_steady_textures) {
+    PlacedWorld w;
+    w.scene.scene();
+    ResourceDesc d;
+    d.kind = ResourceKind::Texture2D; d.width = d.height = 64; d.format = Format::R8G8B8A8_UNORM; d.bind = BindShaderResource;
+    tiling::Layout l;
+    CHECK(tiling::compute(d, tiling::Thin2D, l));
+    std::vector<std::byte> memory(l.size, std::byte{1});
+    const ResourceId r = w.device.create_placed(d, {memory, tiling::Thin2D}), copy = w.device.create_resource(d);
+    const ViewId v = w.device.create_view(r, ViewKind::ShaderResource);
+    uint32_t slot = 0;
+    for (const ShaderBinding& s : w.device.describe(w.scene.ps)->bindings) if (s.kind == BindingKind::Texture) slot = s.slot;
+    Context& c = w.device.immediate();
+    c.set_shader_resources(Stage::Pixel, slot, {&v, 1});
+    const auto picture = [&] { w.placed.present(r, 0); c.draw({3}); };
+    const auto rest = [&] { for (int i = 0; i < 200; ++i) { w.placed.memory_changed(); picture(); } };
+    const auto fill = [&](int value) { std::ranges::fill(memory, std::byte(value)); };
+    const auto shown = [&] { return int(w.gpu.memory(r)[9]); };
+    rest();
+    const uint64_t checks = w.placed.stats().checks;
+    rest();
+    CHECK_EQ(w.placed.stats().checks - checks, uint64_t(50));
+    fill(2); w.placed.memory_changed();
+    for (int i = 0; i < 4; ++i) picture();
+    CHECK_EQ(shown(), 2);
+    rest();
+    c.draw({3});
+    fill(3); w.placed.memory_changed(memory.data(), memory.size());     // it says which: at once
+    c.draw({3});
+    CHECK_EQ(shown(), 3);
+    rest();
+    fill(4); w.placed.memory_changed();                                 // a copy would keep the old texels
+    c.copy_resource(copy, r);
+    CHECK_EQ(int(w.gpu.memory(copy)[9]), 4);
+    rest();
+    fill(5); w.placed.memory_changed(memory.data(), UINT64_MAX);        // a range without an end is everything
+    for (int i = 0; i < 4; ++i) picture();
+    CHECK_EQ(shown(), 5);
+}
+
+TEST_CASE(a_draw_compares_the_constants_it_reads) {
+    PlacedWorld w;
+    w.scene.scene();
+    std::vector<std::byte> memory(4096, std::byte{1});
+    ResourceDesc d;
+    d.width = 4096; d.bind = BindConstantBuffer;
+    const ResourceId r = w.device.create_placed(d, {memory});
+    Context& c = w.device.immediate();
+    const auto draw = [&](uint32_t first) { const ConstantRange range{r, first, 16}; c.set_constant_buffers(Stage::Vertex, 0, {&range, 1}); c.draw({3}); };
+    draw(0);
+    memory[2048 + 5] = std::byte{2};
+    draw(0);
+    CHECK_EQ(w.placed.stats().constant_uploads, uint64_t(1));   // not in what it reads
+    draw(128);
+    CHECK_EQ(int(w.gpu.memory(r)[2048 + 5]), 2);
+    memory[4095] = std::byte{3};
+    draw(240);
+    CHECK_EQ(int(w.gpu.memory(r)[4095]), 3); CHECK_EQ(w.placed.stats().constant_uploads, uint64_t(3));
+}
+
 TEST_CASE(filling_a_depth_plane_clears_it) {
     PlacedWorld w;
     ResourceDesc d;
@@ -286,19 +396,28 @@ TEST_CASE(empty_levels_and_layers) {
     const ResourceId sparse = device.create_placed(d, {memory, tiling::Thin2D});
     CHECK_EQ(first(device.create_view(sparse, ViewKind::ShaderResource)), 0u);
 
-    // The same texel, written after the level was seen empty: found within as many looks as there are parts of 64 KiB.
+    // The same texel, written after the level was seen empty: found within as many looks as there are parts of 64 KiB, of which there is one in four pictures.
     std::vector<std::byte> later = memory;
     level(l, later, 0, 0)[1234564] = std::byte{0};
     const ResourceId filled = device.create_placed(d, {later, tiling::Thin2D});
     const ViewId v = device.create_view(filled, ViewKind::ShaderResource);
     CHECK_EQ(first(v), 1u);
     level(l, later, 0, 0)[1234564] = std::byte{1};
-    uint32_t looks = 0;
-    do placed.memory_changed(); while (first(v) && ++looks < 200);
-    CHECK(looks < l.planes[0].levels[0].slice_bytes / 65536 + 1);
+    uint32_t pictures = 0;
+    do { placed.memory_changed(); placed.present(filled, 0); } while (first(v) && ++pictures < 1000);
+    CHECK(pictures <= l.planes[0].levels[0].slice_bytes / 65536 * 4);
     uint32_t texels = 0;
     for (const std::byte x : gpu.memory(filled).first(1024 * 1024 * 4)) texels += x != std::byte{0};
     CHECK_EQ(texels, 1u);                                       // and the renderer has it
+
+    // When the title says that it wrote there, all of it is read.
+    std::vector<std::byte> told = memory;
+    level(l, told, 0, 0)[1234564] = std::byte{0};
+    const ViewId t = device.create_view(device.create_placed(d, {told, tiling::Thin2D}), ViewKind::ShaderResource);
+    CHECK_EQ(first(t), 1u);
+    level(l, told, 0, 0)[1234564] = std::byte{1};
+    placed.memory_changed(told.data(), told.size());
+    CHECK_EQ(first(t), 0u);
 
     // An array: a layer that is empty in all its levels does not hide the others, and one without its large level does.
     d.width = d.height = 256; d.layers = 3;
@@ -368,6 +487,9 @@ TEST_MAIN_BEGIN
 RUN(constants_follow_the_memory);
 RUN(textures_lose_their_tiles);
 RUN(levels_given_back_are_left_alone);
+RUN(only_what_changed_is_looked_at);
+RUN(changes_of_steady_textures);
+RUN(a_draw_compares_the_constants_it_reads);
 RUN(filling_a_depth_plane_clears_it); RUN(levels_that_are_not_loaded_are_not_seen); RUN(depth_textures_in_the_same_memory_are_one);
 RUN(depth_textures_that_take_turns);
 RUN(empty_levels_and_layers);

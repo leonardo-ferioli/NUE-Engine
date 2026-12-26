@@ -51,7 +51,7 @@ Stats stats() {
     const DeviceStats d = g_session->device.stats();
     const PlacedStats p = g_session->gpu.stats();
     s.frames = g_session->frames; s.draws = d.draws; s.dispatches = d.dispatches; s.lists = d.lists; s.rejected = d.rejected;
-    s.constant_uploads = p.constant_uploads; s.texture_uploads = p.uploads; s.uploaded_bytes = p.uploaded_bytes;
+    s.constant_uploads = p.constant_uploads; s.texture_uploads = p.uploads; s.uploaded_bytes = p.uploaded_bytes; s.checks = p.checks;
     return s;
 }
 

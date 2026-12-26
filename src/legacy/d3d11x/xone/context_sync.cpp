@@ -18,7 +18,16 @@ HResult ContextObject::GetData(Query* q, void* data, uint32_t size, uint32_t) {
 
 // The renderer orders its own work. What these say here is that the CPU may have written to memory where resources were placed.
 void ContextObject::FlushGpuCaches(Resource*) { live().gpu.memory_changed(); to_->hint(Hint::FlushCaches, 0); }
-void ContextObject::FlushGpuCacheRange(uint32_t flags, void*, uint64_t) { live().gpu.memory_changed(); to_->hint(Hint::FlushCacheRange, flags); }
+// The flags are the bits of the chip's CP_COHER_CNTL register. The first texture cache alone (bit 22) is what a title empties between a compute shader and what reads
+// its results, many times in a picture: the second one, which would still have a texture's old bytes, stays.
+void ContextObject::FlushGpuCacheRange(uint32_t flags, void* where, uint64_t bytes) {
+    constexpr uint32_t kFirstTextureCache = 1u << 22;
+    auto& gpu = live().gpu;
+    if (flags == kFirstTextureCache) gpu.buffers_changed();
+    else if (where && bytes) gpu.memory_changed(where, bytes);
+    else gpu.memory_changed();
+    to_->hint(Hint::FlushCacheRange, flags);
+}
 
 uint64_t ContextObject::InsertFence(uint32_t) {
     if (recorder_) { not_done("InsertFence on a deferred context"); return 0; }

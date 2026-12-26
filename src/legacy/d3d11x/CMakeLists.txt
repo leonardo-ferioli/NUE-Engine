@@ -5,6 +5,17 @@
 #   format/  formats and memory layouts           tiling/  textures as the console keeps them in memory
 #   placed/  resources in memory chosen by the game
 #   xone/    the console's interface: COM objects and exports for a title that runs on legacy_xone (a target of its own)
+
+# Microsoft's <atomic> marks its functions with target("cx16"): without the flag clang never inlines them, and every atomic and shared_ptr operation is a call.
+# All processors that run 64-bit Windows 8.1 or later have the instruction.
+set(NUE_D3D11X_OPTIONS "")
+if(NOT MSVC)
+    list(APPEND NUE_D3D11X_OPTIONS -Wall -Wextra)
+endif()
+if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
+    list(APPEND NUE_D3D11X_OPTIONS -mcx16)
+endif()
+
 get_filename_component(NUE_D3D11X_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 file(GLOB NUE_D3D11X_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/dxbc/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/spirv/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/format/*.cpp"
      "${CMAKE_CURRENT_LIST_DIR}/device/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/null/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/tiling/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/placed/*.cpp")
@@ -14,9 +25,7 @@ target_include_directories(nue_legacy_d3d11x PUBLIC "$<BUILD_INTERFACE:${NUE_D3D
 target_compile_features(nue_legacy_d3d11x PUBLIC cxx_std_20)
 target_link_libraries(nue_legacy_d3d11x PUBLIC nue::nue)
 set_target_properties(nue_legacy_d3d11x PROPERTIES POSITION_INDEPENDENT_CODE ON)
-if(NOT MSVC)
-    target_compile_options(nue_legacy_d3d11x PRIVATE -Wall -Wextra)
-endif()
+target_compile_options(nue_legacy_d3d11x PRIVATE ${NUE_D3D11X_OPTIONS})
 
 # Output: the adapter over NUE's own bgfx. It is built when the bgfx of this build has <bgfx/nue_d3d.h> (-DNUE_BGFX_FORK=ON, see docs/NUE_BGFX.md).
 include("${NUE_D3D11X_ROOT}/cmake/NueBgfxSource.cmake" OPTIONAL)
@@ -33,6 +42,7 @@ if(NUE_BGFX_CMAKE_DIR AND EXISTS "${NUE_BGFX_CMAKE_DIR}/bgfx/include/bgfx/nue_d3
     target_include_directories(nue_legacy_d3d11x_bgfx PRIVATE "${CMAKE_CURRENT_LIST_DIR}" "${NUE_BGFX_CMAKE_DIR}/bgfx/examples/common")
     target_link_libraries(nue_legacy_d3d11x_bgfx PUBLIC nue_legacy_d3d11x bgfx bx bimg)
     set_target_properties(nue_legacy_d3d11x_bgfx PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_compile_options(nue_legacy_d3d11x_bgfx PRIVATE ${NUE_D3D11X_OPTIONS})
 endif()
 
 # The console's interface (d3d11_x.dll, xg_x.dll) over both: built when legacy_xone is. That layer may be added after this one, so it is linked by its target's name.
@@ -43,9 +53,7 @@ if(NUE_WITH_LEGACY_XONE OR TARGET nue_legacy_xone)
     target_include_directories(nue_legacy_d3d11x_xone PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
     target_link_libraries(nue_legacy_d3d11x_xone PUBLIC nue_legacy_d3d11x nue_legacy_xone)
     set_target_properties(nue_legacy_d3d11x_xone PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    if(NOT MSVC)
-        target_compile_options(nue_legacy_d3d11x_xone PRIVATE -Wall -Wextra)
-    endif()
+    target_compile_options(nue_legacy_d3d11x_xone PRIVATE ${NUE_D3D11X_OPTIONS})
 endif()
 
 if(NUE_INSTALL)

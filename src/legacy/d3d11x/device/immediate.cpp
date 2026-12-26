@@ -12,12 +12,12 @@ static bool empty_box(const Box* b) { return b && (b->left >= b->right || b->top
 template <class A, class B> void ImmediateContext::bind(A& slots, uint32_t first, std::span<const B> values, uint32_t dirty) {
     for (size_t i = 0; i < values.size(); ++i) {
         if (first + i >= slots.size()) return reject();
-        if (!(slots[first + i] == values[i])) { slots[first + i] = values[i]; dirty_ |= dirty; }
+        if (!(slots[first + i] == values[i])) { change(dirty); slots[first + i] = values[i]; }
     }
 }
 
 // ---- state
-void ImmediateContext::set_shader(Stage s, ShaderId id) { if (s_.stage(s).shader != id) { s_.stage(s).shader = id; dirty_ |= dirty_stage(s); } }
+void ImmediateContext::set_shader(Stage s, ShaderId id) { if (s_.stage(s).shader != id) { change(dirty_stage(s)); s_.stage(s).shader = id; } }
 void ImmediateContext::set_constant_buffers(Stage s, uint32_t first, std::span<const ConstantRange> b) { bind(s_.stage(s).constants, first, b, dirty_stage(s)); }
 void ImmediateContext::set_shader_resources(Stage s, uint32_t first, std::span<const ViewId> v) { bind(s_.stage(s).resources, first, v, dirty_stage(s)); }
 void ImmediateContext::set_samplers(Stage s, uint32_t first, std::span<const SamplerId> v) { bind(s_.stage(s).samplers, first, v, dirty_stage(s)); }
@@ -29,7 +29,7 @@ void ImmediateContext::set_unordered_views(Stage s, uint32_t first, std::span<co
     }
 }
 void ImmediateContext::inherit(BindingClass what, Stage s, uint32_t slot, Stage from, uint32_t from_slot) {
-    const StageState& o = (depth_ ? outer_ : s_).stage(from);
+    const StageState& o = caller_stage(from);
     if (what == BindingClass::ConstantBuffer) {
         if (from_slot >= kConstantBuffers) return reject();
         const ConstantRange v = o.constants[from_slot];
@@ -40,37 +40,37 @@ void ImmediateContext::inherit(BindingClass what, Stage s, uint32_t slot, Stage 
         set_shader_resources(s, slot, {&v, 1});
     }
 }
-void ImmediateContext::set_input_layout(LayoutId l) { if (s_.layout != l) { s_.layout = l; dirty_ |= DirtyVertexInput; } }
+void ImmediateContext::set_input_layout(LayoutId l) { if (s_.layout != l) { change(DirtyVertexInput); s_.layout = l; } }
 void ImmediateContext::set_vertex_buffers(uint32_t first, std::span<const VertexBuffer> b) { bind(s_.vertex_buffers, first, b, DirtyVertexInput); }
-void ImmediateContext::set_index_buffer(ResourceId r, IndexSize size, uint32_t offset) { s_.index_buffer = r; s_.index_size = size; s_.index_offset = offset; dirty_ |= DirtyVertexInput; }
-void ImmediateContext::set_topology(Topology t) { if (s_.topology != t) { s_.topology = t; dirty_ |= DirtyFixed; } }
+void ImmediateContext::set_index_buffer(ResourceId r, IndexSize size, uint32_t offset) { change(DirtyVertexInput); s_.index_buffer = r; s_.index_size = size; s_.index_offset = offset; }
+void ImmediateContext::set_topology(Topology t) { if (s_.topology != t) { change(DirtyFixed); s_.topology = t; } }
 void ImmediateContext::set_render_targets(std::span<const ViewId> t, ViewId depth) {
     if (fixed_targets_) return;
     if (t.size() > kTargets) reject();
     for (size_t i = 0; i < kTargets; ++i) {
         const ViewId v = i < t.size() ? t[i] : ViewId{};
-        if (s_.targets[i] != v) { s_.targets[i] = v; dirty_ |= DirtyTargets; }
+        if (s_.targets[i] != v) { change(DirtyTargets); s_.targets[i] = v; }
     }
-    if (s_.depth_target != depth) { s_.depth_target = depth; dirty_ |= DirtyTargets; }
+    if (s_.depth_target != depth) { change(DirtyTargets); s_.depth_target = depth; }
 }
-void ImmediateContext::set_blend(BlendId b, const std::array<float, 4>& f, uint32_t mask) { s_.blend = b; s_.blend_factor = f; s_.sample_mask = mask; dirty_ |= DirtyFixed; }
-void ImmediateContext::set_depth(DepthId d, uint32_t ref) { s_.depth = d; s_.stencil_ref = ref; dirty_ |= DirtyFixed; }
-void ImmediateContext::set_raster(RasterId r) { if (s_.raster != r) { s_.raster = r; dirty_ |= DirtyFixed; } }
+void ImmediateContext::set_blend(BlendId b, const std::array<float, 4>& f, uint32_t mask) { change(DirtyFixed); s_.blend = b; s_.blend_factor = f; s_.sample_mask = mask; }
+void ImmediateContext::set_depth(DepthId d, uint32_t ref) { change(DirtyFixed); s_.depth = d; s_.stencil_ref = ref; }
+void ImmediateContext::set_raster(RasterId r) { if (s_.raster != r) { change(DirtyFixed); s_.raster = r; } }
 void ImmediateContext::set_viewports(std::span<const Viewport> v) {
+    change(DirtyViewports);
     s_.viewport_count = uint32_t(std::min<size_t>(v.size(), kViewports));
     for (uint32_t i = 0; i < kViewports; ++i) s_.viewports[i] = i < s_.viewport_count ? v[i] : Viewport{};
-    dirty_ |= DirtyViewports;
 }
 void ImmediateContext::set_scissors(std::span<const Rect> v) {
+    change(DirtyViewports);
     s_.scissor_count = uint32_t(std::min<size_t>(v.size(), kViewports));
     for (uint32_t i = 0; i < kViewports; ++i) s_.scissors[i] = i < s_.scissor_count ? v[i] : Rect{};
-    dirty_ |= DirtyViewports;
 }
 void ImmediateContext::clear_state() {
+    change(DirtyAll);
     PipelineState fresh;
     if (fixed_targets_) { fresh.targets = s_.targets; fresh.depth_target = s_.depth_target; }   // the list could not set them again
     s_ = fresh;
-    dirty_ = DirtyAll;
 }
 
 // ---- work. A draw without a vertex shader or a topology does nothing in Direct3D; the renderer never sees it.
@@ -148,6 +148,31 @@ void ImmediateContext::hint(Hint, uint64_t) { ++counters_.hints; }
 void ImmediateContext::write_when_done(void* where, uint64_t value, uint32_t bytes) { if (where && (bytes == 4 || bytes == 8)) gpu_.write_when_done(where, value, bytes); }
 void ImmediateContext::flush() { gpu_.flush(); }
 
+// ---- the caller's state
+static void copy_parts(PipelineState& to, const PipelineState& from, uint32_t bits) {
+    for (uint32_t i = 0; i < kStages; ++i) if (bits & DirtyStage << i) to.stages[i] = from.stages[i];
+    if (bits & DirtyPixelStorage) to.pixel_storage = from.pixel_storage;
+    if (bits & DirtyComputeStorage) to.compute_storage = from.compute_storage;
+    if (bits & DirtyVertexInput) {
+        to.layout = from.layout; to.vertex_buffers = from.vertex_buffers;
+        to.index_buffer = from.index_buffer; to.index_size = from.index_size; to.index_offset = from.index_offset;
+    }
+    if (bits & DirtyTargets) { to.targets = from.targets; to.depth_target = from.depth_target; }
+    if (bits & DirtyFixed) {
+        to.topology = from.topology; to.raster = from.raster; to.depth = from.depth; to.stencil_ref = from.stencil_ref;
+        to.blend = from.blend; to.blend_factor = from.blend_factor; to.sample_mask = from.sample_mask;
+    }
+    if (bits & DirtyViewports) { to.viewports = from.viewports; to.viewport_count = from.viewport_count; to.scissors = from.scissors; to.scissor_count = from.scissor_count; }
+}
+void ImmediateContext::save(uint32_t bits) {
+    Saved& saved = *saved_[depth_ - 1];
+    copy_parts(saved.state, s_, bits);
+    saved.has |= bits;
+}
+const StageState& ImmediateContext::caller_stage(Stage s) const {
+    return (depth_ && saved_[depth_ - 1]->has & dirty_stage(s) ? saved_[depth_ - 1]->state : s_).stage(s);
+}
+
 // A list starts from default state plus what it inherits, and leaves the caller's state (restore) or default state behind. One that continues starts from the
 // caller's state and always leaves that.
 void ImmediateContext::execute(ListId id, bool restore) {
@@ -156,19 +181,20 @@ void ImmediateContext::execute(ListId id, bool restore) {
         std::shared_lock lock(objects_.mutex);
         if (const List* l = objects_.lists.get(id.id)) stream = l->stream;
     }
-    if (!stream || depth_ >= 8) return reject();
+    if (!stream || depth_ >= kNesting) return reject();
     ++counters_.lists;
-    const PipelineState mine = s_, outside = std::exchange(outer_, s_);
-    ++depth_;
+    if (!saved_[depth_]) saved_[depth_] = std::make_unique<Saved>();
+    Saved& saved = *saved_[depth_++];
+    saved.has = 0;
     const ListRules rules = stream->rules;
     const bool fixed = std::exchange(fixed_targets_, !rules.own_targets);
     if (!rules.continues) clear_state();
     if (!replay(stream->bytes, *this)) reject();
     --depth_;
-    outer_ = outside;
     fixed_targets_ = fixed;
-    s_ = restore || rules.continues ? mine : PipelineState{};
-    dirty_ = DirtyAll;
+    dirty_ |= saved.has;
+    copy_parts(s_, saved.state, saved.has);
+    if (!restore && !rules.continues) clear_state();
 }
 
 }  // namespace nue::d3d11x

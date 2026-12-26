@@ -7,7 +7,12 @@ namespace nue::d3d11x {
 PlacedGpu::PlacedGpu(Gpu& inner, std::function<void(const std::string&)> log) : impl_(std::make_unique<Impl>(inner, std::move(log))) {}
 PlacedGpu::~PlacedGpu() = default;
 void PlacedGpu::set_hold_memory(HoldMemory hold) { impl_->hold = std::move(hold); }
-void PlacedGpu::memory_changed() { impl_->generation.fetch_add(1, std::memory_order_release); }
+void PlacedGpu::memory_changed() { impl_->change(Impl::What::All); }
+void PlacedGpu::memory_changed(const void* where, uint64_t bytes) {
+    const uintptr_t from = uintptr_t(where);
+    if (bytes > UINTPTR_MAX - from) impl_->change(Impl::What::All); else impl_->change(Impl::What::Range, from, from + uintptr_t(bytes));
+}
+void PlacedGpu::buffers_changed() { impl_->change(Impl::What::Buffers); }
 PlacedStats PlacedGpu::stats() const { return impl_->stats; }
 
 // ---- creation
@@ -43,12 +48,13 @@ void PlacedGpu::Impl::leave_depth(Placed& p) {
 bool PlacedGpu::create_placed(ResourceId id, const ResourceDesc& desc, const Placement& where) {
     auto p = std::make_shared<Placed>();
     p->id = id; p->desc = desc; p->memory = where.memory.data();
+    p->bytes = where.memory.size();
     ResourceDesc d = desc;   // the twin
     d.usage = Usage::Default; d.cpu_access = 0;
     if (d.kind == ResourceKind::Buffer) {
         if (where.memory.size() < d.width) return false;
         if (!(d.bind & BindUnorderedAccess)) { d.usage = Usage::Dynamic; d.cpu_access = 0x10000; }
-        p->sums.assign(1, 0);
+        p->sums.assign(1, 0); p->small = d.width <= kSmall;
     } else {
         if (!tiling::compute(d, where.tile_mode, p->layout, where.pitch)) {
             if (impl_->log) impl_->log("no layout for tile mode " + std::to_string(where.tile_mode) + ", format " + std::to_string(uint32_t(d.format)));
@@ -70,7 +76,7 @@ bool PlacedGpu::create_view(ViewId id, ResourceId r, const ViewDesc& d) {
         if (!impl_->make_view(*p, id, d)) return false;
         p->views.emplace_back(id, d);
     } else if (!impl_->gpu.create_view(id, impl_->twin(r), d)) return false;
-    impl_->view_resource.put(id.id, p ? r.id : 0u);
+    impl_->view_resource.put(id.id, p ? Impl::ViewOf{r.id, p} : Impl::ViewOf{});
     if (p && p->depth && d.kind == ViewKind::DepthStencil && !(d.flags & (ViewReadOnlyDepth | ViewReadOnlyStencil))) { std::lock_guard lock(impl_->depth_mutex); p->depth->views.push_back(id.id); }
     return true;
 }
@@ -88,13 +94,13 @@ void PlacedGpu::destroy(ObjectKind::Value kind, uint32_t id) {
     auto* slot = kind == ObjectKind::Resource ? impl_->placed.get(id) : nullptr;
     if (!slot || !*slot || !(*slot)->depth) impl_->gpu.destroy(kind, id);
     if (kind == ObjectKind::View) {
-        if (uint32_t* r = impl_->view_resource.get(id); r && *r) {
-            if (Placed* p = impl_->find(ResourceId{*r}); p) {
+        if (Impl::ViewOf* r = impl_->view_resource.get(id); r && r->resource) {
+            if (Placed* p = impl_->find(ResourceId{r->resource}); p) {
                 if (p->depth) { std::lock_guard lock(impl_->depth_mutex); std::erase(p->depth->views, id); }
                 std::lock_guard lock(impl_->views_mutex);
                 std::erase_if(p->views, [&](const auto& v) { return v.first.id == id; });
             }
-            *r = 0;
+            *r = {};
         }
         return;
     }
@@ -106,35 +112,40 @@ void PlacedGpu::destroy(ObjectKind::Value kind, uint32_t id) {
 }
 
 // ---- work
-void PlacedGpu::Impl::stage(const StageState& s) {
+void PlacedGpu::Impl::stage(const PipelineState& state, Stage stage, uint32_t dirty) {
+    const StageState& s = state.stage(stage);
     const Reads* r = s.shader ? shaders.get(s.shader.id) : nullptr;
     if (!r) return;
-    for (const uint8_t i : r->constants) read(find(s.constants[i].buffer));
-    for (const uint8_t i : r->resources) read(find(s.resources[i]));
+    for (const uint8_t i : r->constants) read_constants(s.constants[i]);
+    uint64_t& last = looked[size_t(stage)];
+    const uint64_t now = generation.load(std::memory_order_acquire);
+    if (last == now && !(dirty & DirtyStage << uint32_t(stage))) return;
+    last = now;         // until the next picture: refresh() may leave a texture for that one
+    for (const uint8_t i : r->resources) if (Placed* p = find(s.resources[i])) { read(p); if (p->small) last = 0; }
 }
-void PlacedGpu::Impl::before_draw(const PipelineState& s, bool indexed) {
+void PlacedGpu::Impl::before_draw(const PipelineState& s, uint32_t dirty, bool indexed) {
     if (!alive.load(std::memory_order_relaxed)) return;
-    for (uint32_t i = 0; i < uint32_t(Stage::Compute); ++i) stage(s.stages[i]);
+    for (uint32_t i = 0; i < uint32_t(Stage::Compute); ++i) stage(s, Stage(i), dirty);
     if (input_buffers.load(std::memory_order_relaxed)) {
         for (const VertexBuffer& b : s.vertex_buffers) read(find(b.buffer));
         if (indexed) read(find(s.index_buffer));
     }
     for (const ViewId v : s.pixel_storage) if (v) written(find(v));
 }
-void PlacedGpu::Impl::before_dispatch(const PipelineState& s) {
+void PlacedGpu::Impl::before_dispatch(const PipelineState& s, uint32_t dirty) {
     if (!alive.load(std::memory_order_relaxed)) return;
-    stage(s.stage(Stage::Compute));
-    for (const ViewId v : s.compute_storage) if (v) if (Placed* p = find(v)) { read(p); written(p); }
+    stage(s, Stage::Compute, dirty);
+    for (const ViewId v : s.compute_storage) if (v) if (Placed* p = find(v)) { read(p, true); written(p); }
 }
-void PlacedGpu::draw(const PipelineState& s, uint32_t dirty, const DrawArgs& a) { impl_->before_draw(s, a.indexed); impl_->gpu.draw(s, dirty, a); }
+void PlacedGpu::draw(const PipelineState& s, uint32_t dirty, const DrawArgs& a) { impl_->before_draw(s, dirty, a.indexed); impl_->gpu.draw(s, dirty, a); }
 void PlacedGpu::draw_indirect(const PipelineState& s, uint32_t dirty, ResourceId args, uint32_t offset, bool indexed) {
-    impl_->before_draw(s, indexed);
+    impl_->before_draw(s, dirty, indexed);
     impl_->read(impl_->find(args));
     impl_->gpu.draw_indirect(s, dirty, args, offset, indexed);
 }
-void PlacedGpu::dispatch(const PipelineState& s, uint32_t dirty, uint32_t x, uint32_t y, uint32_t z) { impl_->before_dispatch(s); impl_->gpu.dispatch(s, dirty, x, y, z); }
+void PlacedGpu::dispatch(const PipelineState& s, uint32_t dirty, uint32_t x, uint32_t y, uint32_t z) { impl_->before_dispatch(s, dirty); impl_->gpu.dispatch(s, dirty, x, y, z); }
 void PlacedGpu::dispatch_indirect(const PipelineState& s, uint32_t dirty, ResourceId args, uint32_t offset) {
-    impl_->before_dispatch(s);
+    impl_->before_dispatch(s, dirty);
     impl_->read(impl_->find(args));
     impl_->gpu.dispatch_indirect(s, dirty, args, offset);
 }
@@ -166,21 +177,21 @@ bool PlacedGpu::fill_depth(const void* memory, uint64_t bytes, uint32_t value) {
 // ---- transfers
 Mapped PlacedGpu::map(ResourceId r, uint32_t sub, MapType t, bool no_wait) { return impl_->gpu.map(impl_->twin(r), sub, t, no_wait); }
 void PlacedGpu::unmap(ResourceId r, uint32_t sub) { impl_->gpu.unmap(impl_->twin(r), sub); }
-void PlacedGpu::update(ResourceId r, uint32_t sub, const Box* b, const SubresourceData& d) { Placed* p = impl_->find(r); impl_->read(p); impl_->written(p); impl_->gpu.update(impl_->twin(r), sub, b, d); }
+void PlacedGpu::update(ResourceId r, uint32_t sub, const Box* b, const SubresourceData& d) { Placed* p = impl_->find(r); impl_->read(p, true); impl_->written(p); impl_->gpu.update(impl_->twin(r), sub, b, d); }
 void PlacedGpu::copy_resource(ResourceId d, ResourceId s) {
     if (impl_->twin(d) == impl_->twin(s)) return;                       // two depth textures in the same memory
-    impl_->read(impl_->find(s)); impl_->written(impl_->find(d));
+    impl_->read(impl_->find(s), true); impl_->written(impl_->find(d));
     impl_->gpu.copy_resource(impl_->twin(d), impl_->twin(s));
 }
 void PlacedGpu::copy_region(ResourceId d, uint32_t ds, uint32_t x, uint32_t y, uint32_t z, ResourceId s, uint32_t ss, const Box* b) {
     if (d != s && impl_->twin(d) == impl_->twin(s) && ds == ss && x == (b ? b->left : 0) && y == (b ? b->top : 0) && z == (b ? b->front : 0)) return;     // the same, onto itself
     Placed* to = impl_->find(d);
-    impl_->read(impl_->find(s)); impl_->read(to); impl_->written(to);
+    impl_->read(impl_->find(s), true); impl_->read(to, true); impl_->written(to);
     impl_->gpu.copy_region(impl_->twin(d), ds, x, y, z, impl_->twin(s), ss, b);
 }
 void PlacedGpu::copy_counter(ResourceId d, uint32_t offset, ViewId v) { impl_->written(impl_->find(d)); impl_->gpu.copy_counter(d, offset, v); }
 void PlacedGpu::resolve(ResourceId d, uint32_t ds, ResourceId s, uint32_t ss, Format f) { impl_->written(impl_->find(d)); impl_->gpu.resolve(impl_->twin(d), ds, impl_->twin(s), ss, f); }
-void PlacedGpu::generate_mips(ViewId v) { Placed* p = impl_->find(v); impl_->read(p); impl_->written(p); impl_->gpu.generate_mips(v); }
+void PlacedGpu::generate_mips(ViewId v) { Placed* p = impl_->find(v); impl_->read(p, true); impl_->written(p); impl_->gpu.generate_mips(v); }
 
 // ---- the rest passes through
 GpuCaps PlacedGpu::caps() const { return impl_->gpu.caps(); }
@@ -202,6 +213,6 @@ bool PlacedGpu::fence_done(uint64_t f) { return impl_->gpu.fence_done(f); }
 void PlacedGpu::wait_fence(uint64_t f) { impl_->gpu.wait_fence(f); }
 void PlacedGpu::write_when_done(void* where, uint64_t value, uint32_t bytes) { impl_->gpu.write_when_done(where, value, bytes); }
 void PlacedGpu::flush() { impl_->gpu.flush(); }
-void PlacedGpu::present(ResourceId image, uint32_t interval) { impl_->gpu.present(image, interval); }
+void PlacedGpu::present(ResourceId image, uint32_t interval) { ++impl_->picture; impl_->looked.fill(0); impl_->gpu.present(image, interval); }
 
 }  // namespace nue::d3d11x

@@ -7,6 +7,20 @@ using namespace wire;
 
 namespace {
 
+// A few values copied out of the stream (it may be aligned to nothing); on the stack when they fit, as nearly always.
+template <class T> class Many {
+public:
+    Many(const std::byte* from, size_t n) : size_(n) {
+        if (n * sizeof(T) > sizeof small_) large_.resize(n);
+        if (n) std::memcpy(static_cast<void*>(large_.empty() ? reinterpret_cast<T*>(small_) : large_.data()), from, n * sizeof(T));
+    }
+    operator std::span<const T>() const { return {large_.empty() ? reinterpret_cast<const T*>(small_) : large_.data(), size_}; }
+private:
+    static_assert(std::is_trivially_copyable_v<T>);
+    alignas(T) std::byte small_[512];
+    std::vector<T> large_;
+    size_t size_ = 0;
+};
 struct Payload {
     std::span<const std::byte> b;
     bool ok = true;
@@ -17,12 +31,11 @@ struct Payload {
         b = b.subspan(sizeof(T));
         return v;
     }
-    template <class T> std::vector<T> many(size_t n) {
-        if (n > 4096 || b.size() < n * sizeof(T)) { ok = false; return {}; }
-        std::vector<T> v(n);
-        if (n) std::memcpy(static_cast<void*>(v.data()), b.data(), n * sizeof(T));
+    template <class T> Many<T> many(size_t n) {
+        if (n > 4096 || b.size() < n * sizeof(T)) { ok = false; return Many<T>(nullptr, 0); }
+        const std::byte* from = b.data();
         b = b.subspan(n * sizeof(T));
-        return v;
+        return Many<T>(from, n);
     }
 };
 bool valid(uint32_t stage) { return stage < kStages; }

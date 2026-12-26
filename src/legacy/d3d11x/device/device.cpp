@@ -16,6 +16,7 @@ struct Device::Impl {
     Counters counters;
     ImmediateContext context;
     FragmentMasks masks;
+    uint32_t presents = 0;
 
     void reject(const std::string& why) { ++counters.rejected; if (desc.log) desc.log("d3d11x: " + why); }
     // Adds an object and asks the renderer for it; takes it back when the renderer refuses.
@@ -60,15 +61,17 @@ bool Device::Impl::bound(ObjectKind::Value kind, uint32_t id) const {
 // Lets go of the destroyed objects nothing can reach any more: not bound, no view of them left, no list or open recording that is older than their destruction.
 void Device::Impl::collect() {
     std::unique_lock lock(objects.mutex);
-    if (objects.condemned.empty()) return;
+    // Going through many of them for each picture costs more than what the few that can go now keep.
+    if (objects.condemned.empty() || (objects.condemned.size() > 512 && ++presents % 8)) return;
     uint64_t oldest = UINT64_MAX;
     for (const auto& [id, serial] : objects.list_serials) oldest = std::min(oldest, serial);
     std::erase_if(objects.recordings, [](const auto& w) { return w.expired(); });
     for (const auto& w : objects.recordings) if (const auto began = w.lock()) oldest = std::min(oldest, began->load());
     std::vector<Objects::Condemned> free_now;
     std::erase_if(objects.condemned, [&](const Objects::Condemned& c) {
-        if (oldest < c.serial || bound(c.kind, c.id)) return false;
+        if (oldest < c.serial) return false;
         if (c.kind == ObjectKind::Resource && objects.view_counts[c.id]) return false;
+        if (bound(c.kind, c.id)) return false;
         free_now.push_back(c);
         if (c.kind == ObjectKind::View) if (const View* v = objects.views.get(c.id)) --objects.view_counts[v->resource.id];
         return true;

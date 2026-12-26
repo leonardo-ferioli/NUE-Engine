@@ -41,7 +41,7 @@ void DmaContext::FillMemoryWithValue(std::byte* memory, uint64_t bytes, uint32_t
         if (live().gpu.fill_depth(memory, bytes, value)) return;        // the way titles clear depth textures they placed
     }
     for (uint64_t i = 0; i + 4 <= bytes; i += 4) std::memcpy(memory + i, &value, 4);
-    live().gpu.memory_changed();
+    live().gpu.memory_changed(memory, bytes);
 }
 
 void* make_dma_context() { return (new DmaContext)->guest(); }

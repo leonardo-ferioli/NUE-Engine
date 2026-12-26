@@ -23,7 +23,7 @@ struct HostDesc {
 bool install(const HostDesc& host);                             // false: no renderer, or installed already
 void uninstall();                                               // the title does not run any more
 
-struct Stats { uint64_t frames = 0, draws = 0, dispatches = 0, lists = 0, rejected = 0, constant_uploads = 0, texture_uploads = 0, uploaded_bytes = 0; };
+struct Stats { uint64_t frames = 0, draws = 0, dispatches = 0, lists = 0, rejected = 0, constant_uploads = 0, texture_uploads = 0, uploaded_bytes = 0, checks = 0; };
 Stats stats();                                                  // any thread
 
 }  // namespace nue::d3d11x::xone

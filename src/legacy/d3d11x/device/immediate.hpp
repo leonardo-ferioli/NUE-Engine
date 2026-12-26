@@ -1,7 +1,9 @@
 // The immediate context: keeps the state and hands resolved work to the renderer.
 #pragma once
 #include "device/objects.hpp"
+#include <array>
 #include <atomic>
+#include <memory>
 
 namespace nue::d3d11x {
 
@@ -56,12 +58,21 @@ private:
     bool is_view(ViewId v, ViewKind k);
     bool ready_to_draw();
     void reject() { ++counters_.rejected; }
+    // Before the parts of the state in these bits (Dirty) change: the list that runs keeps what they were, to give its caller's state back.
+    void change(uint32_t bits) {
+        dirty_ |= bits;
+        if (depth_ && (bits & ~saved_[depth_ - 1]->has)) save(bits & ~saved_[depth_ - 1]->has);
+    }
+    void save(uint32_t bits);
+    const StageState& caller_stage(Stage s) const;     // what inherit() reads: the stage as it was when the list that runs began
 
     Gpu& gpu_;
     Objects& objects_;
     Counters& counters_;
     PipelineState s_;
-    PipelineState outer_;            // while a list runs: the state it was executed with, what inherit() reads
+    static constexpr uint32_t kNesting = 8;
+    struct Saved { uint32_t has = 0; PipelineState state; };
+    std::array<std::unique_ptr<Saved>, kNesting> saved_;   // of each list that runs. A state is kilobytes and most lists hold one draw: only what they change is copied
     uint32_t dirty_ = DirtyAll;
     uint32_t depth_ = 0;             // of nested lists
     bool fixed_targets_ = false;     // the list that runs draws to the targets of its caller

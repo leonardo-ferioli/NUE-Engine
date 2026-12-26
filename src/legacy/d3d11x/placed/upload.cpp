@@ -6,18 +6,51 @@
 
 namespace nue::d3d11x {
 
-static constexpr uint32_t kSmall = 65536;   // buffers up to this size are compared whole
-
-void PlacedGpu::Impl::refresh(Placed& p) {
-    if (p.desc.kind == ResourceKind::Buffer && p.desc.width <= kSmall) return refresh_small_buffer(p);
-    const uint64_t now = generation.load(std::memory_order_acquire);
-    if (p.seen == now) return;
-    p.seen = now;
-    refresh_samples(p);
+void PlacedGpu::Impl::change(What what, uintptr_t from, uintptr_t to) {
+    std::lock_guard lock(change_mutex);
+    const uint64_t next = generation.load(std::memory_order_relaxed) + 1;
+    switch (what) {
+        case What::All: all_changed = next; break;
+        case What::Buffers: buffers_changed = next; break;
+        case What::Range: ranges[range_count++ % ranges.size()] = {next, from, to}; range_changed = next; break;
+    }
+    generation.store(next, std::memory_order_release);
+}
+PlacedGpu::Impl::Touch PlacedGpu::Impl::touched(const Placed& p) {
+    const bool buffer = p.desc.kind == ResourceKind::Buffer;
+    const uint64_t bytes = buffer ? p.desc.width : p.layout.size;
+    const uintptr_t from = uintptr_t(p.memory), to = from + bytes;
+    Touch t = all_changed > p.seen || (buffer && buffers_changed > p.seen) ? Touch::Perhaps : Touch::None;
+    if (range_changed <= p.seen) return t;
+    std::lock_guard lock(change_mutex);
+    for (size_t i = 0; i < ranges.size(); ++i) {                        // the last one first
+        if (i >= range_count) return t;
+        const Range& r = ranges[(range_count - 1 - i) % ranges.size()];
+        if (r.generation <= p.seen) return t;
+        if (r.from >= to || from >= r.to) continue;
+        if ((r.to - r.from) / 4 <= bytes) return Touch::Named;
+        t = Touch::Perhaps;
+    }
+    return Touch::Perhaps;                                              // there were more than are remembered
 }
 
-void PlacedGpu::Impl::refresh_small_buffer(Placed& p) {
-    if (!p.last.empty() && !std::memcmp(p.last.data(), p.memory, p.desc.width)) return;
+void PlacedGpu::Impl::refresh(Placed& p, bool at_once) {
+    if (p.small) return refresh_small_buffer(p);
+    const uint64_t now = generation.load(std::memory_order_acquire);
+    const Touch t = !p.seen ? Touch::Named : p.seen == now ? Touch::None : touched(p);
+    p.seen = now;
+    p.pending |= t != Touch::None;
+    if (!p.pending) return;
+    // Titles flush everything several times in a picture. A texture that has not changed in a while is looked at once in each, and later once in four: a change that
+    // nothing but such a flush tells of may show that much later. present() has the stages look again.
+    if (t != Touch::Named && !at_once && p.steady >= 8 && (p.picture == picture || (p.steady >= 40 && (picture ^ p.id.id) & 3))) return;
+    p.pending = false;
+    refresh_samples(p, t == Touch::Named);
+}
+
+void PlacedGpu::Impl::refresh_small_buffer(Placed& p, uint32_t from, uint32_t bytes) {
+    from = std::min(from, p.desc.width);
+    if (!p.last.empty() && !std::memcmp(p.last.data() + from, p.memory + from, std::min(bytes, p.desc.width - from))) return;
     p.last.assign(p.memory, p.memory + p.desc.width);
     const Mapped m = gpu.map(p.id, 0, MapType::WriteDiscard, false);
     if (m.bytes.size() < p.desc.width) return;
@@ -44,7 +77,7 @@ static uint64_t sample(const std::byte* p, uint64_t bytes, bool* blank = nullptr
     return h | 1;
 }
 
-void PlacedGpu::Impl::refresh_samples(Placed& p) {
+void PlacedGpu::Impl::refresh_samples(Placed& p, bool all_of_it) {
     ++stats.checks;
     if (p.desc.kind == ResourceKind::Buffer) {
         holding(p.memory, p.desc.width, [&] {
@@ -57,31 +90,45 @@ void PlacedGpu::Impl::refresh_samples(Placed& p) {
         return;
     }
     const bool volume = p.desc.kind == ResourceKind::Texture3D;
-    for (uint32_t i = 0; i < p.sums.size(); ++i) {
+    const auto place = [&](uint32_t i) {
         const tiling::Level& l = p.layout.planes[0].levels[i % p.desc.mips];
-        const std::byte* const from = p.memory + l.offset + l.slice_bytes * (volume ? 0 : i / p.desc.mips);
-        const uint64_t bytes = l.slice_bytes * (volume ? l.slices : 1);
+        return std::span<const std::byte>{p.memory + l.offset + l.slice_bytes * (volume ? 0 : i / p.desc.mips), size_t(l.slice_bytes * (volume ? l.slices : 1))};
+    };
+    // Nearly always all of it is there, and the same. Where nothing was found yet the samples do not say so: still_blank() goes on looking.
+    bool same = false;
+    const auto compare = [&] {
+        same = true;
+        for (uint32_t i = 0; i < p.sums.size() && same; ++i) { const auto b = place(i); same = !p.blank[i] && p.sums[i] == sample(b.data(), b.size()); }
+    };
+    p.picture = picture;
+    if (!hold) compare(); else if (!hold(p.memory, p.layout.size, compare)) same = false;
+    if (same) { ++p.steady; return; }
+    const uint64_t before = stats.uploads;
+    for (uint32_t i = 0; i < p.sums.size(); ++i) {
+        const std::byte* const from = place(i).data();
+        const uint64_t bytes = place(i).size();
         bool changed = false;
         holding(from, bytes, [&] {
             bool blank;
             const uint64_t sum = sample(from, bytes, &blank);
             if (p.sums[i] == sum && !p.blank[i]) return;
-            if (blank) blank = still_blank(p, i, from, bytes);
+            if (blank) blank = still_blank(p, i, from, bytes, all_of_it);
             if (p.sums[i] == sum && blank) return;
             p.sums[i] = sum; p.blank[i] = blank; changed = true;
             untile(p, i);
         });
         if (changed) upload_texture(p, i);
     }
+    p.steady = stats.uploads == before ? p.steady + 1 : 0;
     choose_level(p);
 }
 
 // The samples found nothing. All of it is read the first time, so that a level with a few texels in it is not taken for one that was not loaded; later, while nothing
-// is found, a part of it at a time.
-bool PlacedGpu::Impl::still_blank(Placed& p, uint32_t sub, const std::byte* memory, uint64_t bytes) {
+// is found, a part of it at a time, unless the title says that it wrote there.
+bool PlacedGpu::Impl::still_blank(Placed& p, uint32_t sub, const std::byte* memory, uint64_t bytes, bool all_of_it) {
     static constexpr uint64_t kLook = 65536;
     static const std::array<std::byte, 4096> zeros{};
-    const bool all = !p.blank[sub];
+    const bool all = all_of_it || !p.blank[sub];
     uint64_t at = all || p.looked[sub] >= bytes ? 0 : p.looked[sub];
     const uint64_t end = all ? bytes : std::min(bytes, at + kLook);
     for (; at < end; at += zeros.size()) if (std::memcmp(memory + at, zeros.data(), std::min<uint64_t>(zeros.size(), end - at))) { p.looked[sub] = 0; return false; }

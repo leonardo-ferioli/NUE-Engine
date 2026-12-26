@@ -24,13 +24,14 @@ Mapped BgfxGpuImpl::map(ResourceId id, uint32_t sub, MapType type, bool no_wait)
     if (r->pointer) {
         const bool readback = r->staging || type == MapType::Read || type == MapType::ReadWrite;
         if (readback && !ready_for_cpu(*r, no_wait)) return {};
-        if (!readback && type == MapType::WriteDiscard) r->pointer = static_cast<std::byte*>(d3d::mapDiscard(list_, r->buffer));
+        if (!readback && type == MapType::WriteDiscard) { r->pointer = static_cast<std::byte*>(d3d::mapDiscard(work(), r->buffer)); uploaded_ += l.size; }
         return r->pointer ? Mapped{{r->pointer + l.offset, l.size}, l.row_pitch, l.slice_pitch} : Mapped{};
     }
     if (type == MapType::Read || type == MapType::ReadWrite) { log("the CPU reads a resource that is not staging"); return {}; }
     // Memory the CPU does not see: the caller writes a copy and unmap() records the upload. What it does not write becomes zero.
-    const d3d::Transient t = d3d::allocTransient(list_, uint32_t(l.size), 256);
+    const d3d::Transient t = d3d::allocTransient(work(), uint32_t(l.size), 256);
     if (!t.data) return {};
+    uploaded_ += l.size;
     std::memset(t.data, 0, l.size);
     writes_[{id.id, sub}] = t;
     return {{static_cast<std::byte*>(t.data), l.size}, l.row_pitch, l.slice_pitch};
@@ -42,19 +43,20 @@ void BgfxGpuImpl::unmap(ResourceId id, uint32_t sub) {
     writes_.erase(it);
     const NativeResource* r = resources_.get(id.id);
     const SubresourceLayout l = subresource_layout(r->desc, sub);
-    if (r->texture) d3d::copyBufferToTexture(list_, r->texture, sub, nullptr, t.buffer, t.offset, l.row_pitch, l.slice_pitch, copy_aspect(*r));
-    else d3d::copyBuffer(list_, r->buffer, 0, t.buffer, t.offset, uint32_t(l.size));
+    if (r->texture) d3d::copyBufferToTexture(work(), r->texture, sub, nullptr, t.buffer, t.offset, l.row_pitch, l.slice_pitch, copy_aspect(*r));
+    else d3d::copyBuffer(work(), r->buffer, 0, t.buffer, t.offset, uint32_t(l.size));
 }
 
 void BgfxGpuImpl::update(ResourceId id, uint32_t sub, const Box* box, const SubresourceData& data) {
     NativeResource* r = resources_.get(id.id);
     if (!r || data.bytes.empty()) return;
+    uploaded_ += data.bytes.size();
     if (r->texture) {
         const d3d::Box b = box ? native_box(*box) : d3d::Box{};
-        d3d::updateTexture(list_, r->texture, sub, box ? &b : nullptr, data.bytes.data(), data.row_pitch, data.slice_pitch);
+        d3d::updateTexture(work(), r->texture, sub, box ? &b : nullptr, data.bytes.data(), data.row_pitch, data.slice_pitch);
     } else if (r->buffer && r->desc.kind == ResourceKind::Buffer) {
         const uint32_t at = box ? box->left : 0, end = std::min(box ? box->right : r->desc.width, r->desc.width);
-        if (at < end) d3d::updateBuffer(list_, r->buffer, at, uint32_t(std::min<size_t>(end - at, data.bytes.size())), data.bytes.data());
+        if (at < end) d3d::updateBuffer(work(), r->buffer, at, uint32_t(std::min<size_t>(end - at, data.bytes.size())), data.bytes.data());
         r->epoch = epoch_;
     } else {
         log("update of a staging texture");
@@ -65,17 +67,17 @@ void BgfxGpuImpl::staging_copy(NativeResource& s, uint32_t sub, uint32_t x, uint
     const SubresourceLayout l = subresource_layout(s.desc, sub);
     const uint32_t at = uint32_t(position(s, l, x, y, z));
     const d3d::Box b = native_box(box);
-    if (to_staging) d3d::copyTextureToBuffer(list_, s.buffer, at, l.row_pitch, l.slice_pitch, t.texture, tsub, &b, copy_aspect(t));
-    else d3d::copyBufferToTexture(list_, t.texture, tsub, &b, s.buffer, at, l.row_pitch, l.slice_pitch, copy_aspect(t));
+    if (to_staging) d3d::copyTextureToBuffer(work(), s.buffer, at, l.row_pitch, l.slice_pitch, t.texture, tsub, &b, copy_aspect(t));
+    else d3d::copyBufferToTexture(work(), t.texture, tsub, &b, s.buffer, at, l.row_pitch, l.slice_pitch, copy_aspect(t));
     s.epoch = epoch_;
 }
 
 void BgfxGpuImpl::copy_resource(ResourceId d, ResourceId s) {
     NativeResource *to = resources_.get(d.id), *from = resources_.get(s.id);
     if (!to || !from) return;
-    if (to->texture && from->texture) return d3d::copyResource(list_, to->texture, from->texture);
+    if (to->texture && from->texture) return d3d::copyResource(work(), to->texture, from->texture);
     if (to->buffer && from->buffer) {
-        d3d::copyBuffer(list_, to->buffer, 0, from->buffer, 0, std::min(d3d::getSize(to->buffer), d3d::getSize(from->buffer)));
+        d3d::copyBuffer(work(), to->buffer, 0, from->buffer, 0, std::min(d3d::getSize(to->buffer), d3d::getSize(from->buffer)));
         to->epoch = from->epoch = epoch_;
         return;
     }
@@ -92,11 +94,11 @@ void BgfxGpuImpl::copy_region(ResourceId d, uint32_t ds, uint32_t x, uint32_t y,
     if (!to || !from) return;
     if (to->texture && from->texture) {
         const d3d::Box b = box ? native_box(*box) : d3d::Box{};
-        return d3d::copyTexture(list_, to->texture, ds, x, y, z, from->texture, ss, box ? &b : nullptr);
+        return d3d::copyTexture(work(), to->texture, ds, x, y, z, from->texture, ss, box ? &b : nullptr);
     }
     if (to->desc.kind == ResourceKind::Buffer && from->desc.kind == ResourceKind::Buffer) {
         const uint32_t at = box ? box->left : 0, end = std::min(box ? box->right : from->desc.width, from->desc.width);
-        if (at < end && x < to->desc.width) d3d::copyBuffer(list_, to->buffer, x, from->buffer, at, std::min(end - at, to->desc.width - x));
+        if (at < end && x < to->desc.width) d3d::copyBuffer(work(), to->buffer, x, from->buffer, at, std::min(end - at, to->desc.width - x));
         to->epoch = from->epoch = epoch_;
         return;
     }
@@ -114,14 +116,14 @@ void BgfxGpuImpl::copy_counter(ResourceId d, uint32_t offset, ViewId v) {
     NativeResource* r = resources_.get(d.id);
     d3d::View* p = value(views_, v);
     if (!r || !r->buffer || !p) return;
-    d3d::copyCounter(list_, r->buffer, offset, p);
+    d3d::copyCounter(work(), r->buffer, offset, p);
     r->epoch = epoch_;
 }
 void BgfxGpuImpl::set_counter(ViewId v, uint32_t n) { counters_[v.id] = n; }
 void BgfxGpuImpl::resolve(ResourceId d, uint32_t ds, ResourceId s, uint32_t ss, Format f) {
     d3d::Texture *to = native(d), *from = native(s);
-    if (to && from) d3d::resolve(list_, to, ds, from, ss, native_format(f).format);
+    if (to && from) d3d::resolve(work(), to, ds, from, ss, native_format(f).format);
 }
-void BgfxGpuImpl::generate_mips(ViewId v) { if (d3d::View* p = value(views_, v)) d3d::generateMips(list_, p); }
+void BgfxGpuImpl::generate_mips(ViewId v) { if (d3d::View* p = value(views_, v)) d3d::generateMips(work(), p); }
 
 }  // namespace nue::d3d11x

@@ -6,11 +6,14 @@
 namespace nue::d3d11x {
 
 uint64_t BgfxGpuImpl::submit() {
-    d3d::end(list_);
-    const d3d::Serial serial = d3d::submit(list_);
-    d3d::begin(list_, true);
+    if (recorded_) {
+        d3d::end(list_);
+        last_ = d3d::submit(list_);
+        d3d::begin(list_, true);
+        recorded_ = false; draws_ = 0; uploaded_ = 0;
+    }
     std::lock_guard lock(sync_mutex_);
-    submitted_.emplace_back(epoch_, serial);
+    submitted_.emplace_back(epoch_, last_);
     return epoch_++;
 }
 
@@ -30,18 +33,20 @@ bool BgfxGpuImpl::reached(uint64_t epoch, bool wait) {
 uint64_t BgfxGpuImpl::insert_fence() { return submit(); }
 bool BgfxGpuImpl::fence_done(uint64_t f) { return reached(f, false); }
 void BgfxGpuImpl::wait_fence(uint64_t f) { reached(f, true); }
-void BgfxGpuImpl::flush() { submit(); }
+// Titles flush after every few lists to keep the console's GPU busy. A submission costs far more here, and nobody can see the difference: fences, queries and
+// write_when_done() send the work themselves. What was uploaded goes too when it is much, or a title that only loads would keep all of it.
+void BgfxGpuImpl::flush() { if (draws_ >= 500 || uploaded_ >= 64u << 20) submit(); }
 void BgfxGpuImpl::write_when_done(void* where, uint64_t v, uint32_t bytes) {
     submit();
-    completion_.add(d3d::getLastSubmitted(), where, v, bytes);
+    completion_.add(last_, where, v, bytes);
 }
 
-void BgfxGpuImpl::begin_query(QueryId id) { const NativeQuery* q = queries_.get(id.id); if (q && q->query && q->type != QueryType::Timestamp) d3d::beginQuery(list_, q->query); }
+void BgfxGpuImpl::begin_query(QueryId id) { const NativeQuery* q = queries_.get(id.id); if (q && q->query && q->type != QueryType::Timestamp) d3d::beginQuery(work(), q->query); }
 void BgfxGpuImpl::end_query(QueryId id) {
     NativeQuery* q = queries_.get(id.id);
     if (!q) return;
-    if (q->query) d3d::endQuery(list_, q->query);
-    q->epoch = epoch_;
+    if (q->query) d3d::endQuery(work(), q->query);
+    q->epoch = epoch_; recorded_ = true;
 }
 bool BgfxGpuImpl::query_result(QueryId id, std::span<std::byte> out) {
     const NativeQuery* q = queries_.get(id.id);
@@ -62,6 +67,7 @@ bool BgfxGpuImpl::query_result(QueryId id, std::span<std::byte> out) {
 }
 
 void BgfxGpuImpl::present(ResourceId image, uint32_t interval) {
+    recorded_ = true;                   // what the screen shows may have been created without a list
     frames_.push_back(submit());
     if (desc_.present) desc_.present(native(image), interval);
     if (frames_.size() > 2) { reached(frames_.front(), true); frames_.pop_front(); }   // the CPU stays at most two frames ahead

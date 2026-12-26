@@ -94,7 +94,8 @@ private:
     uint32_t refresh(const PipelineState&, uint32_t dirty);   // after a destroy everything is pushed again: an address may come back as another object
     void forget_state();
 
-    uint64_t submit();                  // the epoch that was submitted
+    uint64_t submit();                  // the epoch that ended. Nothing goes to the GPU when nothing was recorded in it
+    d3d::CommandList* work() { recorded_ = true; return list_; }     // for what the GPU has to do, as opposed to state
     bool reached(uint64_t epoch, bool wait);
     bool ready_for_cpu(const NativeResource&, bool no_wait);
     void staging_copy(NativeResource& staging, uint32_t sub, uint32_t x, uint32_t y, uint32_t z, NativeResource& texture, uint32_t tsub, const Box& box, bool to_staging);
@@ -120,6 +121,10 @@ private:
 
     std::mutex sync_mutex_;
     uint64_t epoch_ = 1, done_ = 0;     // epoch_: the one being recorded
+    bool recorded_ = true;              // work in it
+    uint32_t draws_ = 0;                // and how many draws and dispatches
+    uint64_t uploaded_ = 0;             // bytes of memory for uploads that it keeps until the GPU is done
+    d3d::Serial last_ = 0;
     std::deque<std::pair<uint64_t, d3d::Serial>> submitted_;
     std::deque<uint64_t> frames_;
     Completion completion_;

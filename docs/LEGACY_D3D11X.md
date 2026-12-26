@@ -149,10 +149,16 @@ A title gets the numbers from `xg_x.dll`, writes the texels in tile order itself
   volumes (19, 20) are not written.
 * **ESRAM** is ordinary memory: the title reserves an address for it, and that is where the resource is.
 
-`PlacedGpu` gives each resource over the title's memory a twin in the renderer. Constant buffers are compared with their last upload at every use, since titles write them
-without telling anyone. Textures and large buffers are uploaded, on the CPU, at the first use, and again when samples of them changed after `memory_changed()` (the title
+`PlacedGpu` gives each resource over the title's memory a twin in the renderer. Buffers up to 64 KB are compared with their last upload at every use, since titles write constants
+without telling anyone; of constants only the part that the draw reads. Textures and large buffers are uploaded, on the CPU, at the first use, and again when samples of them changed after `memory_changed()` (the title
 flushed GPU caches or filled memory). Targets and depth live in the renderer only: **the title cannot read what the GPU drew in its own memory**, and two textures over the same
 memory do not see each other, except depth.
+
+* **When memory is looked at again.** `memory_changed(where, bytes)` is about what lies in that range, `buffers_changed()` about buffers over 64 KB (the title emptied only the
+  first texture cache, bit 22 of the flags of `FlushGpuCacheRange`), `memory_changed()` about everything. Titles say the last one many times in a picture, so a texture that was
+  the same 8 times is then looked at once per picture, and after 40 times once in four pictures: **a change that only such a flush tells of may show up to four pictures late.**
+  It shows at once when a range tells of it that is not much larger than the texture (four times), and what copies, updates and compute shaders that write take from a texture is
+  always what is there now, because that stays.
 
 * **Depth textures at the same address share one texture of the renderer** when size, layers, mips, samples and the family of the format are the same: titles draw depth through
   one and read it through another. Several of different sizes can live at one address, as in the console's fast memory. A fill of a depth plane becomes a clear of each of them.
@@ -163,7 +169,7 @@ memory do not see each other, except depth.
   reading the others is **not known**: nothing was found that the title writes for it. The layer goes by what is in the memory: views that shaders read begin at the finest level
   that is loaded, and are made again, under the same number, when levels arrive. A level counts as not loaded when some layer has only zeros in it and something else in a coarser
   level; before that is believed all of the level is read, so one texel is enough. Afterwards 32 samples, 1,024 if those are zero, and the next 64 KB of it are looked at each
-  time memory changed, so a level with a few texels in it can take some draws to appear.
+  time, all of it when a range tells of it. A level with a few texels in it that no range tells of can take many pictures to appear: 4 MB, up to 256.
 
   What this gets wrong: a large level that is meant to be all zeros over smaller ones that are not is hidden; and while levels are hidden the shader's level numbers count from
   the first visible one, so `GetDimensions`, `Load` and `SampleLevel` see a smaller texture. A view of one level shows that level, loaded or not.
@@ -203,6 +209,7 @@ Done: works and is compared with Direct3D 11, unless the note says otherwise.
 | Fences, write at end of pipe | done; each one submits the work recorded so far |
 | Present | done: `BgfxScreen`, one image, paced to 60 Hz. Tried with a window on Windows, no validation errors |
 | Cache flushes, WaitUntilIdle, WriteEvent, Suspend, Resume, automatic flushing | accepted, counted and ignored: the renderer does its own synchronisation |
+| Flush | sends the work from 500 draws or 64 MB of uploads on; a submission costs far more here than on the console. Fences, queries, `write_when_done` and presents always send it |
 | Resources in memory of the game (CreatePlacement*) | done, one way: from the game's memory to the GPU |
 | `XG*` layouts and tiling, ESRAM, raw GPU samplers | done, except thick modes |
 | DMA contexts | copies, fills, fences; LZDecompress answers with an error, and the title decompresses by itself |
@@ -267,7 +274,8 @@ Vulkan allows a device to have and `NUE_D3D11X_UNIFORM_RANGE=16` reads every con
 
 Results on 2026-12-25 (AMD integrated GPU, Windows 11, no validation errors), `draw` on 2026-12-26:
 
-* `draw`: 16 drawings, every image equal to Direct3D 11 (at most one step of 1/255 at the edges of a blend, a filter or a resolve). The last one has its textures in memory of the caller.
+* `draw`: 16 drawings, every image equal to Direct3D 11 (at most one step of 1/255 at the edges of a blend, a filter or a resolve). The last one has its textures in memory of the caller. Then 40 rounds of
+  fences, flushes and values with and without work between them.
 * 6,115 shaders of a game: all translated. SPIRV-Tools found 6,114 of them valid; the last one, with `sample_pos`, runs without a word from the validation layer.
 * `game_draw`: 111 pixel shaders, 248 vertex shaders and 10 vertex and pixel shader pairs that fit each other, a sample over the whole pack: no value more than
   1/255 away. 15 pixel shaders and 11 pairs were left out because WARP does not finish them with made-up inputs, 4 because they write neither colour nor depth.

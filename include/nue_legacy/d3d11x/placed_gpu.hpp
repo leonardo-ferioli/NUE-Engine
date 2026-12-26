@@ -21,8 +21,11 @@ public:
     explicit PlacedGpu(Gpu& inner, std::function<void(const std::string&)> log = {});
     ~PlacedGpu() override;
     void set_hold_memory(HoldMemory hold);          // before the first draw. Without it all of a resource's memory is there for as long as the resource
-    // Any thread: the game says that memory changed (cache flushes, copies made by the CPU).
+    // Any thread: the game says that memory changed (cache flushes, copies made by the CPU): all of it, some of it, or what the GPU reads through its first cache only,
+    // which large buffers written for the next draws are and textures are not.
     void memory_changed();
+    void memory_changed(const void* where, uint64_t bytes);
+    void buffers_changed();
     // Work thread: a fill of memory. True when it is a plane of a placed depth texture: that one was cleared instead, and the memory needs no fill.
     bool fill_depth(const void* memory, uint64_t bytes, uint32_t value);
     PlacedStats stats() const;

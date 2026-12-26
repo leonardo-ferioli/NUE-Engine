@@ -115,30 +115,30 @@ uint32_t BgfxGpuImpl::refresh(const PipelineState& s, uint32_t dirty) {
 }
 
 void BgfxGpuImpl::draw(const PipelineState& s, uint32_t dirty, const DrawArgs& a) {
-    push_graphics(s, refresh(s, dirty));
-    if (a.indexed) d3d::drawIndexed(list_, a.count, a.first, a.base_vertex, a.instances, a.first_instance);
-    else d3d::draw(list_, a.count, a.first, a.instances, a.first_instance);
+    push_graphics(s, refresh(s, dirty)); ++draws_;
+    if (a.indexed) d3d::drawIndexed(work(), a.count, a.first, a.base_vertex, a.instances, a.first_instance);
+    else d3d::draw(work(), a.count, a.first, a.instances, a.first_instance);
 }
 void BgfxGpuImpl::draw_indirect(const PipelineState& s, uint32_t dirty, ResourceId args, uint32_t offset, bool indexed) {
     d3d::Buffer* b = buffer(args);
-    push_graphics(s, refresh(s, dirty));
+    push_graphics(s, refresh(s, dirty)); ++draws_;
     if (!b) return;
-    if (indexed) d3d::drawIndexedIndirect(list_, b, offset);
-    else d3d::drawIndirect(list_, b, offset);
+    if (indexed) d3d::drawIndexedIndirect(work(), b, offset);
+    else d3d::drawIndirect(work(), b, offset);
 }
-void BgfxGpuImpl::dispatch(const PipelineState& s, uint32_t dirty, uint32_t x, uint32_t y, uint32_t z) { push_compute(s, refresh(s, dirty)); d3d::dispatch(list_, x, y, z); }
+void BgfxGpuImpl::dispatch(const PipelineState& s, uint32_t dirty, uint32_t x, uint32_t y, uint32_t z) { push_compute(s, refresh(s, dirty)); ++draws_; d3d::dispatch(work(), x, y, z); }
 void BgfxGpuImpl::dispatch_indirect(const PipelineState& s, uint32_t dirty, ResourceId args, uint32_t offset) {
-    push_compute(s, refresh(s, dirty));
-    if (d3d::Buffer* b = buffer(args)) d3d::dispatchIndirect(list_, b, offset);
+    push_compute(s, refresh(s, dirty)); ++draws_;
+    if (d3d::Buffer* b = buffer(args)) d3d::dispatchIndirect(work(), b, offset);
 }
 
-void BgfxGpuImpl::clear_color(ViewId v, const std::array<float, 4>& c) { if (d3d::View* p = value(views_, v)) d3d::clearColor(list_, p, c.data()); }
+void BgfxGpuImpl::clear_color(ViewId v, const std::array<float, 4>& c) { if (d3d::View* p = value(views_, v)) d3d::clearColor(work(), p, c.data()); }
 void BgfxGpuImpl::clear_storage(ViewId v, const std::array<uint32_t, 4>& c, bool is_float) {
     d3d::View* p = value(views_, v);
     if (!p) return;
-    if (is_float) d3d::clearStorageFloat(list_, p, std::bit_cast<std::array<float, 4>>(c).data());
-    else d3d::clearStorageUint(list_, p, c.data());
+    if (is_float) d3d::clearStorageFloat(work(), p, std::bit_cast<std::array<float, 4>>(c).data());
+    else d3d::clearStorageUint(work(), p, c.data());
 }
-void BgfxGpuImpl::clear_depth(ViewId v, uint32_t flags, float depth, uint8_t stencil) { if (d3d::View* p = value(views_, v)) d3d::clearDepth(list_, p, flags, depth, stencil); }
+void BgfxGpuImpl::clear_depth(ViewId v, uint32_t flags, float depth, uint8_t stencil) { if (d3d::View* p = value(views_, v)) d3d::clearDepth(work(), p, flags, depth, stencil); }
 
 }  // namespace nue::d3d11x
