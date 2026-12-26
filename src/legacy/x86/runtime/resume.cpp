@@ -14,14 +14,14 @@ struct SetjmpRecords {
 };
 
 void x86_note_setjmp(X86Context& ctx, uint32_t return_address, uint32_t esp_after, const X86Activation& self) {
-    if (!ctx.setjmp) ctx.setjmp = new SetjmpRecords;
-    std::vector<SetjmpRecords::Record>& list = ctx.setjmp->list;
+    if (!ctx.setjmps) ctx.setjmps = new SetjmpRecords;
+    std::vector<SetjmpRecords::Record>& list = ctx.setjmps->list;
     while (!list.empty() && list.back().entry_esp < self.entry_esp) list.pop_back();                      // deeper activations: they are over
     for (size_t i = 0; i < list.size(); ++i)
         if (list[i].entry_esp == self.entry_esp && (list[i].owner != &self || list[i].return_address == return_address)) list.erase(list.begin() + ptrdiff_t(i--));
     list.push_back({return_address, esp_after, &self, self.entry_esp});
 }
-void x86_forget_setjmps(X86Context& ctx) { delete ctx.setjmp; ctx.setjmp = nullptr; }
+void x86_forget_setjmps(X86Context& ctx) { delete ctx.setjmps; ctx.setjmps = nullptr; }
 
 void x86_call_slow(X86Context& ctx, uint8_t* base, uint32_t target) {
     const FunctionTable::Entry* e = ctx.functions->find(target);
@@ -31,8 +31,8 @@ void x86_call_slow(X86Context& ctx, uint8_t* base, uint32_t target) {
     r.target = target;
     r.frame = ctx.ebp.u32;
     for (unsigned i = 0; i < 8; ++i) r.r[i] = ctx.r[i];
-    if (ctx.setjmp)                                                                                        // longjmp restored esp before it jumped here
-        for (const SetjmpRecords::Record& s : ctx.setjmp->list)
+    if (ctx.setjmps)                                                                                        // longjmp restored esp before it jumped here
+        for (const SetjmpRecords::Record& s : ctx.setjmps->list)
             if (s.return_address == target && s.esp == ctx.esp.u32) r.owner = s.owner;
     throw r;
 }

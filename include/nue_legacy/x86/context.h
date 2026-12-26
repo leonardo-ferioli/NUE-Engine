@@ -66,13 +66,13 @@ struct alignas(64) X86Context {
     Machine* machine;             // 0x188
     uint8_t* base;                // 0x190
     void* thread;                 // 0x198  of who runs the guest
-    SetjmpRecords* setjmp;        // 0x1A0
+    SetjmpRecords* setjmps;       // 0x1A0  (setjmp is a macro in some C libraries)
     uint64_t spare2[3];           // 0x1A8
 };
 
 static_assert(offsetof(X86Context, eflags) == 0x40 && offsetof(X86Context, fs_base) == 0x48 && offsetof(X86Context, mxcsr) == 0x50 && offsetof(X86Context, fcw) == 0x54);
 static_assert(offsetof(X86Context, ftop) == 0x58 && offsetof(X86Context, pending) == 0x5C && offsetof(X86Context, seg) == 0x60 && offsetof(X86Context, st) == 0x80);
-static_assert(offsetof(X86Context, xmm) == 0x100 && offsetof(X86Context, functions) == 0x180 && offsetof(X86Context, base) == 0x190 && offsetof(X86Context, setjmp) == 0x1A0);
+static_assert(offsetof(X86Context, xmm) == 0x100 && offsetof(X86Context, functions) == 0x180 && offsetof(X86Context, base) == 0x190 && offsetof(X86Context, setjmps) == 0x1A0);
 static_assert(sizeof(X86Context) == 0x1C0 && sizeof(X87Reg) == 16 && sizeof(X86Reg) == 8);
 
 using X86Function = void(X86Context& __restrict ctx, uint8_t* base);

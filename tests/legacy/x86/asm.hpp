@@ -63,16 +63,22 @@ public:
     void align(uint32_t to, uint8_t fill = 0xCC) { while (here() % to) out.push_back(fill); }
 
     void op(ZydisMnemonic m, std::initializer_list<Operand> operands = {}, ZydisInstructionAttributes prefixes = 0) {
-        // An immediate or a displacement counts as signed in most instructions and as unsigned in a few (mov eax, 0x80000000).
+        // The encoder wants an immediate extended as the instruction reads it: with its sign from 32 bits, without (mov eax, 0x80000000), from the first operand's size
+        // (mov dl, 0x80).
         uint8_t bytes[ZYDIS_MAX_INSTRUCTION_LENGTH];
-        for (const bool as_unsigned : {false, true}) {
+        const Operand* first = operands.begin();
+        const unsigned bits = !operands.size() ? 32 : first->type == ZYDIS_OPERAND_TYPE_REGISTER ? ZydisRegisterGetWidth(ZYDIS_MACHINE_MODE_LEGACY_32, first->reg.value) : first->mem.size * 8u;
+        for (int way = 0; way < 3; ++way) {
             ZydisEncoderRequest r;
             std::memset(&r, 0, sizeof(r));
             r.machine_mode = ZYDIS_MACHINE_MODE_LEGACY_32;
             r.mnemonic = m;
             r.prefixes = prefixes;
             for (Operand o : operands) {
-                if (as_unsigned && o.type == ZYDIS_OPERAND_TYPE_IMMEDIATE) o.imm.u = uint32_t(o.imm.s);
+                if (o.type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
+                    if (way == 1) o.imm.u = uint32_t(o.imm.s);
+                    if (way == 2) o.imm.s = bits == 8 ? int8_t(o.imm.s) : bits == 16 ? int16_t(o.imm.s) : o.imm.s;
+                }
                 r.operands[r.operand_count++] = o;
             }
             ZyanUSize n = sizeof(bytes);

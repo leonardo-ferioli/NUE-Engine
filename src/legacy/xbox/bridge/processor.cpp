@@ -1,3 +1,4 @@
+#include "nue_legacy/x86/resume.hpp"
 #include "nue_legacy/xbox/bridge/bridge.hpp"
 
 #include <cstring>

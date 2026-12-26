@@ -43,7 +43,7 @@ struct ThreadDesc {
 class Thread {
 public:
     enum class State : uint8_t { Ready, Running, Waiting, Suspended, Ended };
-    Thread() { ctx.setjmp = nullptr; }                  // the rest by Processor::create
+    Thread() { ctx.setjmps = nullptr; }                  // the rest by Processor::create
     x86::X86Context ctx;
     uint32_t kthread = 0;                               // guest address of its EThread, which begins with the KThread
     uint32_t kpcr = 0;                                  // ctx.fs_base

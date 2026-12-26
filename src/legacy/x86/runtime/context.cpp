@@ -23,7 +23,7 @@ void x86_init(X86Context& ctx, uint8_t* base, const FunctionTable& functions, Ma
     ctx.machine = &machine;
     ctx.base = base;
     ctx.thread = nullptr;
-    ctx.setjmp = nullptr;
+    ctx.setjmps = nullptr;
     for (uint64_t& s : ctx.spare2) s = 0;
 }
 
