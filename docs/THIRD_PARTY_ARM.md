@@ -1,0 +1,49 @@
+# Third-party code of the ARM family (`src/legacy/arm`, `arm_interp`, `tile2d`, `lcd`)
+
+What the four consoles share. Each console has a register of its own: [Switch](THIRD_PARTY_SWITCH.md), [Nintendo 3DS](THIRD_PARTY_N3DS.md), [Nintendo DS](THIRD_PARTY_NDS.md),
+[Game Boy Advance](THIRD_PARTY_GBA.md). Commits are the ones that were read on 2026-12-26.
+
+## In the tree
+
+| Component | Where | Origin | Licence | In a game? |
+|---|---|---|---|---|
+| Decode tables: bit patterns of A32, T32, VFP and A64 | `src/legacy/arm/third_party/dynarmic` | [azahar-emu/dynarmic](https://github.com/azahar-emu/dynarmic) `a466015`, of [merryhime's](https://github.com/merryhime/dynarmic) | 0BSD (`LICENSE.txt` there) | no (tool) |
+| Processor modes and banked registers | `run/a32/modes.cpp` follows `runtime/core.cpp` | [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) `3d7135b` | MIT, Copyright (c) 2026 Samuele Voltan (`src/legacy/arm/licenses/ndskit-MIT.txt`) | **yes** |
+| toml++, fmt (headers) | `src/legacy/x360/third_party`, used from there | see [THIRD_PARTY_X360.md](THIRD_PARTY_X360.md) | MIT | no (tool) |
+| Host fibers | `run/common/fiber.cpp` | NUE: the same as `src/legacy/xone/kernel/fiber_switch.cpp` | NUE's own | yes |
+
+## To be brought in by the packages that need it
+
+| Component | For | Origin | Licence |
+|---|---|---|---|
+| Emitter, discovery, interpreter, instruction test (Python and C++) | 32-bit front end, `arm_interp`, tests | [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) `3d7135b4730f3fa1e815d9f4756d5dffc4612ab4` | MIT |
+| NEON and floating point of A64 in portable C: `simd.h`, `simd_fp.h`, `fma.c`; its emitter `simd_c.py` | 64-bit front end | [valentderah/totk-pc-recomp](https://github.com/valentderah/totk-pc-recomp) `b0bafd03e489b5e09f150e7b684aa77ed0342a3e`, after [peiikai/LASRecomp](https://github.com/peiikai/LASRecomp) `da35b83`; `fma.c` after musl | MIT (three copyright lines: Dzerakh, Peiikai, Felker) |
+| Jump-table and flag analysis of A64 | 64-bit front end | the same; [BluetufieBugado/SuperMarioWonderRecomp](https://github.com/BluetufieBugado/SuperMarioWonderRecomp) `9ecad0c` | MIT |
+| ARMv6 and VFP semantics (Rust, translated) | 32-bit front end | [fearkov/zakuro](https://github.com/fearkov/zakuro) `14e5786904727f8438600741e6b74b65be5e9f42` | MIT |
+| Function and jump-table rules of Metrowerks code (Rust, translated) | 32-bit front end | [AetiasHax/ds-decomp](https://github.com/AetiasHax/ds-decomp) `3b2df91c530ad144cbda0031abb7ce0eec3b1d83` | MIT |
+| Two interpreters of ARMv4T and ARMv5TE | tests (the second opinion) | [StrikerX3/armajitto](https://github.com/StrikerX3/armajitto) `baa950a9c2da509f68076eb6d62ee7bc34256de7` | MIT |
+| Single-step cases of the ARM7TDMI, a selection | tests | [SingleStepTests/ARM7TDMI](https://github.com/SingleStepTests/ARM7TDMI) `e3097d88d428752736b949d94c094d5da50f0db6` | MIT |
+| `arm.gba`, `thumb.gba` | tests, fetched by the workflow | [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests) `a7113b67e63f83a9b321696ddd7042ccfad6c881` | MIT; the images carry Nintendo's header logo, so they are not in the tree |
+| VFP vectors, known answers of A64 | tests | azahar-emu/dynarmic `a466015` `tests/` | 0BSD |
+| A64 assembler in C++ | tests | [merryhime/oaknut](https://github.com/merryhime/oaknut) `94c726ce0338b054eb8cb5ea91de8fe6c19f4392` | MIT |
+| Results recorded on an ARM processor | tests, fetched by the workflow | [Linaro/vixl](https://github.com/Linaro/vixl) `59921852720418d0c27d443167af0df387f78f4e` | BSD-3-Clause |
+
+## Studied and written anew
+
+Nothing of these is copied. What NUE does the same way was written from the description in public documentation and in the notes of this work.
+
+| Repository | Licence | What was learnt |
+|---|---|---|
+| [fearkov/3dsrecomp](https://github.com/fearkov/3dsrecomp) `d143f2c` | none | every return point an entry; registers in locals |
+| [mohammed-hajwani/any3ds](https://github.com/mohammed-hajwani/any3ds) `6d22a13` | GPL-2.0 | traps of compiler-made ARM11 code |
+| [mstan/gbarecomp](https://github.com/mstan/gbarecomp) `b86cc17`, [RetroPortingToolKit/ndsrecomp](https://github.com/RetroPortingToolKit/ndsrecomp) `cc687bb` | PolyForm Noncommercial 1.0.0 | finding functions, overlays |
+| [To-Recomp/nxrecomp](https://github.com/To-Recomp/nxrecomp) `5eef506`, [drakolordx7/nxrecomp](https://github.com/drakolordx7/nxrecomp) `0a9fe46`, [scarletnx/ScarletNX](https://github.com/scarletnx/ScarletNX) `e1ceb81` | GPL-3.0 | landing pads through a host exception; what an A57 does that others do not |
+
+## Questions for the owner
+
+None of them stops the work.
+
+1. SingleStepTests/ARM7TDMI is MIT and its data was made by running NanoBoyAdvance (GPL-3.0). It is the output of a program, not its code.
+2. The byte patterns that recognise ARM's own division routines exist only in fearkov/3dsrecomp (no licence). **Pending**: they would be made again from a routine that a free toolchain links.
+3. Rust code under the MIT licence that is translated line by line keeps its notice, as a copy would.
+4. The header set for NEON goes into every Switch port: three notices, in one file under `src/legacy/arm/licenses/`.

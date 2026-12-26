@@ -1,0 +1,2 @@
+extents = true
+switch = [{ at = 0x08000034, targets = [0x0800004C, 0x08000054, 0x0800005C, 0x08000064] }]
