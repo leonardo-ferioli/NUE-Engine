@@ -1070,14 +1070,14 @@ bool Recompiler::Recompile(
                         println("\t{{ // {} keeps these registers in ctx", targetSymbol->name);
                         for (auto& n : names)
                             println("\t\tconst auto saved_{0} = ctx.{0}; ctx.{0} = {0};", n);
-                        println("\t\t{}(ctx, base);", targetSymbol->name);
+                        println("\t\t{}(ctx, base);", CalledName(address, targetSymbol->name));
                         for (auto& n : names)
                             println("\t\t{0} = ctx.{0}; ctx.{0} = saved_{0};", n);
                         println("\t}}");
                     }
                     else
                     {
-                        println("\t{}(ctx, base);", targetSymbol->name);
+                        println("\t{}(ctx, base);", CalledName(address, targetSymbol->name));
                     }
                 }
                 else
@@ -3261,6 +3261,14 @@ bool Recompiler::Recompile(
         break;
 
     case PPC_INST_SUBFE:
+        if (insn.operands[1] == insn.operands[2])
+        {
+            // The compilers' "CA - 1" idiom: the register's value doesn't matter, and CA stays as it is.
+            println("\t{}.s64 = int64_t({}.ca) - 1;", r(insn.operands[0]), xer());
+            if (strchr(insn.opcode->name, '.'))
+                println("\t{}.compare<int32_t>({}.s32, 0, {});", cr(0), r(insn.operands[0]), xer());
+            break;
+        }
         println("\t{}.u8 = (~{}.u32 + {}.u32 < ~{}.u32) | (~{}.u32 + {}.u32 + {}.ca < {}.ca);", temp(), r(insn.operands[1]), r(insn.operands[2]), r(insn.operands[1]), r(insn.operands[1]), r(insn.operands[2]), xer(), xer());
         println("\t{}.u64 = ~{}.u64 + {}.u64 + {}.ca;", r(insn.operands[0]), r(insn.operands[1]), r(insn.operands[2]), xer());
         println("\t{}.ca = {}.u8;", xer(), temp());
@@ -4224,7 +4232,10 @@ bool Recompiler::Recompile(const Function& fn)
     }
 
 #ifdef NUE_X360_RECOMP_USE_ALIAS
-    println("__attribute__((alias(\"__imp__{}\"))) PPC_WEAK_FUNC({});", name, name);
+    if (CalledName(fn.base, name) != name)
+        println("__attribute__((alias(\"__imp__{}\"))) PPC_FUNC({});", name, name);
+    else
+        println("__attribute__((alias(\"__imp__{}\"))) PPC_WEAK_FUNC({});", name, name);
 #endif
 
     println("PPC_FUNC_IMPL(__imp__{}) {{", name);
@@ -4335,13 +4346,13 @@ bool Recompiler::Recompile(const Function& fn)
                     println("\t{{ // {} keeps these registers in ctx", next->name);
                     for (auto& n : names)
                         println("\t\tconst auto saved_{0} = ctx.{0}; ctx.{0} = {0};", n);
-                    println("\t\t{}(ctx, base);", next->name);
+                    println("\t\t{}(ctx, base);", CalledName(end, next->name));
                     for (auto& n : names)
                         println("\t\t{0} = ctx.{0}; ctx.{0} = saved_{0};", n);
                     println("\t}}");
                 }
                 else
-                    println("\t{}(ctx, base);", next->name);
+                    println("\t{}(ctx, base);", CalledName(end, next->name));
                 println("\treturn;");
                 ++fallThroughs;
             }
@@ -4356,7 +4367,7 @@ bool Recompiler::Recompile(const Function& fn)
     println("}}\n");
 
 #ifndef NUE_X360_RECOMP_USE_ALIAS
-    println("PPC_WEAK_FUNC({}) {{", name);
+    println("{}({}) {{", CalledName(fn.base, name) != name ? "PPC_FUNC" : "PPC_WEAK_FUNC", name);
     println("\t__imp__{}(ctx, base);", name);
     println("}}\n");
 #endif
@@ -4437,6 +4448,8 @@ bool Recompiler::Recompile(const std::filesystem::path& headerFilePath)
             println("#define PPC_CONFIG_HARDWARE_FENCES");
         if (config.nonArgumentRegistersAsLocalVariables)
             println("#define PPC_CONFIG_NON_ARGUMENT_AS_LOCAL");   
+        if (config.volatileRegistersAsLocalVariables)
+            println("#define PPC_CONFIG_VOLATILE_AS_LOCAL");
         if (config.nonVolatileRegistersAsLocalVariables)
         {
             println("#define PPC_CONFIG_NON_VOLATILE_AS_LOCAL");
@@ -4522,6 +4535,13 @@ bool Recompiler::Recompile(const std::filesystem::path& headerFilePath)
 
         for (auto& symbol : image.symbols)
             println("PPC_EXTERN_FUNC({});", symbol.name);
+        if (config.directCalls)
+            for (const auto& fn : functions)
+            {
+                auto symbol = image.symbols.find(fn.base);
+                if (symbol != image.symbols.end() && symbol->address == fn.base && CalledName(fn.base, symbol->name) != symbol->name)
+                    println("extern \"C\" PPC_FUNC(__imp__{});", symbol->name);
+            }
 
         SaveCurrentOutData("ppc_recomp_shared.h");
     }
@@ -4559,6 +4579,12 @@ bool Recompiler::Recompile(const std::filesystem::path& headerFilePath)
             println("{:X}", address);
         SaveCurrentOutData("ppc_elided_functions.txt");
         fmt::println("Eliding calls to {} empty functions", sorted.size());
+    }
+
+    if (config.volatileRegistersAsLocalVariables && (!config.directCalls || config.chunkByAddress == 0))
+    {
+        fmt::println("ERROR: volatile_as_local needs direct_calls = true and chunk_by_address");
+        return false;
     }
 
     if (config.nonVolatileRegistersAsLocalVariables)
@@ -4611,6 +4637,14 @@ bool Recompiler::Recompile(const std::filesystem::path& headerFilePath)
     return true;
 }
 
+// The name a call uses: the function itself under direct_calls, unless the port replaces it.
+std::string Recompiler::CalledName(size_t address, const std::string& name) const
+{
+    if (!config.directCalls || config.hostFunctions.count(uint32_t(address)) || name.starts_with("__imp__"))
+        return name;
+    return "__imp__" + name;
+}
+
 void Recompiler::RecompileChunkedByAddress()
 {
     size_t codeStart = SIZE_MAX;
@@ -4634,11 +4668,28 @@ void Recompiler::RecompileChunkedByAddress()
 
     std::set<std::string> written;
     size_t done = 0, nextReport = 0;
+    std::vector<std::string> texts;     // volatile_as_local works on all the functions at once
+    if (config.volatileRegistersAsLocalVariables)
+    {
+        texts.resize(functions.size());
+        for (size_t i = 0; i < functions.size(); i++)
+        {
+            out.clear();
+            Recompile(functions[i]);
+            texts[i] = out;
+        }
+        out.clear();
+        VolatileRegistersToLocals(texts);
+    }
+
     for (const auto& [index, members] : chunks)
     {
         for (size_t i : members)
         {
-            Recompile(functions[i]);
+            if (!texts.empty())
+                out += texts[i];
+            else
+                Recompile(functions[i]);
             if (++done >= nextReport || done == functions.size())
             {
                 fmt::println("Recompiling functions... {}%", static_cast<float>(done) / functions.size() * 100.0f);
@@ -4647,7 +4698,7 @@ void Recompiler::RecompileChunkedByAddress()
         }
 
         // Declare every function this chunk names (calls, tail calls, its own definitions).
-        std::set<std::string_view> referenced;
+        std::set<std::string_view> referenced, direct;
         const std::string body = std::move(out);
         out.clear();
         for (size_t p = 0; p < body.size(); )
@@ -4660,9 +4711,12 @@ void Recompiler::RecompileChunkedByAddress()
             size_t e = p;
             while (e < body.size() && isIdentifier(body[e]))
                 ++e;
-            auto name = names.find(std::string_view(body).substr(p, e - p));
+            const std::string_view word = std::string_view(body).substr(p, e - p);
+            auto name = names.find(word);
             if (name != names.end())
                 referenced.insert(*name);
+            else if (config.directCalls && word.starts_with("__imp__") && names.count(word.substr(7)))
+                direct.insert(word);
             p = e;
         }
 
@@ -4670,6 +4724,8 @@ void Recompiler::RecompileChunkedByAddress()
         println("#include \"ppc_context.h\"\n");
         for (auto name : referenced)
             println("PPC_EXTERN_FUNC({});", name);
+        for (auto name : direct)
+            println("extern \"C\" PPC_FUNC({});", name);
         println("");
         out += body;
 

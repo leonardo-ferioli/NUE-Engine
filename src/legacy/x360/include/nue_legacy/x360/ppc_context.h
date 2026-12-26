@@ -77,6 +77,21 @@
 #define PPC_LOAD_U64(x) __builtin_bswap64(PPC_GUEST_LOAD(uint64_t, base + (x)))
 #endif
 
+// Accesses at a constant offset from r1 under volatile_as_local: the function's own frame, which no
+// other thread changes while it isn't calling anything, so the compiler may merge and drop them.
+#ifndef PPC_STACK_LOAD_U8
+#define PPC_STACK_LOAD_U8(x) (*(uint8_t*)(base + (x)))
+#define PPC_STACK_LOAD_U16(x) __builtin_bswap16(*(uint16_t*)(base + (x)))
+#define PPC_STACK_LOAD_U32(x) __builtin_bswap32(*(uint32_t*)(base + (x)))
+#define PPC_STACK_LOAD_U64(x) __builtin_bswap64(*(uint64_t*)(base + (x)))
+#define PPC_STACK_STORE_U8(x, y) (void)(*(uint8_t*)(base + (x)) = uint8_t(y))
+#define PPC_STACK_STORE_U16(x, y) (void)(*(uint16_t*)(base + (x)) = __builtin_bswap16(y))
+#define PPC_STACK_STORE_U32(x, y) (void)(*(uint32_t*)(base + (x)) = __builtin_bswap32(y))
+#define PPC_STACK_STORE_U64(x, y) (void)(*(uint64_t*)(base + (x)) = __builtin_bswap64(y))
+#define PPC_STACK_VLOAD(p) simde_mm_load_si128((const simde__m128i*)(p))
+#define PPC_STACK_VSTORE(p, v) simde_mm_store_si128((simde__m128i*)(p), (v))
+#endif
+
 // TODO: Implement.
 // These are currently unused. However, MMIO loads could possibly be handled statically with some profiling and a fallback.
 // The fallback would be a runtime exception handler which will intercept reads from MMIO regions 

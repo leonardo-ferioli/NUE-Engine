@@ -33,8 +33,8 @@ int main(int argc, char** argv) {
     PPCContext ctx{};
     ctx.fpscr.loadFromHost();
     ctx.r1.u64 = stack + 65536 - 256;
-    // the functions in the order make_guest writes them: add, fold, vadd
-    const uint32_t add = 0x82001000u, fold = add + 8, vadd = fold + 24 * 4;
+    // the functions in the order make_guest writes them: add, fold, vadd, chain
+    const uint32_t add = 0x82001000u, fold = add + 8, vadd = fold + 24 * 4, chain = vadd + 5 * 4;
 
     if (test == "scalar") {
         const uint32_t values[] = { 1, 0x100, 0x12340000, 0xFFFFFFFF, 41 };
@@ -50,6 +50,19 @@ int main(int argc, char** argv) {
         CHECK(ctx.r3.u32 == expected);
         CHECK(stored == expected);
         CHECK(ctx.r1.u64 == sp && ctx.r31.u64 == 0x1122334455667788ull);   // the callee restored them from the guest stack
+    } else if (test == "calls") {
+        ctx.r3.u64 = 100; ctx.r4.u64 = 7;
+        ctx.r31.u64 = 0x1122334455667788ull;
+        const uint64_t sp = ctx.r1.u64;
+        PPC_CALL_INDIRECT_FUNC(chain);
+        CHECK(ctx.r3.u32 == 114);
+        CHECK(ctx.r1.u64 == sp && ctx.r31.u64 == 0x1122334455667788ull);
+        // where the last call came from, for walks of the guest stack: chain's own frame is 112 bytes below
+        uint32_t from = 0;
+        CHECK(x360::load_be(*memory, uint32_t(sp) - 112 - 8, &from));
+#ifdef PPC_CONFIG_VOLATILE_AS_LOCAL
+        CHECK(from == chain + 8 * 4);
+#endif
     } else if (test == "vector") {
         for (uint32_t i = 0; i < 4; ++i) {
             CHECK(x360::store_be(*memory, data + 4 * i, 1.5f + float(i)));
