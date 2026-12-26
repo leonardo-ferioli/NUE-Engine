@@ -9,6 +9,7 @@ namespace crt { void add_exports(); }
 namespace com { void add_exports(); }
 namespace platform { void add_exports(); }
 namespace stl { void add_exports(); }
+namespace app { void add_window(); void add_application(); }
 
 void add_builtin_libraries() {
     static std::once_flag once;
@@ -18,6 +19,8 @@ void add_builtin_libraries() {
         com::add_exports();
         platform::add_exports();
         stl::add_exports();
+        app::add_window();
+        app::add_application();
     });
 }
 

@@ -25,6 +25,9 @@ struct SystemConfig {
     uint16_t package_version[4] = {1, 0, 0, 0};
     std::string command_line;                       // what the program finds in argv; empty: the package's name and ".exe"
     std::string user_name = "Player";               // the local profile; never a Microsoft account
+    std::string launch_arguments;                   // how it was launched: what a title finds in the arguments of its Activated event
+    float window_width = 1920, window_height = 1080;                    // CoreWindow.Bounds
+    std::function<void(const std::string& arguments)> on_restart;       // the title wants to be started again with other arguments; on_exit comes after it
     std::function<void(int code)> on_exit;          // the title ended itself (exit, ExitProcess). Without it, or if it returns, the process ends
 };
 
