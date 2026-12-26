@@ -1,0 +1,57 @@
+# The x86-64 family of docs/ROADMAP.md, step 4: the recompiler and the modules of PlayStation 4. Read by the root CMakeLists.txt after the layers that exist.
+#
+# Every module is off by default and is switched on by itself: what it stands on comes with it, and nothing else. NUE_WITH_LEGACY_PS4_AUDIO=ON builds the audio, the
+# bridge and the loader, not the graphics.
+option(NUE_WITH_LEGACY_X64 "Build the x86-64 family module (src/legacy/x64: static recompiler nue_x64_recomp, run time of the recompiled code); needs a 64-bit host" OFF)
+option(NUE_WITH_LEGACY_PS4_LOADER "Build the loader of PlayStation 4 executables (src/legacy/ps4/loader: ELF and unencrypted SELF images, param.sfo)" OFF)
+option(NUE_WITH_LEGACY_PS4_BRIDGE "Build the bridge between recompiled PlayStation 4 code and NUE (src/legacy/ps4/bridge: calling convention, memory, threads, imports)" OFF)
+option(NUE_WITH_LEGACY_PS4_SYSTEM "Build the PlayStation 4 system layer (src/legacy/ps4/system: libkernel and the other system libraries)" OFF)
+option(NUE_WITH_LEGACY_PS4_GFX "Build the PlayStation 4 graphics (src/legacy/ps4/gfx: video out, GNM command streams, GCN shaders)" OFF)
+option(NUE_WITH_LEGACY_PS4_AUDIO "Build the PlayStation 4 audio (src/legacy/ps4/audio: audio out, codec jobs, synthesiser)" OFF)
+option(NUE_WITH_LEGACY_PS4_INPUT "Build the PlayStation 4 input (src/legacy/ps4/input: pad, mouse, keyboard)" OFF)
+option(NUE_WITH_LEGACY_PS4_NET "Build the PlayStation 4 network (src/legacy/ps4/net: sockets, connection state, HTTP, the online services as offline)" OFF)
+
+# What each one stands on. These variables say what is built; the options stay as the user gave them.
+set(NUE_BUILD_PS4_BRIDGE ${NUE_WITH_LEGACY_PS4_BRIDGE})
+foreach(_part SYSTEM GFX AUDIO INPUT NET)
+    if(NUE_WITH_LEGACY_PS4_${_part})
+        set(NUE_BUILD_PS4_BRIDGE ON)
+    endif()
+endforeach()
+set(NUE_BUILD_PS4_LOADER ${NUE_WITH_LEGACY_PS4_LOADER})
+set(NUE_BUILD_X64 ${NUE_WITH_LEGACY_X64})
+if(NUE_BUILD_PS4_BRIDGE)
+    set(NUE_BUILD_PS4_LOADER ON)
+    set(NUE_BUILD_X64 ON)
+endif()
+
+if(NUE_BUILD_X64 OR NUE_BUILD_PS4_LOADER)
+    if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+        message(FATAL_ERROR "The x86-64 family needs a 64-bit host: guest pointers are host pointers")
+    endif()
+endif()
+if(NUE_BUILD_X64)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/src/legacy/x64")            # the recompiler itself only with NUE_WITH_LEGACY_X64
+endif()
+if(NUE_BUILD_PS4_LOADER)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/src/legacy/ps4/loader")
+endif()
+if(NUE_BUILD_PS4_BRIDGE)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/src/legacy/ps4/bridge")
+endif()
+if(NUE_WITH_LEGACY_PS4_GFX AND NOT TARGET nue_legacy_d3d11x)
+    # Level B of Direct3D 11.X (Gpu, NullGpu, PlacedGpu, tiling) is the renderer the graphics draw through. The two consoles have a GPU of the same family.
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/src/legacy/d3d11x" "${CMAKE_CURRENT_BINARY_DIR}/src/legacy/d3d11x")
+endif()
+foreach(_part SYSTEM GFX AUDIO INPUT NET)
+    if(NUE_WITH_LEGACY_PS4_${_part})
+        string(TOLOWER "${_part}" _folder)
+        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/src/legacy/ps4/${_folder}")
+    endif()
+endforeach()
+# Programs that need several modules at once: a title made by the test, recompiled, loaded and run.
+if(NUE_BUILD_TESTS AND NUE_WITH_LEGACY_X64 AND NUE_WITH_LEGACY_PS4_SYSTEM AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/legacy/ps4/title/CMakeLists.txt")
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/tests/legacy/ps4/title" "${CMAKE_CURRENT_BINARY_DIR}/tests/legacy/ps4/title")
+endif()
+unset(_part)
+unset(_folder)

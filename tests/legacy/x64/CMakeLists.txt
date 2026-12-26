@@ -1,0 +1,23 @@
+# Tests of legacy_x64. Run time: test_*.cpp, every 64-bit host. With the recompiler: pipeline/ (whole functions through the tool) and instructions/ (single instructions
+# against this machine's own processor).
+file(GLOB NUE_X64_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/test_*.cpp")
+foreach(source IN LISTS NUE_X64_TESTS)
+    get_filename_component(name "${source}" NAME_WE)
+    string(REPLACE "test_" "" name "${name}")
+    add_executable(nue_test_legacy_x64_${name} "${source}")
+    target_include_directories(nue_test_legacy_x64_${name} PRIVATE "${NUE_X64_ROOT}/tests" "${CMAKE_CURRENT_LIST_DIR}")
+    target_link_libraries(nue_test_legacy_x64_${name} PRIVATE nue_legacy_x64)
+    add_test(NAME nue_test_legacy_x64_${name} COMMAND nue_test_legacy_x64_${name})
+    set_tests_properties(nue_test_legacy_x64_${name} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endforeach()
+
+if(NUE_X64_HAS_TOOL)
+    add_subdirectory(pipeline)
+    add_subdirectory(instructions)
+    if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/analyse/CMakeLists.txt")
+        add_subdirectory(analyse)
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/programs/CMakeLists.txt")
+        add_subdirectory(programs)
+    endif()
+endif()
