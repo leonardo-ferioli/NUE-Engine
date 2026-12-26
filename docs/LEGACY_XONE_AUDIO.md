@@ -54,6 +54,25 @@ All this comes from what the code of titles writes and reads, so it covers what 
 - When the input of a sound ends, the rest is silence and the title gets message 4. A full DMA ring is left alone, with message 8.
 - Other commands, and the three kinds of context that no title has asked for yet, only leave a line in the log.
 
+How good the evidence is. There is no console here to compare with, and one title's sound library is behind all of it. High: the code of the title only makes
+sense that way. Medium: it fits what the title does, and another reading would too. Low: a choice, where the title shows nothing.
+
+| What | Confidence |
+|---|---|
+| Arguments of the nine functions, slots of the processor's object, size of the contexts and of a message | high |
+| XMA context: the fields that the title writes and reads, the two input buffers, the output ring | high |
+| SRC context: the ratio, with 18 bits after the point | high |
+| SRC context: the second ratio, taken as the current one | medium |
+| DMA context: address, positions, full, last block | high |
+| Meaning of the messages, except when a flowgraph is terminated | high |
+| Flowgraph commands 1, 2 and 16: contexts and buffers that they name | high |
+| Flowgraph command 1: the two counts of uses, which nothing here needs | medium |
+| Two pools in the heap, one of them cached; the last argument of `ApuAlloc` | medium |
+| A command runs when it arrives and is answered once done; several flowgraphs run in the order they were sent | medium |
+| What is heard when a sound has no more input, or the DMA ring is full | medium |
+| Codes of errors (no connection, full queue, a second connection, contexts allocated twice), and which reason a terminated flowgraph gives | low |
+| The other three kinds of context, and any other command | not known |
+
 ### Media Foundation
 
 It starts and stops. `MFCreateSourceReaderFromURL` answers for `http` addresses as a Windows without network does, and files are not read yet
