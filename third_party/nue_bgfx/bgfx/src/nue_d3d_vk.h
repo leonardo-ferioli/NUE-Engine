@@ -87,6 +87,7 @@ namespace bgfx { namespace nue { namespace d3d
 		virtual void dispose() { delete this; }
 
 		std::atomic<uint32_t> refs{ 1 };
+		std::atomic<uint64_t> keptBy{ 0 }; //!< the last recording that keeps it (Recording::id)
 	};
 
 	template<typename Ty>
@@ -154,8 +155,23 @@ namespace bgfx { namespace nue { namespace d3d
 	};
 	Ref<Storage> createStorage(uint32_t _size, uint32_t _use, Memory::Enum _memory, bool _pooled);
 
+	/// A small number that no other live object of the kind has: lists keep what they know of buffers and textures in tables by it.
+	uint32_t takeSlot(uint32_t _kind);
+	void     freeSlot(uint32_t _kind, uint32_t _slot);
+	template<uint32_t Kind>
+	struct Slot
+	{
+		Slot() : index(takeSlot(Kind) ) {}
+		~Slot() { freeSlot(Kind, index); }
+		Slot(const Slot&) = delete;
+		Slot& operator=(const Slot&) = delete;
+
+		const uint32_t index;
+	};
+
 	struct Buffer : Object
 	{
+		Slot<0>      slot;
 		BufferDesc   desc;
 		Ref<Storage> storage;                //!< under Device::bufferMutex when another list may be submitted
 	};
@@ -165,6 +181,7 @@ namespace bgfx { namespace nue { namespace d3d
 	{
 		~Texture() override;
 
+		Slot<1>            slot;
 		TextureDesc        desc;
 		VkImage            image  = VK_NULL_HANDLE;
 		VkFormat           format = VK_FORMAT_UNDEFINED;
@@ -231,6 +248,9 @@ namespace bgfx { namespace nue { namespace d3d
 		uint64_t               words[3];
 	};
 
+	/// Per stage. Vertex and pixel shaders together may have 8 on every device (maxDescriptorSetUniformBuffersDynamic); the stages between them do without.
+	constexpr uint32_t kMaxDynamic = 4;
+
 	struct Shader : Object
 	{
 		~Shader() override;
@@ -244,6 +264,8 @@ namespace bgfx { namespace nue { namespace d3d
 		std::vector<Binding>       bindings;
 		std::vector<uint32_t>      first;             //!< of each binding, in the array of descriptors
 		uint32_t                   numDescriptors = 0;
+		uint32_t                   numDynamic = 0;    //!< constant buffers whose offset is given when the set is bound: titles change little else between draws,
+		uint32_t                   dynamic[kMaxDynamic] = {}; //!< and then the set stays the same. Places in the array of descriptors
 		SetLayout*                 setLayout = NULL;
 		VkDescriptorUpdateTemplate update = VK_NULL_HANDLE;
 		// compute
@@ -339,7 +361,15 @@ namespace bgfx { namespace nue { namespace d3d
 		void begin();
 		void end();
 		void reset(); //!< the GPU is done
-		void keep(Object* _object);       //!< a count until the GPU is done; once per object is enough
+		/// A count until the GPU is done. Once per object is enough, and what is bound at every draw is nearly always here: this has to be cheap.
+		/// With several recordings at once an object may get in twice, which does no harm.
+		void keep(Object* _object)
+		{
+			if (id == _object->keptBy.load(std::memory_order_relaxed) ) { return; }
+			_object->keptBy.store(id, std::memory_order_relaxed);
+			_object->addRef();
+			kept.push_back(_object);
+		}
 		void keepNew(Object* _object) { kept.push_back(_object); } //!< takes the caller's count
 
 		VkCommandPool   pool = VK_NULL_HANDLE;
@@ -347,7 +377,7 @@ namespace bgfx { namespace nue { namespace d3d
 		VkCommandBuffer main = VK_NULL_HANDLE;
 
 		std::vector<Object*>          kept;
-		std::unordered_set<Object*>   keptSet;
+		uint64_t                      id = 0;  //!< another one each time it begins
 		std::vector<VkDescriptorPool> descriptorPools;
 		uint32_t                      descriptorPool = 0;
 		std::vector<UploadChunk>      chunks;

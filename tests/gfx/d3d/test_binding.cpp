@@ -182,6 +182,34 @@ TEST_CASE(constants_of_many_draws) {
     CHECK_EQ(wrong, 0);
 }
 
+// Draws that change where their constants are, and go back and forth between two buffers: few descriptor sets, and each draw sees its own numbers.
+TEST_CASE(sets_are_used_again) {
+    const uint32_t step = 64;                       // of vectors: 1 KB, a multiple of every alignment
+    std::vector<Vec4> data(256 * step);
+    std::vector<Buffer> both;
+    for (uint32_t b = 0; b < 2; ++b) {
+        for (uint32_t i = 0; i < 256; ++i) data[i * step] = {float(i), float(b), 0, 1};
+        both.emplace_back(buffer_of(data, BufferUse::Constant));
+    }
+    Scene s;
+    Texture out(target(Format::RGBA32Float, 256, 1));
+    View rt(view(out, ViewKind::Color));
+    s.begin({rt}, nullptr, 256, 1);
+    d3d::Stats before, after;
+    d3d::getStats(&before);
+    for (uint32_t i = 0; i < 256; ++i) {
+        d3d::setConstantBuffer(s.list, Stage::Pixel, 0, both[i / 3 % 2], i * step * 16, 256);
+        s.rect({-1 + i / 128.0f, -1, -1 + (i + 1) / 128.0f, 1});
+    }
+    d3d::getStats(&after);
+    CHECK(run(s.list));
+    CHECK(after.descriptorSets - before.descriptorSets < 16);
+    const std::vector<Vec4> px = read<Vec4>(out);
+    int wrong = 0;
+    for (uint32_t i = 0; i < 256; ++i) wrong += !(px[i] == Vec4{float(i), float(i / 3 % 2), 0, 1});
+    CHECK_EQ(wrong, 0);
+}
+
 // A compute shader with every kind of storage view, and the hidden counter.
 TEST_CASE(compute_storage) {
     Shader cs(SHADER(Compute, mix_comp, {bind(BindingType::ConstantBuffer, 13, 0, 2), bind(BindingType::RawBuffer, 100, 1, 2, Dim::Buffer), bind(BindingType::StorageBuffer, 5, 1, 0, Dim::Buffer),
@@ -374,6 +402,7 @@ static void cases() {
     RUN(constant_buffers);
     RUN(constants_as_storage);
     RUN(constants_of_many_draws);
+    RUN(sets_are_used_again);
     RUN(compute_storage);
     RUN(geometry_shader);
     RUN(texture_shapes);

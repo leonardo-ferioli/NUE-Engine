@@ -962,6 +962,8 @@ namespace bgfx { namespace nue { namespace d3d
 
 	void Recording::begin()
 	{
+		id = s_dev->nextId++;
+
 		// A list may be submitted again while it still runs.
 		VkCommandBufferBeginInfo cbbi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, NULL, VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT, NULL };
 		check(vkBeginCommandBuffer(pre,  &cbbi), "vkBeginCommandBuffer");
@@ -982,13 +984,27 @@ namespace bgfx { namespace nue { namespace d3d
 		check(vkEndCommandBuffer(main), "vkEndCommandBuffer");
 	}
 
-	void Recording::keep(Object* _object)
+	namespace
 	{
-		if (keptSet.insert(_object).second)
-		{
-			_object->addRef();
-			kept.push_back(_object);
-		}
+		struct SlotPool { std::mutex mutex; std::vector<uint32_t> free; uint32_t next = 0; };
+		SlotPool& slotPool(uint32_t _kind) { static SlotPool* s_pools = new SlotPool[2]; return s_pools[_kind]; } // objects may outlive everything else
+	}
+
+	uint32_t takeSlot(uint32_t _kind)
+	{
+		SlotPool& pool = slotPool(_kind);
+		std::lock_guard<std::mutex> lock(pool.mutex);
+		if (pool.free.empty() ) { return pool.next++; }
+		const uint32_t slot = pool.free.back();
+		pool.free.pop_back();
+		return slot;
+	}
+
+	void freeSlot(uint32_t _kind, uint32_t _slot)
+	{
+		SlotPool& pool = slotPool(_kind);
+		std::lock_guard<std::mutex> lock(pool.mutex);
+		pool.free.push_back(_slot);
 	}
 
 	void Recording::reset()
@@ -1008,7 +1024,6 @@ namespace bgfx { namespace nue { namespace d3d
 
 		std::vector<Object*> objects;
 		objects.swap(kept);
-		keptSet.clear();
 		for (Object* object : objects) { object->release(); }
 
 		for (uint32_t ii = 0; ii <= descriptorPool && ii < descriptorPools.size(); ++ii)

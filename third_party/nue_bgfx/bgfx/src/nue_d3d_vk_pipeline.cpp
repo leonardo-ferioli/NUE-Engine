@@ -77,14 +77,32 @@ namespace bgfx { namespace nue { namespace d3d
 			return s_flags[_stage];
 		}
 
-		SetLayout* getSetLayout(Stage::Enum _stage, const std::vector<Binding>& _bindings)
+		/// The type of each binding, and the places of the constant buffers with a dynamic offset.
+		std::vector<VkDescriptorType> chooseTypes(Shader* _shader)
+		{
+			std::vector<VkDescriptorType> types;
+			uint32_t place = 0;
+			for (const Binding& binding : _shader->bindings)
+			{
+				types.push_back(descriptorType(binding.type) );
+				if (BindingType::ConstantBuffer == binding.type && (Stage::Vertex == _shader->stage || Stage::Pixel == _shader->stage || Stage::Compute == _shader->stage) && _shader->numDynamic + binding.count <= kMaxDynamic)
+				{
+					types.back() = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+					for (uint32_t ii = 0; ii < binding.count; ++ii) { _shader->dynamic[_shader->numDynamic++] = place + ii; }
+				}
+				place += binding.count;
+			}
+			return types;
+		}
+
+		SetLayout* getSetLayout(Stage::Enum _stage, const std::vector<Binding>& _bindings, const std::vector<VkDescriptorType>& _types)
 		{
 			std::string key(1, char(_stage) );
 			std::vector<VkDescriptorSetLayoutBinding> list;
 
 			for (uint32_t ii = 0; ii < _bindings.size(); ++ii)
 			{
-				const VkDescriptorType type = descriptorType(_bindings[ii].type);
+				const VkDescriptorType type = _types[ii];
 				key.push_back(char(type) );
 				key.push_back(char(_bindings[ii].count) );
 				list.push_back({ ii, type, _bindings[ii].count, VkShaderStageFlags(stageFlag(_stage) ), NULL });
@@ -230,14 +248,15 @@ namespace bgfx { namespace nue { namespace d3d
 			return NULL;
 		}
 		shader->info.code = std::vector<uint32_t>();
-		shader->setLayout = getSetLayout(_desc.stage, shader->bindings);
+		const std::vector<VkDescriptorType> types = chooseTypes(shader.ptr);
+		shader->setLayout = getSetLayout(_desc.stage, shader->bindings, types);
 
 		std::vector<VkDescriptorUpdateTemplateEntry> entries;
 		for (uint32_t ii = 0; ii < shader->bindings.size(); ++ii)
 		{
 			const Binding& binding = shader->bindings[ii];
 			shader->first.push_back(shader->numDescriptors);
-			entries.push_back({ ii, 0, binding.count, descriptorType(binding.type), shader->numDescriptors * sizeof(DescriptorData), sizeof(DescriptorData) });
+			entries.push_back({ ii, 0, binding.count, types[ii], shader->numDescriptors * sizeof(DescriptorData), sizeof(DescriptorData) });
 			shader->numDescriptors += binding.count;
 		}
 		if (!entries.empty() )
@@ -539,7 +558,7 @@ namespace bgfx { namespace nue { namespace d3d
 			{
 				if (NULL == _shaders[ii])
 				{
-					sets.push_back(getSetLayout(Stage::Vertex, {}) );
+					sets.push_back(getSetLayout(Stage::Vertex, {}, {}) );
 					continue;
 				}
 				sets.push_back(_shaders[ii]->setLayout);

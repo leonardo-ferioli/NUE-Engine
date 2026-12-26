@@ -299,6 +299,7 @@ namespace bgfx { namespace nue { namespace d3d
 					static const VkDescriptorPoolSize s_sizes[] =
 					{
 						{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,       2048 },
+						{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 4096 },
 						{ VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,        4096 },
 						{ VK_DESCRIPTOR_TYPE_SAMPLER,              2048 },
 						{ VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, 1024 },
@@ -319,6 +320,37 @@ namespace bgfx { namespace nue { namespace d3d
 			}
 			message("no descriptor set");
 			return VK_NULL_HANDLE;
+		}
+
+		/// The set with these contents: one this recording has already, or a new one.
+		VkDescriptorSet findSet(CommandList* _list, const Shader* _shader, const std::vector<DescriptorData>& _data)
+		{
+			SetCache& cache = _list->setCache;
+			if (cache.entries.empty() ) { cache.entries.resize(SetCache::kEntries); }
+
+			const size_t bytes = _data.size() * sizeof(DescriptorData);
+			uint64_t hash = uint64_t(uintptr_t(_shader->setLayout) );
+			for (const DescriptorData& data : _data)
+			{
+				for (uint64_t word : data.words) { hash = (hash ^ word) * UINT64_C(0x9e3779b97f4a7c15); hash ^= hash >> 32; }
+			}
+
+			SetCache::Entry& entry = cache.entries[hash % SetCache::kEntries];
+			if (entry.recording == _list->recording->id && entry.hash == hash && entry.layout == _shader->setLayout
+			&&  0 == memcmp(&cache.contents[entry.first], _data.data(), bytes) )
+			{
+				return entry.set;
+			}
+
+			const VkDescriptorSet set = newSet(_list, _shader->setLayout);
+			if (VK_NULL_HANDLE != set)
+			{
+				vkUpdateDescriptorSetWithTemplate(s_dev->host.device, set, _shader->update, _data.data() );
+				++s_dev->sets;
+				entry = { _list->recording->id, hash, _shader->setLayout, set, uint32_t(cache.contents.size() ) };
+				cache.contents.insert(cache.contents.end(), _data.begin(), _data.end() );
+			}
+			return set;
 		}
 
 		/// Barriers and descriptors of a stage, as far as something changed.
@@ -349,6 +381,17 @@ namespace bgfx { namespace nue { namespace d3d
 			_list->stageEpoch[_stage] = storage ? 0 : _list->epoch;
 			_list->dirty &= ~bit;
 
+			for (uint32_t ii = 0; ii < shader->numDynamic; ++ii)
+			{
+				VkDeviceSize& offset = scratch[shader->dynamic[ii] ].buffer.offset;
+				if (_list->offsets[_stage][ii] != uint32_t(offset) )
+				{
+					_list->offsets[_stage][ii] = uint32_t(offset);
+					_list->setsToBind |= bit;
+				}
+				offset = 0;
+			}
+
 			std::vector<DescriptorData>& last = _list->data[_stage];
 			if (_list->dataLayout[_stage] == shader->setLayout && VK_NULL_HANDLE != _list->sets[_stage]
 			&&  last.size() == scratch.size() && 0 == memcmp(last.data(), scratch.data(), scratch.size() * sizeof(DescriptorData) ) )
@@ -358,13 +401,8 @@ namespace bgfx { namespace nue { namespace d3d
 
 			last.swap(scratch);
 			_list->dataLayout[_stage] = shader->setLayout;
-			_list->sets[_stage]       = newSet(_list, shader->setLayout);
+			_list->sets[_stage]       = findSet(_list, shader, last);
 			_list->setsToBind        |= bit;
-			if (VK_NULL_HANDLE != _list->sets[_stage])
-			{
-				vkUpdateDescriptorSetWithTemplate(s_dev->host.device, _list->sets[_stage], shader->update, last.data() );
-				++s_dev->sets;
-			}
 		}
 
 		// ---- Draws
@@ -527,7 +565,7 @@ namespace bgfx { namespace nue { namespace d3d
 				const Shader* shader = _list->state.shaders[stage];
 				if (0 != (_list->setsToBind & _stages & (1u << stage) ) && NULL != shader && 0 != shader->numDescriptors && VK_NULL_HANDLE != _list->sets[stage])
 				{
-					vkCmdBindDescriptorSets(_list->cmd(), _point, _layout, setIndex(Stage::Enum(stage) ), 1, &_list->sets[stage], 0, NULL);
+					vkCmdBindDescriptorSets(_list->cmd(), _point, _layout, setIndex(Stage::Enum(stage) ), 1, &_list->sets[stage], shader->numDynamic, _list->offsets[stage]);
 				}
 			}
 			_list->setsToBind &= ~_stages;

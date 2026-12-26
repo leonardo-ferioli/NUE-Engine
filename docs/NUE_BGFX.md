@@ -171,6 +171,8 @@ device's own alignments. No code is for x86 or Windows only, and there are no lo
   compute shaders read it, as consoles do: a shader can make each level of a texture from the one before through a view of all of them. Textures that are bound as storage stay in
   `VK_IMAGE_LAYOUT_GENERAL` for those dispatches, in every part that is read. Texels that one dispatch both reads and writes are the caller's to order (tested: `read_while_written` in
   `test_sync`, with the validation layer's synchronization checks).
+* Up to 4 constant buffers of a vertex, pixel or compute shader have dynamic offsets, and a recording uses descriptor sets with the same content again. Draws that differ in where
+  their constants are cost no set: many small ranges of one buffer (`allocTransient`) are cheaper than many buffers (tested: `sets_are_used_again` in `test_binding`).
 * An empty slot gives zero, except for multisampled textures on a GPU without null descriptors, where the content of the stand-in is not defined.
 * `resolve` with an sRGB format averages as light or the stored numbers, as the driver likes (AMD's on Windows: the numbers). A pixel shader that reads the samples is exact. Depth cannot be resolved.
 * `generateMips` filters in the texture's own format: a texture with `OtherFormats` that is viewed as sRGB is filtered as plain numbers. Not for compressed formats.

@@ -34,15 +34,11 @@ namespace bgfx { namespace nue { namespace d3d
 
 	namespace
 	{
-		/// Everything that is bound, again, in a new recording.
+		/// Everything that is bound, again, in a new recording. The old entries still say which buffer it was.
 		void rebind(CommandList* _list)
 		{
 			CommandList::State& state = _list->state;
 			Recording* recording = _list->recording.ptr;
-			std::unordered_map<Buffer*, BufferEntry>   buffers;
-			std::unordered_map<Texture*, TextureEntry> textures;
-			buffers.swap(_list->bufferEntries); // the old entries say which buffer it was
-			textures.swap(_list->textureEntries);
 
 			const auto buffer = [&](BufferEntry*& _entry) { if (NULL != _entry) { _entry = entryOf(_list, _entry->buffer); } };
 			const auto bound  = [&](Bound& _bound) { bindView(_list, _bound.view, &_bound); };
@@ -109,6 +105,8 @@ namespace bgfx { namespace nue { namespace d3d
 		const Ref<Recording> old = _list->recording; // what is bound lives at least until it is bound again
 		_list->recording = Ref<Recording>::adopt(takeRecording() );
 		_list->recording->begin();
+		_list->textures.clear();
+		_list->setCache.contents.clear();
 		_list->open  = true;
 		_list->dirty = Dirty::All;
 		_list->epoch = 1;
@@ -138,8 +136,6 @@ namespace bgfx { namespace nue { namespace d3d
 		}
 		else
 		{
-			_list->bufferEntries.clear();
-			_list->textureEntries.clear();
 			_list->state = CommandList::State();
 		}
 
@@ -162,9 +158,9 @@ namespace bgfx { namespace nue { namespace d3d
 		flushClears(_list, NULL);
 
 		const Need home = { VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, false };
-		for (auto& item : _list->textureEntries)
+		for (TextureEntry* item : _list->textures)
 		{
-			TextureEntry& entry = item.second;
+			TextureEntry& entry = *item;
 			if (entry.touched && (entry.split || entry.all.layout != entry.texture->home) )
 			{
 				need(_list, &entry, 0, entry.texture->desc.mips, 0, entry.texture->desc.layers, entry.texture->home, home);
@@ -520,10 +516,10 @@ namespace bgfx { namespace nue { namespace d3d
 		endPass(_list);
 		_list->state = CommandList::State();
 		_list->dirty = Dirty::All;
-		for (auto& item : _list->textureEntries)
+		for (TextureEntry* entry : _list->textures)
 		{
-			item.second.targets = 0;
-			item.second.storage[0] = item.second.storage[1] = 0;
+			entry->targets = 0;
+			entry->storage[0] = entry->storage[1] = 0;
 		}
 	}
 

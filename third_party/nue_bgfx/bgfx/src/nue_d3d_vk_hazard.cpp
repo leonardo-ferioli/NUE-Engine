@@ -19,10 +19,12 @@ namespace bgfx { namespace nue { namespace d3d
 			return NULL;
 		}
 
-		BufferEntry& entry = _list->bufferEntries[_buffer];
+		BufferEntry& entry = _list->bufferEntries[_buffer->slot.index];
 
-		if (NULL == entry.buffer)
+		if (entry.recording != _list->recording->id)
 		{
+			entry = BufferEntry();
+			entry.recording = _list->recording->id;
 			const Ref<Storage> storage = currentStorage(_buffer);
 			_list->recording->keep(_buffer);
 			_list->recording->keep(storage.ptr);
@@ -39,10 +41,15 @@ namespace bgfx { namespace nue { namespace d3d
 			return NULL;
 		}
 
-		TextureEntry& entry = _list->textureEntries[_texture];
+		TextureEntry& entry = _list->textureEntries[_texture->slot.index];
 
-		if (NULL == entry.texture)
+		if (entry.recording != _list->recording->id)
 		{
+			std::vector<AccessState> subs = std::move(entry.subs); // for its memory
+			entry = TextureEntry();
+			entry.subs      = std::move(subs);
+			entry.recording = _list->recording->id;
+			_list->textures.push_back(&entry);
 			_list->recording->keep(_texture);
 			entry.texture    = _texture;
 			entry.all.layout = _texture->home;
@@ -177,6 +184,13 @@ namespace bgfx { namespace nue { namespace d3d
 			flushClears(_list, _entry);
 		}
 		_entry->touched = true;
+
+		// What most textures are to a list: read, and nothing else. All of it is noted then, which a later write waits for a little longer.
+		if (!_need.write && !_entry->split && 0 == _entry->all.writeStages && _entry->all.layout == _layout)
+		{
+			_entry->all.readStages |= _need.stages;
+			return;
+		}
 
 		const TextureDesc& desc = _entry->texture->desc;
 		const bool whole = 0 == _mip && desc.mips == _mips && 0 == _layer && desc.layers == _layers;

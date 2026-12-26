@@ -8,6 +8,7 @@
 #define BGFX_NUE_D3D_VK_LIST_H_HEADER_GUARD
 
 #include "nue_d3d_vk.h"
+#include <algorithm>
 
 namespace bgfx { namespace nue { namespace d3d
 {
@@ -22,8 +23,10 @@ namespace bgfx { namespace nue { namespace d3d
 		uint32_t             overlap      = 0; //!< scope of beginStorageOverlap of the last write
 	};
 
+	/// Entries stay from one recording of a list to the next, so that a submission costs no memory management. entryOf() makes the ones of older recordings new.
 	struct BufferEntry
 	{
+		uint64_t    recording = 0;     //!< Recording::id
 		Buffer*     buffer  = NULL;
 		Storage*    storage = NULL;
 		AccessState state;
@@ -38,6 +41,7 @@ namespace bgfx { namespace nue { namespace d3d
 
 	struct TextureEntry
 	{
+		uint64_t                 recording = 0;
 		Texture*                 texture = NULL;
 		bool                     split   = false;
 		AccessState              all;
@@ -46,6 +50,32 @@ namespace bgfx { namespace nue { namespace d3d
 		uint32_t                 targets = 0;      //!< bound as colour or depth target
 		uint32_t                 storage[2] = {};  //!< bound as storage: graphics, compute
 		bool                     touched = false;
+	};
+
+	/// By the slot of the object. Entries never move.
+	template<typename Ty>
+	struct EntryTable
+	{
+		Ty& operator[](uint32_t _slot)
+		{
+			const uint32_t chunk = _slot / kChunk;
+			if (chunk >= chunks.size() ) { chunks.resize(chunk + 1); }
+			if (!chunks[chunk]) { chunks[chunk].reset(new Ty[kChunk]); }
+			return chunks[chunk][_slot % kChunk];
+		}
+
+		static constexpr uint32_t kChunk = 256;
+		std::vector<std::unique_ptr<Ty[]>> chunks;
+	};
+
+	/// The descriptor sets of a recording by what is in them. What a set names lives as long as the recording, so no handle in here can have come to mean another object.
+	struct SetCache
+	{
+		struct Entry { uint64_t recording = 0, hash = 0; const SetLayout* layout = NULL; VkDescriptorSet set = VK_NULL_HANDLE; uint32_t first = 0; };
+
+		static constexpr uint32_t kEntries = 2048;
+		std::vector<Entry>          entries;       //!< by hash; a new one takes the place of an old one
+		std::vector<DescriptorData> contents;
 	};
 
 	struct Need //!< what a command does with a resource
@@ -98,8 +128,9 @@ namespace bgfx { namespace nue { namespace d3d
 		Ref<Recording> recording;
 		bool           open = false;
 
-		std::unordered_map<Buffer*,  BufferEntry>  bufferEntries;
-		std::unordered_map<Texture*, TextureEntry> textureEntries;
+		EntryTable<BufferEntry>    bufferEntries;  //!< by Buffer::slot
+		EntryTable<TextureEntry>   textureEntries;
+		std::vector<TextureEntry*> textures;       //!< of this recording
 		std::vector<PendingClear>                  clears;
 		Batch    batch;
 		uint32_t epoch   = 1;     //!< goes up when something may have to be waited for that did not before
@@ -143,6 +174,8 @@ namespace bgfx { namespace nue { namespace d3d
 		std::vector<DescriptorData> data[Stage::Count];
 		const SetLayout* dataLayout[Stage::Count] = {};
 		VkDescriptorSet sets[Stage::Count] = {};
+		uint32_t        offsets[Stage::Count][kMaxDynamic] = {}; //!< Shader::dynamic
+		SetCache        setCache;
 		uint32_t        setsToBind = 0;            //!< 1 << Stage
 		std::vector<DescriptorData> scratch;
 		const Pipeline* pipeline = NULL;
