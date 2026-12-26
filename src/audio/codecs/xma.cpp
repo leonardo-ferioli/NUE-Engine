@@ -91,6 +91,7 @@ struct Channel {
     alignas(16) float overlap[kHalf];                              // second half of the last transform, waiting for the next frame
     uint32_t prev_len;                                             // length of the last subframe decoded
     int32_t sf[2][kMaxBands];                                      // scale factors: the last transmitted set and the working set
+    int32_t sf_top;                                                // the largest of the saved set
     uint32_t sf_saved, sf_size, sf_step;                           // which one is saved, for which subframe size, and the step
 };
 
@@ -121,7 +122,7 @@ struct nue_xma_decoder_s {
     bool layout(Bits& b, Work& w) const;
     bool parse(Bits b, uint64_t end, Work& w, nue_xma_frame& info);
     bool subframe(Bits& b, uint64_t end, Work& w, const uint32_t* who, uint32_t n, uint32_t offset, uint32_t len);
-    const int32_t* scale_factors(Bits& b, Channel& c, uint32_t size, bool first, bool& have) const;
+    const int32_t* scale_factors(Bits& b, Channel& c, uint32_t size, bool first, bool& have, int32_t& top) const;
     NUEA_NOINLINE Bits coefficients(Bits b, float* out, uint32_t len, uint32_t vec_count, bool vec_explicit) const;
     NUEA_NOINLINE Bits runs(Bits b, float* out, uint32_t at, uint32_t len, uint32_t set) const;
     void synth(const Work& w, uint32_t c, float* buf);
@@ -240,15 +241,15 @@ Bits nue_xma_decoder_s::runs(Bits b, float* out, uint32_t at, uint32_t len, uint
 }
 
 // Reads the scale factors of one channel, or carries the last ones over from another subframe size. `have`: a set was already transmitted in this frame.
-const int32_t* nue_xma_decoder_s::scale_factors(Bits& b, Channel& c, uint32_t size, bool first, bool& have) const {
+const int32_t* nue_xma_decoder_s::scale_factors(Bits& b, Channel& c, uint32_t size, bool first, bool& have, int32_t& top) const {
     const uint32_t n = bands->count[size];
     int32_t* work = c.sf[c.sf_saved ^ 1];
     if (have && size == c.sf_size) {                               // the usual case: the ones of the last subframe as they are, or changes to them
-        if (!first && !b.bit()) return c.sf[c.sf_saved];
+        if (!first && !b.bit()) { top = c.sf_top; return c.sf[c.sf_saved]; }
         std::memcpy(work, c.sf[c.sf_saved], sizeof(c.sf[0]));
     } else {
         if (have) for (uint32_t i = 0; i < n; ++i) work[i] = c.sf[c.sf_saved][bands->map[size][c.sf_size][i]];
-        if (!first && !b.bit()) return work;
+        if (!first && !b.bit()) { top = *std::max_element(work, work + n); return work; }
     }
     if (!have) {
         c.sf_step = b.get(2) + 1;
@@ -279,6 +280,7 @@ const int32_t* nue_xma_decoder_s::scale_factors(Bits& b, Channel& c, uint32_t si
     }
     c.sf_saved ^= 1; c.sf_size = size;                             // kept for the next subframes
     have = true;
+    c.sf_top = top = *std::max_element(work, work + n);
     return work;
 }
 
@@ -328,8 +330,9 @@ bool nue_xma_decoder_s::subframe(Bits& b, uint64_t end, Work& w, const uint32_t*
         for (uint32_t i = 0; i < n; ++i) if (b.bit()) quant[i] += bits ? int32_t(b.get(bits)) + 1 : 1;
     }
     const int32_t* sf[kMaxCh];
+    int32_t top[kMaxCh];
     for (uint32_t i = 0; i < n; ++i) {
-        sf[i] = scale_factors(b, ch[who[i]], size, w.done[who[i]] == 0, w.have_sf[who[i]]);
+        sf[i] = scale_factors(b, ch[who[i]], size, w.done[who[i]] == 0, w.have_sf[who[i]], top[i]);
         if (!sf[i]) return false;
     }
     for (uint32_t i = 0; i < n; ++i) {
@@ -356,9 +359,9 @@ bool nue_xma_decoder_s::subframe(Bits& b, uint64_t end, Work& w, const uint32_t*
     }
     for (uint32_t i = 0; i < n; ++i) {
         float* c = w.coef[who[i]] + offset;
-        const int32_t sf_step = int32_t(ch[who[i]].sf_step), top = *std::max_element(sf[i], sf[i] + band_count);
+        const int32_t sf_step = int32_t(ch[who[i]].sf_step);
         for (uint32_t k = 0; k < band_count; ++k) {
-            const f32x4 g = v_set1(t->gain_of(quant[i] - (top - sf[i][k]) * sf_step));
+            const f32x4 g = v_set1(t->gain_of(quant[i] - (top[i] - sf[i][k]) * sf_step));
             for (uint32_t q = edge[k]; q < edge[k + 1]; q += 4) v_store(c + q, v_mul(v_load(c + q), g));
         }
     }
