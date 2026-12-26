@@ -668,6 +668,11 @@ namespace d3d
 	void beginStorageOverlap(CommandList* _list);
 	void endStorageOverlap(CommandList* _list);
 
+	/// What a compute shader sees in a texture view that shares levels or layers with one of its storage views. false, the default: nothing, as in Direct3D 11.
+	/// true: the texels, as on consoles, where a title reads one level and writes the next through a view of all levels. The barriers between dispatches are placed as
+	/// always; texels that one dispatch both reads and writes are the caller's to order. `ShaderDesc::bindings` has to list the textures before the storage. Holds for the list, also through begin(), until it is changed.
+	void setReadWhileWritten(CommandList* _list, bool _allowed);
+
 	// -- Clears and copies
 
 	struct ClearFlag { enum Enum : uint32_t { Depth = 1, Stencil = 2 }; };

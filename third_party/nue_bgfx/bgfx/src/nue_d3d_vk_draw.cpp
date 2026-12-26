@@ -160,8 +160,10 @@ namespace bgfx { namespace nue { namespace d3d
 						{
 							const Bound& bound = state.textures[_stage][slot];
 							VkImageView image = VK_NULL_HANDLE;
+							// With setReadWhileWritten a texture that is bound as storage too stays in one layout, all of it: several views may read parts that overlap, written or not.
+							const bool general = compute && _list->readWhileWritten && NULL != bound.texture && 0 != bound.texture->storage[1];
 
-							if (NULL != bound.texture && bound.view->numeric == binding.numeric && !written(_list, bound, compute, true) )
+							if (NULL != bound.texture && bound.view->numeric == binding.numeric && (general || !written(_list, bound, compute, true) ) )
 							{
 								image = bound.view->imageView(binding.dim);
 							}
@@ -169,7 +171,8 @@ namespace bgfx { namespace nue { namespace d3d
 							{
 								const bool volume = Dim::Tex3D == bound.texture->texture->desc.dim;
 								const bool target = !compute && isDepthTarget(_list, bound);
-								const VkImageLayout layout = target ? depthLayout(readOnlyMask(state.depth.view) ) : sampledLayout(bound.texture);
+								// Storage views come after textures in the shader's table (see setReadWhileWritten), so the state that stays is that of the write.
+								const VkImageLayout layout = general ? VK_IMAGE_LAYOUT_GENERAL : target ? depthLayout(readOnlyMask(state.depth.view) ) : sampledLayout(bound.texture);
 								if (!target || !isPartOfTarget(_list, bound) ) need(_list, bound.texture, bound.view->desc.mip, bound.view->desc.mips, volume ? 0 : bound.view->desc.layer, volume ? 1 : bound.view->desc.layers, layout, read);
 								out.image = { VK_NULL_HANDLE, image, layout };
 							}

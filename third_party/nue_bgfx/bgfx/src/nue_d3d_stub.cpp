@@ -87,6 +87,7 @@ namespace bgfx { namespace nue { namespace d3d
 	void dispatchIndirect(CommandList*, Buffer*, uint32_t)              {}
 	void beginStorageOverlap(CommandList*)                              {}
 	void endStorageOverlap(CommandList*)                                {}
+	void setReadWhileWritten(CommandList*, bool)                        {}
 
 	void clearColor(CommandList*, View*, const float*)                  {}
 	void clearDepth(CommandList*, View*, uint32_t, float, uint8_t)      {}

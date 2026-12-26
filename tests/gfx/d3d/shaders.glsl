@@ -310,3 +310,20 @@ void main() {
     imageStore(image, ivec2(0), vec4(1));
     o.v[5] = vec4(7);
 }
+
+//@ halve.comp
+#version 450
+// The next level of a texture array: t0 all levels, t1 the first one alone, u0 the level to make, known by its size. w comes from the first level.
+layout(local_size_x = 1, local_size_y = 1) in;
+layout(set = 0, binding = 0) uniform texture2DArray source;
+layout(set = 0, binding = 2) uniform texture2DArray top;
+layout(set = 0, binding = 1, rgba32f) uniform writeonly image2DArray target;
+void main()
+{
+	ivec3 at = ivec3(gl_GlobalInvocationID);
+	int level = textureSize(source, 0).x / imageSize(target).x;
+	int from = findLSB(level) - 1;
+	vec4 sum = texelFetch(source, ivec3(at.xy * 2, at.z), from) + texelFetch(source, ivec3(at.xy * 2 + ivec2(1, 0), at.z), from)
+		+ texelFetch(source, ivec3(at.xy * 2 + ivec2(0, 1), at.z), from) + texelFetch(source, ivec3(at.xy * 2 + ivec2(1, 1), at.z), from);
+	imageStore(target, at, vec4(sum.xyz * 0.25, texelFetch(top, ivec3(0, 0, at.z), 0).w));
+}

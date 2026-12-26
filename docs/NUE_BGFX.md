@@ -167,6 +167,10 @@ device's own alignments. No code is for x86 or Windows only, and there are no lo
 * `gl_VertexIndex` and `gl_InstanceIndex` include the base, Direct3D's `SV_VertexID` and `SV_InstanceID` do not.
 * A constant buffer range that is smaller than the block the shader declares reads as zero past its end only with `Options::robustBuffers`.
 * Textures and typed buffers whose component type is not the shader's (`Binding::numeric`) read as an empty slot.
+* A texture view that shares levels or layers with something the same draw or dispatch writes reads as an empty slot, as in Direct3D 11. `setReadWhileWritten(list, true)` lets
+  compute shaders read it, as consoles do: a shader can make each level of a texture from the one before through a view of all of them. Textures that are bound as storage stay in
+  `VK_IMAGE_LAYOUT_GENERAL` for those dispatches, in every part that is read. Texels that one dispatch both reads and writes are the caller's to order (tested: `read_while_written` in
+  `test_sync`, with the validation layer's synchronization checks).
 * An empty slot gives zero, except for multisampled textures on a GPU without null descriptors, where the content of the stand-in is not defined.
 * `resolve` with an sRGB format averages as light or the stored numbers, as the driver likes (AMD's on Windows: the numbers). A pixel shader that reads the samples is exact. Depth cannot be resolved.
 * `generateMips` filters in the texture's own format: a texture with `OtherFormats` that is viewed as sRGB is filtered as plain numbers. Not for compressed formats.

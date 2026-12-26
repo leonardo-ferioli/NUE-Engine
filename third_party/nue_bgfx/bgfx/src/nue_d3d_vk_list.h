@@ -105,6 +105,7 @@ namespace bgfx { namespace nue { namespace d3d
 		uint32_t epoch   = 1;     //!< goes up when something may have to be waited for that did not before
 		uint32_t overlap = 0;     //!< the open scope of beginStorageOverlap, 0: none
 		uint32_t overlaps = 0;
+		bool     readWhileWritten = false; //!< setReadWhileWritten
 
 		// -- What the caller set
 		struct State

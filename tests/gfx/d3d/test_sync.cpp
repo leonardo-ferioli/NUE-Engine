@@ -316,6 +316,51 @@ TEST_CASE(storage_overlap) {
     CHECK(free <= 2);
 }
 
+// The levels of a texture, each made from the one before by a dispatch that sees all of them: only with setReadWhileWritten. The first level alone, which no dispatch
+// writes, is read through a second view.
+TEST_CASE(read_while_written) {
+    Shader cs(SHADER(Compute, halve_comp, {bind(BindingType::Texture, 0, 0, 0, Dim::Tex2DArray), bind(BindingType::Texture, 1, 2, 0, Dim::Tex2DArray),
+        bind(BindingType::StorageTexture, 0, 1, 0, Dim::Tex2DArray)}));
+    CHECK(cs != nullptr);
+    List l(d3d::createCommandList("levels"));
+    for (const bool allowed : {false, true, false}) {
+        d3d::TextureDesc td = desc2d(Format::RGBA32Float, 8, 8, TextureFlag::Sampled | TextureFlag::Storage, 4, 2);
+        Texture t(d3d::createTexture(td));
+        View all(view(t, ViewKind::Sampled, Dim::Tex2DArray));
+        d3d::ViewDesc td0;
+        td0.dim = Dim::Tex2DArray; td0.mips = 1;
+        View top(d3d::createView(t, td0));
+        std::vector<View> levels;
+        for (uint32_t mip = 0; mip < 4; ++mip) {
+            d3d::ViewDesc vd;
+            vd.kind = ViewKind::Storage; vd.dim = Dim::Tex2DArray; vd.mip = mip;
+            levels.emplace_back(d3d::createView(t, vd));
+            CHECK(levels.back() != nullptr);
+        }
+        CHECK(all != nullptr); CHECK(top != nullptr);
+        d3d::setReadWhileWritten(l, allowed);
+        d3d::begin(l);
+        for (uint32_t layer = 0; layer < 2; ++layer) {
+            std::vector<Vec4> px(64);
+            for (uint32_t i = 0; i < 64; ++i) px[i] = {float(i), float(layer + 1), 1, 1};
+            d3d::updateTexture(l, t, layer * 4, nullptr, px.data(), 8 * 16, 0);
+        }
+        d3d::setShader(l, Stage::Compute, cs);
+        d3d::View* v[] = {all, top};
+        d3d::setTextures(l, Stage::Compute, 0, 2, v);
+        for (uint32_t mip = 1; mip < 4; ++mip) {
+            d3d::View* to = levels[mip];
+            d3d::setStorage(l, true, 0, 1, &to);
+            d3d::dispatch(l, 8u >> mip, 8u >> mip, 2);
+        }
+        CHECK(run(l));
+        for (uint32_t layer = 0; layer < 2; ++layer) {
+            const Vec4 last = read<Vec4>(t.p, layer * 4 + 3)[0];
+            CHECK((last == (allowed ? Vec4{31.5f, float(layer + 1), 1, 1} : Vec4{0, 0, 0, 1})));
+        }
+    }
+}
+
 // A pixel shader that counts into a storage buffer, across two passes.
 TEST_CASE(storage_in_pixel_shader) {
     if (!(d3d::getCaps().features & Feature::GraphicsStorage)) { std::printf("  no storage in the pixel shader: skipped\n"); return; }
@@ -379,6 +424,7 @@ static void cases() {
     RUN(destroy_while_in_use);
     RUN(memory_comes_back);
     RUN(storage_overlap);
+    RUN(read_while_written);
     RUN(storage_in_pixel_shader);
     RUN(shared_with_bgfx);
 }

@@ -327,6 +327,15 @@ namespace bgfx { namespace nue { namespace d3d
 		}
 	}
 
+	void setReadWhileWritten(CommandList* _list, bool _allowed)
+	{
+		if (_list->readWhileWritten != _allowed)
+		{
+			_list->readWhileWritten = _allowed;
+			_list->dirty |= 1u << Stage::Compute;
+		}
+	}
+
 	void setStorage(CommandList* _list, bool _compute, uint32_t _first, uint32_t _num, View* const* _views, const uint32_t* _counters)
 	{
 		if (!recordingNow(_list) ) { return; }
