@@ -527,6 +527,219 @@ TEST_CASE(import_copies_verifies_and_resumes) {
     CHECK_EQ(nue_import_start(&d, &id), NUE_ERR_UNSUPPORTED);   // no platform layer here
 }
 
+// ---- providers
+
+// Files in memory, found without regard to ASCII case. Counts what NUE opens, closes and releases.
+struct MemoryProvider {
+    struct Entry { std::string name, content; };      // "dir/Name.bin"
+    std::vector<Entry> entries;
+    std::atomic<int> open{0}, released{0};
+    nue_result stat_error = NUE_OK;
+
+    static std::string lower(std::string s) { for (char& c : s) if (c >= 'A' && c <= 'Z') c = char(c + 32); return s; }
+    const Entry* find(const char* path) const { for (const Entry& e : entries) if (lower(e.name) == lower(path)) return &e; return nullptr; }
+    static MemoryProvider& self(void* p) { return *static_cast<MemoryProvider*>(p); }
+    nue_result mount(const char* root, const char* name, nue_mount_flags flags = 0) {
+        nue_vfs_provider_ops o;
+        NUE_STRUCT_INIT(&o);
+        o.stat = [](void* p, const char* path, nue_stat* out) -> nue_result {
+            MemoryProvider& m = self(p);
+            if (NUE_FAILED(m.stat_error)) return m.stat_error;
+            if (const Entry* e = m.find(path)) { out->kind = NUE_ENTRY_FILE; out->size = e->content.size(); return NUE_OK; }
+            const std::string prefix = *path ? lower(path) + "/" : "";
+            for (const Entry& e : m.entries) if (lower(e.name).rfind(prefix, 0) == 0) { out->kind = NUE_ENTRY_DIRECTORY; return NUE_OK; }
+            return NUE_ERR_NOT_FOUND;
+        };
+        o.open = [](void* p, const char* path, void** file, uint64_t* size) -> nue_result {
+            const Entry* e = self(p).find(path);
+            if (!e) return NUE_ERR_NOT_FOUND;
+            ++self(p).open;
+            *file = const_cast<Entry*>(e);
+            *size = e->content.size();
+            return NUE_OK;
+        };
+        o.read_at = [](void*, void* file, uint64_t offset, void* buffer, size_t size, size_t* got) -> nue_result {
+            const std::string& c = static_cast<Entry*>(file)->content;
+            CHECK(offset + size <= c.size());             // NUE cuts reads at the end of the file
+            std::memcpy(buffer, c.data() + offset, size);
+            *got = size;
+            return NUE_OK;
+        };
+        o.close = [](void* p, void*) { --self(p).open; };
+        o.list = [](void* p, const char* path, nue_dir_callback cb, void* ud) -> nue_result {
+            const std::string prefix = *path ? lower(path) + "/" : "";
+            std::set<std::string> seen;
+            for (const Entry& e : self(p).entries) {
+                if (lower(e.name).rfind(prefix, 0) != 0) continue;
+                const std::string rest = e.name.substr(prefix.size());
+                const size_t slash = rest.find('/');
+                const std::string name = rest.substr(0, slash);
+                if (!seen.insert(name).second) continue;
+                nue_dir_entry d;
+                NUE_STRUCT_INIT(&d);
+                d.name = name.c_str();
+                d.kind = slash == std::string::npos ? NUE_ENTRY_FILE : NUE_ENTRY_DIRECTORY;
+                d.size = slash == std::string::npos ? e.content.size() : 0;
+                if (!cb(ud, &d)) break;
+            }
+            return NUE_OK;
+        };
+        o.release = [](void* p) { ++self(p).released; };
+        return nue_vfs_mount_provider(root, name, &o, this, flags);
+    }
+};
+
+static std::string load(const char* path) {
+    void* p = nullptr;
+    size_t n = 0;
+    if (NUE_FAILED(nue_file_load(path, &p, &n))) return "<none>";
+    std::string s(static_cast<char*>(p), n);
+    nue_free(p);
+    return s;
+}
+
+TEST_CASE(provider_stacks_with_directories) {
+    MemoryProvider pack;
+    pack.entries = {{"Loc/es/a.txt", "pack a"}, {"Loc/es/b.txt", "pack b"}, {"only.bin", "0123456789"}};
+    {
+        Engine e;
+        write_file(e.data + "/loc/ES/A.TXT", "disc a");
+        write_file(e.data + "/loc/en/c.txt", "disc c");
+        write_file(e.root + "/mods/LOC/es/b.txt", "mod b");
+        CHECK_EQ(pack.mount("data", "main.obb"), NUE_OK);
+        CHECK_EQ(pack.mount("data", "main.obb"), NUE_ERR_ALREADY_EXISTS);
+        nue_mount_desc m;
+        NUE_STRUCT_INIT(&m);
+        const std::string mods = e.root + "/mods";
+        m.root = "data"; m.native_path = mods.c_str(); m.flags = NUE_MOUNT_READ_ONLY;
+        CHECK_EQ(nue_vfs_mount(&m), NUE_OK);
+
+        CHECK(load("data:loc\\es\\A.txt") == "pack a");      // the provider is over the disc
+        CHECK(load("data:loc/es/b.txt") == "mod b");         // and the directory mounted later over the provider
+        CHECK(load("data:loc/en/c.txt") == "disc c");        // what it does not have comes from below
+        CHECK(load("DATA:ONLY.BIN") == "0123456789");
+
+        std::set<std::string> names;
+        auto collect = [](void* p, const nue_dir_entry* d) -> nue_bool { static_cast<std::set<std::string>*>(p)->insert(MemoryProvider::lower(d->name)); return NUE_TRUE; };
+        CHECK_EQ(nue_vfs_list("data:", collect, &names), NUE_OK);
+        CHECK(names == (std::set<std::string>{"loc", "only.bin"}));
+        names.clear();
+        CHECK_EQ(nue_vfs_list("data:loc", collect, &names), NUE_OK);
+        CHECK(names == (std::set<std::string>{"es", "en"}));
+        names.clear();
+        CHECK_EQ(nue_vfs_glob("data:LOC/es", "*.TXT", collect, &names), NUE_OK);
+        CHECK(names == (std::set<std::string>{"a.txt", "b.txt"}));
+
+        nue_stat st;
+        NUE_STRUCT_INIT(&st);
+        CHECK_EQ(nue_vfs_stat("data:only.bin", &st), NUE_OK);
+        CHECK_EQ(st.size, 10u);
+        CHECK(st.read_only);
+        CHECK(st.kind == NUE_ENTRY_FILE);
+
+        // no way to write, and no native path
+        nue_file f = 0;
+        CHECK_EQ(nue_file_open("data:only.bin", NUE_OPEN_READ | NUE_OPEN_WRITE, &f), NUE_ERR_ACCESS_DENIED);
+        CHECK_EQ(nue_file_save("data:only.bin", "x", 1), NUE_ERR_ACCESS_DENIED);
+        CHECK_EQ(nue_vfs_remove("data:only.bin"), NUE_ERR_ACCESS_DENIED);
+        char buf[256];
+        size_t need = 0;
+        CHECK_EQ(nue_vfs_resolve("data:only.bin", NUE_FALSE, buf, sizeof buf, &need), NUE_ERR_UNSUPPORTED);
+        CHECK_EQ(nue_vfs_get_root_path("data", buf, sizeof buf, &need), NUE_OK);
+
+        // an error that is not "not found" does not fall through to the older copy below
+        pack.stat_error = NUE_ERR_IO;
+        CHECK_EQ(nue_file_open("data:loc/es/a.txt", NUE_OPEN_READ, &f), NUE_ERR_IO);
+        pack.stat_error = NUE_OK;
+
+        CHECK_EQ(pack.open.load(), 0);
+        CHECK_EQ(nue_vfs_unmount("data", "main.obb"), NUE_OK);
+        CHECK_EQ(pack.released.load(), 1);
+        CHECK(load("data:loc/es/a.txt") == "disc a");
+        CHECK(!nue_vfs_exists("data:only.bin"));
+    }
+    CHECK_EQ(pack.released.load(), 1);
+}
+
+TEST_CASE(provider_files_read_like_any_other) {
+    MemoryProvider pack;
+    pack.entries = {{"f.bin", "0123456789"}, {"empty", ""}};
+    {
+        Engine e;
+        CHECK_EQ(pack.mount("pack", "memory"), NUE_OK);      // a root of its own
+        char native[64];
+        size_t got = 0;
+        CHECK_EQ(nue_vfs_get_root_path("pack", native, sizeof native, &got), NUE_ERR_UNSUPPORTED);
+        nue_file f = 0;
+        CHECK_EQ(nue_file_open("pack:F.BIN", NUE_OPEN_READ, &f), NUE_OK);
+        char b[16] = {};
+        CHECK_EQ(nue_file_read_at(f, 8, b, 8, &got), NUE_OK_PARTIAL);
+        CHECK_EQ(got, 2u);
+        CHECK(std::string(b, got) == "89");
+        CHECK_EQ(nue_file_read_at(f, 10, b, 8, &got), NUE_ERR_END_OF_DATA);
+        CHECK_EQ(nue_file_read_at(f, ~0ull, b, 8, &got), NUE_ERR_END_OF_DATA);
+        uint64_t pos = 0;
+        CHECK_EQ(nue_file_seek(f, -3, NUE_SEEK_END, &pos), NUE_OK);
+        CHECK_EQ(nue_file_read(f, b, 3, &got), NUE_OK);
+        CHECK(std::string(b, 3) == "789");
+        CHECK_EQ(nue_file_read(f, b, 1, &got), NUE_ERR_END_OF_DATA);
+
+        nue_file_map_info map;
+        NUE_STRUCT_INIT(&map);
+        CHECK_EQ(nue_file_map(f, 4, 3, &map), NUE_OK);
+        CHECK(map.emulated);
+        CHECK(std::string(static_cast<const char*>(map.data), map.size) == "456");
+        CHECK_EQ(nue_file_unmap(f, &map), NUE_OK);
+
+        char async[4] = {};
+        nue_io_desc io;
+        NUE_STRUCT_INIT(&io);
+        io.file = f; io.offset = 2; io.buffer = async; io.size = 4;
+        nue_io_request request = 0;
+        CHECK_EQ(nue_io_read_async(&io, &request), NUE_OK_PENDING);
+        CHECK_EQ(nue_io_wait(request, -1, &got), NUE_OK);
+        CHECK(std::string(async, 4) == "2345");
+        nue_io_release(request);
+
+        uint32_t crc = 0;
+        CHECK_EQ(nue_file_hash_crc32("pack:f.bin", &crc), NUE_OK);
+        CHECK_EQ(crc, nue_crc32(0, "0123456789", 10));
+        char line[64];
+        std::snprintf(line, sizeof line, "%08x 10 f.bin\n", crc);
+        nue_verify_result v;
+        NUE_STRUCT_INIT(&v);
+        CHECK_EQ(nue_vfs_verify_manifest("pack:", line, std::strlen(line), nullptr, nullptr, &v), NUE_OK);
+        CHECK(load("pack:empty").empty());
+
+        // several threads on one handle
+        std::atomic<int> wrong{0};
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 4; ++t) threads.emplace_back([&, t] {
+            for (int i = 0; i < 2000; ++i) {
+                char c = 0;
+                size_t n = 0;
+                const uint64_t at = uint64_t(i * 7 + t) % 10;
+                if (nue_file_read_at(f, at, &c, 1, &n) != NUE_OK || c != char('0' + at)) ++wrong;
+            }
+        });
+        for (auto& t : threads) t.join();
+        CHECK_EQ(wrong.load(), 0);
+
+        // an open file keeps the provider alive after its mount is gone
+        CHECK_EQ(nue_vfs_unmount("pack", nullptr), NUE_OK);
+        CHECK_EQ(pack.released.load(), 0);
+        CHECK_EQ(nue_file_read_at(f, 0, b, 1, &got), NUE_OK);
+        CHECK_EQ(nue_file_close(f), NUE_OK);
+        CHECK_EQ(pack.open.load(), 0);
+        CHECK_EQ(pack.released.load(), 1);
+
+        CHECK_EQ(pack.mount("pack", "memory"), NUE_OK);
+        CHECK_EQ(nue_file_open("pack:f.bin", NUE_OPEN_READ, &f), NUE_OK);   // left open: shutdown closes it, then releases
+    }
+    CHECK_EQ(pack.open.load(), 0);
+    CHECK_EQ(pack.released.load(), 2);
+}
+
 TEST_MAIN_BEGIN
     RUN(path_normalization_is_pure);
     RUN(case_insensitive_resolution_and_backslashes);
@@ -544,4 +757,6 @@ TEST_MAIN_BEGIN
     RUN(async_reads_complete_in_priority_order_and_post_events);
     RUN(manifest_verification_detects_every_kind_of_damage);
     RUN(import_copies_verifies_and_resumes);
+    RUN(provider_stacks_with_directories);
+    RUN(provider_files_read_like_any_other);
 TEST_MAIN_END
