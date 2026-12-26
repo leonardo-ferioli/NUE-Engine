@@ -19,6 +19,13 @@ DEVICE = """ATrace_beginSection ATrace_endSection ATrace_isEnabled __android_log
             eglCreatePbufferSurface eglDestroyContext eglDestroySurface eglGetDisplay eglInitialize eglMakeCurrent eglTerminate glGetIntegerv glGetString"""
 
 
+def device(out):
+    """A library with those functions, among the ones that link() names."""
+    (out / "device.cpp").write_text("".join(f'extern "C" long {f}() {{ return 0; }}\n' for f in DEVICE.split()))
+    run(tool("clang++"), "--target=aarch64-linux-android29", "-w", "-fno-builtin", "-c", out / "device.cpp", "-o", out / "device.o")
+    run(tool("llvm-ar"), "rc", out / "liblog.a", out / "device.o")
+
+
 def zone(name):
     """Windows takes the time zone from the system in its own functions, and from TZ in the C runtime."""
     west = -time.localtime().tm_gmtoff
@@ -63,12 +70,11 @@ def main():
     names = sorted({t.split(":")[0] for t in tests})
     with tempfile.TemporaryDirectory() as temporary, concurrent.futures.ThreadPoolExecutor(4) as pool:
         out = pathlib.Path(temporary)
+        device(out)
         (out / "recorded").mkdir()
         (out / "tmp").mkdir()
-        (out / "device.cpp").write_text("".join(f'extern "C" long {f}() {{ return 0; }}\n' for f in DEVICE.split()))
-        run(tool("clang++"), "--target=aarch64-linux-android29", "-w", "-fno-builtin", "-c", out / "device.cpp", "-o", out / "device.o")
         for library in ("android", "log", "EGL", "GLESv3"):
-            run(tool("llvm-ar"), "rc", out / f"lib{library}.a", *([out / "device.o"] if library == "log" else []))
+            run(tool("llvm-ar"), "rc", out / f"lib{library}.a")
         compared = [n for n in names if n.endswith("_windows") or n == "acp"]               # acp: the streams that it plays, slow to make
         for n in compared:                                      # one folder each: the names of their scripts repeat
             (out / "recorded" / n).mkdir()
