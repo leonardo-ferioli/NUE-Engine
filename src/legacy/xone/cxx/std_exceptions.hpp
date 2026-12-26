@@ -13,7 +13,7 @@ static_assert(sizeof(RegexError) == 32 && sizeof(SystemError) == 40);
 
 enum class Std : uint8_t {
     exception, bad_exception, bad_alloc, bad_cast, bad_typeid, bad_function_call, logic_error, length_error, out_of_range, invalid_argument, runtime_error, overflow_error, regex_error, system_error, failure,
-    invalid_operation, task_canceled,                           // of Concurrency
+    invalid_operation, task_canceled, invalid_multiple_scheduling,          // of Concurrency
     count
 };
 const uint64_t* table_of(Std which);                            // its virtual functions

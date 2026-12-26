@@ -13,6 +13,7 @@ constexpr Class kClasses[] = {
     {STD_CLASS(bad_function_call), Std::exception, 24}, {STD_CLASS(logic_error), Std::exception, 24}, {STD_CLASS(length_error), Std::logic_error, 24}, {STD_CLASS(out_of_range), Std::logic_error, 24},
     {STD_CLASS(invalid_argument), Std::logic_error, 24}, {STD_CLASS(runtime_error), Std::exception, 24}, {STD_CLASS(overflow_error), Std::runtime_error, 24}, {STD_CLASS(regex_error), Std::runtime_error, 32},
     {STD_CLASS(system_error), Std::runtime_error, 40}, {".?AVfailure@ios_base@std@@", Std::system_error, 40}, {".?AVinvalid_operation@Concurrency@@", Std::exception, 24}, {".?AVtask_canceled@Concurrency@@", Std::exception, 24},
+    {".?AVinvalid_multiple_scheduling@Concurrency@@", Std::exception, 24},
 };
 static_assert(std::size(kClasses) == size_t(Std::count));
 const Class& description(Std which) { return kClasses[size_t(which)]; }

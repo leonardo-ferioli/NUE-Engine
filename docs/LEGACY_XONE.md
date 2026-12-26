@@ -142,10 +142,17 @@ results with the real ones, function by function, when this Windows has them. A 
 
 | Folder | Library | Contents |
 |---|---|---|
-| `crt/` | `msvcr110` | C functions, RTTI, `exception_ptr`, the locks of the Concurrency Runtime |
+| `crt/` | `msvcr110` | C functions, RTTI, `exception_ptr`, the locks and the tasks of the Concurrency Runtime |
 | `cxx/` | both | the exceptions that the runtimes throw: their types as the compiler describes them |
 | `stl/` | `msvcp110` | streams and buffers, locale and its facets, containers' locks, the concurrent queue, `std::_X...` |
 | `winrt/` | `vccorlib110` | C++/CX: exceptions, boxes, types, events, weak references, activation |
+
+`Concurrency::task` is compiled into the title; what it asks of `msvcr110` are collections of chores, cancellation tokens and threads to run them. The threads are
+the title's as any other (thread variables, notices to its DLLs). As many tasks run at a time as the title sees processors, and one more for each task that waits
+inside the runtime, so tasks that wait for others do not stop each other. Whoever waits for a collection runs what the same thread left in it and nobody has
+begun, the last first, as in Windows. Differences: threads are not taken away again; an exception that leaves a chore goes to the caller only if it ran there
+(`task` never lets one out); `_ReportUnobservedException`, which is a task that failed and nobody asked, ends the program with that text. In that case the
+reason is usually in the lines before it: a class that is not there, for instance.
 
 Objects of these libraries live in the title's memory and some have virtual functions that the title replaces, so their layout is that of Visual C++ 2012 on
 x86-64 in every host. Host compilers disagree about the padding at the end of base classes: a structure that others derive from names its padding.
@@ -179,8 +186,8 @@ which could not work otherwise after a complete installation; no document says i
 
 ## Not covered yet
 
-- The task scheduler inside `msvcr110` (`Concurrency::task`), and in `vccorlib110` the two functions that a library with activatable classes uses to list them
-  (`ModuleBase`).
+- In `msvcr110`, what the parallel algorithms, agents and schedulers of a title's own need: only `Concurrency::task` is there. In `vccorlib110`, the two
+  functions that a library with activatable classes uses to list them (`ModuleBase`).
 - Of the Windows Runtime: JSON, `Uri` and others. The console's own classes (`Windows.Xbox`: users, controllers, connected storage and so on)
   are a module of their own on its branch: `docs/LEGACY_XONE_XBOX.md`.
 - Network (`ws2_32`: `docs/LEGACY_XONE_NET.md`) and audio (`mmdevapi`, `acphal`, `mfplat`, `mfreadwrite`: `docs/LEGACY_XONE_AUDIO.md`) are modules of their own, each
@@ -606,7 +613,7 @@ Total: 569 done, 17 accepted, 83 missing.
 | `_Wcscoll` | done | |
 | `_Wcsxfrm` | done | |
 
-### `msvcr110.dll`: 185 done, 11 accepted, 10 missing
+### `msvcr110.dll`: 196 done, 10 accepted, 0 missing
 
 | Function | State | Notes |
 |---|---|---|
@@ -633,18 +640,18 @@ Total: 569 done, 17 accepted, 83 missing.
 | `??9type_info@@QEBA_NAEBV0@@Z` | done | |
 | `?Alloc@Concurrency@@YAPEAX_K@Z` | done | |
 | `?Free@Concurrency@@YAXPEAX@Z` | done | |
-| `?_Cancel@_CancellationTokenState@details@Concurrency@@QEAAXXZ` | missing | task scheduler |
-| `?_Cancel@_TaskCollection@details@Concurrency@@QEAAXXZ` | missing | task scheduler |
-| `?_DeregisterCallback@_CancellationTokenState@details@Concurrency@@QEAAXPEAV_CancellationTokenRegistration@23@@Z` | missing | task scheduler |
+| `?_Cancel@_CancellationTokenState@details@Concurrency@@QEAAXXZ` | done | |
+| `?_Cancel@_TaskCollection@details@Concurrency@@QEAAXXZ` | done | |
+| `?_DeregisterCallback@_CancellationTokenState@details@Concurrency@@QEAAXPEAV_CancellationTokenRegistration@23@@Z` | done | |
 | `?_GetCurrentInlineDepth@_StackGuard@details@Concurrency@@CAAEA_KXZ` | done | |
-| `?_NewCollection@_AsyncTaskCollection@details@Concurrency@@SAPEAV123@PEAV_CancellationTokenState@23@@Z` | missing | task scheduler |
-| `?_NewTokenState@_CancellationTokenState@details@Concurrency@@SAPEAV123@XZ` | missing | task scheduler |
-| `?_Oversubscribe@_Context@details@Concurrency@@SAX_N@Z` | accepted | a hint for the scheduler |
-| `?_RegisterCallback@_CancellationTokenState@details@Concurrency@@QEAAPEAV_CancellationTokenRegistration@23@P6AXPEAX@Z0H@Z` | missing | task scheduler |
-| `?_ReportUnobservedException@details@Concurrency@@YAXXZ` | missing | task scheduler |
-| `?_RunAndWait@_TaskCollection@details@Concurrency@@QEAA?AW4_TaskCollectionStatus@23@PEAV_UnrealizedChore@23@@Z` | missing | task scheduler |
-| `?_Schedule@_TaskCollection@details@Concurrency@@QEAAXPEAV_UnrealizedChore@23@@Z` | missing | task scheduler |
-| `?_ScheduleTask@_CurrentScheduler@details@Concurrency@@SAXP6AXPEAX@Z0@Z` | missing | task scheduler |
+| `?_NewCollection@_AsyncTaskCollection@details@Concurrency@@SAPEAV123@PEAV_CancellationTokenState@23@@Z` | done | |
+| `?_NewTokenState@_CancellationTokenState@details@Concurrency@@SAPEAV123@XZ` | done | |
+| `?_Oversubscribe@_Context@details@Concurrency@@SAX_N@Z` | done | |
+| `?_RegisterCallback@_CancellationTokenState@details@Concurrency@@QEAAPEAV_CancellationTokenRegistration@23@P6AXPEAX@Z0H@Z` | done | |
+| `?_ReportUnobservedException@details@Concurrency@@YAXXZ` | done | |
+| `?_RunAndWait@_TaskCollection@details@Concurrency@@QEAA?AW4_TaskCollectionStatus@23@PEAV_UnrealizedChore@23@@Z` | done | an exception of a chore is not kept |
+| `?_Schedule@_TaskCollection@details@Concurrency@@QEAAXPEAV_UnrealizedChore@23@@Z` | done | |
+| `?_ScheduleTask@_CurrentScheduler@details@Concurrency@@SAXP6AXPEAX@Z0@Z` | done | |
 | `?__ExceptionPtrCopy@@YAXPEAXPEBX@Z` | done | |
 | `?__ExceptionPtrCreate@@YAXPEAX@Z` | done | |
 | `?__ExceptionPtrCurrentException@@YAXPEAX@Z` | done | through the host program (set_exception_hooks) |

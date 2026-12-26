@@ -12,7 +12,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 
 
 # On a line of its own: the branches of the modules have the list above, and all of them have to merge
-TESTS["xone"] += " collections_windows"
+TESTS["xone"] += " collections_windows tasks_windows"
 
 # What NUE's Android code uses of a device, for the tests that start the whole engine: it answers 0, which NUE takes as "not there"
 DEVICE = """ATrace_beginSection ATrace_endSection ATrace_isEnabled __android_log_print __android_log_write dladdr dlopen dlsym eglChooseConfig eglCreateContext

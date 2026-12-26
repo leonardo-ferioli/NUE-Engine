@@ -30,7 +30,8 @@ extern template int64_t format<char16_t>(char16_t*, uint64_t, const char16_t*, V
 // strtod without its handling of errno: `end` is where the number stopped (== text when there is none).
 template <class C> double parse_double(const C* text, const C** end, bool* range = nullptr);
 
-void add_format(); void add_scan(); void add_string(); void add_convert(); void add_math(); void add_stdio(); void add_runtime(); void add_rtti(); void add_concurrency();
+void add_format(); void add_scan(); void add_string(); void add_convert(); void add_math(); void add_stdio(); void add_runtime(); void add_rtti(); void add_concurrency(); void add_tasks();
+void add_cancellation();
 void add_exports();
 void run_exit_functions(X64Context& c);
 void write_output(const void* data, uint64_t bytes);            // to standard output, as fwrite does

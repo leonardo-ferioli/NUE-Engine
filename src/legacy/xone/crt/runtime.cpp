@@ -170,6 +170,6 @@ void run_exit_functions(X64Context& c) {                        // the last firs
     }
 }
 void add_runtime() { add_library(kLibrary, kExports, std::size(kExports)); }
-void add_exports() { add_format(); add_scan(); add_string(); add_convert(); add_math(); add_stdio(); add_runtime(); add_rtti(); add_concurrency(); }
+void add_exports() { add_format(); add_scan(); add_string(); add_convert(); add_math(); add_stdio(); add_runtime(); add_rtti(); add_concurrency(); add_tasks(); add_cancellation(); }
 
 }  // namespace nue::legacy::xone::crt
