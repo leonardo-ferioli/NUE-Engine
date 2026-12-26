@@ -6,7 +6,7 @@ Needs Docker with arm64 emulation, and both builds made. The Windows programs ru
 """
 import concurrent.futures, glob, os, pathlib, shutil, subprocess, sys, tarfile, tempfile, time
 
-TESTS = {"xone": "app bridge loader combase_windows crt_windows files_windows memory_windows msvcp_windows sync_windows text_time_windows vccorlib_windows recompiled:title recompiled:cxx recompiled:missing",
+TESTS = {"xone": "app bridge loader combase_windows crt_windows files_windows memory_windows msvcp_windows sync_windows text_time_windows vccorlib_windows recompiled:title recompiled:cxx recompiled:thrown recompiled:missing",
          "xone_net": "network winsock_windows"}                # the modules next to the layer, each with its library over the layer's
 HERE = pathlib.Path(__file__).resolve().parent
 

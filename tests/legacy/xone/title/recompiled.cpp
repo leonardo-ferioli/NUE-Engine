@@ -1,9 +1,10 @@
 // A test program recompiled: loads its images, runs from the entry point, and its report must be the one the same source writes on Windows (second argument:
-// that program; without it, or on another system, the report is compared with <name>_expected.txt).   recompiled title|cxx|missing [<program>]
+// that program; without it, or on another system, the report is compared with <name>_expected.txt).   recompiled title|cxx|thrown|missing [<program>]
 #include "x64_exceptions.h"
 #include "cxx.h"
 #include "helper.h"
 #include "missing.h"
+#include "thrown.h"
 #include "title.h"
 
 #include "nue_legacy/xone/exceptions.hpp"
@@ -45,7 +46,7 @@ static void stopped(const char* text) { g_stop = text; std::printf("  stopped: %
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const std::string which = argc > 1 ? argv[1] : "title";
-    const bool missing = which == "missing", cxx = which == "cxx";
+    const bool missing = which == "missing", thrown = which == "thrown", cxx = which == "cxx" || thrown;
     const auto folder = std::filesystem::temp_directory_path() / ("nue_xone_title_" + std::to_string(xone::rdtsc()));
     std::filesystem::create_directories(folder / "layer");
     std::filesystem::create_directories(folder / "system");
@@ -61,13 +62,13 @@ int main(int argc, char** argv) {
     }, &x64_host_types});
     if (missing) xone::set_fatal_handler(stopped);
     const xone::Image* helper = cxx ? nullptr : load("helper.dll", helper_module);
-    const xone::Image* title = missing ? load("missing.exe", missing_module) : cxx ? load("cxx.exe", cxx_module) : load("title.exe", title_module);
+    const xone::Image* title = missing ? load("missing.exe", missing_module) : thrown ? load("thrown.exe", thrown_module) : cxx ? load("cxx.exe", cxx_module) : load("title.exe", title_module);
     if ((!helper && !cxx) || !title) return 1;
     CHECK(xone::start_title(*title));
     int code = 0;
     CHECK(xone::wait_title(30000, &code));
     if (missing) { std::printf("  FAIL the program ended without calling what is missing\n"); return 1; }
-    const int expected = cxx ? 45 : 123;
+    const int expected = thrown ? 46 : cxx ? 45 : 123;
     CHECK_EQ(code, expected);
     const std::string ours = read_lines(folder / "layer" / "report.txt");
     std::string real = read_lines(folder_of("NUE_XONE_EXPECTED", NUE_XONE_EXPECTED) / (which + "_expected.txt"));
