@@ -22,7 +22,8 @@
  *             NUE_ROOT_DOCUMENTS through storage_root (nothing is mounted until it does). The environment variable NUE_DOCUMENTS_DIR overrides every rule. NUE_INIT_DETERMINISTIC
  *             runs get it only through that variable. NUE never writes or creates anything there; an application that wants a folder inside it builds the path itself.
  *   Applications may add roots (nue_vfs_mount) and stack several directories under one root name (mods: searched first-added-last,
- *   i.e. the most recently mounted wins for reads; writes go to the first writable mount).
+ *   i.e. the most recently mounted wins for reads; writes go to the first writable mount). A mount is a directory or, since 0.2.2, a provider:
+ *   functions of the application that serve files from somewhere else, such as an archive (nue_vfs_mount_provider).
  *
  * Handles: file ids are 32-bit (index | generation<<16-ish), 0 invalid, so a recompiled game can hand them out as its own
  * HANDLE values. Thread: [any] for everything; a single file handle must not be used concurrently except nue_file_read_at.
@@ -66,7 +67,7 @@ typedef struct nue_mount_desc {
  *   iOS      data=Documents/<app>/GameData (imported); user=Application Support; cache=Caches
  */
 NUE_API nue_result NUE_CALL nue_vfs_mount(const nue_mount_desc* desc);
-NUE_API nue_result NUE_CALL nue_vfs_unmount(const char* root, const char* native_path_or_null);   /* NULL path = all mounts of root */
+NUE_API nue_result NUE_CALL nue_vfs_unmount(const char* root, const char* native_path_or_null);   /* NULL path = all mounts of root; a provider goes by its name */
 NUE_API nue_result NUE_CALL nue_vfs_get_root_path(const char* root, char* buffer, size_t capacity, size_t* out_size);   /* highest priority mount's native path */
 NUE_API nue_bool NUE_CALL nue_vfs_has_root(const char* root);
 /* Normalise a VFS path (separators, dots) without touching the disk (NUE_STRING_OUT). Pure; works before init. */
@@ -161,6 +162,27 @@ typedef nue_bool (NUE_CALL *nue_dir_callback)(void* userdata, const nue_dir_entr
 NUE_API nue_result NUE_CALL nue_vfs_list(const char* path, nue_dir_callback cb, void* userdata);
 /* Glob over one directory level: '*' '?' only, case-insensitive. */
 NUE_API nue_result NUE_CALL nue_vfs_glob(const char* path, const char* pattern, nue_dir_callback cb, void* userdata);
+
+/* ============================================================================================== providers (0.2.2) */
+
+/* Read-only files that are not in a directory of the OS. Paths arrive relative to the root and normalised ("a/b.bin", "" = the root itself) with the
+ * case the caller wrote: matching names without regard to case is the provider's job. The functions are called from any thread, several at once, with no
+ * lock of NUE held, so they may use nue_file_* themselves. Report a name that is not there with NUE_ERR_NOT_FOUND: the search goes on in the mounts below;
+ * any other error ends it. */
+typedef struct nue_vfs_provider_ops {
+    uint32_t struct_size;
+    nue_result (NUE_CALL *stat)(void* userdata, const char* path, nue_stat* out);                       /* files and directories, "" included */
+    nue_result (NUE_CALL *open)(void* userdata, const char* path, void** out_file, uint64_t* out_size); /* the size may not change while it is open */
+    nue_result (NUE_CALL *read_at)(void* userdata, void* file, uint64_t offset, void* buffer, size_t size, size_t* out_read);   /* fewer bytes only at the end of the file */
+    void (NUE_CALL *close)(void* userdata, void* file);
+    nue_result (NUE_CALL *list)(void* userdata, const char* path, nue_dir_callback cb, void* cb_userdata);   /* one level, any order, no "." or ".." */
+    void (NUE_CALL *release)(void* userdata);                                                           /* may be NULL: unmounted and the last file closed */
+} nue_vfs_provider_ops;
+/* Mounts a provider in `root` at the highest priority, or at the lowest with NUE_MOUNT_APPEND (the other flags mean nothing here). `name` identifies it for
+ * nue_vfs_unmount and in messages; the ops are copied. Files of a provider work with every reading function of nue_file_* and nue_io_*; nue_file_map gives a copy
+ * (`emulated`), and nue_vfs_resolve / nue_file_get_native_path answer NUE_ERR_UNSUPPORTED because there is no native path. When this fails `release` is not called.
+ * NUE_ERR_ALREADY_EXISTS: the root has a mount of that name. */
+NUE_API nue_result NUE_CALL nue_vfs_mount_provider(const char* root, const char* name, const nue_vfs_provider_ops* ops, void* userdata, nue_mount_flags flags);
 
 /* ============================================================================================== async read */
 

@@ -18,7 +18,7 @@
 
 ## To core (VFS)
 
-* **Transparent pack paths.** `nue_pack_mount_*` (assets) offers named read-only reads with positioned and asynchronous reads, but `nue_file_open("pack:...")`
+* **Transparent pack paths** (the hook exists since 0.2.2: `nue_vfs_mount_provider` in `storage.h`; the assets module does not supply its ops yet). `nue_pack_mount_*` (assets) offers named read-only reads with positioned and asynchronous reads, but `nue_file_open("pack:...")`
   cannot see it because the VFS only mounts native directories. Request: a provider hook in `nue_vfs_mount`, e.g. `nue_vfs_mount_provider(root, ops, userdata)`
   with `stat`, `open`, `read_at`, `size`, `list`, `close`; the assets module would supply the ops over `nue_pack_file_*`. Until then games call the
   `nue_pack_*` mount API directly.

@@ -63,7 +63,7 @@ void io_worker() {
         size_t got = 0;
         nue_result res = NUE_ERR_CANCELLED;
         if (!r->cancelled) {
-            res = os_file_read_at(r->file->handle, r->desc.offset, r->desc.buffer, r->desc.size, &got);
+            res = r->file->read_at(r->desc.offset, r->desc.buffer, r->desc.size, &got);
             if (NUE_SUCCEEDED(res)) res = (got == 0 && r->desc.size > 0) ? NUE_ERR_END_OF_DATA : got < r->desc.size ? NUE_OK_PARTIAL : NUE_OK;
         }
         // Completion notifications run outside the lock and BEFORE the request is published as done: a caller that waits on (or polls) the
@@ -128,10 +128,10 @@ bool parse_manifest(const char* text, size_t length, std::vector<ManifestEntry>*
     return true;
 }
 
-// Hashes a native file; returns hex of the width of `want_len` (8 or 64).
-nue_result hash_native(const std::string& native, size_t want_len, std::string* hex, const std::function<bool(uint64_t)>& progress) {
-    OsHandle h = kBadOsHandle;
-    nue_result r = os_file_open(native, NUE_OPEN_READ | NUE_OPEN_SEQUENTIAL, &h);
+// Hashes a file; returns hex of the width of `want_len` (8 or 64).
+nue_result hash_location(const Location& at, size_t want_len, std::string* hex, const std::function<bool(uint64_t)>& progress) {
+    FileObj file;
+    nue_result r = open_location(at, NUE_OPEN_READ | NUE_OPEN_SEQUENTIAL, &file);
     if (NUE_FAILED(r)) return r;
     std::vector<uint8_t> buf(256 * 1024);
     nue_sha256_state st;
@@ -140,14 +140,13 @@ nue_result hash_native(const std::string& native, size_t want_len, std::string* 
     uint64_t off = 0;
     for (;;) {
         size_t got = 0;
-        r = os_file_read_at(h, off, buf.data(), buf.size(), &got);
-        if (NUE_FAILED(r)) { os_file_close(h); return r; }
+        r = file.read_at(off, buf.data(), buf.size(), &got);
+        if (NUE_FAILED(r)) return r;
         if (got == 0) break;
         if (want_len == 64) nue_sha256_update(&st, buf.data(), got); else crc = nue_crc32(crc, buf.data(), got);
         off += got;
-        if (progress && !progress(got)) { os_file_close(h); return NUE_ERR_CANCELLED; }
+        if (progress && !progress(got)) return NUE_ERR_CANCELLED;
     }
-    os_file_close(h);
     char out[80];
     if (want_len == 64) { uint8_t dg[32]; nue_sha256_end(&st, dg); nue_hex_encode(dg, 32, out, sizeof(out)); }
     else { uint8_t b[4] = {uint8_t(crc >> 24), uint8_t(crc >> 16), uint8_t(crc >> 8), uint8_t(crc)}; nue_hex_encode(b, 4, out, sizeof(out)); }
@@ -295,8 +294,9 @@ void import_run(std::shared_ptr<ImportJob> job) {
             if (NUE_SUCCEEDED(nue_vfs_stat(dest_vfs.c_str(), &st)) && st.kind == NUE_ENTRY_FILE && st.size == entry.size) {
                 bool same = true;
                 if (exp && (j.desc.flags & NUE_IMPORT_VERIFY)) {
-                    std::string native, hex;
-                    same = NUE_SUCCEEDED(resolve_path(dest_vfs, false, &native)) && NUE_SUCCEEDED(hash_native(native, exp->hash.size(), &hex, nullptr)) && hex == exp->hash;
+                    Location at;
+                    std::string hex;
+                    same = NUE_SUCCEEDED(locate(dest_vfs, &at)) && NUE_SUCCEEDED(hash_location(at, exp->hash.size(), &hex, nullptr)) && hex == exp->hash;
                 }
                 if (same) { bytes_done += entry.size; ++files_done; continue; }
             }
@@ -489,13 +489,13 @@ NUE_API nue_result NUE_CALL nue_vfs_verify_manifest(const char* root_prefix, con
     for (const ManifestEntry& e : entries) {
         std::string vpath = std::string(root_prefix) + e.path;
         prog.current_path = e.path.c_str();
-        std::string native;
+        Location at;
         nue_stat st;
-        if (NUE_FAILED(resolve_path(vpath, false, &native)) || !os_stat_path(native, &st)) { ++res.files_missing; note_bad(e.path); }
+        if (NUE_FAILED(locate(vpath, &at)) || NUE_FAILED(stat_location(at, &st))) { ++res.files_missing; note_bad(e.path); }
         else if (st.size != e.size) { ++res.files_size_mismatch; note_bad(e.path); }
         else {
             std::string hex;
-            nue_result r = hash_native(native, e.hash.size(), &hex, [&](uint64_t n) {
+            nue_result r = hash_location(at, e.hash.size(), &hex, [&](uint64_t n) {
                 prog.bytes_done += n;
                 return !progress || progress(ud, &prog) != 0;
             });
@@ -513,20 +513,22 @@ NUE_API nue_result NUE_CALL nue_vfs_verify_manifest(const char* root_prefix, con
 }
 
 NUE_API nue_result NUE_CALL nue_file_hash_sha256(const char* path, uint8_t out_digest[32]) {
-    std::string native, hex;
-    nue_result r = resolve_path(path ? path : "", false, &native);
+    Location at;
+    std::string hex;
+    nue_result r = locate(path ? path : "", &at);
     if (NUE_FAILED(r)) return r;
-    r = hash_native(native, 64, &hex, nullptr);
+    r = hash_location(at, 64, &hex, nullptr);
     if (NUE_FAILED(r)) return r;
     for (int i = 0; i < 32; ++i) out_digest[i] = uint8_t(std::stoi(hex.substr(size_t(i) * 2, 2), nullptr, 16));
     return NUE_OK;
 }
 
 NUE_API nue_result NUE_CALL nue_file_hash_crc32(const char* path, uint32_t* out_crc) {
-    std::string native, hex;
-    nue_result r = resolve_path(path ? path : "", false, &native);
+    Location at;
+    std::string hex;
+    nue_result r = locate(path ? path : "", &at);
     if (NUE_FAILED(r)) return r;
-    r = hash_native(native, 8, &hex, nullptr);
+    r = hash_location(at, 8, &hex, nullptr);
     if (NUE_FAILED(r)) return r;
     *out_crc = uint32_t(std::stoul(hex, nullptr, 16));
     return NUE_OK;
