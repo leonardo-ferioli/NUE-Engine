@@ -1,4 +1,6 @@
 #include "common.hpp"
+#include <atomic>
+#include <thread>
 #include <algorithm>
 
 TEST_CASE(same_calls_same_hash) {
@@ -116,6 +118,46 @@ TEST_CASE(clears_need_the_right_view) {
     CHECK_EQ(w.gpu.calls(), calls + 2); CHECK_EQ(w.device.stats().rejected, uint64_t(3));
 }
 
+// Titles load on several threads while another one draws: the device allows creation from any thread, so the renderer has to stand it.
+TEST_CASE(creation_on_threads_while_drawing) {
+    static constexpr uint32_t kThreads = 4, kObjects = 3000;
+    World w;
+    w.scene();
+    Context& c = w.device.immediate();
+    std::atomic<uint32_t> ready{0}, running{kThreads}, bad{0};
+    const uint64_t before = w.gpu.calls();
+    std::vector<std::thread> loaders;
+    for (uint32_t n = 0; n < kThreads; ++n) loaders.emplace_back([&, n] {
+        for (++ready; ready < kThreads + 1;) std::this_thread::yield();
+        for (uint32_t i = 0; i < kObjects; ++i) {
+            const std::vector<uint32_t> words(16, n << 16 | i);
+            const SubresourceData data = data_of(words);
+            ResourceDesc d;
+            d.width = 64; d.bind = BindShaderResource; d.misc = MiscRawViews;
+            const ResourceId r = w.device.create_resource(d, {&data, 1});
+            const std::span<const std::byte> m = w.gpu.memory(r);
+            if (m.size() != 64 || std::memcmp(m.data(), words.data(), 64)) ++bad;
+            w.device.destroy(r);                    // present(), on the drawing thread, takes it away
+        }
+        --running;
+    });
+    while (ready < kThreads) std::this_thread::yield();
+    ++ready;
+    uint64_t work = 0;
+    while (running) {
+        const Mapped m = c.map(w.frame, 0, MapType::WriteDiscard);
+        if (m.bytes.size() != 256) ++bad; else m.bytes[0] = std::byte(work);
+        c.unmap(w.frame, 0);
+        c.draw({3});
+        w.device.present(w.target_image, 0);
+        ++work;
+    }
+    for (std::thread& t : loaders) t.join();
+    w.device.present(w.target_image, 0);
+    CHECK_EQ(bad.load(), 0u);
+    CHECK_EQ(w.gpu.calls() - before, work * 4 + 1 + uint64_t(kThreads) * kObjects * 2);      // none was lost
+}
+
 TEST_MAIN_BEGIN
 RUN(same_calls_same_hash);
 RUN(stale_bindings_do_not_count);
@@ -125,4 +167,5 @@ RUN(dirty_bits_reach_both_kinds_of_work);
 RUN(hints_are_counted_and_dropped);
 RUN(fences_and_queries);
 RUN(clears_need_the_right_view);
+RUN(creation_on_threads_while_drawing);
 TEST_MAIN_END

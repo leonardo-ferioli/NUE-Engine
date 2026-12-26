@@ -1,5 +1,6 @@
 // The renderer of the tests: draws nothing, keeps resources in ordinary memory (maps, updates and copies work) and hashes every call with what it depends on.
 // Two runs that make the same calls give the same hash, on every platform.
+// Any thread can call it, as titles that load while they draw need. The order in which threads arrive is part of the hash.
 #pragma once
 #include "nue_legacy/d3d11x/gpu.hpp"
 
