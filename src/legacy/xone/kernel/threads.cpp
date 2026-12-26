@@ -154,6 +154,7 @@ bool create_stack(uint64_t bytes, GuestStack& out) {
     if (nue_vm_commit(out.region, page, bytes - page, NUE_VM_READ | NUE_VM_WRITE) != NUE_OK) { nue_vm_release(out.region); out = {}; return false; }
     out.limit = reinterpret_cast<uint64_t>(base) + page;    // the page below stays without memory: an overflow stops there
     out.base = reinterpret_cast<uint64_t>(base) + bytes;
+    taken_again(base, bytes);
     return true;
 }
 void destroy_stack(GuestStack& stack) { if (stack.region) nue_vm_release(stack.region); stack = {}; }

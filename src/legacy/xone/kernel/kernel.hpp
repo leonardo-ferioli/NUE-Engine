@@ -212,6 +212,8 @@ struct ThreadExit { uint32_t code; };                       // thrown by ExitThr
 
 // ---------------------------------------------------------------------------------------------------- memory
 uint64_t round_up(uint64_t value, uint64_t to);
+// The layer has given the title memory that is not from VirtualAlloc: hold_memory finds it there, whoever had the addresses before.
+void taken_again(const void* memory, uint64_t bytes);
 
 // ---------------------------------------------------------------------------------------------------- text
 std::string utf8(const char16_t* text, size_t length);

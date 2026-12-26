@@ -42,6 +42,12 @@ uint64_t rdtsc();                                   // 1.75 GHz
 
 [[noreturn]] void exit_title(int code);
 
+// For whoever reads the title's memory from outside its code, such as a renderer. Calls `use` and returns true; until `use` ends, a VirtualFree or VirtualProtect that
+// would make these bytes unreadable waits, and nothing else does. False, without a call, when some of the bytes are not committed, not readable or were given back.
+// Memory that never came from VirtualAlloc counts as there: only the title knows when it frees a block of the heap. `use` can hold more memory, and must not wait for a
+// thread that may be giving back what is held, nor run the title's code.
+bool hold_memory(const void* memory, uint64_t bytes, const std::function<void()>& use);
+
 // RaiseException of the title (its own exceptions and, in some programs, C++ ones): the program that has the recompiled functions looks for the handler.
 using RaiseHook = void (*)(X64Context& c, uint32_t code, uint32_t flags, uint32_t count, const uint64_t* arguments);
 void set_raise_hook(RaiseHook hook);

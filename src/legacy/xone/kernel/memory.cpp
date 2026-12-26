@@ -1,11 +1,15 @@
 // VirtualAlloc over nue_vm, the process heap, XMemAlloc.
+#include "kernel/address_ranges.hpp"
 #include "kernel/api.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <map>
 #include <shared_mutex>
+#include <thread>
 
 namespace nue::legacy::xone::kernel {
 namespace {
@@ -30,6 +34,8 @@ int protection_index(uint32_t p) {                          // -1 when not exact
 
 std::shared_mutex g_mutex;
 std::map<uint64_t, Region>& regions() { static auto* map = new std::map<uint64_t, Region>; return *map; }
+// Addresses that VirtualFree gave back and that nobody has since, as far as the layer knows.
+AskedRanges& released() { static auto* set = new AskedRanges; return *set; }
 uint64_t g_simulated_page = 0;
 uint64_t host_page() {
     if (g_simulated_page) return g_simulated_page;
@@ -42,7 +48,60 @@ Region* region_of(uint64_t address) {
     Region& r = std::prev(it)->second;
     return address - r.base < r.size ? &r : nullptr;
 }
+uint64_t extent(const Region& r) { return round_up(r.size, kGranularity); }        // what it takes of the address space
 uint64_t error(uint32_t code) { set_last_error(code); return 0; }
+
+// Runs `change(lock, why)` with g_mutex, and sets the error `why` without it: a thread that the layer sees for the first time gets a stack and runs the title's
+// callbacks at that point, and those use memory.
+template <typename F> auto changing(F&& change) {
+    uint32_t why = 0;
+    const auto result = [&] { std::unique_lock lock(g_mutex); return change(lock, why); }();
+    if (why) set_last_error(why);
+    return result;
+}
+
+// Memory that somebody reads from outside the title's code (hold_memory). Only the change that would take away what is being read waits, and g_mutex is free meanwhile.
+struct Held { uint64_t first, end; std::thread::id by; };
+struct Holds {
+    std::vector<Held> now, wanted;                          // under g_mutex: what is being read, and what a change waits for
+    std::condition_variable_any changed;
+};
+auto overlap(std::vector<Held>& list, uint64_t first, uint64_t end) { return std::find_if(list.begin(), list.end(), [&](const Held& x) { return x.first < end && x.end > first; }); }
+void remove(std::vector<Held>& list, const Held& one) { list.erase(std::find_if(list.begin(), list.end(), [&](const Held& x) { return x.first == one.first && x.end == one.end && x.by == one.by; })); }
+Holds& holds() { static auto* h = new Holds; return *h; }
+
+// True when it waited: what the caller found out before may no longer be so.
+bool wait_for_readers(std::unique_lock<std::shared_mutex>& lock, uint64_t first, uint64_t end) {
+    Holds& h = holds();
+    if (overlap(h.now, first, end) == h.now.end()) return false;
+    const Held mine{first, end, std::this_thread::get_id()};
+    for (const Held& x : h.now) if (x.by == mine.by && x.first < end && x.end > first) fatal("xone: memory at %llx is taken away by the function that hold_memory called to read it", static_cast<unsigned long long>(x.first));
+    h.wanted.push_back(mine);
+    h.changed.wait(lock, [&] { return overlap(h.now, first, end) == h.now.end(); });
+    remove(h.wanted, mine);
+    h.changed.notify_all();
+    return true;
+}
+
+bool all_there(uint64_t first, uint64_t end) {
+    for (uint64_t at = first; at < end;) {
+        const auto next = regions().upper_bound(at);
+        if (next != regions().begin()) {
+            const Region& r = std::prev(next)->second;
+            if (at < r.base + extent(r)) {
+                const uint64_t stop = std::min(r.base + extent(r), end);
+                if (stop > r.base + r.size) return false;
+                for (uint64_t p = (at - r.base) / kPage; p < (stop - r.base + kPage - 1) / kPage; ++p) if (!r.pages[p] || !kAccess[r.pages[p] - 1]) return false;
+                at = stop;
+                continue;
+            }
+        }
+        const uint64_t stop = next == regions().end() ? end : std::min(next->first, end);
+        if (released().touches(at, stop)) return false;
+        at = stop;
+    }
+    return true;
+}
 
 // Gives the host pages that hold guest pages [first, last) what those pages ask for now.
 bool apply(Region& r, uint64_t first, uint64_t last, bool committing) {
@@ -73,7 +132,7 @@ bool apply(Region& r, uint64_t first, uint64_t last, bool committing) {
     return flush();
 }
 
-uint64_t commit(Region& r, uint64_t first, uint64_t last, int protection) {
+bool commit(Region& r, uint64_t first, uint64_t last, int protection) {
     if (host_page() > kPage) {                              // a page that appears inside a host page already in use must read as zeros
         std::vector<uint64_t> stale;
         const uint64_t per = host_page() / kPage;
@@ -86,8 +145,8 @@ uint64_t commit(Region& r, uint64_t first, uint64_t last, int protection) {
     }
     std::vector<uint8_t> before(r.pages.begin() + ptrdiff_t(first), r.pages.begin() + ptrdiff_t(last));
     std::fill(r.pages.begin() + ptrdiff_t(first), r.pages.begin() + ptrdiff_t(last), uint8_t(protection + 1));
-    if (!apply(r, first, last, true)) { std::copy(before.begin(), before.end(), r.pages.begin() + ptrdiff_t(first)); return error(ERROR_NOT_ENOUGH_MEMORY_); }
-    return r.base + first * kPage;
+    if (!apply(r, first, last, true)) { std::copy(before.begin(), before.end(), r.pages.begin() + ptrdiff_t(first)); return false; }
+    return true;
 }
 
 }  // namespace
@@ -96,68 +155,98 @@ void simulate_host_page(uint64_t bytes) { g_simulated_page = bytes; }
 
 uint64_t round_up(uint64_t value, uint64_t to) { return (value + to - 1) & ~(to - 1); }
 
+void taken_again(const void* memory, uint64_t bytes) {
+    if (!memory || !bytes) return;
+    const uint64_t first = reinterpret_cast<uint64_t>(memory) & ~(kPage - 1), end = round_up(reinterpret_cast<uint64_t>(memory) + bytes, kPage);
+    if (!released().perhaps(first, end)) return;            // every malloc comes by here: no lock
+    std::unique_lock lock(g_mutex);
+    released().remove(first, end);
+}
+
 uint64_t VirtualAlloc(uint64_t address, uint64_t size, uint32_t type, uint32_t protection) {
     const int index = protection_index(protection);
     if (index < 0 || !size || !(type & (kCommit | kReserve)) || size > 1ull << 46) return error(ERROR_INVALID_PARAMETER_);
-    std::unique_lock lock(g_mutex);
-    if (type & kReserve || !address) {
-        const uint64_t alignment = type & kFourMegabytePages ? 4ull << 20 : kGranularity;
-        const uint64_t base = address & ~(kGranularity - 1);
-        const uint64_t bytes = round_up(address + size - base, type & kFourMegabytePages ? 4ull << 20 : type & kLargePages ? 65536 : kPage);
-        nue_vm_reserve_desc desc{};
-        desc.struct_size = sizeof desc;
-        desc.size = round_up(bytes, kGranularity);
-        desc.alignment = alignment;
-        if (address) { desc.preferred = reinterpret_cast<const void*>(base); desc.flags = NUE_VM_RESERVE_EXACT; }
-        Region r;
-        void* got = nullptr;
-        const nue_result result = nue_vm_reserve(&desc, &r.vm, &got);
-        if (result != NUE_OK) return error(address ? ERROR_INVALID_ADDRESS_ : ERROR_NOT_ENOUGH_MEMORY_);
-        r.base = reinterpret_cast<uint64_t>(got);
-        r.size = bytes;
-        r.protect = protection;
-        r.pages.assign(bytes / kPage, 0);
-        Region& stored = regions().emplace(r.base, std::move(r)).first->second;
-        if (type & kCommit) {
-            if (!commit(stored, 0, stored.pages.size(), index)) { nue_vm_release(stored.vm); regions().erase(stored.base); return error(ERROR_NOT_ENOUGH_MEMORY_); }
+    return changing([&](std::unique_lock<std::shared_mutex>& lock, uint32_t& why) -> uint64_t {
+        if (type & kReserve || !address) {
+            const uint64_t alignment = type & kFourMegabytePages ? 4ull << 20 : kGranularity;
+            const uint64_t base = address & ~(kGranularity - 1);
+            const uint64_t bytes = round_up(address + size - base, type & kFourMegabytePages ? 4ull << 20 : type & kLargePages ? 65536 : kPage);
+            nue_vm_reserve_desc desc{};
+            desc.struct_size = sizeof desc;
+            desc.size = round_up(bytes, kGranularity);
+            desc.alignment = alignment;
+            if (address) { desc.preferred = reinterpret_cast<const void*>(base); desc.flags = NUE_VM_RESERVE_EXACT; }
+            Region r;
+            void* got = nullptr;
+            const nue_result result = nue_vm_reserve(&desc, &r.vm, &got);
+            if (result != NUE_OK) { why = address ? ERROR_INVALID_ADDRESS_ : ERROR_NOT_ENOUGH_MEMORY_; return 0; }
+            r.base = reinterpret_cast<uint64_t>(got);
+            r.size = bytes;
+            r.protect = protection;
+            r.pages.assign(bytes / kPage, 0);
+            released().remove(r.base, r.base + extent(r));
+            Region& stored = regions().emplace(r.base, std::move(r)).first->second;
+            if (type & kCommit && !commit(stored, 0, stored.pages.size(), index)) {
+                nue_vm_release(stored.vm);
+                regions().erase(stored.base);
+                why = ERROR_NOT_ENOUGH_MEMORY_;
+                return 0;
+            }
+            return stored.base;
         }
-        return stored.base;
-    }
-    Region* r = region_of(address);
-    if (!r || address + size > r->base + r->size) return error(ERROR_INVALID_ADDRESS_);
-    return commit(*r, (address - r->base) / kPage, (address + size - r->base + kPage - 1) / kPage, index);
+        Region* r;
+        do {
+            r = region_of(address);
+            if (!r || address + size > r->base + r->size) { why = ERROR_INVALID_ADDRESS_; return 0; }
+        } while (!kAccess[index] && wait_for_readers(lock, address & ~(kPage - 1), round_up(address + size, kPage)));
+        const uint64_t first = (address - r->base) / kPage;
+        if (!commit(*r, first, (address + size - r->base + kPage - 1) / kPage, index)) { why = ERROR_NOT_ENOUGH_MEMORY_; return 0; }
+        return r->base + first * kPage;
+    });
 }
 
 Bool VirtualFree(uint64_t address, uint64_t size, uint32_t type) {
-    std::unique_lock lock(g_mutex);
-    if (type != kDecommit && type != kRelease) return fail(ERROR_INVALID_PARAMETER_);
-    Region* r = region_of(address);
-    if (type == kRelease) {
-        if (size) return fail(ERROR_INVALID_PARAMETER_);
-        if (!r || r->base != (address & ~(kPage - 1))) return fail(ERROR_INVALID_ADDRESS_);
-        nue_vm_release(r->vm);
-        regions().erase(r->base);
-        return 1;
-    }
-    if (!r || address + size > r->base + r->size) return fail(ERROR_INVALID_ADDRESS_);
-    if (!size && address != r->base) return fail(ERROR_INVALID_ADDRESS_);
-    const uint64_t first = (address - r->base) / kPage, last = size ? (address + size - r->base + kPage - 1) / kPage : r->pages.size();
-    std::fill(r->pages.begin() + ptrdiff_t(first), r->pages.begin() + ptrdiff_t(last), uint8_t(0));
-    return apply(*r, first, last, false) ? 1 : fail(ERROR_INVALID_PARAMETER_);
+    if ((type != kDecommit && type != kRelease) || (type == kRelease && size)) return fail(ERROR_INVALID_PARAMETER_);
+    return changing([&](std::unique_lock<std::shared_mutex>& lock, uint32_t& why) -> Bool {
+        for (;;) {
+            Region* r = region_of(address);
+            if (type == kRelease) {
+                if (!r || r->base != (address & ~(kPage - 1))) { why = ERROR_INVALID_ADDRESS_; return 0; }
+                if (wait_for_readers(lock, r->base, r->base + r->size)) continue;
+                released().add(r->base, r->base + extent(*r));      // before it goes: from then on the heap can get these addresses
+                nue_vm_release(r->vm);
+                regions().erase(r->base);
+                return 1;
+            }
+            if (!r || address + size > r->base + r->size || (!size && address != r->base)) { why = ERROR_INVALID_ADDRESS_; return 0; }
+            const uint64_t first = (address - r->base) / kPage, last = size ? (address + size - r->base + kPage - 1) / kPage : r->pages.size();
+            if (wait_for_readers(lock, r->base + first * kPage, r->base + last * kPage)) continue;
+            std::fill(r->pages.begin() + ptrdiff_t(first), r->pages.begin() + ptrdiff_t(last), uint8_t(0));
+            if (apply(*r, first, last, false)) return 1;
+            why = ERROR_INVALID_PARAMETER_;
+            return 0;
+        }
+    });
 }
 
 Bool VirtualProtect(uint64_t address, uint64_t size, uint32_t protection, uint32_t* previous) {
     const int index = protection_index(protection);
     if (index < 0) return fail(ERROR_INVALID_PARAMETER_);
     if (!previous) return fail(ERROR_NOACCESS_);
-    std::unique_lock lock(g_mutex);
-    Region* r = region_of(address);
-    if (!r || !size || address + size > r->base + r->size) return fail(ERROR_INVALID_ADDRESS_);
-    const uint64_t first = (address - r->base) / kPage, last = (address + size - r->base + kPage - 1) / kPage;
-    for (uint64_t p = first; p < last; ++p) if (!r->pages[p]) return fail(ERROR_INVALID_ADDRESS_);
-    *previous = kProtections[r->pages[first] - 1];
-    std::fill(r->pages.begin() + ptrdiff_t(first), r->pages.begin() + ptrdiff_t(last), uint8_t(index + 1));
-    return apply(*r, first, last, false) ? 1 : fail(ERROR_INVALID_PARAMETER_);
+    return changing([&](std::unique_lock<std::shared_mutex>& lock, uint32_t& why) -> Bool {
+        Region* r;
+        do {
+            r = region_of(address);
+            if (!r || !size || address + size > r->base + r->size) { why = ERROR_INVALID_ADDRESS_; return 0; }
+        } while (!kAccess[index] && wait_for_readers(lock, address & ~(kPage - 1), round_up(address + size, kPage)));
+        const uint64_t first = (address - r->base) / kPage, last = (address + size - r->base + kPage - 1) / kPage;
+        for (uint64_t p = first; p < last; ++p) if (!r->pages[p]) { why = ERROR_INVALID_ADDRESS_; return 0; }
+        *previous = kProtections[r->pages[first] - 1];
+        std::fill(r->pages.begin() + ptrdiff_t(first), r->pages.begin() + ptrdiff_t(last), uint8_t(index + 1));
+        if (apply(*r, first, last, false)) return 1;
+        why = ERROR_INVALID_PARAMETER_;
+        return 0;
+    });
 }
 
 uint64_t VirtualQuery(uint64_t address, MemoryBasicInformation* out, uint64_t bytes) {
@@ -196,6 +285,7 @@ void* HeapAlloc(Handle, uint32_t flags, uint64_t bytes) {
     auto* h = static_cast<Header*>(flags & 8 ? std::calloc(1, size_t(bytes + sizeof(Header))) : std::malloc(size_t(bytes + sizeof(Header))));
     if (!h) return nullptr;
     *h = {bytes, kMark};
+    taken_again(h, bytes + sizeof *h);
     return h + 1;
 }
 uint64_t HeapSize(Handle, uint32_t, const void* block) {
@@ -221,6 +311,7 @@ void* HeapReAlloc(Handle, uint32_t flags, void* block, uint64_t bytes) {
     auto* h = static_cast<Header*>(std::realloc(static_cast<Header*>(block) - 1, size_t(bytes + sizeof(Header))));
     if (!h) return nullptr;
     h->bytes = bytes;
+    taken_again(h, bytes + sizeof *h);
     if (flags & 8 && bytes > old) std::memset(reinterpret_cast<uint8_t*>(h + 1) + old, 0, size_t(bytes - old));
     return h + 1;
 }
@@ -231,7 +322,9 @@ void* HeapReAlloc(Handle, uint32_t flags, void* block, uint64_t bytes) {
 namespace { std::atomic<uint64_t> g_allocate{0}, g_release{0}; }
 void* XMemAllocDefault(uint64_t bytes, uint64_t attributes) {
     const uint64_t alignment = std::max<uint64_t>(1ull << (attributes >> 24 & 31), 16);
-    return nue_alloc(size_t(std::max<uint64_t>(bytes, 1)), size_t(alignment));
+    void* p = nue_alloc(size_t(std::max<uint64_t>(bytes, 1)), size_t(alignment));
+    taken_again(p, bytes);
+    return p;
 }
 void XMemFreeDefault(void* block, uint64_t) { nue_free(block); }
 void XMemSetAllocationHooks(uint64_t allocate, uint64_t release) { g_allocate = allocate; g_release = release; }
@@ -259,3 +352,30 @@ Bool TitleMemoryStatus(void* status) {
 }
 
 }  // namespace nue::legacy::xone::kernel
+
+namespace nue::legacy::xone {
+bool hold_memory(const void* memory, uint64_t bytes, const std::function<void()>& use) {
+    using namespace kernel;
+    const Held mine{reinterpret_cast<uint64_t>(memory), reinterpret_cast<uint64_t>(memory) + bytes, std::this_thread::get_id()};
+    if (mine.end < mine.first) return false;
+    {
+        Holds& h = holds();
+        std::unique_lock lock(g_mutex);
+        // A change that waits goes first, or readers that take turns would keep it waiting. Not before who reads already: the change waits for them.
+        if (std::none_of(h.now.begin(), h.now.end(), [&](const Held& x) { return x.by == mine.by; })) h.changed.wait(lock, [&] { return overlap(h.wanted, mine.first, mine.end) == h.wanted.end(); });
+        if (!all_there(mine.first, mine.end)) return false;
+        h.now.push_back(mine);
+    }
+    struct End {
+        const Held& mine;
+        ~End() {
+            Holds& h = holds();
+            std::unique_lock lock(g_mutex);
+            remove(h.now, mine);
+            if (!h.wanted.empty()) h.changed.notify_all();
+        }
+    } end{mine};
+    use();
+    return true;
+}
+}  // namespace nue::legacy::xone

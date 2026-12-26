@@ -1,5 +1,9 @@
 // VirtualAlloc, heap and XMem. Compared with the real Windows; accesses that must fault are only checked through VirtualQuery.
 #include "both.hpp"
+#include "kernel/address_ranges.hpp"
+#include <atomic>
+#include <memory>
+#include <random>
 using namespace both;
 
 template <class S> void pages(Log& log) {
@@ -101,12 +105,159 @@ TEST_CASE(xmem) {
     CHECK_EQ(status.rest[0] + status.rest[1], status.rest[2]);
 }
 
+// What a renderer may read of the title's memory, and when.
+TEST_CASE(held_memory) {
+    using nue::legacy::xone::hold_memory;
+    int calls = 0;
+    const auto there = [&](uint64_t at, uint64_t bytes) { return hold_memory(reinterpret_cast<void*>(at), bytes, [&] { ++calls; }); };
+    const uint64_t a = layer::VirtualAlloc(0, 0x40000, 0x3000, 4);
+    CHECK(there(a, 0x40000));
+    CHECK_EQ(layer::VirtualFree(a, 0x10000, 0x4000), 1);                    // the first pages go back, the rest stays
+    CHECK(!there(a, 0x40000)); CHECK(!there(a + 0xFFFF, 2)); CHECK(there(a + 0x10000, 0x30000)); CHECK(!there(a - 16, 32));
+    CHECK_EQ(layer::VirtualAlloc(a, 0x10000, 0x1000, 4), a);
+    CHECK(there(a, 0x40000));
+    uint32_t old = 0;
+    CHECK_EQ(layer::VirtualProtect(a, 0x1000, 1, &old), 1);
+    CHECK(!there(a, 1)); CHECK(there(a + 0x1000, 1));
+    CHECK_EQ(layer::VirtualFree(a, 0, 0x8000), 1);
+    CHECK(!there(a, 1)); CHECK(!there(a + 0x3FFFF, 1));
+    const uint64_t b = layer::VirtualAlloc(a + 0x10000, 0x10000, 0x3000, 4);        // somebody else in the middle of it
+    if (b) { CHECK(!there(a + 0xFFFF, 1)); CHECK(there(b, 0x10000)); CHECK(!there(b, 0x10001)); CHECK(!there(b + 0x10000, 1)); layer::VirtualFree(b, 0, 0x8000); }
+    CHECK(there(reinterpret_cast<uint64_t>(&calls), sizeof calls));         // not from VirtualAlloc
+    CHECK_EQ(calls, b ? 6 : 5);
+}
+
+// While somebody reads, only who takes away what is being read waits.
+TEST_CASE(held_memory_and_others) {
+    using nue::legacy::xone::hold_memory;
+    using namespace std::chrono_literals;
+    const uint64_t a = layer::VirtualAlloc(0, 0x20000, 0x3000, 4), other = layer::VirtualAlloc(0, 0x20000, 0x3000, 4);
+    const auto soon = [](const std::atomic<bool>& done) { for (int i = 0; i < 400 && !done; ++i) std::this_thread::sleep_for(5ms); return done.load(); };
+    std::atomic<bool> unrelated{false}, freed{false}, protected_{false};
+    std::thread one, two, three;
+    CHECK(hold_memory(reinterpret_cast<void*>(a), 0x10000, [&] {
+        one = std::thread([&] {
+            const uint64_t b = layer::VirtualAlloc(0, 0x10000, 0x3000, 4);
+            layer::MemoryBasicInformation info{};
+            uint32_t old = 0;
+            layer::VirtualQuery(a, &info, sizeof info);
+            layer::VirtualProtect(a, 0x1000, 2, &old);                      // still readable
+            layer::VirtualProtect(a, 0x1000, 4, &old);
+            layer::VirtualFree(a + 0x10000, 0x10000, 0x4000);               // beside it
+            layer::VirtualFree(b, 0, 0x8000);
+            unrelated = true;
+        });
+        CHECK(soon(unrelated));
+        two = std::thread([&] { uint32_t old = 0; layer::VirtualProtect(a + 0xF000, 0x1000, 1, &old); protected_ = true; });
+        three = std::thread([&] { layer::VirtualFree(a, 0, 0x8000); freed = true; });
+        std::this_thread::sleep_for(50ms);
+        CHECK(!freed); CHECK(!protected_);
+        CHECK(hold_memory(reinterpret_cast<void*>(a), 0x1000, [] {}));      // one inside the other, with somebody waiting
+        CHECK_EQ(reinterpret_cast<volatile uint8_t*>(a)[0xFFFF], 0);
+    }));
+    one.join(); two.join(); three.join();
+    CHECK(freed); CHECK(protected_);
+    CHECK(!hold_memory(reinterpret_cast<void*>(a), 1, [] {}));
+
+    struct Stop {};                                                         // an exception ends it too
+    bool caught = false;
+    try { hold_memory(reinterpret_cast<void*>(other), 0x20000, [] { throw Stop{}; }); } catch (const Stop&) { caught = true; }
+    CHECK(caught);
+    CHECK_EQ(layer::VirtualFree(other, 0, 0x8000), 1);
+}
+
+// A thread that the layer has not seen gets its stack when its first error is set: that must not wait for the memory call that failed.
+TEST_CASE(first_error_of_a_thread) {
+    for (int i = 0; i < 64; ++i) layer::VirtualFree(layer::VirtualAlloc(0, 1 << 20, 0x3000, 4), 0, 0x8000);        // so that stacks land where memory was given back
+    uint32_t errors[3]{};
+    std::thread([&] { layer::VirtualFree(0x10000, 0, 0x8000); errors[0] = layer::GetLastError(); }).join();
+    std::thread([&] { uint32_t old = 0; layer::VirtualProtect(0x10000, 0x1000, 4, &old); errors[1] = layer::GetLastError(); }).join();
+    std::thread([&] { layer::VirtualAlloc(0x10000, 0x1000, 0x1000, 4); errors[2] = layer::GetLastError(); }).join();
+    for (uint32_t e : errors) CHECK_EQ(e, 487u);                            // ERROR_INVALID_ADDRESS
+}
+
+// The sets of addresses against one bit per unit.
+TEST_CASE(address_ranges) {
+    constexpr uint64_t kUnit = 4096, kUnits = 256, kBase = 0x7000'0000'0000;       // 16 granules of 64 KiB
+    const auto set = std::make_unique<layer::AskedRanges>();
+    std::vector<bool> bits(kUnits);
+    std::mt19937 random(5);
+    int wrong = 0;
+    for (int i = 0; i < 20000; ++i) {
+        const uint64_t a = random() % kUnits, b = a + 1 + random() % std::min<uint64_t>(kUnits - a, i % 3 ? 12 : 120);
+        const bool add = random() % 2;
+        if (add) set->add(kBase + a * kUnit, kBase + b * kUnit); else set->remove(kBase + a * kUnit, kBase + b * kUnit);
+        for (uint64_t u = a; u < b; ++u) bits[u] = add;
+        const uint64_t c = random() % kUnits, d = c + 1 + random() % (kUnits - c);
+        const auto any = [&](uint64_t from, uint64_t to) { for (uint64_t u = from; u < to; ++u) if (bits[u]) return true; return false; };
+        wrong += set->touches(kBase + c * kUnit, kBase + d * kUnit) != any(c, d);
+        wrong += set->perhaps(kBase + c * kUnit, kBase + d * kUnit) != any(c / 16 * 16, (d + 15) / 16 * 16);
+    }
+    CHECK_EQ(wrong, 0);
+}
+
+// A renderer that reads the same bytes again and again does not keep the title from giving them back.
+TEST_CASE(held_memory_again_and_again) {
+    using nue::legacy::xone::hold_memory;
+    const uint64_t a = layer::VirtualAlloc(0, 0x10000, 0x3000, 4);
+    std::atomic<bool> end{false};
+    std::atomic<uint64_t> times{0};
+    std::vector<std::thread> readers;
+    for (int i = 0; i < 3; ++i) readers.emplace_back([&] {
+        while (!end) hold_memory(reinterpret_cast<void*>(a), 0x10000, [&] { ++times; const auto t = std::chrono::steady_clock::now(); while (std::chrono::steady_clock::now() - t < std::chrono::microseconds(200)) {} });
+    });
+    while (times < 50) std::this_thread::yield();
+    const auto t = std::chrono::steady_clock::now();
+    CHECK_EQ(layer::VirtualFree(a, 0, 0x8000), 1);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+    std::printf("  VirtualFree between three readers: %.2f ms\n", ms);
+    CHECK(ms < 200);
+    end = true;
+    for (auto& r : readers) r.join();
+}
+
+// Addresses that VirtualFree gave back and that the heap or XMem hand out again are there, and the end of a region that is not a multiple of 64 KiB is not.
+TEST_CASE(held_memory_reused) {
+    using nue::legacy::xone::hold_memory;
+    const auto there = [](const void* at, uint64_t bytes) { return hold_memory(at, bytes, [] {}); };
+    std::vector<uint64_t> gone;
+    for (int i = 0; i < 64; ++i) gone.push_back(layer::VirtualAlloc(0, 4 << 20, 0x3000, 4));
+    for (uint64_t g : gone) layer::VirtualFree(g, 0, 0x8000);
+    std::vector<void*> xmem, heap;
+    int absent = 0, again = 0;
+    const auto look = [&](void* p, uint64_t bytes) {
+        absent += !there(p, bytes);
+        for (uint64_t g : gone) again += reinterpret_cast<uint64_t>(p) < g + (4 << 20) && reinterpret_cast<uint64_t>(p) + bytes > g;
+    };
+    for (int i = 0; i < 32; ++i) { xmem.push_back(layer::XMemAllocDefault(3 << 20, 0)); look(xmem.back(), 3 << 20); }
+    for (int i = 0; i < 32; ++i) { heap.push_back(layer::HeapAlloc(layer::GetProcessHeap(), 0, 2 << 20)); look(heap.back(), 2 << 20); }
+    for (int i = 0; i < 4096; ++i) { heap.push_back(layer::HeapAlloc(layer::GetProcessHeap(), 0, 300)); look(heap.back(), 300); }
+    std::printf("  %d blocks on addresses that were given back, %d of all not there\n", again, absent);
+    CHECK_EQ(absent, 0);
+    for (void* p : xmem) layer::XMemFreeDefault(p, 0);
+    for (void* p : heap) layer::HeapFree(layer::GetProcessHeap(), 0, p);
+
+    const uint64_t small = layer::VirtualAlloc(0, 0x1000, 0x3000, 4);
+    CHECK(there(reinterpret_cast<void*>(small), 0x1000)); CHECK(!there(reinterpret_cast<void*>(small), 0x1001)); CHECK(!there(reinterpret_cast<void*>(small + 0x8000), 1));
+    layer::VirtualFree(small, 0, 0x8000);
+}
+
 TEST_MAIN_BEGIN
+    RUN(address_ranges);
+    RUN(first_error_of_a_thread);
     layer::simulate_host_page(16384);                       // an ARM64 device with 16 KiB pages under a title that counts on 4
     COMPARE(pages);
     RUN(xmem);
+    RUN(held_memory);
+    RUN(held_memory_and_others);
+    RUN(held_memory_again_and_again);
+    RUN(held_memory_reused);
     layer::simulate_host_page(0);
     COMPARE(pages);
     COMPARE(heap);
     RUN(xmem);
+    RUN(held_memory);
+    RUN(held_memory_and_others);
+    RUN(held_memory_again_and_again);
+    RUN(held_memory_reused);
 TEST_MAIN_END

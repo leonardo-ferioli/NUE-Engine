@@ -167,6 +167,7 @@ const char* load(Loaded& image, const uint8_t* file, size_t bytes, const ImageOp
     desc.preferred = reinterpret_cast<const void*>(preferred);
     void* memory = nullptr;
     if (nue_vm_reserve(&desc, &image.region, &memory) != NUE_OK || nue_vm_commit(image.region, 0, desc.size, NUE_VM_READ | NUE_VM_WRITE) != NUE_OK) return "no memory for the image";
+    kernel::taken_again(memory, desc.size);
     auto* base = static_cast<uint8_t*>(memory);
     image.base = reinterpret_cast<uint64_t>(base);
     image.size = image_size;

@@ -83,6 +83,12 @@ a drive given as a native path gets a root of its own, so that names ignore case
 The third exception hook gets the description of the types that the layer itself throws (`std::length_error`, `Platform::COMException`), in the compiler's own
 format: `own_types(image, size)`. Without it, the first of those exceptions stops the program.
 
+A renderer reads the title's memory while other threads of the title give it back: titles that stream textures free the large levels and go on drawing with the
+small ones. `hold_memory(memory, bytes, use)` calls `use` while those bytes stay readable, and answers false, without a call, when some of them are not there now.
+Only a `VirtualFree` or `VirtualProtect` that would take away those very bytes waits for `use`; the rest of the title's memory calls go on, and `use` may hold more
+memory. It must not run the title's code, nor wait for a thread that may be giving back what is held. Blocks of the heap and of `XMemAlloc` count as there always: the
+layer does not know who still reads one when the title frees it.
+
 `app_model.hpp` is how the host tells the title what happens to it: `suspend_title` (it saves its state; wait for it before the program ends or an Android
 activity stops), `resume_title`, `set_resource_availability`, `set_window_visible`, `set_window_active`, `close_window`. `SystemConfig::on_restart` hears that
 the title wants to start again with other arguments.
