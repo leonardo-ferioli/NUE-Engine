@@ -1,9 +1,12 @@
-// Runs every case of a family twice from the same state, translated and on the processor, and compares registers, defined flags, vectors and memory (cases.hpp).
-//   NUE_X64_CASE=<part of the text> runs those only;   NUE_X64_ROUNDS=<n> states per case (default 400)
+// Runs every case of a family twice from the same state, translated and on the processor (or against what one answered: judge.hpp), and compares registers, defined
+// flags, vectors and memory (cases.hpp).
+//   NUE_X64_CASE=<part of the text> runs those only;   NUE_X64_ROUNDS=<n> states per case (default 400; 100 with a recording, the same number on both sides)
 #include "nue_test.h"
 #include "support/host.hpp"
-#include "native.hpp"
+#include "judge.hpp"
 #include "cases.h"
+
+#include "nue/vm.h"
 
 #include <cmath>
 #include <iterator>
@@ -54,31 +57,47 @@ static bool same_estimate(const V256& a, const V256& b) {      // relative error
     return true;
 }
 
+// The memory of the cases. Pointers into it are part of the states, so a recording needs it at the same address everywhere.
+static uint8_t* case_memory(bool fixed) {
+    nue_vm_reserve_desc desc{};
+    desc.struct_size = sizeof desc;
+    desc.size = 64 << 10;
+    if (fixed) { desc.preferred = reinterpret_cast<const void*>(uintptr_t(0x5000000000)); desc.flags = NUE_VM_RESERVE_EXACT; }
+    nue_vm_region region = 0;
+    void* base = nullptr;
+    if (nue_vm_reserve(&desc, &region, &base) != NUE_OK || nue_vm_commit(region, 0, 64 << 10, NUE_VM_READ | NUE_VM_WRITE) != NUE_OK) return nullptr;
+    return static_cast<uint8_t*>(base);
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    Native native;
-    if (!native.available()) { std::printf("this host cannot run x86-64 code: nothing to compare with\n"); return 77; }
-    const char* only = std::getenv("NUE_X64_CASE");
+    Judge judge;
+    std::string why;
+    if (!judge.open(NUE_X64_FAMILY, why)) { std::printf("%s\n", why.c_str()); return std::getenv("NUE_X64_RECORDED") ? 1 : 77; }
+    const char* only = judge.keeps() ? nullptr : std::getenv("NUE_X64_CASE");
     const char* rounds_text = std::getenv("NUE_X64_ROUNDS");
-    const int rounds = rounds_text ? std::atoi(rounds_text) : 400;
+    const int rounds = rounds_text ? std::atoi(rounds_text) : judge.keeps() ? 100 : 400;
     std::vector<uint8_t> image(16);
     cases_image = reinterpret_cast<uint64_t>(image.data());      // no case reads its own image
 
-    alignas(64) static uint8_t memory[8192], before[8192], first[8192];
+    uint8_t* const memory = case_memory(judge.keeps());
+    if (!memory) { std::printf("no memory at the address the states need\n"); return 1; }
+    static uint8_t before[kMemory], first[kMemory];
     Random random;
     int run = 0, wrong = 0, traps = 0, skipped = 0;
     for (const Case& k : kCases) {
         if (only && !std::strstr(k.text, only)) continue;
-        if (!processor_has(k.set)) { ++skipped; continue; }
+        if (!judge.begin_case(judge.recorded() || processor_has(k.set))) { ++skipped; continue; }
         X64Function* translated = nullptr;
         for (uint32_t i = 0; i < cases_function_count; ++i) if (cases_functions[i].rva == k.rva) translated = cases_functions[i].function;
-        if (!translated) { std::printf("  FAIL %s: not translated\n", k.text); ++wrong; continue; }
-        native.load(k.code, k.length);
+        if (!translated) { std::printf("  FAIL %s: not translated\n", k.text); return 1; }
+        judge.load(k.code, k.length);
+        bool failed = false;
         for (int round = 0; round < rounds; ++round) {
             X64Context start{};
             for (uint64_t& r : start.r) r = random.number();
             for (V256& v : start.v) random.vector(v);
-            for (size_t i = 0; i + 8 <= sizeof before; i += 8) { const uint64_t q = random.next(); std::memcpy(before + i, &q, 8); }
+            for (size_t i = 0; i + 8 <= kMemory; i += 8) { const uint64_t q = random.next(); std::memcpy(before + i, &q, 8); }
             for (size_t i = 1024; i < 1024 + 256; i += 32) { V256 v; random.vector(v); std::memcpy(before + i, &v, 32); }
             if (round & 1) start.r[X64_RDX] = start.r[X64_RAX] >> 63 && (round & 2) ? ~0ull : 0;      // half of the divisions fit
             start.r[X64_RBX] = reinterpret_cast<uint64_t>(memory + 1024);
@@ -96,16 +115,17 @@ int main() {
             start.mxcsr = 0x1F80;
             start.fcw = 0x037F;
 
-            X64Context ours = start, theirs = start;
-            std::memcpy(memory, before, sizeof memory);
+            X64Context ours = start, theirs;
+            std::memcpy(memory, before, kMemory);
             bool trapped = false;
             // The function is `instruction; ret`, and the translated ret only moves rsp.
             try { translated(ours); } catch (const Trap&) { trapped = true; }
+            if (!judge.trapped(trapped)) { std::printf("  FAIL %s  (round %d): %s\n", k.text, round, trapped ? "a divide error that is not one" : "no divide error"); return 1; }
             if (trapped) { ++traps; continue; }        // a divide error: the processor would stop this program
             ours.r[X64_RSP] -= 8;                      // what `ret` took away
-            std::memcpy(first, memory, sizeof memory);
-            std::memcpy(memory, before, sizeof memory);
-            native.run(theirs);
+            std::memcpy(first, memory, kMemory);
+            std::memcpy(memory, before, kMemory);
+            const uint64_t memory_after = judge.run(start, theirs, memory);
             ++run;
 
             const char* what = nullptr;
@@ -115,8 +135,10 @@ int main() {
                 if (std::memcmp(&ours.v[i], &theirs.v[i], 32) != 0 && !(k.estimate && same_estimate(ours.v[i], theirs.v[i]))) { what = "vector"; where = i; }
             const uint64_t mine = x64_flags_word(ours), real = x64_flags_word(theirs), compared = kFlags & ~k.ignored_flags;
             if (!what && ((mine ^ real) & compared)) what = "flags";
-            if (!what && std::memcmp(first, memory, sizeof memory) != 0) what = "memory";
+            if (!what && hash_of(first) != memory_after) what = "memory";
             if (!what) continue;
+            if (failed) continue;                      // one state per case is enough to see it; a recording has to be read to the end
+            failed = true;
             ++wrong;
             std::printf("  FAIL %s  (round %d): %s %d\n", k.text, round, what, where);
             for (int i = 0; i < 16; ++i)
@@ -124,9 +146,9 @@ int main() {
             if (std::strcmp(what, "vector") == 0)
                 for (int i : {0, 1, 2, where}) for (const V256* v : {&start.v[i], &ours.v[i], &theirs.v[i]}) std::printf("    v%-2d %016llx %016llx %016llx %016llx\n", i, (unsigned long long)v->q[3], (unsigned long long)v->q[2], (unsigned long long)v->q[1], (unsigned long long)v->q[0]);
             std::printf("    flags %03llx -> %03llx, processor %03llx (compared %03llx)\n", (unsigned long long)x64_flags_word(start), (unsigned long long)mine, (unsigned long long)real, (unsigned long long)compared);
-            break;                                     // one state per case is enough to see it
         }
     }
     std::printf("%zu cases, %d comparisons, %d wrong, %d divide errors, %d cases this processor does not have\n", std::size(kCases), run, wrong, traps, skipped);
+    if (!judge.complete()) { std::printf("the recording is of another list of cases\n"); return 1; }
     return wrong != 0 || run == 0;
 }

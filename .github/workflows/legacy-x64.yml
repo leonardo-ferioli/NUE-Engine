@@ -2,6 +2,7 @@
 # build them. No game data, no SDL, no console file: every guest is made by the test.
 #   together   all modules in one build, on Windows and Linux x64 (where the processor itself is the judge of the recompiler's instructions), Linux ARM64 (where the
 #              recompiled code really runs on another processor) and, compiled only, Android
+#   record, compare   every instruction case of the recompiler on ARM64, against what the processor of an x64 machine answered
 #   alone      each module by its own option, in a build of its own: it has to build and pass its tests with what it stands on and nothing else
 # A push while a run is going on waits for it (the last one only): many pushes come close together, and a run that is always cancelled answers nobody.
 name: legacy-x64
@@ -132,3 +133,63 @@ jobs:
       - name: What the compiler cache did
         if: always()
         run: ccache --show-stats || true
+
+  # The instructions of the recompiler on ARM64, where there is no x86-64 processor to ask: a Linux x64 machine writes down what its processor makes of every case, and an
+  # ARM64 one compares its translations with that (tests/legacy/x64/instructions/judge.hpp).
+  record:
+    name: linux-x64-record
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux dependencies
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang lld ccache
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: legacy-x64-linux-x64-record-${{ github.sha }}
+          restore-keys: |
+            legacy-x64-linux-x64-record-
+            legacy-x64-linux-x64-alone-
+      - name: Build the instruction tests and write down what the processor says
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          cmake --preset linux-x64 -B build/record -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF -DNUE_WITH_LEGACY_X64=ON
+          cmake --build build/record --target src/legacy/x64/tests/instructions/all
+          mkdir -p recorded
+          NUE_X64_RECORD="$PWD/recorded" ctest --test-dir build/record -R '^nue_test_legacy_x64_instructions_' -j 4 --no-tests=error --output-on-failure || true
+          ls -l recorded; test -n "$(ls recorded)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legacy-x64-recorded
+          path: recorded/
+          if-no-files-found: error
+          retention-days: 1
+
+  compare:
+    name: linux-arm64-compare
+    needs: record
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux dependencies
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang lld ccache
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: legacy-x64-linux-arm64-compare-${{ github.sha }}
+          restore-keys: |
+            legacy-x64-linux-arm64-compare-
+            legacy-x64-linux-arm64-together-
+      - uses: actions/download-artifact@v4
+        with:
+          name: legacy-x64-recorded
+          path: recorded
+      - name: The translations of this machine against the processor of the other
+        env: { CC: clang, CXX: clang++ }
+        run: |
+          cmake --preset linux-x64 -B build/compare -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF -DNUE_WITH_LEGACY_X64=ON
+          cmake --build build/compare --target src/legacy/x64/tests/instructions/all -- -k 0
+          set -o pipefail
+          NUE_X64_RECORDED="$PWD/recorded" ctest --test-dir build/compare -R '^nue_test_legacy_x64_instructions_' -j 4 --no-tests=error --output-on-failure -V | grep -vE '^[0-9]+: *$'

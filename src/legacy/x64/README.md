@@ -83,7 +83,7 @@ TOML; every address is relative to the start of the image. An unknown key is an 
 | `dispatch` | the run time with functions written by hand: addresses, both calling conventions, leaving through another frame, the processor's description, rounding |
 | `pipeline` | a guest assembled by the test, recompiled, compiled and run: arithmetic, recursion, calls through pointers, a `switch`, `fs`, `syscall`, traps |
 | `bad_code`, `missing_file`, `bad_config` | the tool refuses, and says why |
-| `instructions_<family>` | each form of each instruction, from 400 random states, translated and on this machine's own processor: registers, flags, vectors and memory must agree. x86-64 hosts; elsewhere it is built and skipped |
+| `instructions_<family>` | each form of each instruction, from 400 random states, translated and on this machine's own processor: registers, flags, vectors and memory must agree. On ARM64 CI compares with what an x64 machine wrote down (`NUE_X64_RECORD`, `NUE_X64_RECORDED`: a folder); without that it is skipped there |
 
 A new family of instructions: `recomp/emit_<family>.cpp`, `include/nue_legacy/x64/x64_<family>.h`, `tests/legacy/x64/instructions/cases_<family>.cpp`. `emit_integer.cpp` is the example.
 
