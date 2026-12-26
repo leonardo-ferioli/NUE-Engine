@@ -5,7 +5,7 @@ bgfx. It follows the shape of [LEGACY_LAYERS.md](LEGACY_LAYERS.md). It knows no 
 
 > **State.** Level A, the shader translator and the renderer adapter work: the drawing tests and real game shaders give the pictures of the PC's Direct3D 11 on the
 > same GPU (AMD, Windows, Vulkan). The console's interface, memory the game places itself, tiled layouts and the window are written and tested with programs of our
-> own. **No game has drawn with it yet.** Everything compiles for Android ARM64; nothing has run on a phone, on Linux or on another GPU.
+> own. The first game creates its device, shaders and resources with it and presents its first pictures; **no game has been played with it yet.** Everything compiles for Android ARM64; nothing has run on a phone, on Linux or on another GPU.
 
 ## Structure
 
@@ -120,7 +120,10 @@ Learned from public documentation and from the calls in game code; the confidenc
 | 209 | SetFastResources: a table of 20-byte entries `{u32 op; u64 object; u64 extra}`, `op = kind << 24 \| stage << 16 \| slot << 8 \| 1`; kind 0x80 resource, 0x90 constant buffer, 0xa0 sampler, 0x91 vertex buffer (`extra` = stride << 48) | high |
 | 214 | write a value at the end of the pipe | medium-high |
 | 22 DrawInstanced | (vertices; `first instance << 32 \| first vertex`; instances) | high |
-| 222, 223, 240, DeviceX 69 | not known: a mask, (memory, float), a barrier, (0). They are accepted | low |
+| 240 | (depth texture, 0), just before a shader reads what the GPU notes about that texture. Accepted: nothing is compressed here | medium-low |
+| 222, 223, DeviceX 69 | not known: a mask, (memory, float), (0). They are accepted | low |
+| IDXGIOutput 15 | SetGammaControl. **Accepted, not applied**: a title uses it for the player's brightness setting. A curve that changes something is said once in the log | high |
+| QueryInterface | a context answers "no" to ID3DUserDefinedAnnotation (names for a profiler), a target view to ID3D11DepthStencilView. The code seen that asks takes the "no" and goes on | high |
 | Device | PC methods in PC slots, seen for 3 to 13, 15, 18, 20 to 24 and 27; GetImmediateContext is 41, one later than on the PC | high |
 | DeviceX 59 to 65, 67 | CreateDmaEngineContext, IsFencePending, IsResourcePending, CreatePlacementBuffer, CreatePlacementTexture1D, 2D, 3D, CreateSamplerStateX (raw GPU sampler) | high; 67 medium-high |
 | DMA context 9, 16 to 19, 22, 24 | CopyResource, InsertFence, InsertWaitOnFence, Submit, last error, FillMemoryWithValue, LZDecompress | 18, 19 medium; 24 medium-high; others high |
@@ -142,6 +145,21 @@ A title gets the numbers from `xg_x.dll`, writes the texels in tile order itself
 without telling anyone. Textures and large buffers are uploaded, on the CPU, at the first use, and again when samples of them changed after `memory_changed()` (the title
 flushed GPU caches or filled memory). Targets and depth live in the renderer only: **the title cannot read what the GPU drew in its own memory**, and two textures over the same
 memory do not see each other. A fill of a depth texture's plane becomes a clear.
+
+## What the GPU notes about multisampled textures
+
+Titles of the console read the GPU's own notes in their resolve shaders. Here nothing is compressed, so the notes are constant and say so.
+
+* **Fragment mask** (which stored colour each sample shows): an ordinary view, `R8_UINT` for 2 and 4 samples and `R32_UINT` for 8, over a multisampled colour texture. The layer
+  gives a view of a texture of that size full of `0x02`, `0xe4` or `0x76543210`: sample n shows colour n (`device/fragments.cpp`). Seen with 4 samples; the other two follow
+  the public drivers. Arrays are refused.
+* **HTILE** (4 bytes for 8 x 8 pixels of a depth texture): a raw buffer with misc flag `0x20000` that the title never writes, probably over the ESRAM of the depth texture.
+  Such a buffer without initial data starts with `0xfffff30f`, "not compressed, read the depth". With zeros the shaders take the whole texture as cleared. That nobody writes
+  it is deduced from one title's code. A buffer the title places itself over the HTILE of a depth texture is not recognised.
+* **Stencil** is read in the red component by those shaders, in green on the PC: views of stencil have it in both.
+
+Three real shaders that copy multisampled depth and stencil like this were run by hand with made-up textures (no test in the repository does it): on NUE they copy the depth and
+the stencil that were drawn, and the depth equals that of the PC's Direct3D 11, where the red component of stencil is 0.
 
 ## Coverage
 
@@ -171,6 +189,8 @@ Done: works and is compared with Direct3D 11, unless the note says otherwise.
 
 DXBC is read and SPIR-V 1.3 written by this layer, without a library. Opaque custom-data blocks, which the console's compiler adds, are skipped. Every
 Direct3D register number is kept: locations are registers, and a table says which slot each descriptor is.
+
+`sample_pos` gives the standard positions, from a table. Vulkan devices that place samples elsewhere (`standardSampleLocations` false) would differ a little.
 
 Not translated (creation fails with a message): `sample_pos` and `sample_info` of the rasteriser, geometry streams other than 0, instanced geometry shaders,
 arrays of registers in geometry inputs, doubles, hull and domain shaders.
@@ -223,8 +243,8 @@ Vulkan allows a device to have and `NUE_D3D11X_UNIFORM_RANGE=16` reads every con
 
 Results on 2026-12-25 (AMD integrated GPU, Windows 11, no validation errors):
 
-* `draw`: 12 drawings, every image equal to Direct3D 11 (at most one step of 1/255 at the edges of a blend, a filter or a resolve).
-* 6,115 shaders of a game: 6,114 translated, and SPIRV-Tools finds all of them valid. The other one uses `sample_pos`.
+* `draw`: 15 drawings, every image equal to Direct3D 11 (at most one step of 1/255 at the edges of a blend, a filter or a resolve).
+* 6,115 shaders of a game: all translated. SPIRV-Tools found 6,114 of them valid; the last one, with `sample_pos`, runs without a word from the validation layer.
 * `game_draw`: 111 pixel shaders, 248 vertex shaders and 10 vertex and pixel shader pairs that fit each other, a sample over the whole pack: no value more than
   1/255 away. 15 pixel shaders and 11 pairs were left out because WARP does not finish them with made-up inputs, 4 because they write neither colour nor depth.
 * The same with every constant buffer read as a storage buffer: 12 drawings, 64 pixel shaders, 118 vertex shaders and 9 pairs, all equal (one vertex shader by WARP's vote).

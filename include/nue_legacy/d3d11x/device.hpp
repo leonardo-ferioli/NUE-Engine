@@ -38,7 +38,7 @@ public:
 
     const ResourceDesc* describe(ResourceId r) const override;
     const ViewDesc* describe(ViewId v) const;                          // resolved: real ranges and format
-    ResourceId resource_of(ViewId v) const;
+    ResourceId resource_of(ViewId v) const;                            // of a view of a fragment mask: the texture that stands for the mask
     const TranslatedShader* describe(ShaderId s) const;
 
     Context& immediate();

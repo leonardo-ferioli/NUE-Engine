@@ -102,6 +102,7 @@ private:
     void gather(const In& in);
     void fetch(const In& in);
     void query(const In& in);
+    void sample_position(const In& in);
 
     // memory.cpp
     struct Address { Id pointer_base = 0; Id word = 0; bool shared = false; };
@@ -130,7 +131,7 @@ private:
 
     std::map<uint32_t, Register> temps_, inputs_, outputs_, indexable_;
     std::map<uint32_t, Live> live_;
-    Id icb_ = 0, depth_var_ = 0, coverage_var_ = 0;
+    Id icb_ = 0, positions_ = 0, depth_var_ = 0, coverage_var_ = 0;
     OT depth_kind_ = OT::OutputDepth;
 
     struct Slot { uint32_t reg, mask; Id var; Num type; };                                   // one location

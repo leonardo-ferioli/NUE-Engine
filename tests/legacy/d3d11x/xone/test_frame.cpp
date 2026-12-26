@@ -182,6 +182,29 @@ TEST_CASE(placed_resources) {
     CHECK_EQ(xo::stats().texture_uploads, uint64_t(2));
 }
 
+// What the console's GPU notes about multisampled textures, and titles read in their shaders.
+TEST_CASE(notes_of_the_gpu) {
+    Title t;
+    const xo::Texture2DDescAbi d{480, 270, 1, 1, 10, 4, 0, 0, 0x28, 0, 0, 0, 0};
+    void* colours = t.create(5, &d, static_cast<void*>(nullptr));
+    const xo::ViewDescAbi v{62, 4, {0, 1}};
+    void *mask = t.create(7, colours, &v), *owner = nullptr;
+    t.method(mask, 8, &owner); CHECK_EQ(owner, colours); t.release(owner);
+    xo::ViewDescAbi seen{};
+    t.method(mask, 9, &seen); CHECK_EQ(seen.format, 62u); CHECK_EQ(seen.dim, 4u);
+    CHECK_EQ(t.release(colours), 0u); CHECK_EQ(t.release(mask), 0u);
+
+    const auto word = [&](uint32_t misc, uint32_t index) {
+        const xo::BufferDescAbi b{4096, 0, 8, 0, misc, 0, 0, 0};
+        t.create(3, &b, static_cast<void*>(nullptr));
+        uint32_t w = 1;
+        std::memcpy(&w, t.gpu.memory({index}).data() + 4092, 4);
+        return w;
+    };
+    const uint32_t next = 3;                        // the first two are the colours and the mask
+    CHECK_EQ(word(0x20020, next), 0xfffff30fu); CHECK_EQ(word(0x20, next + 1), 0u);
+}
+
 TEST_CASE(lifetimes) {
     Title t;
     t.scene();
@@ -205,5 +228,6 @@ TEST_MAIN_BEGIN
     RUN(fast_resources);
     RUN(deferred_contexts);
     RUN(placed_resources);
+    RUN(notes_of_the_gpu);
     RUN(lifetimes);
 TEST_MAIN_END

@@ -27,7 +27,21 @@ template <class D> static HResult make_resource(Kind kind, const char* name, con
     if (!id) refused(name);
     return give(new Resource(kind, id, *d), out);
 }
-HResult DeviceObject::CreateBuffer(const BufferDescAbi* d, const SubresourceDataAbi* data, void** out) { return make_resource(Kind::Buffer, "ID3D11Device::CreateBuffer", d, data, out); }
+// Titles reach what the GPU notes about a depth texture (HTILE: 4 bytes for 8 x 8 pixels) with a raw buffer that lies in the same ESRAM, and never write it themselves.
+// Depth is not compressed here, so the only true note is "read the depth itself": it is what such a buffer holds until somebody writes it. Its content would be undefined
+// for the title otherwise.
+static constexpr uint32_t kMiscEsram = 0x20000, kHTileExpanded = 0xfffff30f;
+static bool over_esram(const BufferDescAbi& d) { return (d.misc & kMiscEsram) && (d.misc & MiscRawViews) && d.usage == 0 && d.bind == BindShaderResource && d.bytes % 4 == 0; }
+
+HResult DeviceObject::CreateBuffer(const BufferDescAbi* d, const SubresourceDataAbi* data, void** out) {
+    static constexpr const char* kName = "ID3D11Device::CreateBuffer";
+    if (d && out && over_esram(*d) && !(data && data->data)) {
+        const std::vector<uint32_t> notes(d->bytes / 4, kHTileExpanded);
+        const SubresourceDataAbi filled{reinterpret_cast<const std::byte*>(notes.data()), 0, 0};
+        return make_resource(Kind::Buffer, kName, d, &filled, out);
+    }
+    return make_resource(Kind::Buffer, kName, d, data, out);
+}
 HResult DeviceObject::CreateTexture1D(const Texture1DDescAbi* d, const SubresourceDataAbi* data, void** out) { return make_resource(Kind::Texture1D, "ID3D11Device::CreateTexture1D", d, data, out); }
 HResult DeviceObject::CreateTexture2D(const Texture2DDescAbi* d, const SubresourceDataAbi* data, void** out) { return make_resource(Kind::Texture2D, "ID3D11Device::CreateTexture2D", d, data, out); }
 HResult DeviceObject::CreateTexture3D(const Texture3DDescAbi* d, const SubresourceDataAbi* data, void** out) { return make_resource(Kind::Texture3D, "ID3D11Device::CreateTexture3D", d, data, out); }

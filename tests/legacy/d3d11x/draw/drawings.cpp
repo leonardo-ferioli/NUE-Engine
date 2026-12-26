@@ -394,10 +394,39 @@ Images compute(Device& d, bool indirect) {
     return {read_buffer(d, counters, "histogram"), read_texture(d, heads, "heads"), read_buffer(d, count, "hidden counters")};   // the rest depends on the order of the threads
 }
 
+// Colours of several samples read through the fragment mask, and the positions of the samples.
+Images fragments(Device& d, uint32_t samples) {
+    Tool t(d);
+    Context& c = d.immediate();
+    ResourceDesc rd;
+    rd.kind = ResourceKind::Texture2D; rd.width = rd.height = 64; rd.format = Format::R16G16B16A16_FLOAT; rd.samples = samples; rd.bind = BindRenderTarget | BindShaderResource;
+    const ResourceId ms = d.create_resource(rd);
+    if (!ms) return {};                             // a device need not have 8 samples
+    const ViewId target = t.target(ms);
+    c.clear_color(target, {0.1f, 0.2f, 0.3f, 1});
+    t.use(64, 64, {&target, 1});
+    t.quad({{-0.77f, 0.83f, 0.61f, -0.59f}, {1, 0.5f, 0.25f, 1}, 0.5f, 0, 0, 0.3f});
+    c.set_render_targets({}, {});
+    ViewDesc m;
+    m.format = samples == 8 ? Format::R32_UINT : Format::R8_UINT;
+    const ViewId colour = d.create_view(ms, ViewKind::ShaderResource), mask = d.create_view(ms, m);
+    CHECK(colour && mask);
+    const ResourceId resolved = t.texture(64, 64, Format::R32G32B32A32_FLOAT, BindUnorderedAccess), positions = t.texture(64, 64, Format::R32G32B32A32_FLOAT, BindUnorderedAccess);
+    const ViewId u[2] = {d.create_view(resolved, ViewKind::UnorderedAccess), d.create_view(positions, ViewKind::UnorderedAccess)};
+    const ShaderId cs = d.create_shader(bytes(k_multisampled_cs));
+    CHECK(cs && u[0] && u[1]);
+    c.set_shader(Stage::Compute, cs);
+    c.set_shader_resources(Stage::Compute, 0, {&colour, 1}); c.set_shader_resources(Stage::Compute, 127, {&mask, 1});
+    c.set_unordered_views(Stage::Compute, 0, u, {});
+    c.dispatch(8, 8, 1);
+    return {read_texture(d, resolved, "resolved"), read_texture(d, positions, "sample positions")};
+}
+
 }  // namespace
 
 std::vector<Drawing> drawings() {
     return {{"textured", textured, 6, 0.01}, {"blending", blending}, {"depth and stencil", depth_and_stencil}, {"copies and mips", copies_and_mips, 3, 0.01}, {"constants with offsets", constants_with_offsets},
-            {"recorded lists", recorded_lists}, {"points", plain_points}, {"indirect work and answers", indirect_and_answers}, {"points to layers", points_to_layers}, {"every instruction", every_instruction, 1, 0.01}, {"compute", [](Device& d) { return compute(d, false); }}, {"indirect compute", [](Device& d) { return compute(d, true); }}};
+            {"recorded lists", recorded_lists}, {"points", plain_points}, {"indirect work and answers", indirect_and_answers}, {"points to layers", points_to_layers}, {"every instruction", every_instruction, 1, 0.01}, {"compute", [](Device& d) { return compute(d, false); }}, {"indirect compute", [](Device& d) { return compute(d, true); }},
+            {"2 fragments", [](Device& d) { return fragments(d, 2); }}, {"4 fragments", [](Device& d) { return fragments(d, 4); }}, {"8 fragments", [](Device& d) { return fragments(d, 8); }}};
 }
 }  // namespace d3d11x_test

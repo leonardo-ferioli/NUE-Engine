@@ -35,6 +35,29 @@ TEST_CASE(bad_descriptions_are_refused) {
     CHECK_EQ(w.log.size(), size_t(12)); CHECK_EQ(w.device.stats().rejected, uint64_t(12));
 }
 
+TEST_CASE(fragment_masks) {
+    World w;
+    const auto make = [&](uint32_t samples, uint32_t bind = BindShaderResource | BindRenderTarget, uint32_t layers = 1) {
+        ResourceDesc d;
+        d.kind = ResourceKind::Texture2D; d.width = 30; d.height = 7; d.layers = layers; d.samples = samples; d.format = Format::R11G11B10_FLOAT; d.bind = bind;
+        return w.device.create_resource(d);
+    };
+    ViewDesc v;
+    v.format = Format::R8_UINT;
+    const auto first = [&](ViewId id) { uint32_t word = 0; std::memcpy(&word, w.gpu.memory(w.device.resource_of(id)).data(), 4); return word; };
+    const ResourceId four = make(4), other = make(4);
+    const ViewId a = w.device.create_view(four, v), b = w.device.create_view(other, v), two = w.device.create_view(make(2), v);
+    CHECK(a && b && two);
+    CHECK_EQ(first(a), 0xe4e4e4e4u); CHECK_EQ(first(two), 0x02020202u);
+    CHECK(w.device.resource_of(a) == w.device.resource_of(b) && !(w.device.resource_of(a) == four));     // one texture for all of a size
+    CHECK_EQ(w.device.describe(w.device.resource_of(a))->samples, 1u); CHECK_EQ(w.device.describe(w.device.resource_of(a))->width, 30u);
+    CHECK(!w.device.create_view(make(8), v));                                        // 8 samples need 32 bits
+    v.format = Format::R32_UINT;
+    CHECK_EQ(first(w.device.create_view(make(8), v)), 0x76543210u);
+    v.format = Format::R8_UINT;
+    CHECK(!w.device.create_view(make(1), v)); CHECK(!w.device.create_view(make(4, BindRenderTarget), v)); CHECK(!w.device.create_view(make(4, BindShaderResource | BindRenderTarget, 2), v));
+}
+
 struct LayoutSpy : NullGpu {
     std::vector<Attribute> seen;
     bool create_layout(LayoutId id, std::span<const Attribute> a) override { seen.assign(a.begin(), a.end()); return NullGpu::create_layout(id, a); }
@@ -104,6 +127,7 @@ TEST_CASE(placed_resources_use_the_callers_memory) {
 TEST_MAIN_BEGIN
 RUN(descriptions_are_completed);
 RUN(bad_descriptions_are_refused);
+RUN(fragment_masks);
 RUN(layouts_meet_the_shader_by_name);
 RUN(objects_live_while_they_are_used);
 RUN(lists_keep_what_they_name);

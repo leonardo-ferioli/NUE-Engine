@@ -2,6 +2,7 @@
 #include "title.hpp"
 #include "nue_legacy/d3d11x/tiling.hpp"
 #include "xone/xg.hpp"
+#include <cmath>
 
 using namespace d3d11x_test;
 
@@ -36,7 +37,18 @@ TEST_CASE(device_and_swap_chain) {
     const uint8_t parameters[0x38] = {};
     CHECK_EQ(t.import<HResult>("d3d11_x.dll", "DXGIXPresentArray", 1u, 0u, 0u, 1u, &chain, parameters), abi::S_Ok);
     CHECK(t.gpu.calls() > before); CHECK_EQ(xo::stats().frames, uint64_t(1));
-    CHECK_EQ(t.release(target), 0u); t.release(image); CHECK_EQ(t.release(chain), 0u); CHECK_EQ(t.release(factory), 0u); CHECK_EQ(t.release(output), 0u); CHECK_EQ(t.release(adapter), 0u);
+    CHECK_EQ(t.release(target), 0u); t.release(image); CHECK_EQ(t.release(chain), 0u); CHECK_EQ(t.release(factory), 0u); CHECK_EQ(t.release(adapter), 0u);
+
+    std::vector<float> gamma(6 + 3 * 1025);
+    const auto curve = [&](float power) {
+        for (int i = 0; i < 6; ++i) gamma[size_t(i)] = i < 3 ? 1.0f : 0.0f;
+        for (size_t i = 0; i < 3 * 1025; ++i) gamma[6 + i] = std::pow(float(i / 3) / 1024, power);
+        return t.method<HResult>(output, 15, gamma.data());
+    };
+    const size_t quiet = t.log.size();
+    CHECK_EQ(curve(1), abi::S_Ok); CHECK_EQ(t.log.size(), quiet);
+    CHECK_EQ(curve(1.5f), abi::S_Ok); CHECK_EQ(curve(2), abi::S_Ok); CHECK_EQ(t.log.size(), quiet + 1);     // not applied, said once
+    CHECK_EQ(t.release(output), 0u);
 
     const uint32_t pages[2] = {0, 1};
     CHECK_EQ(t.import<HResult>("d3d11_x.dll", "D3DMapEsramMemory", 1u, static_cast<void*>(&t), 2u, pages), abi::S_Ok);

@@ -150,7 +150,29 @@ void Translator::query(const In& in) {
         else store_vec4(d, m_.op_id(OpConvertUToF, vec(Num::F, 4), {v}), Num::F, in.operands[1].swizzle);
         return;
     }
+    if (in.op == Op::sample_pos && in.operands.at(1).type == OT::Resource) return sample_position(in);
     fail("query opcode " + std::to_string(uint32_t(in.op)));
+}
+
+// Where a sample is, from the centre of the pixel. Direct3D and Vulkan name the same standard positions, in sixteenths of a pixel; there is no instruction that asks the
+// device for them, so they come from a table: 1, 2, 4, 8 and 16 samples one after the other, the first of n samples at n - 1.
+void Translator::sample_position(const In& in) {
+    static constexpr int8_t kPositions[31][2] = {{0, 0}, {4, 4}, {-4, -4}, {-2, -6}, {6, -2}, {-6, 2}, {2, 6}, {1, -3}, {-1, 3}, {5, 1}, {-3, -5}, {-5, 5}, {-7, -1}, {3, 7}, {7, -7},
+                                                  {1, 1}, {-1, -3}, {-3, 2}, {4, -1}, {-5, -2}, {2, 5}, {5, 3}, {3, -5}, {-2, 6}, {0, -7}, {-4, -6}, {-6, 4}, {-8, 0}, {7, -4}, {6, 7}, {-7, -8}};
+    m_.capability(CapImageQuery);
+    const Id row = vec(Num::F, 4), integer = m_.t_uint(), boolean = m_.t_bool();
+    if (!positions_) {
+        Words rows;
+        for (const auto& p : kPositions) rows.push_back(m_.constant(OpConstantComposite, row, {m_.f32(float(p[0]) / 16), m_.f32(float(p[1]) / 16), m_.f32(0), m_.f32(0)}));
+        const Id t = m_.t_array(row, 31);
+        positions_ = m_.global(Private, t, m_.constant(OpConstantComposite, t, rows));
+    }
+    const Operand& target = in.operands[1];
+    const Resource& t = resource(target);
+    const Id index = load1(in.operands.at(2), Num::U), count = m_.op_id(OpImageQuerySamples, integer, {m_.pure(OpLoad, t.type, {t.var})});
+    const Id exists = m_.op_id(OpLogicalAnd, boolean, {m_.op_id(OpULessThan, boolean, {index, count}), m_.op_id(OpULessThan, boolean, {count, m_.u32(17)})});
+    const Id at = m_.op_id(OpSelect, integer, {exists, m_.op_id(OpISub, integer, {m_.op_id(OpIAdd, integer, {count, index}), m_.u32(1)}), m_.u32(0)});   // a sample that is not there: zeros
+    store_vec4(in.operands[0], m_.op_id(OpLoad, row, {m_.op_id(OpAccessChain, m_.t_ptr(Private, row), {positions_, at})}), Num::F, target.swizzle, in.saturate);
 }
 
 bool Translator::sampling(const In& in) {

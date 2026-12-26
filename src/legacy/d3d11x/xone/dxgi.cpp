@@ -3,6 +3,7 @@
 #include "xone/device.hpp"
 #include "xone/names.hpp"
 #include "xone/session.hpp"
+#include <cmath>
 
 namespace nue::d3d11x::xone {
 
@@ -11,6 +12,14 @@ static constexpr HResult kNotFound = HResult(0x887A0002);
 static constexpr Guid kDxgiObject{0xaec22fb8, 0x76f3, 0x4639, {0x9b, 0xe0, 0x28, 0xeb, 0x43, 0xa6, 0x7a, 0x2e}};
 
 // ---- output
+struct GammaAbi { float scale[3], offset[3], curve[1025][3]; };
+static bool plain(const GammaAbi& g) {          // the curve that changes nothing
+    for (int c = 0; c < 3; ++c) {
+        if (std::fabs(g.scale[c] - 1) > 1e-3f || std::fabs(g.offset[c]) > 1e-3f) return false;
+        for (int i = 0; i <= 1024; ++i) if (!(std::fabs(g.curve[i][c] - float(i) / 1024) <= 2e-3f)) return false;
+    }
+    return true;
+}
 class Output final : public abi::Object<Output, abi::Interface<IDxgiOutput>> {
 public:
     static constexpr Guid kIids[] = {{0xae02eedb, 0xc735, 0x4690, {0x8d, 0x52, 0x5a, 0x8d, 0xc2, 0x02, 0x13, 0xaa}}};
@@ -20,9 +29,16 @@ public:
         static const uint64_t* table = [] {
             TableBuilder t("IDXGIOutput", 32, kNames, 8);
             t.set<Primary, &Output::QueryInterface>(0, "QueryInterface").set<Primary, &Output::AddRef>(1, "AddRef").set<Primary, &Output::Release>(2, "Release");
+            t.set<Primary, &Output::SetGammaControl>(15, "SetGammaControl");
             return t.finish();
         }();
         vtable = table;
+    }
+    HResult SetGammaControl(const GammaAbi* g) {        // accepted, not applied: a title uses it for the player's brightness setting
+        if (!g) return abi::E_InvalidArg;
+        static std::atomic<bool> said{false};
+        if (!plain(*g) && !said.exchange(true)) say("IDXGIOutput::SetGammaControl: the curve is not applied, the picture is shown without it");
+        return abi::S_Ok;
     }
 };
 

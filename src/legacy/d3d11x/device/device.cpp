@@ -1,4 +1,5 @@
 // The device: creation, lifetime, lists. The checks are in validate.cpp, the context calls in immediate.cpp and recorder.cpp.
+#include "device/fragments.hpp"
 #include "device/immediate.hpp"
 #include "device/validate.hpp"
 #include <algorithm>
@@ -14,6 +15,7 @@ struct Device::Impl {
     Objects objects;
     Counters counters;
     ImmediateContext context;
+    FragmentMasks masks;
 
     void reject(const std::string& why) { ++counters.rejected; if (desc.log) desc.log("d3d11x: " + why); }
     // Adds an object and asks the renderer for it; takes it back when the renderer refuses.
@@ -105,6 +107,7 @@ ResourceId Device::create_placed(const ResourceDesc& desc, const Placement& wher
     return impl_->create<ResourceId>(impl_->objects.resources, d, "placed resource", [&](ResourceId id) { return impl_->gpu.create_placed(id, d, where); });
 }
 ViewId Device::create_view(ResourceId r, const ViewDesc& desc) {
+    if (const ResourceDesc* d = describe(r); d && wants_fragment_mask(desc, *d)) r = impl_->masks.get(*this, *d);
     ViewDesc v = desc;
     {
         std::unique_lock lock(impl_->objects.mutex);

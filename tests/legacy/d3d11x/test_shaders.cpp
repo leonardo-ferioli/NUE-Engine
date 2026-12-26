@@ -65,6 +65,9 @@ TEST_CASE(every_kind_of_resource) {
     CHECK(find(c, BindingKind::StorageCounter, 4) && find(c, BindingKind::StorageCounter, 5) && !find(c, BindingKind::StorageCounter, 0));
 
     CHECK(make(bytes(k_points_gs)).kind == dxbc::ShaderKind::Geometry);
+
+    const TranslatedShader m = make(bytes(k_multisampled_cs));                       // asks where the samples are
+    CHECK(find(m, BindingKind::Texture, 0)->dim == dxbc::ResourceDim::Texture2DMS && find(m, BindingKind::Texture, 127));
 }
 
 TEST_CASE(options_change_the_module) {
