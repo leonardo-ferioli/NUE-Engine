@@ -48,7 +48,7 @@ void run_on(nue_renderer rend) {
     const bgfx::UniformHandle u_image = bgfx::createUniform("u_imageLodEnabled", bgfx::UniformType::Vec4);
     const bgfx::UniformHandle s_color = bgfx::createUniform("s_texColor", bgfx::UniformType::Sampler), s_tex = bgfx::createUniform("s_tex", bgfx::UniformType::Sampler);
     const uint32_t white_texel = 0xffffffffu, green_texel = 0xff00ff00u;
-    const bgfx::TextureHandle white = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, 0, bgfx::copy(&white_texel, 4));
+    bgfx::TextureHandle white = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, 0, bgfx::copy(&white_texel, 4));
     const bgfx::TextureHandle green = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, 0, bgfx::copy(&green_texel, 4));
     const bgfx::FrameBufferHandle rt = bgfx::createFrameBuffer(kWidth, kCell, bgfx::TextureFormat::RGBA8);
     const bgfx::TextureHandle dst = bgfx::createTexture2D(kWidth, kCell, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK);
@@ -109,7 +109,7 @@ void run_on(nue_renderer rend) {
     };
     for (int i = 0; i < 3; ++i) frame(true, nullptr);
     frame(true, first.data());
-    for (int i = 0; i < 4; ++i) frame(true, nullptr);
+    for (int i = 0; i < 12; ++i) frame(true, nullptr);                     // enough for the constants to have been in every buffer they are written to in turns
     bgfx::nue::getDrawStats(&stats);                                       // of a frame like these
     frame(false, second.data());                                           // nothing set in the whole frame: the value of the last draw of the frame before holds
     for (int i = 0; i < 8; ++i) { uint32_t f = 0; nue_gfx_present(g, &f); }
@@ -134,7 +134,31 @@ void run_on(nue_renderer rend) {
                     stats.uniformBlocks, stats.uniformBlocksReused, stats.setsCreated, stats.setBinds, stats.vertexBinds, stats.pipelineBinds);
         CHECK_EQ(stats.uniformBlocksReused, 4u);                           // the fragment constants of cells 1, 4, 6 and 7
         CHECK_EQ(stats.vertexBinds, 2u);                                   // once per view: the first vertex is in the draw call
-        CHECK_EQ(stats.setsCreated, 3u);                                   // image with white, plain with white, image with green
+        CHECK_EQ(stats.setsCreated, 0u);                                   // image with white, plain with white, image with green: all from earlier frames
+    }
+
+    // Another texture with the handle of a destroyed one: a descriptor set kept from an earlier frame would show the old one.
+    {
+        const Colour colours[3] = {{0, 0, 255, 255}, {255, 255, 0, 255}, {255, 255, 255, 255}};
+        int reused = 0;
+        for (const Colour& c : colours) {
+            const uint16_t old = white.idx;
+            bgfx::destroy(white);
+            for (int i = 0; i < 2; ++i) { uint32_t f = 0; nue_gfx_present(g, &f); }      // the handle is free after a frame
+            const uint8_t bytes[4] = {uint8_t(c.r), uint8_t(c.g), uint8_t(c.b), uint8_t(c.a)};
+            white = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_NONE, bgfx::copy(bytes, sizeof bytes));
+            reused += white.idx == old;
+            std::vector<uint8_t> pixels(first.size());
+            for (int i = 0; i < 8; ++i) frame(true, nullptr);
+            frame(true, pixels.data());
+            for (int i = 0; i < 8; ++i) { uint32_t f = 0; nue_gfx_present(g, &f); }
+            Colour want[kCells];
+            std::copy(want_first, want_first + kCells, want);
+            for (int n : {0, 1, 2, 4, 5, 6}) want[n] = {c.r, c.g, c.b, want_first[n].a};
+            want[3].r = c.r;                                               // times the red of the vertices
+            check("a new texture in the place of an old one", pixels, want);
+        }
+        std::printf("    %d of 3 new textures have the handle of the old one\n", reused);
     }
 
     // Depth bias: each cell is drawn white with one bias and then green with another, at the same depth: green shows where its bias is the smaller one. The values are others in every
