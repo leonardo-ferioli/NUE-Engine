@@ -176,6 +176,16 @@ jobs:
           if (-not (Test-Path (Join-Path $bin 'clang++.exe'))) { throw "No clang++.exe in $bin" }
           Add-Content -Path $env:GITHUB_PATH -Value $bin
           & (Join-Path $bin 'clang++.exe') --version
+      # The runner does not have it, and without it the tests of msvcr110, msvcp110 and vccorlib110 (4 of 13) are skipped, here and in the Linux job
+      - name: Visual C++ 2012 runtime, the libraries that the layer is compared with
+        shell: pwsh
+        run: |
+          choco install vcredist2012 --version 11.0.61031.20230518 -y --no-progress
+          if ($LASTEXITCODE -notin 0, 3010) { throw "choco: $LASTEXITCODE" }
+          foreach ($dll in 'msvcr110.dll', 'msvcp110.dll', 'vccorlib110.dll') {
+            if (-not (Test-Path "$env:SystemRoot\System32\$dll")) { throw "$dll is not installed" }
+          }
+          exit 0
       - name: Configure
         shell: bash
         run: |
@@ -261,7 +271,7 @@ jobs:
         run: |
           compared=0 failed=""
           for t in $(ctest --preset "$PRESET" -N -R '^nue_test_legacy_xone.*_windows$' | sed -n 's/^ *Test *#[0-9]*: //p'); do
-            if [ ! -d "recorded/$t" ]; then echo "::warning title=$t::not compared, it was skipped on Windows too"; continue; fi
+            if [ ! -d "recorded/$t" ]; then echo "::warning title=$t::not compared, the Windows job recorded nothing for it"; continue; fi
             export NUE_XONE_RECORDED="$GITHUB_WORKSPACE/recorded/$t" TZ=UTC0
             ctest --preset "$PRESET" -R "^$t\$" --output-on-failure || failed="$failed $t"
             compared=$((compared + 1))
