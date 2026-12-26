@@ -1,5 +1,6 @@
 #include "apu/heap.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <map>
 #include <mutex>

@@ -6,6 +6,7 @@
 #include "kernel/api.hpp"
 #include "wasapi/stream.hpp"
 
+#include <algorithm>
 #include <thread>
 using namespace nue::legacy::xone;
 using namespace nue::legacy::xone::audio;
