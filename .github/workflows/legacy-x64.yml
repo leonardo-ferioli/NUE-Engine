@@ -1,0 +1,134 @@
+# The x86-64 family of docs/ROADMAP.md (owner: legacy-x64): the recompiler src/legacy/x64 and the modules of PlayStation 4, src/legacy/ps4/*. A file of its own: ci.yml does not
+# build them. No game data, no SDL, no console file: every guest is made by the test.
+#   together   all modules in one build, on Windows and Linux x64 (where the processor itself is the judge of the recompiler's instructions), Linux ARM64 (where the
+#              recompiled code really runs on another processor) and, compiled only, Android
+#   alone      each module by its own option, in a build of its own: it has to build and pass its tests with what it stands on and nothing else
+# A push while a run is going on waits for it (the last one only): many pushes come close together, and a run that is always cancelled answers nobody.
+name: legacy-x64
+
+on:
+  push:
+    branches: ["**"]
+    paths: &paths
+      - ".github/workflows/legacy-x64.yml"
+      - "CMakeLists.txt"
+      - "include/nue_legacy/x64/**"
+      - "include/nue_legacy/ps4/**"
+      - "include/nue_legacy/d3d11x/**"
+      - "src/legacy/x64/**"
+      - "src/legacy/ps4/**"
+      - "src/legacy/d3d11x/**"
+      - "tests/legacy/x64/**"
+      - "tests/legacy/ps4/**"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: legacy-x64-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_NOHASHDIR: "1"
+  CCACHE_MAXSIZE: 400M
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+
+jobs:
+  build:
+    name: ${{ matrix.name }}-${{ matrix.kind }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64,   os: windows-latest,   preset: windows-x64,   kind: together }
+          - { name: linux-x64,     os: ubuntu-latest,    preset: linux-x64,     kind: together }
+          - { name: linux-arm64,   os: ubuntu-24.04-arm, preset: linux-x64,     kind: together }
+          - { name: android-arm64, os: ubuntu-latest,    preset: android-arm64, kind: together }
+          - { name: windows-x64,   os: windows-latest,   preset: windows-x64,   kind: alone }
+          - { name: linux-x64,     os: ubuntu-latest,    preset: linux-x64,     kind: alone }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the clang of Visual Studio (see the desktop job in ci.yml)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
+          if (-not $vs) { throw "No Visual Studio with the VC.Llvm.Clang component on this runner" }
+          $bin = Join-Path $vs 'VC\Tools\Llvm\x64\bin'
+          if (-not (Test-Path (Join-Path $bin 'clang++.exe'))) { throw "No clang++.exe in $bin" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          & (Join-Path $bin 'clang++.exe') --version
+          choco install ccache -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco: $LASTEXITCODE" }
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang lld ccache
+          if [ "${{ matrix.preset }}" = android-arm64 ]; then
+            echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}" >> "$GITHUB_ENV"
+          else
+            echo "CC=clang" >> "$GITHUB_ENV"
+            echo "CXX=clang++" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: legacy-x64-${{ matrix.name }}-${{ matrix.kind }}-${{ github.sha }}
+          restore-keys: legacy-x64-${{ matrix.name }}-${{ matrix.kind }}-
+
+      - name: Configure
+        if: matrix.kind == 'together'
+        run: |
+          options=()
+          for m in X64 PS4_LOADER PS4_BRIDGE PS4_SYSTEM PS4_GFX PS4_AUDIO PS4_INPUT PS4_NET; do options+=("-DNUE_WITH_LEGACY_$m=ON"); done
+          cmake --preset ${{ matrix.preset }} -B build/together -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF "${options[@]}"
+      - name: Build
+        if: matrix.kind == 'together'
+        run: |
+          targets=(src/legacy/x64/all)
+          for part in loader bridge system gfx audio input net; do targets+=("src/legacy/ps4/$part/all"); done
+          if [ -d build/together/tests/legacy/ps4/title ]; then targets+=(tests/legacy/ps4/title/all); fi
+          cmake --build build/together --target "${targets[@]}" -- -k 0      # every error, not the first
+      - name: Test
+        if: matrix.kind == 'together' && matrix.preset != 'android-arm64'
+        run: ctest --test-dir build/together -R '^nue_test_legacy_(x64|ps4)_' -j 4 --no-tests=error --output-on-failure
+
+      - name: Each module by itself
+        if: matrix.kind == 'alone'
+        run: |
+          failed=""
+          for m in X64 PS4_LOADER PS4_BRIDGE PS4_SYSTEM PS4_GFX PS4_AUDIO PS4_INPUT PS4_NET; do
+            name="${m,,}" b="build/${m,,}"
+            if [ "$m" = X64 ]; then folder=src/legacy/x64; else folder="src/legacy/ps4/${name#ps4_}"; fi
+            echo "::group::$name"
+            step=configure
+            if cmake --preset ${{ matrix.preset }} -B "$b" -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF "-DNUE_WITH_LEGACY_$m=ON" > configure.log 2>&1 || { cat configure.log; false; }; then step=build
+              if cmake --build "$b" --target "$folder/all" -- -k 0; then step=test
+                if ctest --test-dir "$b" -R "^nue_test_legacy_${name}_" -j 4 --no-tests=error --output-on-failure; then step="independence"
+                  # what stands beside a module must not come with it
+                  beside=""
+                  for other in system gfx audio input net; do
+                    if [ "ps4_$other" != "$name" ] && grep -q "nue_legacy_ps4_$other" "$b/build.ninja"; then beside="$beside $other"; fi
+                  done
+                  if [ -z "$beside" ]; then step=""; else echo "it brings:$beside"; fi
+                fi
+              fi
+            fi
+            echo "::endgroup::"
+            if [ -n "$step" ]; then failed="$failed $name($step)"; echo "::error title=$name::$step failed, see its group"; else echo "$name: builds and passes alone"; fi
+          done
+          if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
+      - name: What the compiler cache did
+        if: always()
+        run: ccache --show-stats || true
