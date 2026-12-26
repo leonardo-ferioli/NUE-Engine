@@ -21,8 +21,8 @@ struct Pad {
 
 struct UsbConfig {
     // Of a port, 0 to 3. Null: NUE's gamepads in the order they were connected. Called on the processor's thread, up to 250 times a second.
-    std::function<Pad(unsigned port)> pad;
-    std::function<void(unsigned port, uint16_t left, uint16_t right)> rumble;      // null: the same gamepad's
+    std::function<Pad(unsigned port)> pad = {};
+    std::function<void(unsigned port, uint16_t left, uint16_t right)> rumble = {};      // null: the same gamepad's
 };
 
 class Usb {

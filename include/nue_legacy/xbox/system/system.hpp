@@ -34,7 +34,7 @@ struct SystemConfig {
 
     // ---- what the title asks the console to do
     // HalReturnToFirmware: `launch` is the path of the executable the title wants to start next (XLaunchNewImage), or empty when it just ends. The run ends after it.
-    std::function<void(uint32_t reason, const std::string& launch)> on_exit;
+    std::function<void(uint32_t reason, const std::string& launch)> on_exit = {};
     bool network_cable = false;                                     // PhyGetLinkState, until the network module says otherwise
 };
 

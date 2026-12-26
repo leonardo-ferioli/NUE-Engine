@@ -146,7 +146,7 @@ function(nue_x86_guest_test name)
     if(NOT G_FILES)
         set(G_FILES 1)
     endif()
-    set(folder "${CMAKE_CURRENT_BINARY_DIR}/${name}")
+    set(folder "${CMAKE_CURRENT_BINARY_DIR}/${name}_guest")                        # not ${name}: that is the program
     file(MAKE_DIRECTORY "${folder}/code")
     set(options "")
     if(G_OPTIONS)

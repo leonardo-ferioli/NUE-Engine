@@ -99,7 +99,8 @@ TEST_CASE(interrupts) {
     Bed b;
     Memory& m = b.bridge.memory();
     t_interrupt = m.allocate_system(sizeof(KInterrupt));
-    *m.ptr<KInterrupt>(t_interrupt) = {.ServiceRoutine = routine(&host_function<&service>, "service"), .ServiceContext = 99};
+    m.ptr<KInterrupt>(t_interrupt)->ServiceRoutine = routine(&host_function<&service>, "service");
+    m.ptr<KInterrupt>(t_interrupt)->ServiceContext = 99;
     t_dpc = m.allocate_system(sizeof(KDpc));
     m.ptr<KDpc>(t_dpc)->DeferredRoutine = routine(&host_function<&deferred_late>, "deferred");
     m.ptr<KDpc>(t_dpc)->DeferredContext = 7;

@@ -58,7 +58,7 @@ TEST_CASE(names) {
     CHECK_EQ(body, link);
     CHECK_EQ(o.find_path("\\??\\E:\\x", ObjectType::Any, body, &rest), kStatusObjectNameNotFound);
     const ObjectAttributes a{0xFFFFFFFD, b.text("D:"), 0x40};
-    CHECK_STR(o.full_path(a).c_str(), "\\??\\D:");
+    CHECK(o.full_path(a) == "\\??\\D:");
     CHECK_EQ(o.remove_path("\\??\\D:"), kStatusSuccess);
     CHECK_EQ(o.find_path("\\??\\D:", ObjectType::Any, body), kStatusObjectNameNotFound);
 
@@ -81,13 +81,13 @@ TEST_CASE(prints) {
         return format(b.k, text, nue::legacy::x86::VarArgs(b.k.memory().base(), words));
     };
     std::strcpy(b.k.ptr<char>(name), "xbox");
-    CHECK_STR(say("%d %u %05X|%-6s|%.2s%%", {uint32_t(-3), 7, 0xBEEF, name, name}).c_str(), "-3 7 0BEEF|xbox  |xb%");
-    CHECK_STR(say("%I64d %08lx %c%c %hd", {0xFFFFFFFF, 0xFFFFFFFF, 0x1234, 'o', 'k', 0x18000}).c_str(), "-1 00001234 ok -32768");
+    CHECK(say("%d %u %05X|%-6s|%.2s%%", {uint32_t(-3), 7, 0xBEEF, name, name}) == "-3 7 0BEEF|xbox  |xb%");
+    CHECK(say("%I64d %08lx %c%c %hd", {0xFFFFFFFF, 0xFFFFFFFF, 0x1234, 'o', 'k', 0x18000}) == "-1 00001234 ok -32768");
     const double half = 0.5;
     uint32_t w[2];
     std::memcpy(w, &half, 8);
-    CHECK_STR(say("%.3f %s %Z", {w[0], w[1], 0, b.text("counted")}).c_str(), "0.500 (null) counted");
-    CHECK_STR(say("%*d", {5, 42}).c_str(), "   42");
+    CHECK(say("%.3f %s %Z", {w[0], w[1], 0, b.text("counted")}) == "0.500 (null) counted");
+    CHECK(say("%*d", {5, 42}) == "   42");
 }
 
 TEST_MAIN_BEGIN

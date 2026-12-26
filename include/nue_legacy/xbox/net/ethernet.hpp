@@ -23,11 +23,11 @@ public:
     virtual void stop() = 0;
 };
 // Raw frames in UDP packets to the local network's broadcast address, or to `peers` (address:port). Port 0: 3074, which is what the console's own system link uses.
-struct LanConfig { uint16_t port = 0; std::vector<std::string> peers; };
+struct LanConfig { uint16_t port = 0; std::vector<std::string> peers = {}; };
 std::unique_ptr<Link> make_lan_link(const LanConfig& config = {});
 
 struct EthernetConfig {
-    std::unique_ptr<Link> link;                                                  // null: the cable is not plugged in
+    std::unique_ptr<Link> link = {};                                               // null: the cable is not plugged in
     std::array<uint8_t, 6> address = {0x00, 0x50, 0xF2, 0x00, 0x00, 0x01};       // the same as the kernel's SystemConfig::ethernet_address
 };
 

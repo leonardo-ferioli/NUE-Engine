@@ -40,7 +40,7 @@ struct Options {
     std::vector<std::pair<uint32_t, uint32_t>> data;    // [begin, end) inside code sections
     std::set<uint32_t> host_functions;                  // replaced by the port: always called through the table, never translated
     std::set<uint32_t> no_return;
-    std::set<uint32_t> resume, setjmp;
+    std::set<uint32_t> resume, setjmp_functions;
     std::filesystem::path seen;                         // addresses that a run of the game called and the table did not have, one in each line
     bool pointers = true, gaps = true;                  // look for functions in data and between functions
     std::filesystem::path report;                       // what the analysis found, as TOML that can be given back

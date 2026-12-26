@@ -23,8 +23,8 @@ namespace system { class Kernel; }
 struct BridgeConfig {
     uint32_t ram_bytes = kRamRetail;                        // a host may give a title more than the console had
     Clock* clock = nullptr;                                 // null: the host's time
-    std::function<void(const std::string&)> log;
-    std::string seen;                                       // a file where addresses are noted that the title called and nobody knew: [main] seen of nue_x86_recomp
+    std::function<void(const std::string&)> log = {};
+    std::string seen = {};                                     // a file where addresses are noted that the title called and nobody knew: [main] seen of nue_x86_recomp
 };
 
 class Bridge final : public x86::Machine, public DeviceHost {

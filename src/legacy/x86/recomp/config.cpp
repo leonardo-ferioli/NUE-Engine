@@ -59,7 +59,7 @@ bool read_options(const std::filesystem::path& path, Options& o, std::string* er
     read_set(analysis, "host_functions", o.host_functions);
     read_set(analysis, "no_return", o.no_return);
     read_set(analysis, "resume", o.resume);
-    read_set(analysis, "setjmp", o.setjmp);
+    read_set(analysis, "setjmp", o.setjmp_functions);
 
     const toml::table& speed = section("speed");
     o.live_flags = speed["live_flags"].value_or(true);
