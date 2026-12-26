@@ -1,0 +1,33 @@
+// Windows.Xbox.Media.GameTransportControls: the play and pause of the console's own interface (remote, voice, the player on the side). None of it is here: nothing comes.
+#include "module.hpp"
+#include "support/object.hpp"
+
+namespace nue::legacy::xone::xbox::media {
+namespace {
+struct IActivationFactory; struct IControls; struct IControlsUsed;
+
+class Controls final : public XboxObject<Controls, Interface<IControls>, Interface<IControlsUsed>> {
+public:
+    static constexpr const char* kName = "Windows.Xbox.Media.GameTransportControls";
+    static constexpr Guid kIids[] = {kIidNotKnown, {0xF5BA60D7, 0x9303, 0x44CD, {0xAC, 0x0C, 0x4E, 0x53, 0x27, 0x02, 0xCD, 0x00}}};
+    Controls() {
+        Interface<IControls>::vtable = vtable_partial<Interface<IControls>, 40, NUE_XONE_IINSPECTABLE(Controls)>("IGameTransportControls");
+        Interface<IControlsUsed>::vtable = vtable_partial<Interface<IControlsUsed>, 40, NUE_XONE_IINSPECTABLE(Controls), Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{},
+            &Controls::put_Enabled, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, Unseen{}, &Controls::add_ButtonPressed, &Controls::remove_ButtonPressed>("IGameTransportControls2");
+    }
+    HResult put_Enabled(bool) { return S_Ok; }              // the title turns it on when it starts and off when it ends; the name is a guess
+    HResult add_ButtonPressed(void* handler, int64_t* token) { return pressed_.add(handler, token); }
+    HResult remove_ButtonPressed(int64_t token) { return pressed_.remove(token); }
+private:
+    EventList pressed_;
+};
+class ControlsFactory final : public XboxObject<ControlsFactory, Interface<IActivationFactory>> {
+public:
+    static constexpr const char* kName = Controls::kName;
+    static constexpr Guid kIids[] = {kIidActivationFactory};
+    ControlsFactory() { Interface<IActivationFactory>::vtable = vtable_named<Interface<IActivationFactory>, NUE_XONE_IINSPECTABLE(ControlsFactory), &ControlsFactory::ActivateInstance>("IActivationFactory"); }
+    HResult ActivateInstance(void** out) { return give(make<Controls>()->guest(), out); }
+};
+}  // namespace
+void add_transport_controls() { add_class<ControlsFactory>(); }
+}  // namespace nue::legacy::xone::xbox::media

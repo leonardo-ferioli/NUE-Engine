@@ -10,6 +10,10 @@ void add_xbox(const XboxConfig& config) {
     storage::add_connected_storage();
     store::add_product();
     deployment::add_downloadable_content();
+    achievements::add_notifier();
+    media::add_transport_controls();
+    networking::add_association_template();
+    speech::add_recognizer();
     services::add_configuration();
 }
 void set_user_present(bool present) { system::set_present(present); }
