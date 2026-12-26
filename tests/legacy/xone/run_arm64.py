@@ -14,6 +14,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 # On a line of its own: the branches of the modules have the list above, and all of them have to merge
 TESTS["xone"] += " collections_windows"
 
+# What NUE's Android code uses of a device, for the tests that start the whole engine: it answers 0, which NUE takes as "not there"
+DEVICE = """ATrace_beginSection ATrace_endSection ATrace_isEnabled __android_log_print __android_log_write dladdr dlopen dlsym eglChooseConfig eglCreateContext
+            eglCreatePbufferSurface eglDestroyContext eglDestroySurface eglGetDisplay eglInitialize eglMakeCurrent eglTerminate glGetIntegerv glGetString"""
+
 
 def zone(name):
     """Windows takes the time zone from the system in its own functions, and from TZ in the C runtime."""
@@ -61,8 +65,10 @@ def main():
         out = pathlib.Path(temporary)
         (out / "recorded").mkdir()
         (out / "tmp").mkdir()
+        (out / "device.cpp").write_text("".join(f'extern "C" long {f}() {{ return 0; }}\n' for f in DEVICE.split()))
+        run(tool("clang++"), "--target=aarch64-linux-android29", "-w", "-fno-builtin", "-c", out / "device.cpp", "-o", out / "device.o")
         for library in ("android", "log", "EGL", "GLESv3"):
-            run(tool("llvm-ar"), "rc", out / f"lib{library}.a")
+            run(tool("llvm-ar"), "rc", out / f"lib{library}.a", *([out / "device.o"] if library == "log" else []))
         compared = [n for n in names if n.endswith("_windows") or n == "acp"]               # acp: the streams that it plays, slow to make
         for n in compared:                                      # one folder each: the names of their scripts repeat
             (out / "recorded" / n).mkdir()
