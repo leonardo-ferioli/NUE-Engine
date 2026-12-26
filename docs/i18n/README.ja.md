@@ -37,6 +37,7 @@
   <img alt="Windows、Linux、Steam Deck、Android、iOS、macOS で動作" src="../../assets/badge-runs-on.svg" height="28">
   <img alt="C API と C++ ラッパー" src="../../assets/badge-api.svg" height="28">
   <img alt="SDL3 と bgfx の上に構築" src="../../assets/badge-base.svg" height="28">
+  <img alt="ライセンス：AGPL-3.0 または商用" src="../../assets/badge-licence.svg" height="28">
 </p>
 
 <p align="center">
@@ -246,6 +247,10 @@ DXVK と同様に、NUE の Direct3D 9 レイヤーは `d3d9.dll` として Wind
 いいえ。NUE には、ゲームデータも、ゲーム機のファームウェアも、ゲーム機の SDK から取られたコードも含まれていません。
 ゲームファイルは、リコンパイルプロジェクトが自分で用意します。
 
+### NUE Engine はオープンソースですか？
+
+はい。NUE Engine は GNU Affero General Public License バージョン 3（AGPL-3.0）で公開されています。NUE 上でクローズドソースのゲームを出荷するスタジオは、代わりに商用ライセンスを利用します。どちらも [LICENSING.md](../../LICENSING.md) に記載されています。
+
 ### 現在何が動くかは、どこで確認できますか？
 
 [docs/STATUS.md](../STATUS.md) が、すべてのモジュール、レイヤー、プラットフォームを、テスト済みの内容とともに一覧にしています。
@@ -304,3 +309,9 @@ NUE の開発：
 [アップスケーリング](../../src/upscale/THIRD_PARTY_NOTICES.md)、[オーディオ](../THIRD_PARTY_AUDIO.md)、[テクスチャ](../THIRD_PARTY_TEXTURE.md)、
 [アセット](../THIRD_PARTY_ASSETS.md)、[DirectSound](../THIRD_PARTY_DSOUND.md)、[Win32](../THIRD_PARTY_WIN32.md)、
 [Xbox 360](../THIRD_PARTY_X360.md)。
+
+## ライセンス
+
+NUE Engine は [GNU Affero General Public License バージョン 3](../../LICENSE) のもとで公開されているオープンソースソフトウェアです。AGPL で公開しないゲームや製品には、商用ライセンスがあります。どちらが当てはまるかは [LICENSING.md](../../LICENSING.md) にあります。
+
+他のプロジェクトのコードは、それぞれのライセンスのままです。

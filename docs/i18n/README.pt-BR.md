@@ -37,6 +37,7 @@
   <img alt="Roda em Windows, Linux, Steam Deck, Android, iOS e macOS" src="../../assets/badge-runs-on.svg" height="28">
   <img alt="API em C com wrapper em C++" src="../../assets/badge-api.svg" height="28">
   <img alt="Construído sobre SDL3 e bgfx" src="../../assets/badge-base.svg" height="28">
+  <img alt="Licença: AGPL-3.0 ou comercial" src="../../assets/badge-licence.svg" height="28">
 </p>
 
 <p align="center">
@@ -246,6 +247,10 @@ Um programa nativo não vincula nenhum código legacy.
 Não. O NUE não contém dados de jogos, firmware de console nem código retirado de um SDK de console. Um projeto de recompilação fornece seus próprios
 arquivos de jogo.
 
+### O NUE Engine é open source?
+
+Sim. O NUE Engine é publicado sob a GNU Affero General Public License, versão 3 (AGPL-3.0). Um estúdio que lança um jogo de código fechado sobre o NUE adota, em vez dela, a licença comercial. As duas estão descritas em [LICENSING.md](../../LICENSING.md).
+
 ### Onde posso ver o que roda hoje?
 
 [docs/STATUS.md](../STATUS.md) lista cada módulo, camada e plataforma com o que está testado.
@@ -304,3 +309,9 @@ Versões, licenças e o restante do código de terceiros estão listados por mó
 [upscaling](../../src/upscale/THIRD_PARTY_NOTICES.md), [áudio](../THIRD_PARTY_AUDIO.md), [texturas](../THIRD_PARTY_TEXTURE.md),
 [assets](../THIRD_PARTY_ASSETS.md), [DirectSound](../THIRD_PARTY_DSOUND.md), [Win32](../THIRD_PARTY_WIN32.md) e
 [Xbox 360](../THIRD_PARTY_X360.md).
+
+## Licença
+
+O NUE Engine é open source sob a [GNU Affero General Public License, versão 3](../../LICENSE). Há uma licença comercial para jogos e produtos que não são publicados sob a AGPL. O [LICENSING.md](../../LICENSING.md) diz qual delas se aplica a você.
+
+O código de outros projetos mantém a sua própria licença.

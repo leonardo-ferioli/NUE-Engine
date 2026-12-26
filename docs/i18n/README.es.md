@@ -37,6 +37,7 @@
   <img alt="Funciona en Windows, Linux, Steam Deck, Android, iOS y macOS" src="../../assets/badge-runs-on.svg" height="28">
   <img alt="API en C con un wrapper de C++" src="../../assets/badge-api.svg" height="28">
   <img alt="Construido sobre SDL3 y bgfx" src="../../assets/badge-base.svg" height="28">
+  <img alt="Licencia: AGPL-3.0 o comercial" src="../../assets/badge-licence.svg" height="28">
 </p>
 
 <p align="center">
@@ -246,6 +247,10 @@ Un programa nativo no enlaza código legacy.
 No. NUE no contiene datos de juegos, ni firmware de consolas, ni código tomado del SDK de una consola. Un proyecto de recompilación aporta sus propios
 archivos de juego.
 
+### ¿NUE Engine es de código abierto?
+
+Sí. NUE Engine se publica bajo la GNU Affero General Public License, versión 3 (AGPL-3.0). Un estudio que publica un juego de código cerrado sobre NUE toma en su lugar la licencia comercial. Las dos están descritas en [LICENSING.md](../../LICENSING.md).
+
 ### ¿Dónde puedo ver qué funciona hoy?
 
 [docs/STATUS.md](../STATUS.md) enumera cada módulo, capa y plataforma con lo que está probado.
@@ -304,3 +309,9 @@ Las versiones, las licencias y el resto del código de terceros se enumeran por 
 [reescalado](../../src/upscale/THIRD_PARTY_NOTICES.md), [audio](../THIRD_PARTY_AUDIO.md), [texturas](../THIRD_PARTY_TEXTURE.md),
 [recursos](../THIRD_PARTY_ASSETS.md), [DirectSound](../THIRD_PARTY_DSOUND.md), [Win32](../THIRD_PARTY_WIN32.md) y
 [Xbox 360](../THIRD_PARTY_X360.md).
+
+## Licencia
+
+NUE Engine es de código abierto bajo la [GNU Affero General Public License, versión 3](../../LICENSE). Hay una licencia comercial para los juegos y productos que no se publican bajo la AGPL. [LICENSING.md](../../LICENSING.md) dice cuál te corresponde.
+
+El código de otros proyectos conserva su propia licencia.

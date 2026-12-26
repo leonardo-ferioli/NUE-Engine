@@ -463,6 +463,7 @@ def badges():
     badge("badge-runs-on.svg", "RUNS ON", "WINDOWS · LINUX · STEAM DECK · ANDROID · iOS · macOS")
     badge("badge-api.svg", "API", "C + C++ WRAPPER")
     badge("badge-base.svg", "BASE", "SDL3 + bgfx")
+    badge("badge-licence.svg", "LICENCE", "AGPL-3.0 + COMMERCIAL")
 
 
 if __name__ == "__main__":

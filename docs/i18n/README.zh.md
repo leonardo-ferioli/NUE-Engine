@@ -37,6 +37,7 @@
   <img alt="运行于 Windows、Linux、Steam Deck、Android、iOS 和 macOS" src="../../assets/badge-runs-on.svg" height="28">
   <img alt="C API，附带 C++ 封装" src="../../assets/badge-api.svg" height="28">
   <img alt="基于 SDL3 和 bgfx 构建" src="../../assets/badge-base.svg" height="28">
+  <img alt="许可证：AGPL-3.0 或商业许可" src="../../assets/badge-licence.svg" height="28">
 </p>
 
 <p align="center">
@@ -225,6 +226,10 @@ Windows、Linux、Steam Deck 上的 SteamOS、Android、iOS 和 macOS，运行�
 
 不包含。NUE 不含游戏数据，不含主机固件，也不含取自主机 SDK 的代码。重编译项目自行提供游戏文件。
 
+### NUE Engine 是开源的吗？
+
+是的。NUE Engine 以 GNU Affero 通用公共许可证第 3 版（AGPL-3.0）发布。在 NUE 上发行闭源游戏的工作室则改用商业许可证。两者都在 [LICENSING.md](../../LICENSING.md) 中说明。
+
 ### 在哪里可以看到现在能运行什么？
 
 [docs/STATUS.md](../STATUS.md) 列出了每个模块、层和平台，以及其中已经测试的内容。
@@ -277,3 +282,9 @@ legacy 层：
 - **Xbox 360**：重编译器以 [ReXenon](https://github.com/zer0ducksgiven/ReXenon) 为起点，它是 [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) 的一个分支。
 
 版本、许可证和其余第三方代码按模块列出：[图形](../THIRD_PARTY_GFX.md)、[超分辨率](../../src/upscale/THIRD_PARTY_NOTICES.md)、[音频](../THIRD_PARTY_AUDIO.md)、[纹理](../THIRD_PARTY_TEXTURE.md)、[资源](../THIRD_PARTY_ASSETS.md)、[DirectSound](../THIRD_PARTY_DSOUND.md)、[Win32](../THIRD_PARTY_WIN32.md) 和 [Xbox 360](../THIRD_PARTY_X360.md)。
+
+## 许可证
+
+NUE Engine 是开源软件，采用 [GNU Affero 通用公共许可证第 3 版](../../LICENSE)。不以 AGPL 发布的游戏和产品可以使用商业许可证。[LICENSING.md](../../LICENSING.md) 说明了哪一种适用于你。
+
+来自其他项目的代码保留各自的许可证。

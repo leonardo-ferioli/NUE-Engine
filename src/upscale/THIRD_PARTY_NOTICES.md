@@ -181,6 +181,11 @@ repository), which a game that ships it must follow.
 
 ## Vendor binaries kept in the repository (src/upscale/runtimes; the user's decision, 2026-12-15)
 
+**Flagged for the user (2026-12-26, NUE became AGPL-3.0-only or commercial, `LICENSING.md`).** The AGPL asks for the complete source of a
+program that is given to others. A build that loads one of these runtimes, or DLSS or the FidelityFX SDK runtime, has a part with no source.
+The copyright holder is not bound by this, and neither is a holder of the commercial licence; everyone else is. An additional permission
+under section 7 of the AGPL for vendor upscaling runtimes would settle it. Not decided.
+
 Not open source and not under NUE's licence: unmodified vendor binaries, each under its own licence file next to it, which must accompany every copy.
 * `runtimes/xess/win-x64/libxess.dll`: Intel XeSS SDK 3.0.2 runtime (https://github.com/intel/xess/releases/tag/v3.0.2). Licence: `runtimes/xess/LICENSE.txt`
   (Intel Simplified Software License, October 2022: use and redistribution in binary form only, without modification, reproducing Intel's copyright notice
