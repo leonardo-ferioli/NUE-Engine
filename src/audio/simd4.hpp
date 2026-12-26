@@ -23,10 +23,9 @@ inline f32x4 v_mul(f32x4 a, f32x4 b) { return _mm_mul_ps(a, b); }
 inline f32x4 v_madd(f32x4 a, f32x4 b, f32x4 c) { return _mm_add_ps(_mm_mul_ps(b, c), a); }      // a + b * c
 inline f32x4 v_msub(f32x4 a, f32x4 b, f32x4 c) { return _mm_sub_ps(a, _mm_mul_ps(b, c)); }      // a - b * c
 inline f32x4 v_rev(f32x4 a) { return _mm_shuffle_ps(a, a, _MM_SHUFFLE(0, 1, 2, 3)); }
-inline void v_load2(const float* p, f32x4& even, f32x4& odd) {
-    const __m128 a = _mm_loadu_ps(p), b = _mm_loadu_ps(p + 4);
-    even = _mm_shuffle_ps(a, b, _MM_SHUFFLE(2, 0, 2, 0)); odd = _mm_shuffle_ps(a, b, _MM_SHUFFLE(3, 1, 3, 1));
-}
+inline f32x4 v_neg(f32x4 a) { return _mm_xor_ps(a, _mm_set1_ps(-0.0f)); }
+inline f32x4 v_even(const float* p) { return _mm_shuffle_ps(_mm_loadu_ps(p), _mm_loadu_ps(p + 4), _MM_SHUFFLE(2, 0, 2, 0)); }                 // p0 p2 p4 p6
+inline f32x4 v_odd_rev(const float* p) { return _mm_shuffle_ps(_mm_loadu_ps(p + 4), _mm_loadu_ps(p), _MM_SHUFFLE(1, 3, 1, 3)); }              // p7 p5 p3 p1
 inline void v_store2(float* p, f32x4 even, f32x4 odd) { _mm_storeu_ps(p, _mm_unpacklo_ps(even, odd)); _mm_storeu_ps(p + 4, _mm_unpackhi_ps(even, odd)); }
 inline void v_store4(float* p, f32x4 a, f32x4 b, f32x4 c, f32x4 d) {                            // p = a0 b0 c0 d0 a1 b1 ...
     _MM_TRANSPOSE4_PS(a, b, c, d);
@@ -48,7 +47,9 @@ inline f32x4 v_madd(f32x4 a, f32x4 b, f32x4 c) { return vmlaq_f32(a, b, c); }
 inline f32x4 v_msub(f32x4 a, f32x4 b, f32x4 c) { return vmlsq_f32(a, b, c); }
 #endif
 inline f32x4 v_rev(f32x4 a) { const float32x4_t r = vrev64q_f32(a); return vcombine_f32(vget_high_f32(r), vget_low_f32(r)); }
-inline void v_load2(const float* p, f32x4& even, f32x4& odd) { const float32x4x2_t t = vld2q_f32(p); even = t.val[0]; odd = t.val[1]; }
+inline f32x4 v_neg(f32x4 a) { return vnegq_f32(a); }
+inline f32x4 v_even(const float* p) { return vuzpq_f32(vld1q_f32(p), vld1q_f32(p + 4)).val[0]; }                         // p0 p2 p4 p6
+inline f32x4 v_odd_rev(const float* p) { return vrev64q_f32(vuzpq_f32(vld1q_f32(p + 4), vld1q_f32(p)).val[1]); }         // p7 p5 p3 p1
 inline void v_store2(float* p, f32x4 even, f32x4 odd) { float32x4x2_t t; t.val[0] = even; t.val[1] = odd; vst2q_f32(p, t); }
 inline void v_store4(float* p, f32x4 a, f32x4 b, f32x4 c, f32x4 d) {
     float32x4x4_t t; t.val[0] = a; t.val[1] = b; t.val[2] = c; t.val[3] = d;
@@ -65,7 +66,9 @@ inline f32x4 v_mul(f32x4 a, f32x4 b) { for (int i = 0; i < 4; ++i) a.v[i] *= b.v
 inline f32x4 v_madd(f32x4 a, f32x4 b, f32x4 c) { return v_add(a, v_mul(b, c)); }
 inline f32x4 v_msub(f32x4 a, f32x4 b, f32x4 c) { return v_sub(a, v_mul(b, c)); }
 inline f32x4 v_rev(f32x4 a) { return {{a.v[3], a.v[2], a.v[1], a.v[0]}}; }
-inline void v_load2(const float* p, f32x4& even, f32x4& odd) { for (int i = 0; i < 4; ++i) { even.v[i] = p[2 * i]; odd.v[i] = p[2 * i + 1]; } }
+inline f32x4 v_neg(f32x4 a) { return {{-a.v[0], -a.v[1], -a.v[2], -a.v[3]}}; }
+inline f32x4 v_even(const float* p) { return {{p[0], p[2], p[4], p[6]}}; }
+inline f32x4 v_odd_rev(const float* p) { return {{p[7], p[5], p[3], p[1]}}; }
 inline void v_store2(float* p, f32x4 even, f32x4 odd) { for (int i = 0; i < 4; ++i) { p[2 * i] = even.v[i]; p[2 * i + 1] = odd.v[i]; } }
 inline void v_store4(float* p, f32x4 a, f32x4 b, f32x4 c, f32x4 d) {
     for (int i = 0; i < 4; ++i) { p[4 * i] = a.v[i]; p[4 * i + 1] = b.v[i]; p[4 * i + 2] = c.v[i]; p[4 * i + 3] = d.v[i]; }
