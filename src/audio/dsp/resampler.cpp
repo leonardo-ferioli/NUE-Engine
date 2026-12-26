@@ -217,28 +217,31 @@ NUE_API nue_result NUE_CALL nue_resampler_process(nue_resampler r, const float* 
     const uint32_t ch = r->ch, taps = r->taps, half = r->half;
     uint32_t used = 0, made = 0;
     while (made < out_cap) {
-        const uint64_t idx = r->pos >> 32;
         // output at `idx` needs frames idx - half + 1 .. idx + half
-        if (idx + half >= r->buf_frames) {
+        if ((r->pos >> 32) + half >= r->buf_frames) {
             if (used >= in_frames) break;
             const uint32_t chunk = std::min<uint32_t>(in_frames - used, 2048);
             r->buf.insert(r->buf.end(), in + size_t(used) * ch, in + size_t(used + chunk) * ch);
             r->buf_frames += chunk; used += chunk;
             continue;
         }
-        const double frac_phase = double(r->pos & 0xFFFFFFFFull) * (1.0 / 4294967296.0) * double(r->phases);
-        const uint32_t p0 = uint32_t(frac_phase);
-        const float mu = float(frac_phase - double(p0));
-        const float* r0 = &r->table[size_t(p0) * taps];
-        const float* x = &r->buf[size_t(idx - (half - 1)) * ch];
-        float* to = out + size_t(made) * ch;
-        if (ch == 2) filter_stereo(r0, taps, mu, x, to);
-        else if (ch == 1) filter_mono(r0, taps, mu, x, to);
-        else filter_any(r0, taps, mu, x, ch, to);
-        ++made;
-        r->pos += r->step;
+        // as many frames as the input lasts
+        const uint64_t last = (r->buf_frames - half) << 32, step = r->step, phases = r->phases;
+        const float *table = r->table.data(), *buf = r->buf.data();
+        uint64_t pos = r->pos;
+        for (; made < out_cap && pos < last; ++made, pos += step) {
+            const uint64_t phase = (pos & 0xFFFFFFFFull) * phases;
+            const float mu = float(int64_t(phase & 0xFFFFFFFFull)) * (1.0f / 4294967296.0f);
+            const float* r0 = table + size_t(phase >> 32) * taps;
+            const float* x = buf + size_t((pos >> 32) - (half - 1)) * ch;
+            float* to = out + size_t(made) * ch;
+            if (ch == 2) filter_stereo(r0, taps, mu, x, to);
+            else if (ch == 1) filter_mono(r0, taps, mu, x, to);
+            else filter_any(r0, taps, mu, x, ch, to);
+        }
+        r->pos = pos;
         // drop frames that can no longer be needed (keep the history window)
-        const uint64_t keep_from = (r->pos >> 32) > r->keep_half ? (r->pos >> 32) - (r->keep_half - 1) : 0;
+        const uint64_t keep_from = (pos >> 32) > r->keep_half ? (pos >> 32) - (r->keep_half - 1) : 0;
         if (keep_from > 4096) {
             r->buf.erase(r->buf.begin(), r->buf.begin() + size_t(keep_from) * ch);
             r->buf_frames -= keep_from;
