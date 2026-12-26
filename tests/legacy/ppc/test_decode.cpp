@@ -32,13 +32,13 @@ TEST_CASE(round_trip) {
 }
 TEST_CASE(known_words) {
     const Profile &cell = profile(Cpu::Cell), &gekko = profile(Cpu::Gekko);
-    CHECK_STR(text(decode(0x7C0802A6, 0, gekko)).c_str(), "mfspr r0, 8");
-    CHECK_STR(text(decode(0x9421FFE0, 0, gekko)).c_str(), "stwu r1, -32(r1)");
-    CHECK_STR(text(decode(0x4BFFFFF1, 0x80003110, gekko)).c_str(), "bl 0x80003100");
-    CHECK_STR(text(decode(0x7C6428AE, 0, gekko)).c_str(), "lbzx r3, r4, r5");
-    CHECK_STR(text(decode(0x54A5F87E, 0, gekko)).c_str(), "rlwinm r5, r5, 31, 1, 31");
-    CHECK_STR(text(decode(0x7C841A15, 0, gekko)).c_str(), "add. r4, r4, r3");
-    CHECK_STR(text(decode(0x7C84FE76, 0, cell)).c_str(), "sradi r4, r4, 63");
+    CHECK(text(decode(0x7C0802A6, 0, gekko)) == "mfspr r0, 8");
+    CHECK(text(decode(0x9421FFE0, 0, gekko)) == "stwu r1, -32(r1)");
+    CHECK(text(decode(0x4BFFFFF1, 0x80003110, gekko)) == "bl 0x80003100");
+    CHECK(text(decode(0x7C6428AE, 0, gekko)) == "lbzx r3, r4, r5");
+    CHECK(text(decode(0x54A5F87E, 0, gekko)) == "rlwinm r5, r5, 31, 1, 31");
+    CHECK(text(decode(0x7C841A15, 0, gekko)) == "add. r4, r4, r3");
+    CHECK(text(decode(0x7C84FE76, 0, cell)) == "sradi r4, r4, 63");
     CHECK(decode(0xE8610028, 0, cell).op == Op::ld);
     CHECK(decode(0xE8610028, 0, gekko).op != Op::ld);
     CHECK(decode(0x1023282A, 0, gekko).op == Op::ps_add);             // on the Cell this word belongs to the vector unit, or to nothing

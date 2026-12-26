@@ -17,8 +17,8 @@ uint32_t g_reported, g_syscall;
 uint32_t report(uint32_t v) { g_reported = v; return v + 1; }
 template <class R, class... A> R call(PPCContextCell& c, uint32_t address, A... a) { return call_cell_code<R>(c, base, address, 0x1234, a...); }
 template <class R, class... A> R call(PPCContext750& c, uint32_t address, A... a) { return call750<R>(c, base, address, a...); }
-PPCAnyFunction host_report(PPCContextCell*) { return ppc_any<PPCContextCell>(adapt_cell<&report>); }
-PPCAnyFunction host_report(PPCContext750*) { return ppc_any<PPCContext750>(adapt750<&report>); }
+[[maybe_unused]] PPCAnyFunction host_report(PPCContextCell*) { return ppc_any<PPCContextCell>(adapt_cell<&report>); }
+[[maybe_unused]] PPCAnyFunction host_report(PPCContext750*) { return ppc_any<PPCContext750>(adapt750<&report>); }
 
 uint32_t at(const char* name) {
     for (const FunctionSeed& f : g_program.functions) if (f.name == name) return f.address;
