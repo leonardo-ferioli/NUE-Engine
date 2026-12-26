@@ -4,6 +4,7 @@
 #   spirv/   DXBC -> SPIR-V                       null/    the renderer of the tests
 #   format/  formats and memory layouts           tiling/  textures as the console keeps them in memory
 #   placed/  resources in memory chosen by the game
+#   xone/    the console's interface: COM objects and exports for a title that runs on legacy_xone (a target of its own)
 get_filename_component(NUE_D3D11X_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 file(GLOB NUE_D3D11X_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/dxbc/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/spirv/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/format/*.cpp"
      "${CMAKE_CURRENT_LIST_DIR}/device/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/null/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/tiling/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/placed/*.cpp")
@@ -32,6 +33,19 @@ if(NUE_BGFX_CMAKE_DIR AND EXISTS "${NUE_BGFX_CMAKE_DIR}/bgfx/include/bgfx/nue_d3
     target_include_directories(nue_legacy_d3d11x_bgfx PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
     target_link_libraries(nue_legacy_d3d11x_bgfx PUBLIC nue_legacy_d3d11x bgfx bx bimg)
     set_target_properties(nue_legacy_d3d11x_bgfx PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+
+# The console's interface (d3d11_x.dll, xg_x.dll) over both: built when legacy_xone is. That layer may be added after this one, so it is linked by its target's name.
+if(NUE_WITH_LEGACY_XONE OR TARGET nue_legacy_xone)
+    file(GLOB NUE_D3D11X_XONE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/xone/*.cpp")
+    add_library(nue_legacy_d3d11x_xone STATIC ${NUE_D3D11X_XONE_SOURCES})
+    add_library(nue::legacy_d3d11x_xone ALIAS nue_legacy_d3d11x_xone)
+    target_include_directories(nue_legacy_d3d11x_xone PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+    target_link_libraries(nue_legacy_d3d11x_xone PUBLIC nue_legacy_d3d11x nue_legacy_xone)
+    set_target_properties(nue_legacy_d3d11x_xone PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    if(NOT MSVC)
+        target_compile_options(nue_legacy_d3d11x_xone PRIVATE -Wall -Wextra)
+    endif()
 endif()
 
 if(NUE_INSTALL)
