@@ -1,0 +1,17 @@
+# Whole programs: a guest that the test assembles, recompiled, loaded, and run through the bridge with every module of the console in place (include/nue_legacy/psp/console.hpp).
+# Read when all the modules are built. Guests are in guests.cmake (nue_mips_guest); each test_<x>.cpp is a test nue_test_legacy_psp_title_<x>.
+get_property(NUE_TITLE_REPOSITORY GLOBAL PROPERTY NUE_LEGACY_REPOSITORY)
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/guests.cmake")
+    include("${CMAKE_CURRENT_LIST_DIR}/guests.cmake")
+endif()
+file(GLOB NUE_TITLE_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/test_*.cpp")
+foreach(source IN LISTS NUE_TITLE_TESTS)
+    get_filename_component(name "${source}" NAME_WE)
+    string(REGEX REPLACE "^test_" "" name "${name}")
+    add_executable(nue_test_legacy_psp_title_${name} "${source}")
+    target_include_directories(nue_test_legacy_psp_title_${name} PRIVATE "${NUE_TITLE_REPOSITORY}/tests" "${NUE_TITLE_REPOSITORY}/tests/legacy" "${CMAKE_CURRENT_LIST_DIR}")
+    target_link_libraries(nue_test_legacy_psp_title_${name} PRIVATE nue_legacy_psp_loader nue_legacy_psp_bridge nue_legacy_psp_system nue_legacy_psp_gfx nue_legacy_psp_audio nue_legacy_psp_media nue_legacy_psp_input nue_legacy_psp_net ${NUE_TEST_LINK_${name}})
+    nue_legacy_compile_options(nue_test_legacy_psp_title_${name})
+    add_test(NAME nue_test_legacy_psp_title_${name} COMMAND nue_test_legacy_psp_title_${name})
+    set_tests_properties(nue_test_legacy_psp_title_${name} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endforeach()
