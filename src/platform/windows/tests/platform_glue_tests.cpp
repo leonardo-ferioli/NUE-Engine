@@ -417,7 +417,8 @@ static void test_crash_through_ops() {
     create_directories(live);
     const std::string d8 = path_to_utf8(live);
     const nue_result wr = ops()->crash_write_dump(d8.c_str(), 0);
-    CHECK_MSG(wr == NUE_OK, "crash_write_dump returned %d", int(wr));
+    const DWORD we = GetLastError();
+    CHECK_MSG(wr == NUE_OK, "crash_write_dump returned %d, Windows error 0x%08lX", int(wr), wr == NUE_OK ? 0ul : we);
     const bool read_ok = read_minidump_summary(live + L"\\crash.dmp", s);
     CHECK_MSG(read_ok && s.valid && !s.has_exception, "read %d valid %d has_exception %d", int(read_ok), int(s.valid), int(s.has_exception));
     remove_tree(dir);

@@ -178,7 +178,7 @@ nue_thermal_state classify_thermal(double celsius, bool known) {
     return NUE_THERMAL_NOMINAL;
 }
 
-// Reads sysfs now. Cheap (a few small files); the poller thread and nue_power_get_info use it.
+// Reads sysfs now. Usually cheap (a few small files), but a driver may take its time to answer: for the poller thread. The rest use current_power.
 void read_power_now(State& st, nue_power_info& p) {
     std::memset(&p, 0, sizeof p);
     p.struct_size = sizeof p;
@@ -213,6 +213,16 @@ void read_power_now(State& st, nue_power_info& p) {
     p.thermal = classify_thermal(max_celsius(th), !th.empty());
     int lp = st.ppd_low_power.load();
     p.low_power_mode = lp > 0 ? NUE_TRUE : NUE_FALSE;
+}
+
+// What the poller thread read last (at most ~2 s old). nue_pump_events asks for it every frame, so it must not wait for a driver;
+// sysfs is read here only before the poller's first round.
+void current_power(State& st, nue_power_info& p) {
+    {
+        std::lock_guard<std::mutex> l(st.mtx);
+        if (st.snap.valid) { p = st.snap.power; return; }
+    }
+    read_power_now(st, p);
 }
 
 nue_game_mode_state current_game_mode(State& st) {
@@ -502,7 +512,7 @@ nue_result p_power_info(nue_power_info* out) {
     if (!g || !out) return NUE_ERR_NOT_INITIALIZED;
     State& st = *g;
     nue_power_info p;
-    read_power_now(st, p);
+    current_power(st, p);
     p.game_mode = current_game_mode(st);
     p.tdp_watts_current = st.tdp_current.load();
     p.tdp_watts_min = st.tdp_min.load();
@@ -1223,7 +1233,7 @@ nue_result x_plan_frame_pacing(int32_t game_fps, double display_hz, nue_linux_fr
 nue_result x_suggest_fps_cap(int32_t wanted_fps, int32_t* out_fps) {
     if (!g || !out_fps) return NUE_ERR_INVALID_ARGUMENT;
     nue_power_info pi;
-    read_power_now(*g, pi);
+    current_power(*g, pi);
     *out_fps = suggest_fps_cap(g->steamos, read_power(*g->fs), pi.thermal >= NUE_THERMAL_SERIOUS, wanted_fps);
     return NUE_OK;
 }

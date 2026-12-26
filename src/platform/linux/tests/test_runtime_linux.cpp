@@ -1,6 +1,7 @@
 // Linux-only tests: exercise the real system calls. They use only temporary files and never
 // open a window, an audio device or the GPU. Tests that depend on optional services (D-Bus,
 // GameMode, io_uring) check that the failure path is graceful and pass without the service.
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -211,6 +212,24 @@ TEST(rt_optional_services_fail_gracefully) {
     if (session) CHECK(c.name_has_owner("org.freedesktop.DBus"));
     RuntimeCaps caps = query_runtime_caps();
     CHECK(!caps.libraries.empty());
+}
+
+TEST(rt_dbus_library_stays_loaded_after_close) {
+    // libdbus loses (leaks) its global state when it is unloaded, once per open/close cycle. The sanitizer job sees the leak; this
+    // sees the cause on every machine that has the library.
+    {
+        DynLib probe;
+        if (!probe.open("libdbus-1.so.3", "libdbus-1.so")) return;  // not installed: nothing to check
+    }
+    for (int i = 0; i < 3; ++i) {
+        DBusConn c;
+        c.open(BusType::Session);  // with or without a bus: the library is loaded either way
+        c.close();
+        void* h = ::dlopen("libdbus-1.so.3", RTLD_NOW | RTLD_NOLOAD);
+        if (!h) h = ::dlopen("libdbus-1.so", RTLD_NOW | RTLD_NOLOAD);
+        CHECK(h != nullptr);
+        if (h) ::dlclose(h);
+    }
 }
 
 TEST(rt_crash_handler_writes_report) {
