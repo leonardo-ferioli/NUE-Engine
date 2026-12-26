@@ -27,7 +27,7 @@ const Export kExports[] = {
     X(GetProcessAffinityMask, Done, ""),
     X(SetProcessAffinityMask, Accepted, "checked and not used"),
     X(GetThreadTimes, Done, "all the time is reported as user time"),
-    X(SwitchToThread, Done, ""),
+    X(SwitchToThread, Done, "a thread that yields in a loop, by it or by Sleep(0), rests between two turns after 0.2 ms"),
     X(SleepEx, Done, ""),
     X(Sleep, Done, ""),
     X(TlsAlloc, Done, ""),

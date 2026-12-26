@@ -382,7 +382,7 @@ Total: 569 done, 17 accepted, 83 missing.
 | `SleepEx` | done | |
 | `SuspendThread` | done | takes effect at the next call of the thread to the system |
 | `SwitchToFiber` | done | |
-| `SwitchToThread` | done | |
+| `SwitchToThread` | done | a thread that yields in a loop, by it or by Sleep(0), rests between two turns after 0.2 ms |
 | `SystemTimeToFileTime` | done | |
 | `TitleMemoryStatus` | done | layout from public descriptions; not confirmed with a title |
 | `TlsAlloc` | done | |

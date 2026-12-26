@@ -237,6 +237,43 @@ TEST_CASE(stress) {
     CHECK_EQ(layer::handle_count(), before);
 }
 
+// Not compared: a thread that waits by yielding rests after a while, one that works between two yields does not, and one that rests can be suspended.
+TEST_CASE(yielding) {
+    static std::atomic<bool> stop;
+    static std::atomic<uint32_t> turns;
+    static Script loop{[](void*) -> uint32_t { while (!stop.load()) { layer::SwitchToThread(); ++turns; } return 0; }, nullptr};
+    static Script sleep_loop{[](void*) -> uint32_t { while (!stop.load()) { layer::Sleep(0); ++turns; } return 0; }, nullptr};
+    const auto settled = [] { layer::Sleep(100); const uint32_t now = turns.load(); layer::Sleep(100); return turns.load() == now; };
+    for (Script* s : {&loop, &sleep_loop}) {
+        stop = false; turns = 0;
+        const uint64_t t = Layer::thread(s);
+        const int64_t start = nue_time_ns();
+        layer::Sleep(400);
+        uint64_t created, ended, kernel, user;
+        CHECK(layer::GetThreadTimes(t, &created, &ended, &kernel, &user) != 0);
+        const double wall = double(nue_time_ns() - start), used = double(kernel + user) * 100;
+        std::printf("  yielding for %.0f ms: %u turns, %.1f ms of processor time\n", wall / 1e6, turns.load(), used / 1e6);
+        CHECK(turns.load() > 10);
+        CHECK(used < wall / 2);
+        CHECK_EQ(layer::SuspendThread(t), 0u);
+        CHECK(settled());
+        CHECK_EQ(layer::ResumeThread(t), 1u);
+        CHECK(!settled());
+        stop = true;
+        CHECK_EQ(layer::WaitForSingleObject(t, 5000), 0u);
+        layer::CloseHandle(t);
+    }
+    int64_t least = INT64_MAX;                              // of a yield after 0.3 ms of work: the others may wait for the machine, a nap would be in all of them
+    for (int i = 0; i < 100; ++i) {
+        for (const int64_t until = nue_time_ns() + 300'000; nue_time_ns() < until;) {}
+        const int64_t before = nue_time_ns();
+        layer::SwitchToThread();
+        least = std::min(least, nue_time_ns() - before);
+    }
+    std::printf("  a yield between work: %.2f us\n", least / 1e3);
+    CHECK(least < 100'000);
+}
+
 TEST_MAIN_BEGIN
     COMPARE(events);
     COMPARE(mutexes_and_semaphores);
@@ -245,4 +282,5 @@ TEST_MAIN_BEGIN
     COMPARE(locks);
     COMPARE(ports);
     RUN(stress);
+    RUN(yielding);
 TEST_MAIN_END

@@ -330,11 +330,22 @@ int32_t GetThreadTimes(Handle handle, uint64_t* created, uint64_t* ended, uint64
     *user = uint64_t(t->clock.ns() / 100);
     return 1;
 }
-int32_t SwitchToThread() { checkpoint(self()); nue_thread_yield(); return 1; }
+
+// Titles wait by yielding in a loop: the console gave them whole cores, here it keeps one busy and warm for nothing. A thread that yields again and again with
+// nothing done in between spins a little, and then naps between one look and the next.
+static void give_way(Thread& t) {
+    constexpr int64_t kWork = 100'000, kSpin = 200'000, kNap = 200'000;    // ns: more than kWork between two yields is work; Windows rounds the nap to 0.5 ms
+    const int64_t now = nue_time_ns();
+    if (now - t.yielded_ns > kWork) t.yields_since_ns = now;
+    if (now - t.yields_since_ns > kSpin) nue_sleep_ns(kNap, NUE_SLEEP_COARSE);
+    else nue_thread_yield();
+    t.yielded_ns = nue_time_ns();                                          // after the nap: it is no work
+}
+int32_t SwitchToThread() { Thread& t = self(); checkpoint(t); give_way(t); checkpoint(t); return 1; }
 uint32_t SleepEx(uint32_t milliseconds, int32_t) {
     Thread& t = self();
     checkpoint(t);
-    if (milliseconds == 0) nue_thread_yield();
+    if (milliseconds == 0) give_way(t);
     else if (milliseconds == kInfinite) for (;;) { nue_sleep_ns(100'000'000, NUE_SLEEP_COARSE); checkpoint(t); }
     else nue_sleep_ns(int64_t(milliseconds) * 1'000'000, NUE_SLEEP_COARSE);
     checkpoint(t);

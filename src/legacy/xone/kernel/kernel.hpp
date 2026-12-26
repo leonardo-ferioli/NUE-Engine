@@ -182,6 +182,7 @@ struct Thread final : public Waitable {
     ThreadClock clock;
     nue_semaphore park = 0;
     std::atomic<int32_t> suspended{0};
+    int64_t yields_since_ns = 0, yielded_ns = 0;            // the present run of yields and its last one (give_way); of the thread itself
     nue_semaphore resume = 0;
     std::list<class Mutex*> owned;                          // dispatcher() locked
 };
