@@ -27,7 +27,7 @@ target_link_libraries(nue_legacy_d3d11x PUBLIC nue::nue)
 set_target_properties(nue_legacy_d3d11x PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(nue_legacy_d3d11x PRIVATE ${NUE_D3D11X_OPTIONS})
 
-# Output: the adapter over NUE's own bgfx. It is built when the bgfx of this build has <bgfx/nue_d3d.h> (-DNUE_BGFX_FORK=ON, see docs/NUE_BGFX.md).
+# Output: the adapter over NUE's bgfx, the submodule third_party/nue_bgfx (docs/NUE_BGFX.md). Without the submodule it is left out, and NueBgfxSource.cmake says so.
 include("${NUE_D3D11X_ROOT}/cmake/NueBgfxSource.cmake" OPTIONAL)
 if(NUE_BGFX_CMAKE_DIR AND EXISTS "${NUE_BGFX_CMAKE_DIR}/bgfx/include/bgfx/nue_d3d.h")
     if(NOT TARGET bgfx)

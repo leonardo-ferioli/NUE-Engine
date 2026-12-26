@@ -2,8 +2,8 @@
 # src/upscale/arm_asr/shaders/*.sc -> <dir>/generated/*.bin.h).
 # The headers are committed: building NUE never needs shaderc. Run this after changing a .sc file and commit the result.
 #
-#   shaderc comes from bgfx.cmake (DirectX profiles need the Windows D3DCompiler / DXC, so run it on Windows):
-#     cmake -S third_party/bgfx.cmake -B build/shaderc -G Ninja -DCMAKE_BUILD_TYPE=Release -DBGFX_BUILD_TOOLS=ON -DBGFX_BUILD_TOOLS_SHADER=ON `
+#   shaderc comes from nue-bgfx (DirectX profiles need the Windows D3DCompiler / DXC, so run it on Windows):
+#     cmake -S third_party/nue_bgfx -B build/shaderc -G Ninja -DCMAKE_BUILD_TYPE=Release -DBGFX_BUILD_TOOLS=ON -DBGFX_BUILD_TOOLS_SHADER=ON `
 #           -DBGFX_BUILD_TOOLS_TEXTURE=OFF -DBGFX_BUILD_TOOLS_GEOMETRY=OFF -DBGFX_BUILD_TOOLS_BIN2C=OFF -DBGFX_BUILD_EXAMPLES=OFF -DBGFX_INSTALL=OFF -DBGFX_CUSTOM_TARGETS=OFF
 #     cmake --build build/shaderc --target shaderc
 #   then:   pwsh tools/upscale/compile_shaders.ps1 -Shaderc build/shaderc/cmake/bgfx/shaderc.exe [-Only arm_asr] [-Files 'cs_asr_accumulate*']
@@ -21,8 +21,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path $Root).Path
 $Shaderc = (Resolve-Path $Shaderc).Path
-$bgfxInclude = Join-Path $Root 'third_party/bgfx.cmake/bgfx/src'
-if (-not (Test-Path (Join-Path $bgfxInclude 'bgfx_shader.sh'))) { throw "bgfx sources not found under $bgfxInclude (git submodule update --init third_party/bgfx.cmake)" }
+$bgfxInclude = Join-Path $Root 'third_party/nue_bgfx/bgfx/src'
+if (-not (Test-Path (Join-Path $bgfxInclude 'bgfx_shader.sh'))) { throw "bgfx sources not found under $bgfxInclude (git submodule update --init third_party/nue_bgfx)" }
 $sdkBin = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Directory -ErrorAction SilentlyContinue |
           Where-Object { Test-Path (Join-Path $_.FullName 'x64\dxcompiler.dll') } | Sort-Object Name | Select-Object -Last 1
 if ($sdkBin) { $env:PATH = (Join-Path $sdkBin.FullName 'x64') + ';' + $env:PATH } else { Write-Warning 'dxcompiler.dll not found: the DXIL (Direct3D 12) profile will fail' }

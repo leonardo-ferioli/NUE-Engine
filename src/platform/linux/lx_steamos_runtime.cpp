@@ -124,6 +124,8 @@ SteamOsManagerInfo query_steamos_manager() {
 
 bool spawn_detached(const std::vector<std::string>& argv) {
     if (argv.empty()) return false;
+    // POSIX lets posix_spawn return 0 and the child exit with 127 when the program cannot be executed (valgrind and some C libraries do): ask first
+    if (::access(argv[0].c_str(), X_OK) != 0) return false;
     std::vector<char*> args;
     for (const auto& a : argv) args.push_back(const_cast<char*>(a.c_str()));
     args.push_back(nullptr);

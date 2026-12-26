@@ -25,7 +25,7 @@ bgfx. It follows the shape of [LEGACY_LAYERS.md](LEGACY_LAYERS.md). It knows no 
 | Target | What it is |
 |---|---|
 | `nue::legacy_d3d11x` | everything but the output; `-DNUE_WITH_LEGACY_D3D11X=ON` |
-| `nue::legacy_d3d11x_bgfx` | the output. Exists when the bgfx of the build has `bgfx/nue_d3d.h`: `-DNUE_BGFX_FORK=ON`, or `-DNUE_BGFX_CMAKE_DIR=<folder>` |
+| `nue::legacy_d3d11x_bgfx` | the output. Needs the submodule `third_party/nue_bgfx` (`git submodule update --init --depth 1 third_party/nue_bgfx`), or a checkout of nue-bgfx given with `-DNUE_BGFX_CMAKE_DIR=<folder>`; without either it is left out |
 | `nue::legacy_d3d11x_xone` | the console's interface. Exists when `legacy_xone` is built too (`-DNUE_WITH_LEGACY_XONE=ON`) |
 
 There is no ABI promise for these headers.
@@ -44,8 +44,8 @@ Can Direct3D 11 calls of this kind go through bgfx? The numbers come from the 6,
 | command lists recorded on several threads | encoders of one frame | the console way of drawing |
 
 It does not fit, and squeezing it in would mean repacking every shader and texture binding on every draw. Native passes beside bgfx would work, but then a second
-renderer has to be kept in step with the first on every platform. The choice: NUE keeps **its own fork of bgfx** (`third_party/nue_bgfx`, see `docs/NUE_BGFX.md`
-of that branch) with an interface for this kind of work, `bgfx::nue::d3d`: sparse slots per stage, constant buffers with offsets, separate samplers, SPIR-V, command
+renderer has to be kept in step with the first on every platform. The choice: NUE keeps **its own fork of bgfx** (the repository nue-bgfx, see [NUE_BGFX.md](NUE_BGFX.md))
+with an interface for this kind of work, `bgfx::nue::d3d`: sparse slots per stage, constant buffers with offsets, separate samplers, SPIR-V, command
 lists, fences. This layer calls only that interface. It has no Vulkan or Direct3D code, and making draws cheaper is the business of the fork.
 
 ## A title with a window
@@ -56,7 +56,7 @@ The title runs on its own threads (`docs/LEGACY_XONE.md`). The main thread has t
 #include "nue_legacy/d3d11x/bgfx_screen.hpp"
 #include "nue_legacy/d3d11x/xone.hpp"
 
-// window: a nue_window. bgfx must be NUE's (NUE_BGFX_FORK=ON), on Vulkan, and render on the thread that calls it
+// window: a nue_window. bgfx must be on Vulkan and render on the thread that calls it
 nue::d3d11x::prepare_bgfx();
 nue_gfx_desc g; NUE_STRUCT_INIT(&g);
 g.window = window; g.renderer = NUE_RENDERER_VULKAN; g.flags = NUE_GFX_VSYNC | NUE_GFX_SINGLE_THREADED;
@@ -266,7 +266,7 @@ need a graphics card: there they are built and not run. The console's interface 
 |---|---|
 | `format`, `shaders`, `context`, `lists`, `objects`, `tiling`, `placed` | no GPU: null adapter and translator, with shaders of our own (`shaders/*.hlsl`, compiled into `fixtures.inc` by `make_fixtures.py`) |
 | `xone_start`, `xone_frame` | with `legacy_xone`: a title's calls through the bridge must reach the renderer as the same calls as through Level A (hashes of the null adapter) |
-| `draw` | Windows: the same Level A calls on the PC's Direct3D 11 and on NUE's bgfx, images compared. Without the fork it compares the driver with WARP, which checks the drawings |
+| `draw` | Windows: the same Level A calls on the PC's Direct3D 11 and on NUE's bgfx, images compared. Without the adapter it compares the driver with WARP, which checks the drawings |
 | `game_shaders` | translates every shader of a pack; skipped without one |
 | `game_draw` | Windows: runs the shaders of a pack with made-up inputs on both. Every shader is tried on WARP first, so one that does not end never reaches the GPU, and WARP has the casting vote when the driver of Direct3D 11 and NUE do not agree: under load that driver sometimes draws half the points of one shader |
 

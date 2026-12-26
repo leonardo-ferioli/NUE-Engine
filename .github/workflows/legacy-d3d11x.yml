@@ -15,7 +15,6 @@ on:
       - "src/legacy/d3d11x/**"
       - "tests/legacy/d3d11x/**"
       - "third_party/nue_bgfx"
-      - "third_party/nue_bgfx/**"
   pull_request:
     paths: *paths
   workflow_dispatch:
@@ -44,10 +43,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - name: NUE's bgfx (a submodule, or a folder of the repository in older branches)
-        run: |
-          if git ls-files --stage third_party/nue_bgfx | grep -q '^160000'; then git submodule update --init --recursive --depth 1 third_party/nue_bgfx; fi
-          test -f third_party/nue_bgfx/bgfx/include/bgfx/nue_d3d.h
+      - name: NUE's bgfx (the other submodules are not needed)
+        run: git submodule update --init --depth 1 third_party/nue_bgfx
       - name: Use the clang of Visual Studio (see the desktop job in ci.yml)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -64,9 +61,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build libx11-dev libgl1-mesa-dev libwayland-dev
           echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}" >> "$GITHUB_ENV"
-      # NUE_BGFX_FORK: only for branches from before nue-bgfx was a submodule; others ignore it.
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }} -DNUE_WITH_LEGACY_D3D11X=ON -DNUE_BGFX_FORK=ON -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF
+        run: cmake --preset ${{ matrix.preset }} -DNUE_WITH_LEGACY_D3D11X=ON -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF
       # Both targets by name: without a bgfx the adapter is left out of the build without an error, and here that has to fail.
       - name: Build the layer and the adapter
         run: cmake --build build/${{ matrix.preset }} --target nue_legacy_d3d11x nue_legacy_d3d11x_bgfx

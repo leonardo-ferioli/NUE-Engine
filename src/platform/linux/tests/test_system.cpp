@@ -146,6 +146,15 @@ TEST(power_and_thermal) {
     auto th = read_thermal(fs);
     CHECK(th.size() >= 2);
     CHECK(max_celsius(th) > 70.4 && max_celsius(th) < 70.6);
+    // disks do not count: their temperature throttles no processor, and reading it sends a command to the drive
+    const size_t sensors = th.size();
+    fs.add_file("/sys/class/hwmon/hwmon8/name", "nvme\n");
+    fs.add_file("/sys/class/hwmon/hwmon8/temp1_input", "88000\n");
+    fs.add_file("/sys/class/hwmon/hwmon9/name", "drivetemp\n");
+    fs.add_file("/sys/class/hwmon/hwmon9/temp1_input", "89000\n");
+    th = read_thermal(fs);
+    CHECK_EQ(th.size(), sensors);
+    CHECK(max_celsius(th) < 70.6);
     fs.add_file("/sys/class/power_supply/ACAD/type", "Mains\n");
     fs.add_file("/sys/class/power_supply/ACAD/online", "1\n");
     CHECK(!read_power(fs).on_battery);

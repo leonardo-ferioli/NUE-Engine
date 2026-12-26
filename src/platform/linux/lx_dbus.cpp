@@ -53,7 +53,9 @@ struct DBusConn::Api {
 
 bool DBusConn::open(BusType bus) {
     close();
-    if (!lib_.open("libdbus-1.so.3", "libdbus-1.so")) {
+    // Resident: libdbus keeps its global locks, the bus addresses and a message cache in its own globals. dbus_shutdown() would free
+    // them, but it is process-wide and the host application or SDL3 may be using the same libdbus.
+    if (!lib_.open_resident("libdbus-1.so.3", "libdbus-1.so")) {
         error_ = "libdbus-1 not found";
         return false;
     }

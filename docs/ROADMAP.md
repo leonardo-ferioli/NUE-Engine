@@ -1,101 +1,74 @@
 # Roadmap
 
-NUE Engine started with one source platform, Windows and Direct3D 9, and one game. The design does not stop there. The goal is a
-runtime that any static recompilation can sit on, whatever machine the game was written for, and that runs the result on Windows,
-Linux and SteamOS, Android and iOS.
+Every game is becoming native software. This page is the order in which NUE gets there. What runs today is in [STATUS.md](STATUS.md).
 
-States used below: **in development** (code exists and is exercised), **planned** (designed, not started).
+## Where NUE is going
 
-## The idea
-
-A recompiled game talks to the machine it was written for: a graphics API, an audio API, an input API, a memory map, a clock.
-NUE answers those calls with one **legacy layer** per source platform, built on the native ABI. The native ABI and the platform
-layers underneath do not change from one source platform to the next.
+A recompiled game talks to the machine it was written for: a processor, a graphics chip, a sound chip, controllers and a system. NUE
+answers with one **legacy layer** per machine, on top of one native runtime. The work ends when a game from any machine links against
+NUE and runs as a native program on Windows, Linux, Steam Deck, Android, iOS and macOS.
 
 ```
- recompiled game (any source platform)
+ recompiled game (any machine)
         |
- legacy layer for that platform        <- the only part that is written again
+ legacy layer of that machine          <- the only part written again
         |
  native ABI                            <- shared by every layer
         |
- platform layers: Windows, Linux and SteamOS, Android, iOS
+ platform layers: Windows, Linux and SteamOS, Android, iOS, macOS
 ```
 
-The first legacy layer, `legacy_d3d9` (the `nue_d3d9` translator), is the reference for the rest. [LEGACY_LAYERS.md](LEGACY_LAYERS.md)
-describes what a layer is made of and how to build one.
+## The order
 
-## Source platforms
+NUE takes the machines from the hard end. A modern console asks for the most: a whole operating system, a Direct3D 11 class GPU, an
+audio processor of its own, online services. With that answered, every machine before it asks for less, and most of them share a
+processor family with one that is already done.
 
-Every platform is listed one by one in the [console catalogue](#console-catalogue) below. What a layer has to answer is the same list
-for each of them: a graphics API or command stream, audio, input, system services and a memory map. Nothing in the catalogue is
-started except the Direct3D 9 layer and the Xbox 360 recompiler ([LEGACY_X360.md](LEGACY_X360.md)).
+| Step | Machines | Carries over | Written for it |
+|---|---|---|---|
+| 1 | Windows: Direct3D 9, Win32, DirectSound, DirectInput | Nothing. These are the first layers and the model for the rest | The shape of a layer, guest memory, the record and replay loop |
+| 2 | Xbox 360 | The renderer, the mixer, guest memory | The PowerPC recompiler, XMA, the console's kernel and its graphics |
+| 3 | Xbox One | The renderer, XMA | The x86-64 system layer, Direct3D 11.X, the audio processor, the console's services |
+| 4 | PlayStation 4 | The x86-64 model, the Direct3D 11 class renderer and the audio path of Xbox One | Its kernel, GNM, its audio library |
+| 5 | PlayStation 3, Wii U, Wii, GameCube | The PowerPC recompiler of Xbox 360 | The SPUs and RSX of PlayStation 3; GX and GX2 |
+| 6 | Xbox | The Windows layers: x86, and Direct3D 8 next to Direct3D 9 | Its kernel |
+| 7 | PlayStation, PlayStation 2, PSP, Nintendo 64 | One MIPS recompiler for the four | Their command streams: GPU, GS, GE and RDP |
+| 8 | Switch, Nintendo 3DS, Nintendo DS, Game Boy Advance | One ARM recompiler for the four | NVN and the graphics chips of the handhelds |
+| 9 | Dreamcast, Saturn, Game Boy, Game Boy Color | The command stream renderer of step 7 | SuperH and the 8-bit processor of the Game Boy |
 
-## Console catalogue
+A layer is written when a game needs it, and the first game through a layer is what shapes it. That is how Direct3D 9 was built and
+how Xbox 360 and Xbox One are being built. [LEGACY_LAYERS.md](LEGACY_LAYERS.md) says what a layer is made of, and each layer has its
+own page: [Direct3D 9](../src/legacy/d3d9/docs/D3D9_BGFX.md), [DirectSound](LEGACY_DSOUND.md), [Win32 and DirectInput](LEGACY_WIN32.md),
+[Xbox 360](LEGACY_X360.md).
 
-Every platform below is in scope, listed one by one, and each one needs its own legacy layer. Layer names follow `legacy_<code>`.
-All are **planned** except the Direct3D 9 layer and the Xbox 360 recompiler: none of the others is started, and a layer is only written when a recompilation
-project needs it.
+## What every layer leans on
 
-| Maker | Platform | Year | Kind | Layer | State |
-|---|---|---|---|---|---|
-| Microsoft | Windows, Direct3D 9 | - | PC | `legacy_d3d9` | In development |
-| Microsoft | Windows, Win32 subset | - | PC | `legacy_win32` | Planned |
-| Microsoft | Windows, DirectSound | - | PC | `legacy_dsound` | Planned |
-| Microsoft | Windows, DirectInput | - | PC | `legacy_dinput` | Planned |
-| Microsoft | Xbox | 2001 | Console | `legacy_xbox` | Planned |
-| Microsoft | Xbox 360 | 2005 | Console | `legacy_x360` | Started: static recompiler |
-| Microsoft | Xbox One | 2013 | Console | `legacy_xone` | Planned |
-| Sony | PlayStation | 1994 | Console | `legacy_ps1` | Planned |
-| Sony | PlayStation 2 | 2000 | Console | `legacy_ps2` | Planned |
-| Sony | PlayStation 3 | 2006 | Console | `legacy_ps3` | Planned |
-| Sony | PlayStation 4 | 2013 | Console | `legacy_ps4` | Planned |
-| Sony | PSP | 2004 | Handheld | `legacy_psp` | Planned |
-| Nintendo | Nintendo 64 | 1996 | Console | `legacy_n64` | Planned |
-| Nintendo | GameCube | 2001 | Console | `legacy_gc` | Planned |
-| Nintendo | Wii | 2006 | Console | `legacy_wii` | Planned |
-| Nintendo | Wii U | 2012 | Console | `legacy_wiiu` | Planned |
-| Nintendo | Switch | 2017 | Console and handheld | `legacy_switch` | Planned |
-| Nintendo | Game Boy | 1989 | Handheld | `legacy_gb` | Planned |
-| Nintendo | Game Boy Color | 1998 | Handheld | `legacy_gbc` | Planned |
-| Nintendo | Game Boy Advance | 2001 | Handheld | `legacy_gba` | Planned |
-| Nintendo | Nintendo DS | 2004 | Handheld | `legacy_nds` | Planned |
-| Nintendo | Nintendo 3DS | 2011 | Handheld | `legacy_3ds` | Planned |
-| Sega | Saturn | 1994 | Console | `legacy_saturn` | Planned |
-| Sega | Dreamcast | 1998 | Console | `legacy_dc` | Planned |
+Each machine uses the same shared parts, which is why a new one costs a layer and not an engine:
 
-Consoles that share an architecture family can share most of a layer, so the table is a list of targets and not a list of
-separate pieces of work.
+- **Recompilers.** One per processor family. PowerPC came with Xbox 360 and x86-64 comes with Xbox One; MIPS, ARM and SuperH arrive with
+  their consoles.
+- **Guest memory.** The address space the game expects: 32-bit pointers on a 64-bit host, big-endian data, fixed memory maps
+  ([GUEST_MEMORY.md](GUEST_MEMORY.md)).
+- **One renderer.** NUE's own bgfx, with Direct3D 11 style rendering on Vulkan for console titles ([NUE_BGFX.md](NUE_BGFX.md)). Older
+  consoles feed a command stream to a processor instead of calling an API; their layer interprets that stream into the same renderer.
+- **Texture formats.** Tiled, swizzled and palettised formats are decoded and transcoded in the texture module, next to BC, ETC, ASTC
+  and PVRTC.
+- **Audio.** Every console's formats and its sound hardware end in the one mixer.
+- **Input and timing.** Controllers mapped to the native input module, and the refresh rates and frame pacing the game relied on.
+- **Record and replay.** What a game calls is recorded, replayed with no game running and compared with the original platform
+  ([REVERSE_ENGINEERING.md](REVERSE_ENGINEERING.md)). It becomes one trace format and one replay tool for every layer.
 
-## What every layer needs from the engine
+## The runtime's own road
 
-Each new source platform leans on the same shared parts, so those come first:
-
-- **Guest memory.** Address spaces that differ from the host: 32-bit pointers on a 64-bit host, big-endian data, fixed memory maps,
-  handle tables. This is the legacy core, planned and shared by all layers.
-- **Texture formats.** Many consoles use tiled, swizzled or palettised formats. The texture module is where those get decoded and
-  transcoded, next to BC, ETC, ASTC and PVRTC.
-- **Display lists and command streams.** Older consoles do not call a graphics API. They feed a command stream to a processor.
-  The graphics layer for those is an interpreter of that stream that drives the same small GPU interface the Direct3D 9 layer uses.
-- **Audio.** Streams, sequenced and synthesised sound, all mixed by the native mixer.
-- **Input.** Controllers mapped to the native input module, with last-used-device glyphs.
-- **Timing.** Fixed refresh rates and frame pacing that the original game relied on.
-
-## Making reverse engineering easy
-
-Writing a layer means understanding what a game really does with an API. The engine is being shaped so that is quick to observe:
-record what the game calls, replay it without the game, compare the result with a reference. That workflow already exists for
-Direct3D 9 and is described in [REVERSE_ENGINEERING.md](REVERSE_ENGINEERING.md). The plan is to make it the same for every layer.
-
-## Order of work
-
-1. Finish the native ABI and the four platform layers (in development).
-2. Legacy core: guest memory and handle tables (planned).
-3. Win32, DirectSound and DirectInput layers next to the Direct3D 9 layer (planned).
-4. A shared trace format and replay harness for every layer (planned).
-5. The first non-Windows legacy layer, chosen when a game needs it (planned).
+- **macOS.** The sixth platform layer, next to iOS: Metal and MetalFX.
+- **Real devices.** The engine's own tests on a Steam Deck, a Linux desktop, a phone and an iPhone, where today there are builds.
+- **Frame generation.** The vendor runtimes behind `nue_upscale`: FSR 3 and FSR Redstone, DLSS up to DLSS 5 with Multi Frame
+  Generation, XeSS 3, and the factors above 4x ([UPSCALING.md](UPSCALING.md)).
+- **RTX Remix.** Path tracing for Direct3D 9 games, through the Direct3D 9 layer.
+- **1.0.** The native ABI frozen ([ABI.md](ABI.md)).
 
 ## What NUE does not contain
 
 NUE contains no game data, no console firmware and no code taken from a console SDK. A legacy layer is written from public
-documentation and from observing a game, and a recompilation project supplies its own game files.
+documentation and from observing a game, and a recompilation project supplies its own game files. The licence is in
+[LICENSING.md](../LICENSING.md).

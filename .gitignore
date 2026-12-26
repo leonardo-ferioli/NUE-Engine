@@ -7,3 +7,5 @@
 build*/
 .vs/
 .idea/
+_site/
+.claude/launch.json

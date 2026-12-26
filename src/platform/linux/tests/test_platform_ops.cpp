@@ -2,7 +2,9 @@
 // /sys and the environment through the injected IFileSystem / IEnv, so these run on any host and
 // touch nothing real. (Entries that need Linux system calls are only present in the Linux build:
 // see test_runtime_linux.cpp.)
+#include <atomic>
 #include <cstring>
+#include <thread>
 
 #include "fixtures.hpp"
 #include "lx_fs.hpp"
@@ -55,6 +57,26 @@ std::string path_of(const nue_platform_ops* ops, nue_root_kind k, const nue_init
     nue_result r = ops->storage_root(k, d, buf, sizeof buf, &need);
     return r >= 0 ? std::string(buf) : std::string("<") + std::to_string(r) + ">";
 }
+
+// A machine whose power and thermal files note when the thread that made this object reads them.
+class WatchedFs final : public IFileSystem {
+public:
+    MemFs mem;
+    mutable std::atomic<int> power_reads{0};
+    bool read_file(const std::string& path, std::string& out, size_t max_bytes) const override { note(path); return mem.read_file(path, out, max_bytes); }
+    bool list_dir(const std::string& path, std::vector<DirEntry>& out) const override { note(path); return mem.list_dir(path, out); }
+    FileStat stat(const std::string& path) const override { return mem.stat(path); }
+    bool read_link(const std::string& path, std::string& target) const override { return mem.read_link(path, target); }
+    int64_t now_ns() const override { return mem.now_ns(); }
+
+private:
+    void note(const std::string& path) const {
+        if (std::this_thread::get_id() != owner_) return;
+        for (const char* dir : {"/sys/class/hwmon", "/sys/class/thermal", "/sys/class/power_supply"})
+            if (path.rfind(dir, 0) == 0) ++power_reads;
+    }
+    const std::thread::id owner_ = std::this_thread::get_id();
+};
 
 }  // namespace
 
@@ -214,6 +236,26 @@ TEST(ops_memory_respects_cgroup_limit) {
     CHECK(m.ops->memory_info(&total, &avail) >= 0);
     CHECK_EQ(total, uint64_t(4294967296ull));
     CHECK(avail <= total);
+}
+
+TEST(ops_power_info_does_not_read_sysfs_on_the_calling_thread) {
+    WatchedFs fs;
+    fixtures::steam_deck(fs.mem);
+    Machine m(fixtures::steam_deck);
+    nue_linux_test_set_environment(static_cast<const IFileSystem*>(&fs), static_cast<const IEnv*>(&m.env));
+    CHECK(m.init());
+    nue_linux_test_poll_now();
+    CHECK(fs.power_reads > 0);  // the hook reads on this thread: the counter works
+    fs.power_reads = 0;
+    for (int frame = 0; frame < 3; ++frame) {
+        m.ops->pump();
+        nue_power_info pi;
+        NUE_STRUCT_INIT(&pi);
+        CHECK(m.ops->power_info(&pi) >= 0);
+        CHECK_EQ(pi.battery_percent, 64);
+        CHECK(pi.thermal == NUE_THERMAL_NOMINAL);
+    }
+    CHECK_EQ(fs.power_reads.load(), 0);
 }
 
 TEST(ops_power_info_and_events) {
