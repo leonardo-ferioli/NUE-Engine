@@ -1,5 +1,6 @@
 // The module's start: every part adds what it has.
 #include "nue_legacy/xone_audio/audio.hpp"
+#include "acp/parts.hpp"
 #include "output/output.hpp"
 #include "wasapi/parts.hpp"
 
@@ -27,6 +28,8 @@ void add_audio(const AudioConfig& value) {
     add_activation();
     add_devices();
     add_media_device();
+    add_audio_memory();
+    add_audio_processor();
 }
 
 }  // namespace nue::legacy::xone::audio
