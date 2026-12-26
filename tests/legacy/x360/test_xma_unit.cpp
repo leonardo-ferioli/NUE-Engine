@@ -132,7 +132,7 @@ TEST_CASE(whole_buffer_and_small_pieces) {
             const std::vector<int16_t> want = part(reference(s), ch, 192, 192 + 24 * 512);
             Game g;
             for (uint32_t round = 0; round < 12; ++round) {
-                Voice v{&g, 0, round % 4 == 0 ? 30u : ch * (1 + rng() % 8), ch, &s};
+                Voice v{&g, 0, round % 4 == 0 ? 30u : ch * uint32_t(1 + rng() % 8), ch, &s};
                 v.start();
                 v.submit(round % 3 == 0 ? 60 : 1);
                 run(v, round % 3 == 0 ? 60 : round % 3 == 1 ? 1 : 0, rng);
@@ -322,7 +322,7 @@ TEST_CASE(a_worker_thread_and_a_game_thread) {
     const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(60);
     for (uint32_t round = 0; round < 8; ++round) {
         std::vector<Voice> v;
-        for (uint32_t i = 0; i < kVoices; ++i) v.push_back({&g, i, (1 + i % 2) * (2 + rng() % 6), 1 + i % 2, &streams[i]});
+        for (uint32_t i = 0; i < kVoices; ++i) v.push_back({&g, i, (1 + i % 2) * uint32_t(2 + rng() % 6), 1 + i % 2, &streams[i]});
         for (Voice& x : v) { x.start(); x.submit(2); }
         for (uint32_t left = kVoices; left && std::chrono::steady_clock::now() < limit;) {
             left = 0;
