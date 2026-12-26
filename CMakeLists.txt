@@ -45,6 +45,7 @@ option(NUE_BUILD_SAMPLES "Build the samples (they open windows when run: never r
 option(NUE_BACKEND_SDL3 "Compile the SDL3 backend (needs third_party/SDL, see docs/PORTING.md)" ON)
 option(NUE_BUILD_LEGACY "Build the legacy ABI layer (src/legacy -> libnue_legacy) when it exists; native games never link it" ON)
 option(NUE_WITH_GFX "Compile the bgfx graphics module (nue_gfx); needs bgfx.cmake" OFF)
+option(NUE_WITH_LEGACY_XONE_XBOX "Build the console's own classes for Xbox One titles (src/legacy/xone_xbox: Windows.Xbox users, controllers, saves); needs NUE_WITH_LEGACY_XONE" OFF)
 option(NUE_WITH_LEGACY_D3D9 "Build the legacy Direct3D 9 layer (src/legacy/d3d9: translator, bgfx adapter, drop-in d3d9.dll on Windows); needs third_party/bgfx.cmake" OFF)
 option(NUE_WITH_LEGACY_DSOUND "Build the legacy DirectSound layer (src/legacy/dsound: Level A library on nue::audio, drop-in dsound.dll on Windows)" OFF)
 option(NUE_WITH_LEGACY_WIN32 "Build the legacy Win32 subset and DirectInput layers (src/legacy/win32, src/legacy/dinput: Level A libraries and the platform interfaces they use)" OFF)
@@ -369,6 +370,10 @@ endif()
 # Needs only nue::nue. Registers its own tests (tests/legacy/xone) when NUE_BUILD_TESTS is on.
 if(NUE_WITH_LEGACY_XONE)
     add_subdirectory(src/legacy/xone)
+endif()
+# The console's own classes (Windows.Xbox): a module of its own (owner: legacy-xone-xbox). Tests in tests/legacy/xone_xbox.
+if(NUE_WITH_LEGACY_XONE_XBOX)
+    add_subdirectory(src/legacy/xone_xbox)
 endif()
 
 # ---------------------------------------------------------------------------------------------------- install / package config (find_package(nue))
