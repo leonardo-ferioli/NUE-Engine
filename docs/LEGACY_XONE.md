@@ -110,6 +110,7 @@ line; they need `msvcr110.dll` (Visual C++ 2012 redistributable) for the C runti
 `python tests/legacy/xone/run_arm64.py <Windows build> <Android arm64 build>` runs all of them on ARM64, in a container (Docker with arm64 emulation): the
 Windows programs first write what the real libraries answer, and the ARM64 ones are compared with that. By hand: `NUE_XONE_RECORD=<folder>` on Windows and
 `NUE_XONE_RECORDED=<folder>` elsewhere; without it the `*_windows` tests are skipped there.
+`--module xone_net` runs those of a module that stands next to the layer instead.
 
 `nue_xone_imports <program or DLL>...` prints what a title imports and what the layer has of it. The table at the end of this page is its output.
 
@@ -170,7 +171,8 @@ what it returns before it is ready. A class that is not there makes the title se
   (`ModuleBase`).
 - The other classes of the Windows Runtime: users, controllers, connected storage, network information, JSON and so on. `SystemConfig` already has the fields for
   the user and the saves, and nothing reads them.
-- Network (`ws2_32`) and audio (`mmdevapi`, `acphal`, `mfplat`, `mfreadwrite`).
+- Network (`ws2_32`: `docs/LEGACY_XONE_NET.md`) and audio (`mmdevapi`, `acphal`, `mfplat`, `mfreadwrite`: `docs/LEGACY_XONE_AUDIO.md`) are modules of their own, each
+  on its branch: a program adds those that its title needs.
 - Graphics are another module's (`d3d11_x`, `xg_x`).
 - The tests run on ARM64 in a container under emulation (below), not yet on a device, and not on one with 16 KiB pages: those are only simulated on Windows.
   A Linux build with a desktop toolchain has not been made.
