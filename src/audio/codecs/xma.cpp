@@ -23,6 +23,7 @@ namespace {
 #include "xma_tables.inc"
 
 constexpr uint32_t kFrame = NUE_XMA_FRAME_SAMPLES, kHalf = kFrame / 2, kMinSub = NUE_XMA_SUBFRAME_SAMPLES;
+inline uint32_t size_of(uint32_t len) { return log2u(kFrame) - log2u(len); }           // 0, 1, 2: 512, 256, 128 samples
 constexpr uint32_t kMaxSubs = kFrame / kMinSub, kSizes = 3, kMaxBands = 29, kMaxCh = NUE_XMA_MAX_CHANNELS;
 
 // ------------------------------------------------------------------------------------------------------------------------- shared tables
@@ -275,7 +276,7 @@ const int32_t* nue_xma_decoder_s::scale_factors(Bits& b, Channel& c, uint32_t si
 
 // One subframe: `who` lists the n channels that share it.
 bool nue_xma_decoder_s::subframe(Bits& b, uint64_t end, Work& w, const uint32_t* who, uint32_t n, uint32_t offset, uint32_t len) {
-    const uint32_t size = log2u(kFrame / len), band_count = bands->count[size];
+    const uint32_t size = size_of(len), band_count = bands->count[size];
     const uint16_t* edge = bands->edge[size];
     if (b.bit()) {                                                 // extension: a counted run of bits to ignore
         uint32_t fill = b.get(2);
@@ -284,14 +285,14 @@ bool nue_xma_decoder_s::subframe(Bits& b, uint64_t end, Work& w, const uint32_t*
         b.skip(fill);
     }
     if (b.bit()) return false;                                     // reserved
-    uint64_t joined = 0;                                           // bands coded as difference / sum of the two channels
+    uint32_t joined = 0;                                           // bands coded as difference / sum of the two channels, the first one on top
     bool join = false;
     if (channels > 1) {
         if (b.bit()) return false;
         if (n == 2) {
             if (!b.bit()) {
                 join = true;
-                if (b.bit()) joined = ~0ull; else for (uint32_t i = 0; i < band_count; ++i) joined |= uint64_t(b.bit()) << i;
+                joined = b.bit() ? ~0u : b.get(band_count) << (32 - band_count);
             } else if (b.bit()) return false;
         }
     }
@@ -334,7 +335,7 @@ bool nue_xma_decoder_s::subframe(Bits& b, uint64_t end, Work& w, const uint32_t*
         float *a = w.coef[0] + offset, *d = w.coef[1] + offset;
         for (uint32_t k = 0; k < band_count; ++k) {
             const uint32_t lo = edge[k], hi = edge[k + 1];         // multiples of 4
-            if ((joined >> k) & 1) {
+            if ((joined << k) >> 31) {
                 for (uint32_t i = lo; i < hi; i += 4) {
                     const f32x4 x = v_load(a + i), y = v_load(d + i);
                     v_store(a + i, v_sub(x, y)); v_store(d + i, v_add(x, y));
@@ -390,11 +391,11 @@ void nue_xma_decoder_s::synth(const Work& w, float* out) {
         std::memcpy(buf, s.overlap, sizeof(s.overlap));
         uint32_t offset = 0;
         for (uint32_t i = 0; i < w.subs[c]; ++i) {
-            const uint32_t len = w.len[c][i], size = log2u(kFrame / len);
+            const uint32_t len = w.len[c][i], size = size_of(len);
             float* x = buf + kHalf + offset;
             if (w.silent[c][i]) std::memset(x, 0, len * sizeof(float));
             else t->imdct[size].run(w.coef[c] + offset, x);
-            const uint32_t span = std::min(s.prev_len, len), half = span / 2, ws = log2u(kFrame / span);      // the shorter neighbour decides the window
+            const uint32_t span = std::min(s.prev_len, len), half = span / 2, ws = size_of(span);      // the shorter neighbour decides the window
             overlap(x, half, t->win[ws][0], t->win[ws][1]);
             s.prev_len = len;
             offset += len;

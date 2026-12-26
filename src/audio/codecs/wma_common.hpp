@@ -24,7 +24,13 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
-inline uint32_t log2u(uint32_t v) { uint32_t n = 0; while (v >>= 1) ++n; return n; }
+inline uint32_t log2u(uint32_t v) {
+#if defined(_MSC_VER) && !defined(__clang__)
+    uint32_t n = 0; while (v >>= 1) ++n; return n;
+#else
+    return 31u - uint32_t(__builtin_clz(v | 1));
+#endif
+}
 
 // ------------------------------------------------------------------------------------------------------------------------- bits
 
@@ -191,16 +197,19 @@ struct Imdct {
     }
     static void radix2(Cx* x) { const Cx a = x[0], b = x[1]; x[0] = {v_add(a.r, b.r), v_add(a.i, b.i)}; x[1] = {v_sub(a.r, b.r), v_sub(a.i, b.i)}; }
 
-    NUEA_NOINLINE void run(const float* x, float* out) const {
-        const uint32_t m = len / 2;
-        alignas(16) float buf[4 * (kMaxLen / 2)];
+    void run(const float* x, float* out) const { if (len == 128) go<128>(x, out); else go<0>(x, out); }
+private:
+    // L: the length when it is known at compile time (128 is nearly all of XMA), else 0.
+    template <uint32_t L> NUEA_NOINLINE void go(const float* x, float* out) const {
+        const uint32_t m = (L ? L : len) / 2;
+        alignas(16) float buf[4 * (L ? L / 2 : kMaxLen / 2)];
         float *re = buf, *im = buf + m, *tr = buf + 2 * m, *ti = buf + 3 * m;
         const float *w = tw.data(), *r = rot.data();
         Cx v[4];
         for (uint32_t p = 0; p < m / 4; p += 4, w += 24) {
             for (uint32_t k = 0; k < 4; ++k) {
                 const uint32_t n = p + k * (m / 4);
-                v[k] = mul({v_even(x + 2 * n), v_odd_rev(x + len - 8 - 2 * n)}, {v_load(r + 2 * n), v_load(r + 2 * n + 4)});      // x[2n], x[L-1-2n]
+                v[k] = mul({v_even(x + 2 * n), v_odd_rev(x + 2 * m - 8 - 2 * n)}, {v_load(r + 2 * n), v_load(r + 2 * n + 4)});    // x[2n], x[len-1-2n]
             }
             radix4(v);
             for (uint32_t k = 1; k < 4; ++k) v[k] = mul(v[k], {v_load(w + 8 * k - 8), v_load(w + 8 * k - 4)});
@@ -228,7 +237,6 @@ struct Imdct {
         }
         if (m / s == 4) last<4>(re, im, r, out, m); else last<2>(re, im, r, out, m);
     }
-private:
     // Output n of the FFT goes to out[2n] and, from the other end, to out[L-1-2n]: the butterflies at both ends are done together.
     template <uint32_t K> static void last(const float* re, const float* im, const float* r, float* out, uint32_t m) {
         const uint32_t s = m / K;
