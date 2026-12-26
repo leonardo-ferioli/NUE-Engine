@@ -35,7 +35,8 @@ struct Bands {
 
 struct Tables {
     Vlc sf, sf_run, coef[2], vec4, vec2, vec1;
-    RunLevel quick[2];                                             // the short ones of coef
+    using Quick = RunLevel<9>;
+    Quick quick[2];                                                // the short ones of coef
     Bands bands[4];                                                // 24000, 32000, 44100, 48000 Hz
     Imdct imdct[kSizes];                                           // 512, 256, 128
     float win[kSizes][2][kHalf];                                   // rising / falling halves of the sine windows of 512, 256, 128 samples
@@ -209,13 +210,13 @@ Bits nue_xma_decoder_s::coefficients(Bits b, float* out, uint32_t len, uint32_t 
 
 // The rest of a subframe as pairs of a run of zeros and a level.
 Bits nue_xma_decoder_s::runs(Bits b, float* out, uint32_t at, uint32_t len, uint32_t set) const {
-    const RunLevel& quick = t->quick[set];
+    const Tables::Quick& quick = t->quick[set];
     const uint32_t run_bits = log2u(len - 1) + 1;
     while (at < len) {
         uint64_t w = b.window();
         uint32_t used = 0;
-        for (int k = 0; k < RunLevel::kPerWindow; ++k) {
-            const RunLevel::Entry e = quick.at(w);
+        for (int k = 0; k < Tables::Quick::kPerWindow; ++k) {
+            const Tables::Quick::Entry e = quick.at(w);
             const uint32_t next = at + uint32_t(e.step[1]);
             if (e.bits == 0 || next > len) goto other;
             out[at + uint32_t(e.step[0]) - 1] = float(e.level[0]);

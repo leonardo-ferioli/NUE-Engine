@@ -130,8 +130,8 @@ private:
 
 // Run / level codes, the bulk of both formats: a code, then the sign. One lookup takes one or two of them, signs included, when they fit in kRoot bits (99 % of
 // the codes do), which leaves nothing in the common path that depends on the data and would have to be predicted. The rest goes through the Vlc.
-struct RunLevel {
-    static constexpr int kRoot = 9, kPerWindow = 57 / kRoot;      // lookups that one Bits::window() is good for
+template <int Root> struct RunLevel {
+    static constexpr int kRoot = Root, kPerWindow = 57 / kRoot;      // lookups that one Bits::window() is good for
     // The first level goes to position at + step[0] - 1, the second to at + step[1] - 1, the next position is at + step[1]. A single code is there twice.
     struct Entry { int16_t step[2]; int8_t level[2]; uint8_t bits; };                      // bits 0: not here
     Entry t[1 << kRoot];

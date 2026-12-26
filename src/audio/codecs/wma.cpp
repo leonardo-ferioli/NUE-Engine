@@ -21,14 +21,17 @@ constexpr int kExpMin = -60, kExpMax = 95;
 
 // Coefficient codes: symbol to run and level.
 struct CoefCode {
-    struct Pair { float level; uint32_t run; };
+    struct Pair { uint16_t level, run; };
     Vlc vlc;
+    using Quick = RunLevel<10>;
+    Quick quick;                                                   // the short ones
     std::vector<Pair> pairs;
     void build(const uint16_t* sym, const uint8_t* len, uint32_t n, const uint16_t* runs, uint32_t levels) {
         vlc.build(sym, len, n, 0);
-        pairs.assign(2, Pair{0.0f, 0});                            // escape, end of block
+        pairs.assign(2, Pair{0, 0});                               // escape, end of block
         for (uint32_t l = 0; l < levels; ++l)
-            for (uint32_t r = 0; r < runs[l]; ++r) pairs.push_back({float(l + 1), r});
+            for (uint32_t r = 0; r < runs[l]; ++r) pairs.push_back({uint16_t(l + 1), uint16_t(r)});
+        quick.build(sym, len, n, [&](uint32_t s) { return std::make_pair(uint32_t(pairs[s].run), uint32_t(pairs[s].level)); });
     }
 };
 
@@ -69,7 +72,9 @@ struct Layout {
 
 struct Channel {
     alignas(16) float overlap[kMaxFrame / 2];                      // second half of the last transform, waiting for the next frame
-    alignas(16) float exponent[kMaxFrame];                         // the envelope as last transmitted, one value per coefficient
+    alignas(16) float exponent[kMaxFrame];                         // the envelope as last transmitted, one value per coefficient ...
+    float band[kMaxBands];                                         // ... or, with Huffman codes, one per band
+    bool stretched;                                                // band[] has been written out to exponent[]
     float exponent_max;
     uint32_t exponent_size;                                        // block size it was sent for
     bool have_exponents;
@@ -106,7 +111,8 @@ private:
     bool block_size(Bits& b, uint32_t& s) const { s = b.get(size_bits_); return s < sizes_; }
     bool exponents_huffman(Bits& b, Channel& c, uint32_t s) const;
     void exponents_lsp(Bits& b, Channel& c, uint32_t s) const;
-    bool coefficients(Bits& b, const CoefCode& code, float* out, uint32_t count, uint32_t level_bits) const;
+    void stretch(Channel& c) const;
+    NUEA_NOINLINE bool coefficients(Bits& bits, const CoefCode& code, float* out, uint32_t count, uint32_t level_bits) const;
     void skip_noise(uint32_t from) { noise_at_ = (from + frame_ * f_.channels) & (kNoise - 1); }      // as if a whole frame had used it
     void clear() { w_.blocks = 1; w_.size[0] = 0; for (auto& s : w_.silent) s[0] = true; }
     void synth(float* out);
@@ -370,17 +376,25 @@ bool Decoder::parse_block(Bits& b, uint64_t end, uint32_t index, uint32_t at, ui
 
     for (uint32_t c = 0; c < channels; ++c) {
         if (!coded[c]) continue;
-        const Channel& ch = ch_[c];
+        Channel& ch = ch_[c];
         float* x = w_.coef[c] + at;
-        const float* env = ch.exponent;
         const uint32_t from = ch.exponent_size;
+        // The inverse transform has a factor 2 / len of its own; WMA 1 is scaled by the square root instead.
+        const float norm = (f_.version == 1 ? std::sqrt(float(l.len / 2)) : 1.0f) / (32768.0f * ch.exponent_max);
+        const float mult = float(std::pow(10.0, gain * 0.05)) * norm;
+        if (!noise_ && from == s && f_.version == 2 && (f_.flags & 1)) {               // the usual case; all edges are multiples of 4
+            for (uint32_t k = 0; k < l.bands; ++k) {
+                const f32x4 m = v_set1(ch.band[k] * mult);
+                for (uint32_t i = l.band[k]; i < l.band[k + 1]; i += 4) v_store(x + i, v_mul(v_load(x + i), m));
+            }
+            continue;
+        }
+        if (!ch.stretched) stretch(ch);
+        const float* env = ch.exponent;
         if (from != s) {
             for (uint32_t i = 0; i < l.len; ++i) env_[i] = env[(i << s) >> from];
             env = env_;
         }
-        // The inverse transform has a factor 2 / len of its own; WMA 1 is scaled by the square root instead.
-        const float norm = (f_.version == 1 ? std::sqrt(float(l.len / 2)) : 1.0f) / (32768.0f * ch.exponent_max);
-        const float mult = float(std::pow(10.0, gain * 0.05)) * norm;
         if (!noise_) {
             const f32x4 m = v_set1(mult);
             for (uint32_t i = 0; i < l.coef_end; i += 4) v_store(x + i, v_mul(v_mul(v_load(x + i), v_load(env + i)), m));      // both arrays go on to a multiple of 4
@@ -431,10 +445,17 @@ bool Decoder::exponents_huffman(Bits& b, Channel& c, uint32_t s) const {
         if (e < kExpMin || e > kExpMax) return false;
         const float v = t_.exp10_16[e - kExpMin];
         top = std::max(top, v);
-        for (uint32_t k = l.band[i]; k < l.band[i + 1]; ++k) c.exponent[k] = v;
+        c.band[i] = v;
     }
     c.exponent_max = top;
+    c.stretched = false;
     return true;
+}
+
+void Decoder::stretch(Channel& c) const {
+    const Layout& l = layout_[c.exponent_size];
+    for (uint32_t i = 0; i < l.bands; ++i) std::fill(c.exponent + l.band[i], c.exponent + l.band[i + 1], c.band[i]);
+    c.stretched = true;
 }
 
 // The envelope as an all-pole filter given by its line spectral pairs: value = |A(w)|^-1/2.
@@ -450,30 +471,44 @@ void Decoder::exponents_lsp(Bits& b, Channel& c, uint32_t s) const {
         top = std::max(top, c.exponent[k]);
     }
     c.exponent_max = top;
+    c.stretched = true;
 }
 
-bool Decoder::coefficients(Bits& b, const CoefCode& code, float* out, uint32_t count, uint32_t level_bits) const {
+bool Decoder::coefficients(Bits& bits, const CoefCode& code, float* out, uint32_t count, uint32_t level_bits) const {
+    Bits b = bits;                                                 // a copy that can live in registers
     const CoefCode::Pair* pairs = code.pairs.data();
-    for (uint32_t i = 0; i < count; ++i) {
-        // one window is enough: a code has up to 22 bits, an escape 24 more, and the sign
+    for (uint32_t at = 0; at < count;) {                           // a full block needs no end code
         uint64_t w = b.window();
-        const uint64_t before = b.pos();
-        const int sym = code.vlc.get(b);
-        if (sym == 1) return true;
-        w <<= b.pos() - before;
-        float v;
-        uint32_t used = 1;
-        if (sym > 1) { v = pairs[sym].level; i += pairs[sym].run; }
+        uint32_t used = 0;
+        for (int k = 0; k < CoefCode::Quick::kPerWindow; ++k) {
+            const CoefCode::Quick::Entry e = code.quick.at(w);
+            const uint32_t next = at + uint32_t(e.step[1]);
+            if (e.bits == 0 || next > count) goto other;
+            out[at + uint32_t(e.step[0]) - 1] = float(e.level[0]);
+            out[next - 1] = float(e.level[1]);
+            at = next; used += e.bits; w <<= e.bits;
+            if (at == count) break;
+        }
+        b.skip(used);
+        continue;
+    other:
+        b.skip(used);
+        w = b.window(); used = 0;                                  // one is enough: a code has up to 22 bits, an escape 24 more, and the sign
+        const int sym = code.vlc.take(w, used);
+        if (sym == 1) { b.skip(used); break; }
+        uint32_t level;
+        if (sym > 1) { level = pairs[sym].level; at += pairs[sym].run; }
         else {
-            v = float(uint32_t(w >> (64 - level_bits)));
-            i += uint32_t((w << level_bits) >> (64 - frame_bits_));
+            level = uint32_t(w >> (64 - level_bits)); w <<= level_bits;
+            at += uint32_t(w >> (64 - frame_bits_)); w <<= frame_bits_;
             used += level_bits + frame_bits_;
         }
-        if (i >= count) return false;
-        out[i] = (w << (used - 1)) >> 63 ? v : -v;
-        b.skip(used);
+        if (at >= count) return false;
+        out[at++] = w >> 63 ? float(int32_t(level)) : -float(int32_t(level));
+        b.skip(used + 1);
     }
-    return true;                                                   // a full block needs no end code
+    bits = b;
+    return true;
 }
 
 // ------------------------------------------------------------------------------------------------------------------------- spectra to samples
