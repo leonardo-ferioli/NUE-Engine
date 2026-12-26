@@ -11,7 +11,7 @@ exceptions are in:
 - `recompiled.cpp`: `#include "nue_legacy/x64/runtime.hpp"` in place of `x64_exceptions.h`; link `nue::legacy_x64`;
 - the root `CMakeLists.txt` adds `src/legacy/xone` before the consoles' files are read, so its test folder would have to come after them, or look for the target at generation time.
 
-Then `nue_test_legacy_xone_recompiled{,_cxx,_thrown,_missing}` run in CI, which they do not today. Until then package `x64-tests-xone` builds the same programs from this side.
+Then `nue_test_legacy_xone_recompiled{,_cxx,_thrown,_missing}` run in CI, which they do not today. Until then package `x64-programs` builds the same programs from this side.
 
 ## To legacy-xone: one table of addresses (2026-12-26)
 

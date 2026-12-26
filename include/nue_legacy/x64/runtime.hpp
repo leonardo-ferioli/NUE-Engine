@@ -53,7 +53,7 @@ const X64Module* module_at(uint64_t address);
 
 // ---------------------------------------------------------------------------------------------------- Windows dialect: the names of the Xbox One contract
 // The host program of an Xbox One title gives these to the layer (xone::set_guest_call, xone::set_exception_hooks). They are here so that NUE's own recompiler
-// can stand where the outside tool stood; see docs/REQUESTS_x64.md.
+// can stand where the outside tool stood; see docs/REQUESTS_X64.md.
 uint64_t x64_call_guest(X64Context& c, uint64_t target, const uint64_t* arguments, uint32_t count);     // enter(Abi::Win64, ...), remembered for the unwinder
 uint64_t x64_start_guest(X64Context& c, uint64_t target, const uint64_t* arguments, uint32_t count);    // the same for the first function of a thread or fiber
 void x64_register(const X64Module& module);                                                            // x64::register_module, with the size from the PE header in memory

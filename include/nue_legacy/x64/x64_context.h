@@ -14,7 +14,7 @@
 //
 // The pieces, one header per family of instructions, each written with the emitter of that family (src/legacy/x64/recomp/emit_<family>.cpp): x64_memory.h (loads,
 // stores, the stack), x64_flags.h (integer arithmetic and its flags), x64_bits.h (shifts, bit tests and counts), x64_string.h (rep movs and the like), x64_atomic.h
-// (lock prefix), x64_sse_scalar.h, x64_sse_packed.h, x64_avx.h, x64_x87.h (the x87 unit and MMX), x64_system.h (cpuid, traps, AES and the odd ones).
+// (lock prefix), x64_sse_scalar.h, x64_sse_packed.h, x64_avx.h, x64_x87.h, x64_mmx.h, x64_system.h (cpuid, traps, AES and the odd ones).
 // docs: src/legacy/x64/README.md.
 #ifndef NUE_LEGACY_X64_CONTEXT_H
 #define NUE_LEGACY_X64_CONTEXT_H
@@ -150,6 +150,7 @@ void x64_pause(X64Context& c);
 #include "x64_sse_packed.h"
 #include "x64_avx.h"
 #include "x64_x87.h"
+#include "x64_mmx.h"
 #include "x64_system.h"
 
 #endif  // NUE_LEGACY_X64_CONTEXT_H

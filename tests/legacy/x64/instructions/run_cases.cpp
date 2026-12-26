@@ -14,7 +14,7 @@
 
 using namespace nue::x64test;
 
-struct Case { uint64_t rva; const char* text; uint8_t code[16]; size_t length; uint32_t ignored_flags; const char* set; bool estimate, string; };
+struct Case { uint64_t rva; const char* text; uint8_t code[16]; size_t length; uint32_t ignored_flags; const char* set; bool estimate, string; unsigned float_bytes; };
 static const Case kCases[] = {
 #include "cases.inc"
 };
@@ -52,8 +52,14 @@ static bool processor_has(const char* set) {
     return true;
 }
 
-static bool same_estimate(const V256& a, const V256& b) {      // relative error under 2^-11, lane by lane
-    for (int i = 0; i < 8; ++i) if (a.u[i] != b.u[i] && !(std::fabs(a.f[i] - b.f[i]) <= std::fabs(b.f[i]) / 2048)) return false;
+// Element by element: the same bits, or what the case allows: a NaN for a NaN (CaseOptions::float_bytes), a relative error under 2^-11 (estimate).
+static bool close_enough(const Case& k, const V256& a, const V256& b) {
+    if (k.float_bytes == 8) {
+        for (int i = 0; i < 4; ++i) if (a.q[i] != b.q[i] && !(std::isnan(a.d[i]) && std::isnan(b.d[i])) && !(k.estimate && std::fabs(a.d[i] - b.d[i]) <= std::fabs(b.d[i]) / 2048)) return false;
+        return true;
+    }
+    for (int i = 0; i < 8; ++i)
+        if (a.u[i] != b.u[i] && !(k.float_bytes && std::isnan(a.f[i]) && std::isnan(b.f[i])) && !(k.estimate && std::fabs(a.f[i] - b.f[i]) <= std::fabs(b.f[i]) / 2048)) return false;
     return true;
 }
 
@@ -132,7 +138,7 @@ int main() {
             int where = 0;
             for (int i = 0; i < 16 && !what; ++i) if (ours.r[i] != theirs.r[i]) { what = "register"; where = i; }
             for (int i = 0; i < 16 && !what; ++i)
-                if (std::memcmp(&ours.v[i], &theirs.v[i], 32) != 0 && !(k.estimate && same_estimate(ours.v[i], theirs.v[i]))) { what = "vector"; where = i; }
+                if (std::memcmp(&ours.v[i], &theirs.v[i], 32) != 0 && !((k.estimate || k.float_bytes) && close_enough(k, ours.v[i], theirs.v[i]))) { what = "vector"; where = i; }
             const uint64_t mine = x64_flags_word(ours), real = x64_flags_word(theirs), compared = kFlags & ~k.ignored_flags;
             if (!what && ((mine ^ real) & compared)) what = "flags";
             if (!what && hash_of(first) != memory_after) what = "memory";

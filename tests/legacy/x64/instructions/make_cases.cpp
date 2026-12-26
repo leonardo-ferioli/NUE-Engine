@@ -31,9 +31,9 @@ int main(int argc, char** argv) {
         toml += text;
         std::string bytes;
         for (const uint8_t b : c.code) { std::snprintf(text, sizeof text, "0x%02x,", b); bytes += text; }
-        std::snprintf(text, sizeof text, "{0x%llx, \"%s\", {%s}, %zu, 0x%x, \"%s\", %s, %s},\n", static_cast<unsigned long long>(rva), nue::x64recomp::text_of(d).c_str(), bytes.c_str(), c.code.size(),
+        std::snprintf(text, sizeof text, "{0x%llx, \"%s\", {%s}, %zu, 0x%x, \"%s\", %s, %s, %u},\n", static_cast<unsigned long long>(rva), nue::x64recomp::text_of(d).c_str(), bytes.c_str(), c.code.size(),
                       ignored, ZydisISASetGetString(d.info.meta.isa_set), c.options.estimate ? "true" : "false",
-                      d.info.meta.category == ZYDIS_CATEGORY_STRINGOP ? "true" : "false");
+                      d.info.meta.category == ZYDIS_CATEGORY_STRINGOP ? "true" : "false", c.options.float_bytes);
         list += text;
         rva += c.code.size() + 1;
     }

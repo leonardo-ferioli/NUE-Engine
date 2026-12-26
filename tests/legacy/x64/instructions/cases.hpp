@@ -26,6 +26,9 @@ struct CaseOptions {
     ZydisInstructionAttributes prefixes = 0;
     uint32_t ignored_flags = ~0u;      // bits of RFLAGS that are not compared. Default: what the manual leaves undefined for this instruction
     bool estimate = false;             // the result is an approximation that differs between processors: compared to 12 bits
+    // 4 or 8: arithmetic on floats or doubles. An element where both sides have a NaN counts as equal: which of two NaNs comes out depends on the order in which a compiler
+    // writes a sum, and ARM's own NaN has the other sign. Leave it 0 where the bits are the instruction's meaning: moves, logic, shuffles, min, max, compares.
+    unsigned float_bytes = 0;
 };
 struct Case { std::vector<uint8_t> code; CaseOptions options; };
 
