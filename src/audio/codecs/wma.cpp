@@ -35,34 +35,40 @@ struct CoefCode {
     }
 };
 
+// Everything below is made when the first stream that needs it is opened.
 struct Tables {
     Vlc exponent, gain;
-    CoefCode coef[6];
-    Imdct imdct[kSizes];                                           // 2048 .. 128
-    float win[kSizes][2][kMaxFrame / 2];                           // rising / falling halves of the sine windows
     float exp10_16[kExpMax - kExpMin + 1];                         // 10^(n / 16)
-    float noise[kNoise];                                           // uniform, power 1
     Tables() {
         exponent.build(kWmaExpSym, kWmaExpLen, uint32_t(sizeof(kWmaExpLen)), -60);
         gain.build(kWmaGainSym, kWmaGainLen, uint32_t(sizeof(kWmaGainLen)), -18);
-#define NUEA_COEF(i) coef[i].build(kWmaCoefSym##i, kWmaCoefLen##i, uint32_t(sizeof(kWmaCoefLen##i)), kWmaRuns##i, uint32_t(sizeof(kWmaRuns##i) / sizeof(kWmaRuns##i[0])))
-        NUEA_COEF(0); NUEA_COEF(1); NUEA_COEF(2); NUEA_COEF(3); NUEA_COEF(4); NUEA_COEF(5);
-#undef NUEA_COEF
-        for (uint32_t s = 0; s < kSizes; ++s) {
-            const uint32_t w = kMaxFrame >> s;
-            imdct[s].init(w);
-            for (uint32_t i = 0; i < w / 2; ++i) {
-                const double a = kPi * (i + 0.5) / (2.0 * w);
-                win[s][0][i] = float(std::sin(a)); win[s][1][i] = float(std::cos(a));
-            }
-        }
         for (int i = kExpMin; i <= kExpMax; ++i) exp10_16[i - kExpMin] = float(std::pow(10.0, i / 16.0));
-        uint32_t seed = 1;
-        for (float& v : noise) { seed = seed * 314159u + 1u; v = float(double(int32_t(seed)) * std::sqrt(3.0) / 2147483648.0); }
     }
 };
-
 const Tables& tables() { static const Tables t; return t; }
+
+// The codes of a stream: for the left channel or mid, for the right one or side.
+struct CoefPair { CoefCode code[2]; };
+const CoefPair& coef_pair(uint32_t set) {
+#define NUEA_COEF(p, c, i) p.code[c].build(kWmaCoefSym##i, kWmaCoefLen##i, uint32_t(sizeof(kWmaCoefLen##i)), kWmaRuns##i, uint32_t(sizeof(kWmaRuns##i) / sizeof(kWmaRuns##i[0])))
+    switch (set) {
+    case 0: { static const CoefPair t = [] { CoefPair p; NUEA_COEF(p, 0, 0); NUEA_COEF(p, 1, 1); return p; }(); return t; }
+    case 1: { static const CoefPair t = [] { CoefPair p; NUEA_COEF(p, 0, 2); NUEA_COEF(p, 1, 3); return p; }(); return t; }
+    default: { static const CoefPair t = [] { CoefPair p; NUEA_COEF(p, 0, 4); NUEA_COEF(p, 1, 5); return p; }(); return t; }
+    }
+#undef NUEA_COEF
+}
+
+// kNoise numbers, uniform, power 1.
+const float* noise_table() {
+    static const std::vector<float> t = [] {
+        std::vector<float> v(kNoise);
+        uint32_t seed = 1;
+        for (float& x : v) { seed = seed * 314159u + 1u; x = float(double(int32_t(seed)) * std::sqrt(3.0) / 2147483648.0); }
+        return v;
+    }();
+    return t.data();
+}
 
 // What depends on the block size: s = 0 is a whole frame, every step halves it.
 struct Layout {
@@ -120,12 +126,14 @@ private:
 
     WmaFormat f_;
     const Tables& t_;
-    uint32_t frame_ = 0, frame_bits_ = 0, shift_ = 0;              // shift_: size index of a whole frame in the shared tables
+    uint32_t frame_ = 0, frame_bits_ = 0;
     uint32_t sizes_ = 1, size_bits_ = 0, offset_bits_ = 0, coef_start_ = 0;
     bool noise_ = false;
     float noise_level_ = 0;
     const CoefCode* code_[2];
     Layout layout_[kSizes];
+    const WmaTransform* transform_[kSizes] = {};                   // by block size as in layout_
+    const float* noise_table_ = nullptr;
     std::vector<float> lsp_cos_;
 
     Channel ch_[kMaxCh];
@@ -150,7 +158,6 @@ Decoder::Decoder(const WmaFormat& f) : f_(f), t_(tables()) {
     const uint32_t rate = f.sample_rate;
     frame_bits_ = rate <= 16000 ? 9 : rate <= 22050 || (rate <= 32000 && f.version == 1) ? 10 : 11;
     frame_ = 1u << frame_bits_;
-    shift_ = 11 - frame_bits_;
     if (f.flags & 4) {
         const uint32_t steps = ((f.flags >> 3) & 3) + 1 + (f.bytes_per_second * 8 / f.channels >= 32000 ? 2 : 0);
         sizes_ = std::min(steps, frame_bits_ - 7) + 1;
@@ -177,7 +184,9 @@ Decoder::Decoder(const WmaFormat& f) : f_(f), t_(tables()) {
     const float high = noise_ ? float(float(rate * 0.5) * part) : float(rate * 0.5);
     noise_level_ = (f.flags & 1) ? 0.02f : 0.04f;
     const uint32_t set = rate >= 32000 ? (bps1 < 0.72 ? 0 : bps1 < 1.16 ? 1 : 2) : 2;
-    code_[0] = &t_.coef[2 * set]; code_[1] = &t_.coef[2 * set + 1];
+    for (uint32_t c = 0; c < 2; ++c) code_[c] = &coef_pair(set).code[c];
+    if (noise_) noise_table_ = noise_table();
+    for (uint32_t s = 0; s < sizes_; ++s) transform_[s] = &wma_transform(frame_ >> s);
 
     std::memset(layout_, 0, sizeof(layout_));
     for (uint32_t s = 0; s < sizes_; ++s) {
@@ -411,7 +420,7 @@ bool Decoder::parse_block(Bits& b, uint64_t end, uint32_t index, uint32_t at, ui
         }
         alignas(16) float y[kMaxFrame];
         const float* q = x;                                        // the coefficients are packed: noise bands have none
-        auto noise = [&](uint32_t i) { return t_.noise[(noise_at_ + i) & (kNoise - 1)]; };
+        auto noise = [&](uint32_t i) { return noise_table_[(noise_at_ + i) & (kNoise - 1)]; };
         auto coded_part = [&](uint32_t a, uint32_t e) { for (uint32_t i = a; i < e; ++i) y[i] = (*q++ + noise(i) * noise_level_) * env[i] * mult; };
         for (uint32_t i = 0; i < coef_start_; ++i) y[i] = noise(i) * noise_level_ * env[i] * mult;
         coded_part(coef_start_, l.high_start);
@@ -523,9 +532,9 @@ void Decoder::synth(float* out) {
             const uint32_t size = w_.size[i], len = frame_ >> size;
             float* x = buf + half_frame + at;
             if (w_.silent[c][i]) std::memset(x, 0, len * sizeof(float));
-            else t_.imdct[size + shift_].run(w_.coef[c] + at, x);
-            const uint32_t span = std::min(s.prev_len, len), ws = log2u(kMaxFrame / span);        // the shorter neighbour decides the window
-            overlap(x, span / 2, t_.win[ws][0], t_.win[ws][1]);
+            else Imdct::run(*transform_[size], w_.coef[c] + at, x);
+            const uint32_t span = std::min(s.prev_len, len), ws = log2u(frame_ / span);       // the shorter neighbour decides the window
+            overlap(x, span / 2, transform_[ws]->rise.data(), transform_[ws]->fall.data());
             s.prev_len = len;
             at += len;
         }

@@ -1,7 +1,8 @@
 // What the two WMA family decoders (xma.cpp: WMA Pro as the Xbox 360 has it, wma.cpp: WMA 1 and 2) share: bit reader, Huffman tables, inverse MDCT, window.
-// Own code. Everything is in an unnamed namespace on purpose: each decoder gets its own inlined copy.
+// Own code. The functions are in an unnamed namespace on purpose: each decoder gets its own inlined copy. The transform's tables exist once (wma_transform.cpp).
 #pragma once
 #include "../simd4.hpp"
+#include "wma_transform.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -20,9 +21,8 @@
 #endif
 
 namespace nuea {
-namespace {
 
-constexpr double kPi = 3.14159265358979323846;
+namespace {
 
 inline uint32_t log2u(uint32_t v) {
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -170,23 +170,6 @@ template <int Root> struct RunLevel {
 // its last one, of radix 4 or 2 without twiddle factors, the rotation of the output, so that M = 64 goes three times over the data.
 struct Imdct {
     static constexpr uint32_t kMaxLen = 2048;
-    uint32_t len = 0;
-    std::vector<float> rot;                                        // sqrt(2/L) e^(-i pi (n + 1/8) / L), four re, four im, ... : both rotations
-    std::vector<float> tw;                                         // w^p, w^2p, w^3p of every pass in the order of use: vectors in the first one, numbers in the others
-    void init(uint32_t l) {
-        len = l;
-        const uint32_t m = l / 2;
-        for (uint32_t n = 0; n < m; n += 4)
-            for (uint32_t part = 0; part < 2; ++part)
-                for (uint32_t k = 0; k < 4; ++k) { const double a = -kPi * (n + k + 0.125) / double(l), g = std::sqrt(2.0 / double(l)); rot.push_back(float(g * (part ? std::sin(a) : std::cos(a)))); }
-        for (uint32_t n = m; n > 4; n /= 4) {
-            const uint32_t lanes = n == m ? 4 : 1;
-            for (uint32_t p = n == m ? 0 : 1; p < n / 4; p += lanes)               // p = 0 of the later passes: all of them 1
-                for (uint32_t k = 1; k < 4; ++k)
-                    for (uint32_t part = 0; part < 2; ++part)
-                        for (uint32_t i = 0; i < lanes; ++i) { const double a = -2.0 * kPi * double((p + i) * k) / double(n); tw.push_back(float(part ? std::sin(a) : std::cos(a))); }
-        }
-    }
     struct Cx { f32x4 r, i; };
     static Cx mul(Cx a, Cx w) { return {v_msub(v_mul(a.r, w.r), a.i, w.i), v_madd(v_mul(a.r, w.i), a.i, w.r)}; }
     static void radix4(Cx* x) {
@@ -197,14 +180,14 @@ struct Imdct {
     }
     static void radix2(Cx* x) { const Cx a = x[0], b = x[1]; x[0] = {v_add(a.r, b.r), v_add(a.i, b.i)}; x[1] = {v_sub(a.r, b.r), v_sub(a.i, b.i)}; }
 
-    void run(const float* x, float* out) const { if (len == 128) go<128>(x, out); else go<0>(x, out); }
+    static void run(const WmaTransform& t, const float* x, float* out) { if (t.len == 128) go<128>(t, x, out); else go<0>(t, x, out); }
 private:
     // L: the length when it is known at compile time (128 is nearly all of XMA), else 0.
-    template <uint32_t L> NUEA_NOINLINE void go(const float* x, float* out) const {
-        const uint32_t m = (L ? L : len) / 2;
+    template <uint32_t L> NUEA_NOINLINE static void go(const WmaTransform& t, const float* x, float* out) {
+        const uint32_t m = (L ? L : t.len) / 2;
         alignas(16) float buf[4 * (L ? L / 2 : kMaxLen / 2)];
         float *re = buf, *im = buf + m, *tr = buf + 2 * m, *ti = buf + 3 * m;
-        const float *w = tw.data(), *r = rot.data();
+        const float *w = t.tw.data(), *r = t.rot.data();
         Cx v[4];
         for (uint32_t p = 0; p < m / 4; p += 4, w += 24) {
             for (uint32_t k = 0; k < 4; ++k) {

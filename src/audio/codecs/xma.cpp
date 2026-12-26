@@ -39,8 +39,7 @@ struct Tables {
     using Quick = RunLevel<9>;
     Quick quick[2];                                                // the short ones of coef
     Bands bands[4];                                                // 24000, 32000, 44100, 48000 Hz
-    Imdct imdct[kSizes];                                           // 512, 256, 128
-    float win[kSizes][2][kHalf];                                   // rising / falling halves of the sine windows of 512, 256, 128 samples
+    const WmaTransform* transform[kSizes];                         // 512, 256, 128
     static constexpr int kGainMin = -400, kGainMax = 600;
     float gain[kGainMax - kGainMin + 1];                           // 10^(n / 20) / 32768
     Tables() {
@@ -78,14 +77,7 @@ struct Tables {
                     }
                 }
         }
-        for (uint32_t s = 0; s < kSizes; ++s) {
-            const uint32_t w = kFrame >> s;
-            imdct[s].init(w);
-            for (uint32_t i = 0; i < w / 2; ++i) {
-                const double a = kPi * (i + 0.5) / (2.0 * w);
-                win[s][0][i] = float(std::sin(a)); win[s][1][i] = float(std::cos(a));
-            }
-        }
+        for (uint32_t s = 0; s < kSizes; ++s) transform[s] = &wma_transform(kFrame >> s);
         for (int i = kGainMin; i <= kGainMax; ++i) gain[i - kGainMin] = float(std::pow(10.0, i / 20.0)) * (1.0f / 32768.0f);
     }
     float gain_of(int e) const { return gain[std::min(std::max(e, kGainMin), kGainMax) - kGainMin]; }
@@ -422,9 +414,9 @@ void nue_xma_decoder_s::synth(const Work& w, uint32_t c, float* buf) {
         const uint32_t len = w.len[c][i], size = size_of(len);
         float* x = buf + kHalf + offset;
         if (w.silent[c][i]) std::memset(x, 0, len * sizeof(float));
-        else t->imdct[size].run(w.coef[c] + offset, x);
+        else Imdct::run(*t->transform[size], w.coef[c] + offset, x);
         const uint32_t span = std::min(s.prev_len, len), half = span / 2, ws = size_of(span);      // the shorter neighbour decides the window
-        overlap(x, half, t->win[ws][0], t->win[ws][1]);
+        overlap(x, half, t->transform[ws]->rise.data(), t->transform[ws]->fall.data());
         s.prev_len = len;
         offset += len;
     }
@@ -436,7 +428,7 @@ void nue_xma_decoder_s::synth(const Work& w, uint32_t c, float* buf) {
 void nue_xma_decoder_s::tail(float* out) const {
     for (uint32_t c = 0; c < channels; ++c) {
         const uint32_t half = ch[c].prev_len / 2, flat = kHalf - half;
-        const float* fall = t->win[log2u(kFrame / ch[c].prev_len)][1];                     // cos x, x up to pi / 4 at the end; cos 2x gets to zero there
+        const float* fall = t->transform[log2u(kFrame / ch[c].prev_len)]->fall.data();                     // cos x, x up to pi / 4 at the end; cos 2x gets to zero there
         for (uint32_t i = 0; i < kHalf; ++i) {
             const float f = i < flat ? 1.0f : fall[i - flat];
             out[c * kHalf + i] = ch[c].overlap[i] * (2.0f * f * f - 1.0f);
