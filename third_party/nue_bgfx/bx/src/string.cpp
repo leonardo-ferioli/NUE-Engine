@@ -1,0 +1,1801 @@
+/*
+ * Copyright 2010-2026 Branimir Karadzic. All rights reserved.
+ * License: https://github.com/bkaradzic/bx/blob/master/LICENSE
+ */
+
+#include <bx/allocator.h>
+#include <bx/file.h>
+#include <bx/hash.h>
+#include <bx/math.h>
+#include <bx/simd_t.h>
+#include <bx/string.h>
+
+namespace bx
+{
+	template<CharTestFn fn>
+	inline bool isCharTest(const StringView& _str)
+	{
+		bool result = true;
+
+		for (const char* ptr = _str.getPtr(), *term = _str.getTerm()
+			; ptr != term && result
+			; ++ptr
+			)
+		{
+			result &= fn(*ptr);
+		}
+
+		return result;
+	}
+
+	bool isSpace(const StringView& _str)
+	{
+		return isCharTest<isSpace>(_str);
+	}
+
+	bool isUpper(const StringView& _str)
+	{
+		return isCharTest<isUpper>(_str);
+	}
+
+	bool isLower(const StringView& _str)
+	{
+		return isCharTest<isLower>(_str);
+	}
+
+	bool isAlpha(const StringView& _str)
+	{
+		return isCharTest<isAlpha>(_str);
+	}
+
+	bool isNumeric(const StringView& _str)
+	{
+		return isCharTest<isNumeric>(_str);
+	}
+
+	bool isAlphaNum(const StringView& _str)
+	{
+		return isCharTest<isAlphaNum>(_str);
+	}
+
+	bool isHexNum(const StringView& _str)
+	{
+		return isCharTest<isHexNum>(_str);
+	}
+
+	bool isPrint(const StringView& _str)
+	{
+		return isCharTest<isPrint>(_str);
+	}
+
+	void toLowerUnsafe(char* _inOutStr, int32_t _len)
+	{
+		for (int32_t ii = 0; ii < _len; ++ii)
+		{
+			_inOutStr[ii] = toLower(_inOutStr[ii]);
+		}
+	}
+
+	void toLower(char* _inOutStr, int32_t _max)
+	{
+		const int32_t len = strLen(_inOutStr, _max);
+		toLowerUnsafe(_inOutStr, len);
+	}
+
+	void toUpperUnsafe(char* _inOutStr, int32_t _len)
+	{
+		for (int32_t ii = 0; ii < _len; ++ii)
+		{
+			_inOutStr[ii] = toUpper(_inOutStr[ii]);
+		}
+	}
+
+	void toUpper(char* _inOutStr, int32_t _max)
+	{
+		const int32_t len = strLen(_inOutStr, _max);
+		toUpperUnsafe(_inOutStr, len);
+	}
+
+	inline int32_t strCopy(char* _dst, int32_t _dstSize, const char* _src, int32_t _num)
+	{
+		BX_ASSERT(NULL != _dst, "_dst can't be NULL!");
+		BX_ASSERT(NULL != _src, "_src can't be NULL!");
+		BX_ASSERT(0 < _dstSize, "_dstSize can't be 0!");
+
+		const int32_t len = strLen(_src, _num);
+		const int32_t max = _dstSize-1;
+		const int32_t num = (len < max ? len : max);
+		memCopy(_dst, _src, num);
+		_dst[num] = '\0';
+
+		return num;
+	}
+
+	int32_t strCopy(char* _dst, int32_t _dstSize, const StringView& _str, int32_t _num)
+	{
+		return strCopy(_dst, _dstSize, _str.getPtr(), min(_str.getLength(), _num) );
+	}
+
+	inline int32_t strCat(char* _dst, int32_t _dstSize, const char* _src, int32_t _num)
+	{
+		BX_ASSERT(NULL != _dst, "_dst can't be NULL!");
+		BX_ASSERT(NULL != _src, "_src can't be NULL!");
+		BX_ASSERT(0 < _dstSize, "_dstSize can't be 0!");
+
+		const int32_t max = _dstSize;
+		const int32_t len = strLen(_dst, max);
+
+		return strCopy(&_dst[len], max-len, _src, _num);
+	}
+
+	int32_t strCat(char* _dst, int32_t _dstSize, const StringView& _str, int32_t _num)
+	{
+		return strCat(_dst, _dstSize, _str.getPtr(), min(_str.getLength(), _num) );
+	}
+
+	inline simd64_t matchBytes(const char* _str, simd64_t _pattern)
+	{
+		const uint64_t word    = loadUnaligned<uint64_t>(_str);
+		const simd64_t chunk   = simd64_splat(word);
+		const simd64_t low7    = simd64_splat(uint8_t(0x7f) );
+		const simd64_t diff    = simd64_xor(chunk, _pattern);
+		const simd64_t lowBits = simd64_and(diff, low7);
+		const simd64_t carry   = simd64_u64_add(lowBits, low7);
+		const simd64_t nonZero = simd64_or(carry, diff);
+		const simd64_t equal   = simd64_not(nonZero);
+
+		return equal;
+	}
+
+	inline simd128_t matchBytes(const char* _str, simd128_t _pattern)
+	{
+		const simd128_t chunk = simd_ldu<simd128_t>(_str);
+		const simd128_t equal = simd_i8_cmpeq(chunk, _pattern);
+
+		return equal;
+	}
+
+	inline bool matchAny(const char* _str, simd128_t _pattern)
+	{
+		const simd128_t chunk0 = simd_ldu<simd128_t>(&_str[ 0]);
+		const simd128_t chunk1 = simd_ldu<simd128_t>(&_str[16]);
+		const simd128_t chunk2 = simd_ldu<simd128_t>(&_str[32]);
+		const simd128_t chunk3 = simd_ldu<simd128_t>(&_str[48]);
+		const simd128_t equal0 = simd_i8_cmpeq(chunk0, _pattern);
+		const simd128_t equal1 = simd_i8_cmpeq(chunk1, _pattern);
+		const simd128_t equal2 = simd_i8_cmpeq(chunk2, _pattern);
+		const simd128_t equal3 = simd_i8_cmpeq(chunk3, _pattern);
+		const simd128_t any01  = simd_or(equal0, equal1);
+		const simd128_t any23  = simd_or(equal2, equal3);
+		const simd128_t any    = simd_or(any01, any23);
+
+		return simd_x8_signbits_any(any);
+	}
+
+	inline const char* strFindShort(const char* _str, int32_t _len, char _ch)
+	{
+		if (8 <= _len)
+		{
+			const simd64_t pattern = simd64_splat(uint8_t(_ch) );
+
+			int32_t ii = 0;
+
+			for (; ii + 8 <= _len; ii += 8)
+			{
+				const simd64_t equal = matchBytes(&_str[ii], pattern);
+
+				if (simd_x8_signbits_any(equal) )
+				{
+					return &_str[ii + simd_x8_signbits_first(equal)];
+				}
+			}
+
+			if (ii == _len)
+			{
+				return NULL;
+			}
+
+			const int32_t  at    = _len - 8;
+			const simd64_t equal = matchBytes(&_str[at], pattern);
+
+			return simd_x8_signbits_any(equal) ? &_str[at + simd_x8_signbits_first(equal)] : NULL;
+		}
+
+		for (int32_t ii = 0; ii < _len; ++ii)
+		{
+			if (_str[ii] == _ch)
+			{
+				return &_str[ii];
+			}
+		}
+
+		return NULL;
+	}
+
+	BX_FORCE_INLINE const char* strFindUnsafe(const char* _str, int32_t _len, char _ch)
+	{
+		if constexpr (kSimdSupported)
+		{
+			if (16 <= _len)
+			{
+				const uint32_t  splat   = uint32_t(uint8_t(_ch) ) * 0x01010101u;
+				const simd128_t pattern = simd_splat<simd128_t>(splat);
+
+				int32_t ii = 0;
+
+				for (; ii + 16 <= _len && ii < 64; ii += 16)
+				{
+					const simd128_t equal = matchBytes(&_str[ii], pattern);
+
+					if (simd_x8_signbits_any(equal) )
+					{
+						return &_str[ii + simd_x8_signbits_first(equal)];
+					}
+				}
+
+				for (; ii + 64 <= _len && !matchAny(&_str[ii], pattern); ii += 64)
+				{
+				}
+
+				for (; ii + 16 <= _len; ii += 16)
+				{
+					const simd128_t equal = matchBytes(&_str[ii], pattern);
+
+					if (simd_x8_signbits_any(equal) )
+					{
+						return &_str[ii + simd_x8_signbits_first(equal)];
+					}
+				}
+
+				if (ii == _len)
+				{
+					return NULL;
+				}
+
+				const int32_t   at    = _len - 16;
+				const simd128_t equal = matchBytes(&_str[at], pattern);
+
+				return simd_x8_signbits_any(equal) ? &_str[at + simd_x8_signbits_first(equal)] : NULL;
+			}
+		}
+
+		return strFindShort(_str, _len, _ch);
+	}
+
+	inline const char* strFind(const char* _str, int32_t _max, char _ch)
+	{
+		return strFindUnsafe(_str, strLen(_str, _max), _ch);
+	}
+
+	const char* internal::strFind(const char* _str, int32_t _len, char _ch)
+	{
+		return strFindUnsafe(_str, _len, _ch);
+	}
+
+	inline const char* strRFindShort(const char* _str, int32_t _len, char _ch)
+	{
+		if (8 <= _len)
+		{
+			const simd64_t pattern = simd64_splat(uint8_t(_ch) );
+
+			int32_t end = _len;
+
+			for (; 8 <= end; end -= 8)
+			{
+				const simd64_t equal = matchBytes(&_str[end - 8], pattern);
+
+				if (simd_x8_signbits_any(equal) )
+				{
+					return &_str[end - 8 + simd_x8_signbits_last(equal)];
+				}
+			}
+
+			if (0 == end)
+			{
+				return NULL;
+			}
+
+			const simd64_t equal = matchBytes(_str, pattern);
+
+			return simd_x8_signbits_any(equal) ? &_str[simd_x8_signbits_last(equal)] : NULL;
+		}
+
+		for (int32_t ii = _len-1; 0 <= ii; --ii)
+		{
+			if (_str[ii] == _ch)
+			{
+				return &_str[ii];
+			}
+		}
+
+		return NULL;
+	}
+
+	BX_FORCE_INLINE const char* strRFindUnsafe(const char* _str, int32_t _len, char _ch)
+	{
+		if constexpr (kSimdSupported)
+		{
+			if (16 <= _len)
+			{
+				const uint32_t  splat   = uint32_t(uint8_t(_ch) ) * 0x01010101u;
+				const simd128_t pattern = simd_splat<simd128_t>(splat);
+
+				int32_t end = _len;
+
+				for (; 16 <= end && _len - 64 < end; end -= 16)
+				{
+					const simd128_t equal = matchBytes(&_str[end - 16], pattern);
+
+					if (simd_x8_signbits_any(equal) )
+					{
+						return &_str[end - 16 + simd_x8_signbits_last(equal)];
+					}
+				}
+
+				for (; 64 <= end && !matchAny(&_str[end - 64], pattern); end -= 64)
+				{
+				}
+
+				for (; 16 <= end; end -= 16)
+				{
+					const simd128_t equal = matchBytes(&_str[end - 16], pattern);
+
+					if (simd_x8_signbits_any(equal) )
+					{
+						return &_str[end - 16 + simd_x8_signbits_last(equal)];
+					}
+				}
+
+				if (0 == end)
+				{
+					return NULL;
+				}
+
+				const simd128_t equal = matchBytes(_str, pattern);
+
+				return simd_x8_signbits_any(equal) ? &_str[simd_x8_signbits_last(equal)] : NULL;
+			}
+		}
+
+		return strRFindShort(_str, _len, _ch);
+	}
+
+	const char* internal::strRFind(const char* _str, int32_t _len, char _ch)
+	{
+		return strRFindUnsafe(_str, _len, _ch);
+	}
+
+	template<CharFn fn>
+	inline const char* strFind(const char* _str, int32_t _strMax, const char* _find, int32_t _findMax)
+	{
+		const char* ptr = _str;
+
+		int32_t       stringLen = _strMax;
+		const int32_t findLen   = _findMax;
+
+		for (; stringLen >= findLen; ++ptr, --stringLen)
+		{
+			while (fn(*ptr) != fn(*_find) )
+			{
+				++ptr;
+				--stringLen;
+
+				if (findLen > stringLen)
+				{
+					return NULL;
+				}
+			}
+
+			if (0 == strCmp<fn>(ptr, _findMax, _find, _findMax) )
+			{
+				return ptr;
+			}
+		}
+
+		return NULL;
+	}
+
+	template<typename Ty>
+	inline bool isEqualAt(const char* _lhs, const char* _rhs, int32_t _offset)
+	{
+		return loadUnaligned<Ty>(&_lhs[_offset]) == loadUnaligned<Ty>(&_rhs[_offset]);
+	}
+
+	inline bool strEqualExact(const char* _lhs, const char* _rhs, int32_t _len)
+	{
+		if (4 >= _len)
+		{
+			return 2 >= _len
+				|| (isEqualAt<uint16_t>(_lhs, _rhs, 0) && isEqualAt<uint16_t>(_lhs, _rhs, _len - 2) )
+				;
+		}
+
+		if (8 >= _len)
+		{
+			return isEqualAt<uint32_t>(_lhs, _rhs, 0) && isEqualAt<uint32_t>(_lhs, _rhs, _len - 4);
+		}
+
+		for (int32_t ii = 0; ii < _len - 8; ii += 8)
+		{
+			if (!isEqualAt<uint64_t>(_lhs, _rhs, ii) )
+			{
+				return false;
+			}
+		}
+
+		return isEqualAt<uint64_t>(_lhs, _rhs, _len - 8);
+	}
+
+	inline simd128_t matchFirstLast(const char* _str, int32_t _lastOffset, simd128_t _first, simd128_t _last)
+	{
+		const simd128_t chunkFirst = simd_ldu<simd128_t>(_str);
+		const simd128_t chunkLast  = simd_ldu<simd128_t>(&_str[_lastOffset]);
+		const simd128_t equalFirst = simd_i8_cmpeq(chunkFirst, _first);
+		const simd128_t equalLast  = simd_i8_cmpeq(chunkLast, _last);
+		const simd128_t equal      = simd_and(equalFirst, equalLast);
+		return equal;
+	}
+
+	inline const char* strFindCandidates(const char* _str, uint32_t _mask, const char* _find, int32_t _findLen)
+	{
+		for (uint32_t mask = _mask; 0 != mask; mask &= mask - 1)
+		{
+			const char* ptr = &_str[countTrailingZeros(mask)];
+
+			if (strEqualExact(ptr, _find, _findLen) )
+			{
+				return ptr;
+			}
+		}
+
+		return NULL;
+	}
+
+	inline const char* strFindBlock(const char* _str, simd128_t _first, simd128_t _last, const char* _find, int32_t _findLen)
+	{
+		const simd128_t equal = matchFirstLast(_str, _findLen - 1, _first, _last);
+
+		if (simd_x8_signbits_any(equal) )
+		{
+			const uint32_t mask = uint32_t(simd_x8_signbitsmask(equal) );
+			return strFindCandidates(_str, mask, _find, _findLen);
+		}
+
+		return NULL;
+	}
+
+	BX_FORCE_INLINE const char* strFindExact(const char* _str, int32_t _strLen, const char* _find, int32_t _findLen)
+	{
+		if (0 >= _findLen
+		||  _findLen > _strLen)
+		{
+			return NULL;
+		}
+
+		if (1 == _findLen)
+		{
+			return strFindUnsafe(_str, _strLen, _find[0]);
+		}
+
+		const int32_t num        = _strLen - _findLen + 1;
+		const int32_t lastOffset = _findLen - 1;
+
+		if constexpr (kSimdSupported)
+		{
+			if (16 <= num)
+			{
+				const simd128_t first = simd_splat<simd128_t>(uint32_t(uint8_t(_find[         0]) ) * 0x01010101u);
+				const simd128_t last  = simd_splat<simd128_t>(uint32_t(uint8_t(_find[lastOffset]) ) * 0x01010101u);
+
+				int32_t ii = 0;
+
+				for (; ii + 16 <= num && ii < 64; ii += 16)
+				{
+					const char* ptr = strFindBlock(&_str[ii], first, last, _find, _findLen);
+
+					if (NULL != ptr)
+					{
+						return ptr;
+					}
+				}
+
+				for (; ii + 64 <= num; ii += 64)
+				{
+					if (matchAny(&_str[ii], first) )
+					{
+						for (int32_t jj = ii; jj < ii + 64; jj += 16)
+						{
+							const char* ptr = strFindBlock(&_str[jj], first, last, _find, _findLen);
+
+							if (NULL != ptr)
+							{
+								return ptr;
+							}
+						}
+					}
+				}
+
+				for (; ii + 16 <= num; ii += 16)
+				{
+					const char* ptr = strFindBlock(&_str[ii], first, last, _find, _findLen);
+
+					if (NULL != ptr)
+					{
+						return ptr;
+					}
+				}
+
+				if (ii == num)
+				{
+					return NULL;
+				}
+
+				const int32_t   at    = num - 16;
+				const simd128_t equal = matchFirstLast(&_str[at], lastOffset, first, last);
+				const uint32_t  mask  = uint32_t(simd_x8_signbitsmask(equal) ) & (UINT32_MAX << (ii - at) );
+
+				return strFindCandidates(&_str[at], mask, _find, _findLen);
+			}
+		}
+
+		const char* term = _str + _strLen;
+		const char* end  = term - _findLen;
+
+		for (const char* ptr = _str; ptr <= end; ++ptr)
+		{
+			ptr = strFindUnsafe(ptr, int32_t(term - ptr), _find[0]);
+
+			if (NULL == ptr
+			||  ptr > end)
+			{
+				return NULL;
+			}
+
+			if (_find[lastOffset] == ptr[lastOffset]
+			&&  strEqualExact(ptr, _find, _findLen) )
+			{
+				return ptr;
+			}
+		}
+
+		return NULL;
+	}
+
+	const char* internal::strFind(const char* _str, int32_t _len, const char* _find, int32_t _findLen)
+	{
+		return strFindExact(_str, _len, _find, _findLen);
+	}
+
+	const char* internal::strFindI(const char* _str, int32_t _len, const char* _find, int32_t _findLen)
+	{
+		return bx::strFind<toLower>(_str, _len, _find, _findLen);
+	}
+
+	StringView strLTrim(const StringView& _str, const StringView& _chars)
+	{
+		const char* ptr   = _str.getPtr();
+		const char* chars = _chars.getPtr();
+		const uint32_t charsLen = _chars.getLength();
+
+		for (uint32_t ii = 0, len = _str.getLength(); ii < len; ++ii)
+		{
+			if (NULL == strFindUnsafe(chars, charsLen, ptr[ii]) )
+			{
+				return StringView(ptr + ii, len-ii);
+			}
+		}
+
+		return StringView(_str.getTerm(), _str.getTerm() );
+	}
+
+	StringView strLTrimSpace(const StringView& _str)
+	{
+		for (const char* ptr = _str.getPtr(), *term = _str.getTerm(); ptr != term; ++ptr)
+		{
+			if (!isSpace(*ptr) )
+			{
+				return StringView(ptr, term);
+			}
+		}
+
+		return StringView(_str.getTerm(), _str.getTerm() );
+	}
+
+	StringView strLTrimSpaceHoriz(const StringView& _str)
+	{
+		for (const char* ptr = _str.getPtr(), *term = _str.getTerm(); ptr != term; ++ptr)
+		{
+			if (!isSpaceHoriz(*ptr) )
+			{
+				return StringView(ptr, term);
+			}
+		}
+
+		return StringView(_str.getTerm(), _str.getTerm() );
+	}
+
+	StringView strLTrimNonSpace(const StringView& _str)
+	{
+		for (const char* ptr = _str.getPtr(), *term = _str.getTerm(); ptr != term; ++ptr)
+		{
+			if (isSpace(*ptr) )
+			{
+				return StringView(ptr, term);
+			}
+		}
+
+		return StringView(_str.getTerm(), _str.getTerm() );
+	}
+
+	StringView strRTrim(const StringView& _str, const StringView& _chars)
+	{
+		if (!_str.isEmpty() )
+		{
+			const char* ptr = _str.getPtr();
+			const char* chars = _chars.getPtr();
+			const uint32_t charsLen = _chars.getLength();
+
+			for (int32_t len = _str.getLength(), ii = len - 1; 0 <= ii; --ii)
+			{
+				if (NULL == strFindUnsafe(chars, charsLen, ptr[ii]))
+				{
+					return StringView(ptr, ii + 1);
+				}
+		}
+
+			return StringView(_str.getPtr(), _str.getPtr());
+		}
+
+		return _str;
+	}
+
+	StringView strRTrimSpace(const StringView& _str)
+	{
+		if (!_str.isEmpty() )
+		{
+			const char* ptr = _str.getPtr();
+
+			for (int32_t len = _str.getLength(), ii = len - 1; 0 <= ii; --ii)
+			{
+				if (!isSpace(ptr[ii]) )
+				{
+					return StringView(ptr, ii + 1);
+				}
+			}
+
+			return StringView(_str.getPtr(), _str.getPtr());
+		}
+
+		return _str;
+	}
+
+	StringView strTrim(const StringView& _str, const StringView& _chars)
+	{
+		return strLTrim(strRTrim(_str, _chars), _chars);
+	}
+
+	StringView strTrimSpace(const StringView& _str)
+	{
+		return strLTrimSpace(strRTrimSpace(_str) );
+	}
+
+	// If offset in UTF-8 string doesn't land on rune, walk back until first byte of rune is reached.
+	static const char* fixPtrToRune(const char* _strBegin, const char* _curr)
+	{
+		for (; _curr > _strBegin && (*_curr & 0xc0) == 0x80; --_curr);
+
+		return _curr;
+	}
+
+	StringView strTail(const StringView _str, uint32_t _num)
+	{
+		return StringView(
+				  fixPtrToRune(_str.getPtr(), _str.getTerm() - min(_num, _str.getLength() ) )
+				, _str.getTerm()
+				);
+	}
+
+	StringView strFindNl(const StringView& _str)
+	{
+		StringView str(_str);
+
+		StringView eol = strFind(str, "\n");
+
+		if (!eol.isEmpty() )
+		{
+			return StringView(eol.getTerm(), str.getTerm() );
+		}
+
+		return StringView(_str.getTerm(), _str.getTerm() );
+	}
+
+	StringView strFindEol(const StringView& _str)
+	{
+		const StringView eol = strFind(_str, '\n');
+
+		if (!eol.isEmpty() )
+		{
+			const char* ptr = eol.getPtr();
+
+			if (ptr != _str.getPtr()
+			&&  '\r' == ptr[-1])
+			{
+				--ptr;
+			}
+
+			return StringView(ptr, _str.getTerm() );
+		}
+
+		return StringView(_str.getTerm(), _str.getTerm() );
+	}
+
+	static const char* strSkipWord(const char* _str, int32_t _max)
+	{
+		for (char ch = *_str++; 0 < _max && (isAlphaNum(ch) || '_' == ch); ch = *_str++, --_max) {};
+		return _str-1;
+	}
+
+	StringView strWord(const StringView& _str)
+	{
+		const char* ptr  = _str.getPtr();
+		const char* term = strSkipWord(ptr, _str.getLength() );
+		return StringView(ptr, term);
+	}
+
+	StringView strIdentifier(const StringView& _str)
+	{
+		if (_str.isEmpty()
+		||  !(isAlpha(*_str.getPtr() ) || '_' == *_str.getPtr() ) )
+		{
+			return StringView(_str.getPtr(), _str.getPtr() );
+		}
+
+		return strWord(_str);
+	}
+
+	StringView strFindBlock(const StringView& _str, char _open, char _close)
+	{
+		const char* curr  = _str.getPtr();
+		const char* term  = _str.getTerm();
+		const char* start = NULL;
+
+		int32_t count = 0;
+		for (char ch = *curr; curr != term && count >= 0; ch = *(++curr) )
+		{
+			if (ch == _open)
+			{
+				if (0 == count)
+				{
+					start = curr;
+				}
+
+				++count;
+			}
+			else if (ch == _close)
+			{
+				--count;
+
+				if (NULL == start)
+				{
+					break;
+				}
+
+				if (0 == count)
+				{
+					return StringView(start, curr+1);
+				}
+			}
+		}
+
+		return StringView(term, term);
+	}
+
+	StringView normalizeEolLf(char* _out, int32_t _size, const StringView& _str)
+	{
+		const char* start = _out;
+		const char* end   = _out;
+
+		if (0 < _size)
+		{
+			const char* curr = _str.getPtr();
+			const char* term = _str.getTerm();
+			end  = _out + _size;
+			for (char ch = *curr; curr != term && _out < end; ch = *(++curr) )
+			{
+				if ('\r' != ch)
+				{
+					*_out++ = ch;
+				}
+			}
+
+			end = _out;
+		}
+
+		return StringView(start, end);
+	}
+
+	StringView findIdentifierMatch(const StringView& _str, const StringView& _word)
+	{
+		const int32_t len = _word.getLength();
+		StringView ptr = strFind(_str, _word);
+
+		for (; !ptr.isEmpty(); ptr = strFind(StringView(ptr.getPtr() + len, _str.getTerm() ), _word) )
+		{
+			char ch = ptr.getPtr() != _str.getPtr() ? *(ptr.getPtr() - 1) : ' ';
+
+			if (isAlphaNum(ch)
+			||  '_' == ch)
+			{
+				continue;
+			}
+
+			ch = *(ptr.getPtr() + len);
+
+			if (isAlphaNum(ch)
+			||  '_' == ch)
+			{
+				continue;
+			}
+
+			return ptr;
+		}
+
+		return StringView(_str.getTerm(), _str.getTerm() );
+	}
+
+	StringView findIdentifierMatch(const StringView& _str, const char** _words, int32_t _num)
+	{
+		int32_t ii = 0;
+		for (StringView word = *_words; ii < _num && !word.isEmpty(); ++ii, ++_words, word = *_words)
+		{
+			StringView match = findIdentifierMatch(_str, word);
+			if (!match.isEmpty() )
+			{
+				return match;
+			}
+		}
+
+		return StringView(_str.getTerm(), _str.getTerm() );
+	}
+
+	int32_t toStringFormatted(char* _out, int32_t _max, double _value, char _fmt, int32_t _prec, bool _alt);
+
+	namespace
+	{
+		struct Param
+		{
+			Param()
+				: width(0)
+				, base(10)
+				, prec(INT32_MAX)
+				, fill(' ')
+				, fmt('f')
+				, bits(0)
+				, left(false)
+				, upper(false)
+				, spec(false)
+				, sign(false)
+				, space(false)
+			{
+			}
+
+			int32_t width;
+			int32_t base;
+			int32_t prec;
+			char    fill;
+			char    fmt;
+			uint8_t bits;
+			bool    left;
+			bool    upper;
+			bool    spec;
+			bool    sign;
+			bool    space;
+		};
+
+		static int32_t write(WriterI* _writer, const char* _str, int32_t _len, const Param& _param, Error* _err)
+		{
+			int32_t size = 0;
+			int32_t len = (int32_t)strLen(_str, _len);
+
+			const bool hasMinus = (NULL != _str && '-' == _str[0]);
+			const bool hasSign = _param.sign || _param.space || hasMinus;
+			char sign = '\0';
+			if      (hasMinus)     { sign = '-'; }
+			else if (_param.sign)  { sign = '+'; }
+			else if (_param.space) { sign = ' '; }
+
+			const char* str = _str;
+			if (hasMinus)
+			{
+				str++;
+				len--;
+			}
+
+			const int32_t padding = _param.width > len ? _param.width - len - hasSign: 0;
+
+			if (!_param.left)
+			{
+				if (' '  != _param.fill
+				&&  '\0' != sign)
+				{
+					size += write(_writer, sign, _err);
+					sign = '\0';
+				}
+
+				if (_param.width < _param.prec)
+				{
+					size += writeRep(_writer, _param.fill, max(0, padding), _err);
+				}
+				else
+				{
+					const int32_t maxPrec = max(_param.prec, len);
+					const int32_t fillLen = max(0, _param.width - maxPrec - hasSign);
+					size += writeRep(_writer, _param.fill, fillLen, _err);
+
+					if ('\0' != sign)
+					{
+						size += write(_writer, sign, _err);
+						sign = '\0';
+					}
+
+					size += writeRep(_writer, '0', max(0, padding-fillLen), _err);
+				}
+			}
+
+			if ('\0' != sign)
+			{
+				size += write(_writer, sign, _err);
+			}
+
+			if (NULL == _str)
+			{
+				size += write(_writer, "(null)", 6, _err);
+			}
+			else if (_param.upper)
+			{
+				for (int32_t ii = 0; ii < len; ++ii)
+				{
+					size += write(_writer, toUpper(str[ii]), _err);
+				}
+			}
+			else
+			{
+				size += write(_writer, str, len, _err);
+			}
+
+			if (_param.left)
+			{
+				size += writeRep(_writer, _param.fill, padding, _err);
+			}
+
+			return size;
+		}
+
+		static int32_t write(WriterI* _writer, char _ch, const Param& _param, Error* _err)
+		{
+			return write(_writer, &_ch, 1, _param, _err);
+		}
+
+		static int32_t write(WriterI* _writer, const char* _str, const Param& _param, Error* _err)
+		{
+			return write(_writer, _str, _param.prec, _param, _err);
+		}
+
+		static int32_t write(WriterI* _writer, const StringView& _str, const Param& _param, Error* _err)
+		{
+			return write(_writer, _str.getPtr(), min(_param.prec, _str.getLength() ), _param, _err);
+		}
+
+		static int32_t writeInteger(WriterI* _writer, const char* _str, int32_t _len, const Param& _param, Error* _err)
+		{
+			Param param = _param;
+
+			char str[64];
+			memCopy(str, _str, _len + 1);
+
+			int32_t len = _len;
+
+			if (param.prec != INT32_MAX)
+			{
+				param.fill = ' ';
+
+				const int32_t signLen = (len > 0 && '-' == str[0]) ? 1 : 0;
+				const int32_t digitLen = len - signLen;
+
+				if (param.prec > digitLen)
+				{
+					const int32_t zeros = min(param.prec - digitLen, int32_t(sizeof(str)) - len - 1);
+					memMove(&str[signLen + zeros], &str[signLen], digitLen + 1);
+
+					for (int32_t ii = 0; ii < zeros; ++ii)
+					{
+						str[signLen + ii] = '0';
+					}
+
+					len += zeros;
+				}
+
+				param.prec = INT32_MAX;
+			}
+
+			if (param.spec
+			&&  0 < len)
+			{
+				if (8 == param.base)
+				{
+					if (str[0] != '0')
+					{
+						memMove(&str[1], &str[0], len + 1);
+						str[0] = '0';
+						len++;
+					}
+				}
+				else if (16 == param.base)
+				{
+					memMove(&str[2], &str[0], len + 1);
+					str[0] = '0';
+					str[1] = param.upper ? 'X' : 'x';
+					len += 2;
+				}
+
+				param.spec = false;
+			}
+
+			return write(_writer, str, len, param, _err);
+		}
+
+		static int32_t write(WriterI* _writer, int32_t _i, const Param& _param, Error* _err)
+		{
+			char str[33];
+			int32_t len = toString(str, sizeof(str), _i, _param.base);
+
+			if (len == 0)
+			{
+				return 0;
+			}
+
+			if (0 == _param.prec
+			&&  0 == _i)
+			{
+				str[0] = '\0';
+				len = 0;
+			}
+
+			return writeInteger(_writer, str, len, _param, _err);
+		}
+
+		static int32_t write(WriterI* _writer, int64_t _i, const Param& _param, Error* _err)
+		{
+			char str[33];
+			int32_t len = toString(str, sizeof(str), _i, _param.base);
+
+			if (len == 0)
+			{
+				return 0;
+			}
+
+			if (0 == _param.prec
+			&&  0 == _i)
+			{
+				str[0] = '\0';
+				len = 0;
+			}
+
+			return writeInteger(_writer, str, len, _param, _err);
+		}
+
+		static int32_t write(WriterI* _writer, uint32_t _u, const Param& _param, Error* _err)
+		{
+			char str[33];
+			int32_t len = toString(str, sizeof(str), _u, _param.base);
+
+			if (len == 0)
+			{
+				return 0;
+			}
+
+			if (0 == _param.prec
+			&&  0 == _u)
+			{
+				str[0] = '\0';
+				len = 0;
+			}
+
+			return writeInteger(_writer, str, len, _param, _err);
+		}
+
+		static int32_t write(WriterI* _writer, uint64_t _u, const Param& _param, Error* _err)
+		{
+			char str[33];
+			int32_t len = toString(str, sizeof(str), _u, _param.base);
+
+			if (len == 0)
+			{
+				return 0;
+			}
+
+			if (0 == _param.prec
+			&&  0 == _u)
+			{
+				str[0] = '\0';
+				len = 0;
+			}
+
+			return writeInteger(_writer, str, len, _param, _err);
+		}
+
+		static int32_t write(WriterI* _writer, double _d, const Param& _param, Error* _err)
+		{
+			char str[1152];
+			const int32_t prec = INT32_MAX == _param.prec ? 6 : _param.prec;
+			const int32_t len  = toStringFormatted(str, sizeof(str), _d, _param.fmt, prec, _param.spec);
+
+			if (len == 0)
+			{
+				return 0;
+			}
+
+			Param param = _param;
+			param.prec  = INT32_MAX;
+
+			if (!isFinite(_d) )
+			{
+				param.fill = ' ';
+			}
+
+			return write(_writer, str, len, param, _err);
+		}
+
+		static int32_t write(WriterI* _writer, const void* _ptr, const Param& _param, Error* _err)
+		{
+			char str[35] = "0x";
+			int32_t len = toString(str + 2, sizeof(str) - 2, uint64_t(uintptr_t(_ptr) ), 16);
+
+			if (len == 0)
+			{
+				return 0;
+			}
+
+			len += 2;
+			return write(_writer, str, len, _param, _err);
+		}
+	} // anonymous namespace
+
+	int32_t write(WriterI* _writer, const StringView& _format, va_list _argList, Error* _err)
+	{
+		MemoryReader reader(_format.getPtr(), _format.getLength() );
+
+		int32_t size = 0;
+
+		while (_err->isOk() )
+		{
+			char ch = '\0';
+
+			Error err;
+			read(&reader, ch, &err);
+
+			if (!_err->isOk()
+			||  !err.isOk() )
+			{
+				break;
+			}
+			else if ('%' == ch)
+			{
+				// %[Flags][Width][.Precision][Length]Type
+				read(&reader, ch, &err);
+
+				Param param;
+
+				// Reference(s):
+				//  - Flags field
+				//    https://en.wikipedia.org/wiki/Printf_format_string#Flags_field
+				//
+				while (err.isOk()
+				&& (   ' ' == ch
+				||     '-' == ch
+				||     '+' == ch
+				||     '0' == ch
+				||     '#' == ch)
+				   )
+				{
+					switch (ch)
+					{
+						default:
+						case ' ': param.space = true; break;
+						case '-': param.left  = true; break;
+						case '+': param.sign  = true; break;
+						case '0': param.fill  = '0';  break;
+						case '#': param.spec  = true; break;
+					}
+
+					read(&reader, ch, &err);
+				}
+
+				if (param.left)
+				{
+					param.fill = ' ';
+				}
+
+				// Reference(s):
+				//  - Width field
+				//    https://en.wikipedia.org/wiki/Printf_format_string#Width_field
+				//
+				if ('*' == ch)
+				{
+					read(&reader, ch, &err);
+					param.width = va_arg(_argList, int32_t);
+
+					if (0 > param.width)
+					{
+						param.left  = true;
+						param.width = -param.width;
+					}
+
+				}
+				else
+				{
+					while (err.isOk()
+					&&     isNumeric(ch) )
+					{
+						param.width = param.width * 10 + ch - '0';
+						read(&reader, ch, &err);
+					}
+				}
+
+				// Reference(s):
+				//  - Precision field
+				//    https://en.wikipedia.org/wiki/Printf_format_string#Precision_field
+				if ('.' == ch)
+				{
+					read(&reader, ch, &err);
+
+					if ('*' == ch)
+					{
+						read(&reader, ch, &err);
+						int32_t prec = va_arg(_argList, int32_t);
+						param.prec = prec >= 0 ? prec : INT32_MAX;
+					}
+					else
+					{
+						param.prec = 0;
+						while (err.isOk()
+						&&     isNumeric(ch) )
+						{
+							param.prec = param.prec * 10 + ch - '0';
+							read(&reader, ch, &err);
+						}
+					}
+				}
+
+				// Reference(s):
+				//  - Length field
+				//    https://en.wikipedia.org/wiki/Printf_format_string#Length_field
+				while (err.isOk()
+				&& (   'h' == ch
+				||     'I' == ch
+				||     'l' == ch
+				||     'j' == ch
+				||     't' == ch
+				||     'z' == ch)
+				   )
+				{
+					switch (ch)
+					{
+						default: break;
+
+						case 'j': param.bits = sizeof(intmax_t )*8; break;
+						case 't': param.bits = sizeof(ptrdiff_t)*8; break;
+						case 'z': param.bits = sizeof(size_t   )*8; break;
+
+						case 'h': case 'I': case 'l':
+							switch (ch)
+							{
+								case 'h': param.bits = sizeof(short int)*8; break;
+								case 'l': param.bits = sizeof(long int )*8; break;
+								default: break;
+							}
+
+							read(&reader, ch, &err);
+							switch (ch)
+							{
+								case 'h': param.bits = sizeof(signed char  )*8; break;
+								case 'l': param.bits = sizeof(long long int)*8; break;
+
+								case '3': case '6':
+									read(&reader, ch, &err);
+									switch (ch)
+									{
+										case '2': param.bits = sizeof(int32_t)*8; break;
+										case '4': param.bits = sizeof(int64_t)*8; break;
+										default: break;
+									}
+									break;
+
+								default: seek(&reader, -1); break;
+							}
+							break;
+					}
+
+					read(&reader, ch, &err);
+				}
+
+				if (!err.isOk() )
+				{
+					break;
+				}
+
+				// Reference(s):
+				//  - Type field
+				//    https://en.wikipedia.org/wiki/Printf_format_string#Type_field
+				switch (ch)
+				{
+					case 'c':
+						size += write(_writer, char(va_arg(_argList, int32_t) ), param, _err);
+						break;
+
+					case 's':
+						size += write(_writer, va_arg(_argList, const char*), param, _err);
+						break;
+
+					case 'S':
+						size += write(_writer, *va_arg(_argList, const StringView*), param, _err);
+						break;
+
+					case 'o':
+						param.base = 8;
+						switch (param.bits)
+						{
+						default: size += write(_writer, va_arg(_argList, int32_t), param, _err); break;
+						case 64: size += write(_writer, va_arg(_argList, int64_t), param, _err); break;
+						}
+						break;
+
+					case 'i':
+					case 'd':
+						param.base = 10;
+						switch (param.bits)
+						{
+						default: size += write(_writer, va_arg(_argList, int32_t), param, _err); break;
+						case 64: size += write(_writer, va_arg(_argList, int64_t), param, _err); break;
+						};
+						break;
+
+						case 'e': case 'E':
+					case 'f': case 'F':
+					case 'g': case 'G':
+						param.upper = isUpper(ch);
+						param.fmt = toLower(ch);
+						size += write(_writer, va_arg(_argList, double), param, _err);
+						break;
+
+					case 'p':
+						size += write(_writer, va_arg(_argList, void*), param, _err);
+						break;
+
+					case 'x': case 'X':
+						param.base  = 16;
+						param.upper = isUpper(ch);
+						switch (param.bits)
+						{
+						default: size += write(_writer, va_arg(_argList, uint32_t), param, _err); break;
+						case 64: size += write(_writer, va_arg(_argList, uint64_t), param, _err); break;
+						}
+						break;
+
+					case 'u':
+						param.base = 10;
+						switch (param.bits)
+						{
+						default: size += write(_writer, va_arg(_argList, uint32_t), param, _err); break;
+						case 64: size += write(_writer, va_arg(_argList, uint64_t), param, _err); break;
+						}
+						break;
+
+					case 'n':
+						*va_arg(_argList, int32_t*) = size;
+						break;
+
+					default:
+						size += write(_writer, ch, _err);
+						break;
+				}
+			}
+			else
+			{
+				size += write(_writer, ch, _err);
+			}
+		}
+
+		return size;
+	}
+
+	int32_t write(WriterI* _writer, Error* _err, const StringView* _format, ...)
+	{
+		va_list argList;
+		va_start(argList, _format);
+		int32_t total = write(_writer, *_format, argList, _err);
+		va_end(argList);
+		return total;
+	}
+
+	int32_t write(WriterI* _writer, Error* _err, const char* _format, ...)
+	{
+		va_list argList;
+		va_start(argList, _format);
+		int32_t total = write(_writer, _format, argList, _err);
+		va_end(argList);
+		return total;
+	}
+
+	int32_t vsnprintf(char* _out, int32_t _max, const char* _format, va_list _argList)
+	{
+		if (   0 <  _max
+		&&  NULL != _out)
+		{
+			StaticMemoryBlockWriter writer(_out, uint32_t(_max) );
+
+			Error err;
+			va_list argListCopy;
+			va_copy(argListCopy, _argList);
+			int32_t size = write(&writer, _format, argListCopy, &err);
+			va_end(argListCopy);
+
+			size += write(&writer, '\0', &err);
+
+			if (err.isOk() )
+			{
+				return size - 1 /* size without '\0' terminator */;
+			}
+
+			_out[_max-1] = '\0';
+		}
+
+		Error err;
+		SizerWriter sizer;
+		va_list argListCopy;
+		va_copy(argListCopy, _argList);
+		int32_t total = write(&sizer, _format, argListCopy, &err);
+		va_end(argListCopy);
+
+		return total;
+	}
+
+	int32_t snprintf(char* _out, int32_t _max, const char* _format, ...)
+	{
+		va_list argList;
+		va_start(argList, _format);
+		int32_t total = vsnprintf(_out, _max, _format, argList);
+		va_end(argList);
+
+		return total;
+	}
+
+	int32_t vprintf(const char* _format, va_list _argList)
+	{
+		Error err;
+		va_list argListCopy;
+		va_copy(argListCopy, _argList);
+		int32_t total = write(getStdOut(), _format, argListCopy, &err);
+		va_end(argListCopy);
+
+		return total;
+	}
+
+	int32_t printf(const char* _format, ...)
+	{
+		va_list argList;
+		va_start(argList, _format);
+		int32_t total = vprintf(_format, argList);
+		va_end(argList);
+
+		return total;
+	}
+
+	int32_t formatHumanNumber(char* _out, uint32_t _count, double _value, uint8_t _numFrac, const StringView& _unit, char _prefix)
+	{
+		char temp[64];
+		int32_t len = snprintf(temp, sizeof(temp), "%.*f", _numFrac, _value);
+		int32_t intPartLen = len;
+
+		if (len >= _numFrac+1
+		&&  '.' == temp[len-_numFrac-1])
+		{
+			intPartLen = len-_numFrac-1;
+
+			bool zero = true;
+
+			for (int32_t ii = _numFrac; 0 < ii && zero; --ii)
+			{
+				zero &= temp[len-ii] == '0';
+			}
+
+			if (zero)
+			{
+				temp[len-_numFrac-1] = '\0';
+				len = intPartLen;
+			}
+		}
+
+		const int32_t fracPartLen = len - intPartLen;
+		const int32_t commas      = (intPartLen > 3) ? (intPartLen - 1) / 3 : 0;
+		const int32_t total       = intPartLen + fracPartLen + commas;
+
+		if (_count < uint32_t(total) )
+		{
+			if (0 < _count)
+			{
+				_out[0] = '\0';
+			}
+
+			return 0;
+		}
+
+		char* out = _out + total;
+		int32_t suffixLen = 0;
+
+		if (_unit.isEmpty()
+		&&  ' ' == _prefix)
+		{
+			*out = '\0';
+		}
+		else
+		{
+			const int32_t written = ' ' == _prefix
+				? snprintf(out, _count - total, " %S", &_unit)
+				: snprintf(out, _count - total, " %c%S", _prefix, &_unit)
+				;
+			suffixLen = max(0, min(written, int32_t(_count - total) - 1) );
+		}
+
+		if (0 != fracPartLen)
+		{
+			out -= fracPartLen;
+			memCopy(out, &temp[intPartLen], fracPartLen);
+		}
+
+		int32_t group = 0;
+		for (int32_t ii = intPartLen - 1; ii >= 0; --ii)
+		{
+			*--out = temp[ii];
+
+			if (3 == ++group
+			&&  0  < ii)
+			{
+				*--out = ',';
+				group = 0;
+			}
+		}
+
+		return total + suffixLen;
+	}
+
+	int32_t formatHumanNumber(char* _out, uint32_t _count, double _value, uint8_t _numFrac, double _unitStep, const StringView& _unit, const StringView& _prefix, uint8_t _basePrefix)
+	{
+		uint8_t idx = _basePrefix;
+		double value = double(_value);
+		const double invUnitStep = 1.0/double(_unitStep);
+		const uint8_t numPrefixes = narrowCast<uint8_t>(_prefix.getLength() );
+
+		if (0.0 != _value)
+		{
+			while (value >= _unitStep
+				&& idx + 1 < numPrefixes)
+			{
+				value *= invUnitStep;
+				++idx;
+			}
+
+			while (value < 1.0
+				&& idx > 0)
+			{
+				value *= _unitStep;
+				--idx;
+			}
+		}
+
+		const bool prefixIsUnit = 0 == idx && 0 == _basePrefix;
+
+		return formatHumanNumber(_out, _count, value, _numFrac, prefixIsUnit ? "" : _unit, _prefix.getPtr()[idx]);
+	}
+
+	int32_t prettify(char* _out, int32_t _count, uint64_t _value, Units::Enum _units)
+	{
+		if (Units::Kilo == _units)
+		{
+			return formatHumanNumber(_out, _count, double(_value), 0, 1000.0, "B", "BkMGTPEZY");
+		}
+
+		return formatHumanNumber(_out, _count, double(_value), 0, 1024.0, "iB", "BKMGTPEZY");
+	}
+
+	static uint32_t decodeUtf8(const uint8_t*& _ptr, const uint8_t* _end)
+	{
+		const uint8_t ch = *_ptr++;
+
+		if (ch < 0x80)
+		{
+			return ch;
+		}
+
+		uint32_t codePoint;
+		int32_t  num;
+
+		if (0xc0 == (ch & 0xe0) )
+		{
+			codePoint = ch & 0x1f;
+			num       = 1;
+		}
+		else if (0xe0 == (ch & 0xf0) )
+		{
+			codePoint = ch & 0x0f;
+			num       = 2;
+		}
+		else if (0xf0 == (ch & 0xf8) )
+		{
+			codePoint = ch & 0x07;
+			num       = 3;
+		}
+		else
+		{
+			return UINT32_MAX;
+		}
+
+		if (_end - _ptr < num)
+		{
+			return UINT32_MAX;
+		}
+
+		for (int32_t ii = 0; ii < num; ++ii)
+		{
+			const uint8_t cc = *_ptr++;
+
+			if (0x80 != (cc & 0xc0) )
+			{
+				return UINT32_MAX;
+			}
+
+			codePoint = (codePoint << 6) | (cc & 0x3f);
+		}
+
+		static const uint32_t kMinCodePoint[] = { 0x80, 0x800, 0x10000 };
+
+		if (codePoint <  kMinCodePoint[num-1]
+		||  codePoint >  0x10ffff
+		|| (codePoint >= 0xd800 && codePoint <= 0xdfff) )
+		{
+			return UINT32_MAX;
+		}
+
+		return codePoint;
+	}
+
+	int32_t toUtf16(uint16_t* _out, int32_t _max, const StringView& _str)
+	{
+		const uint8_t* ptr = (const uint8_t*)_str.getPtr();
+		const uint8_t* end = ptr + _str.getLength();
+
+		int32_t len = 0;
+
+		while (ptr < end)
+		{
+			const uint32_t codePoint = decodeUtf8(ptr, end);
+
+			if (UINT32_MAX == codePoint)
+			{
+				return 0;
+			}
+
+			const int32_t num = codePoint < 0x10000 ? 1 : 2;
+
+			if (0 != _max)
+			{
+				if (len + num >= _max)
+				{
+					return 0;
+				}
+
+				if (1 == num)
+				{
+					_out[len] = uint16_t(codePoint);
+				}
+				else
+				{
+					const uint32_t vv = codePoint - 0x10000;
+					_out[len+0] = uint16_t(0xd800 | (vv >>   10) );
+					_out[len+1] = uint16_t(0xdc00 | (vv & 0x3ff) );
+				}
+			}
+
+			len += num;
+		}
+
+		if (0 != _max)
+		{
+			_out[len] = 0;
+		}
+
+		return len+1;
+	}
+
+	int32_t fromUtf16(char* _out, int32_t _max, const uint16_t* _str)
+	{
+		int32_t len = 0;
+
+		for (const uint16_t* ptr = _str; 0 != *ptr;)
+		{
+			uint32_t codePoint = *ptr++;
+
+			if (codePoint >= 0xd800
+			&&  codePoint <= 0xdbff)
+			{
+				const uint32_t lo = *ptr;
+
+				if (lo < 0xdc00
+				||  lo > 0xdfff)
+				{
+					return 0;
+				}
+
+				++ptr;
+				codePoint = 0x10000 + ( (codePoint - 0xd800) << 10) + (lo - 0xdc00);
+			}
+			else if (codePoint >= 0xdc00
+			     &&  codePoint <= 0xdfff)
+			{
+				return 0;
+			}
+
+			const int32_t num =
+				  codePoint <    0x80 ? 1
+				: codePoint <   0x800 ? 2
+				: codePoint < 0x10000 ? 3
+				:                       4
+				;
+
+			if (0 != _max)
+			{
+				if (len + num >= _max)
+				{
+					return 0;
+				}
+
+				char* out = &_out[len];
+
+				switch (num)
+				{
+				case 1:
+					out[0] = char(codePoint);
+					break;
+
+				case 2:
+					out[0] = char(0xc0 | (codePoint >> 6) );
+					out[1] = char(0x80 | (codePoint & 0x3f) );
+					break;
+
+				case 3:
+					out[0] = char(0xe0 |   (codePoint >> 12) );
+					out[1] = char(0x80 | ( (codePoint >>  6) & 0x3f) );
+					out[2] = char(0x80 |   (codePoint        & 0x3f) );
+					break;
+
+				default:
+					out[0] = char(0xf0 |   (codePoint >> 18) );
+					out[1] = char(0x80 | ( (codePoint >> 12) & 0x3f) );
+					out[2] = char(0x80 | ( (codePoint >>  6) & 0x3f) );
+					out[3] = char(0x80 |   (codePoint        & 0x3f) );
+					break;
+				}
+			}
+
+			len += num;
+		}
+
+		if (0 != _max)
+		{
+			_out[len] = '\0';
+		}
+
+		return len+1;
+	}
+
+} // namespace bx

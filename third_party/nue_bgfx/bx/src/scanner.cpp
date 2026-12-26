@@ -1,0 +1,179 @@
+/*
+ * Copyright 2010-2026 Branimir Karadzic. All rights reserved.
+ * License: https://github.com/bkaradzic/bx/blob/master/LICENSE
+ */
+
+#include <bx/scanner.h>
+
+namespace bx
+{
+	bool Scanner::seek(const StringView& _to)
+	{
+		if (contain(m_input, _to) )
+		{
+			moveTo(_to);
+			return true;
+		}
+
+		BX_TRACE("StringView '%S' is not a view into input string!", &_to);
+		return false;
+	}
+
+	uint32_t Scanner::getColumn() const
+	{
+		return uint32_t(between(getCursor(Cursor::LineStart) ).getLength() ) + 1;
+	}
+
+	StringView Scanner::getCursor(Cursor _which) const
+	{
+		const char* ptr = m_tail.getPtr();
+
+		if (Cursor::LineStart == _which)
+		{
+			while (ptr > m_input.getPtr()
+			&&     '\n' != ptr[-1])
+			{
+				--ptr;
+			}
+		}
+		else if (Cursor::LineEnd == _which)
+		{
+			const char* term = m_input.getTerm();
+			while (ptr < term
+			&&     '\n' != *ptr)
+			{
+				++ptr;
+			}
+		}
+
+		return StringView(ptr, ptr);
+	}
+
+	StringView Scanner::moveTo(const StringView& _to)
+	{
+		if (!_to.isEmpty() ) [[likely]]
+		{
+			if (overlap(m_tail, _to) ) [[likely]]
+			{
+				const StringView result(m_tail.getPtr(), _to.getTerm() );
+
+				m_tail.set(_to.getTerm(), m_tail.getTerm() );
+				m_line += countLines(result);
+
+				return result;
+			}
+
+			const StringView result(_to.getPtr(), m_tail.getPtr() );
+
+			m_tail.set(_to.getPtr(), m_tail.getTerm() );
+			m_line -= countLines(result);
+
+			return result;
+		}
+
+		if (_to.getPtr() != m_tail.getPtr()
+		&&  contain(m_input, _to) )
+		{
+			moveBy(int32_t(_to.getPtr() - m_tail.getPtr() ) );
+		}
+
+		return getCursor();
+	}
+
+	StringView Scanner::strFunc(Class _class) const
+	{
+		switch (_class)
+		{
+		case Class::Space:
+			return strLTrimSpace(m_tail);
+
+		case Class::NonSpace:
+			return strLTrimNonSpace(m_tail);
+
+		case Class::SpaceHoriz:
+			return strLTrimSpaceHoriz(m_tail);
+
+		case Class::Identifier:
+			{
+				const StringView word = strIdentifier(m_tail);
+				return word.isEmpty()
+					? m_tail
+					: StringView(word.getTerm(), m_tail.getTerm() )
+					;
+			}
+
+		case Class::Word:
+			{
+				const StringView word = strWord(m_tail);
+				return word.isEmpty()
+					? m_tail
+					: StringView(word.getTerm(), m_tail.getTerm() )
+					;
+			}
+
+		case Class::EndOfLine:
+			return strFindEol(m_tail);
+
+		case Class::NewLine:
+			return strFindNl(m_tail);
+
+		default:
+			BX_ASSERT(false, "Bug, _class can't be %d!", _class);
+			BX_UNREACHABLE;
+		}
+	}
+
+	StringView Scanner::moveBy(int32_t _bytes)
+	{
+		const int32_t len = m_tail.getLength();
+		_bytes = clamp(_bytes, len - m_input.getLength(), len);
+
+		if (0 < _bytes) [[likely]]
+		{
+			const StringView result(m_tail.getPtr(), m_tail.getPtr() + _bytes);
+
+			m_tail.set(result.getTerm(), m_tail.getTerm() );
+			m_line += countLines(result);
+
+			return result;
+		}
+
+		const StringView result(m_tail.getPtr() + _bytes, m_tail.getPtr() );
+
+		m_tail.set(result.getPtr(), m_tail.getTerm() );
+		m_line -= countLines(result);
+
+		return result;
+	}
+
+	uint32_t Scanner::countLines(const StringView& _str)
+	{
+		uint32_t line = 0;
+
+		for (const char* ptr = _str.getPtr(), *term = _str.getTerm(); ptr != term; ++ptr)
+		{
+			line += '\n' == *ptr ? 1 : 0;
+		}
+
+		return line;
+	}
+
+	StringView LineReader::next()
+	{
+		if (!m_scanner.isDone() )
+		{
+			++m_line;
+
+			const StringView cursor = m_scanner.getCursor();
+			m_scanner.acceptUntil(Scanner::Class::EndOfLine);
+
+			const StringView line = m_scanner.between(cursor);
+			m_scanner.accept(Scanner::Class::NewLine);
+
+			return strRTrim(line, "\r");
+		}
+
+		return m_scanner.getCursor();
+	}
+
+} // namespace bx

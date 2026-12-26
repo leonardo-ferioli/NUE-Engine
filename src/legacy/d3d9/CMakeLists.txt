@@ -12,7 +12,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 get_filename_component(NUE_D3D9_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)   # src/legacy/d3d9 -> repository root
-set(NUE_BGFX_CMAKE_DIR "${NUE_D3D9_REPO_ROOT}/third_party/bgfx.cmake" CACHE PATH "bgfx.cmake checkout (bgfx, bx, bimg) used by the Direct3D 9 layer")
+include("${NUE_D3D9_REPO_ROOT}/cmake/NueBgfxSource.cmake")   # NUE_BGFX_FORK (submodule or NUE's own bgfx), NUE_BGFX_CMAKE_DIR
 option(NUE_WITH_BGFX "Build the bgfx adapter and the tools that draw" ON)
 option(NUE_STATIC_CRT "Link the C/C++ runtime statically (use it for the 32-bit d3d9.dll so the game folder needs no redistributable)" OFF)
 if(CMAKE_SIZEOF_VOID_P EQUAL 4)
