@@ -1,3 +1,4 @@
+#include "dsp/dsp.hpp"
 #include "legacy/xbox/test_machine.hpp"
 #include "nue_legacy/xbox/audio/apu.hpp"
 #include "nue_test.h"
