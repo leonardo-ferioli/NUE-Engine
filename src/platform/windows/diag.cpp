@@ -65,6 +65,24 @@ MiniDumpWriteDumpFn dump_writer() {
     return fn;
 }
 
+// The process dumps itself, so a page that dbghelp has listed can be gone when it reads it (its own allocations are enough for that; seen in 32-bit processes).
+// Without an answer to ReadMemoryFailureCallback it then gives up with ERROR_PARTIAL_COPY and there is no dump at all: leave the page out and go on.
+BOOL CALLBACK dump_callback(PVOID, PMINIDUMP_CALLBACK_INPUT in, PMINIDUMP_CALLBACK_OUTPUT out) {
+    switch (in->CallbackType) {
+        case ModuleCallback: case ThreadCallback: case ThreadExCallback: case IncludeThreadCallback: case IncludeModuleCallback: return TRUE;   // everything, as without a callback
+        case ReadMemoryFailureCallback: out->Status = S_OK; return TRUE;
+        default: return FALSE;                                                                                                                   // the default behaviour
+    }
+}
+
+// Every dump of this file. Allocates nothing itself: it also runs while the process is crashing.
+BOOL write_dump_of_this_process(MiniDumpWriteDumpFn write, HANDLE file, bool full, MINIDUMP_EXCEPTION_INFORMATION* info) {
+    const MINIDUMP_TYPE type = MINIDUMP_TYPE((full ? MiniDumpWithFullMemory : MiniDumpWithIndirectlyReferencedMemory) | MiniDumpWithDataSegs | MiniDumpWithHandleData | MiniDumpWithUnloadedModules |
+                                              MiniDumpWithThreadInfo | MiniDumpWithProcessThreadData | MiniDumpWithFullMemoryInfo);
+    MINIDUMP_CALLBACK_INFORMATION callback{dump_callback, nullptr};
+    return write(GetCurrentProcess(), GetCurrentProcessId(), file, type, info, nullptr, &callback);
+}
+
 std::string format_time_local() {
     SYSTEMTIME t;
     GetLocalTime(&t);
@@ -103,9 +121,7 @@ Status write_minidump(EXCEPTION_POINTERS* ex, const std::wstring& path, bool ful
     info.ThreadId = GetCurrentThreadId();
     info.ExceptionPointers = ex;
     info.ClientPointers = FALSE;
-    const MINIDUMP_TYPE type = MINIDUMP_TYPE((full ? MiniDumpWithFullMemory : MiniDumpWithIndirectlyReferencedMemory) | MiniDumpWithDataSegs | MiniDumpWithHandleData | MiniDumpWithUnloadedModules |
-                                              MiniDumpWithThreadInfo | MiniDumpWithProcessThreadData | MiniDumpWithFullMemoryInfo);
-    const BOOL ok = write(GetCurrentProcess(), GetCurrentProcessId(), file, type, ex ? &info : nullptr, nullptr, nullptr);
+    const BOOL ok = write_dump_of_this_process(write, file, full, ex ? &info : nullptr);
     const DWORD err = GetLastError();
     CloseHandle(file);
     if (!ok) { DeleteFileW(to_extended_path(path).c_str()); return Status::fail("MiniDumpWriteDump", uint32_t(err)); }
@@ -348,9 +364,7 @@ DWORD WINAPI hook_thread(LPVOID) {
                 info.ThreadId = j.crashing_thread;
                 info.ExceptionPointers = j.ep;
                 info.ClientPointers = FALSE;
-                const MINIDUMP_TYPE type = MINIDUMP_TYPE((g_hook.full_memory ? MiniDumpWithFullMemory : MiniDumpWithIndirectlyReferencedMemory) | MiniDumpWithDataSegs | MiniDumpWithHandleData |
-                                                          MiniDumpWithUnloadedModules | MiniDumpWithThreadInfo | MiniDumpWithProcessThreadData | MiniDumpWithFullMemoryInfo);
-                write(GetCurrentProcess(), GetCurrentProcessId(), file, type, &info, nullptr, nullptr);
+                write_dump_of_this_process(write, file, g_hook.full_memory, &info);
                 CloseHandle(file);
             }
         }
@@ -376,9 +390,7 @@ DWORD WINAPI dump_thread(LPVOID) {
     info.ThreadId = j.crashing_thread;
     info.ExceptionPointers = j.ep;
     info.ClientPointers = FALSE;
-    const MINIDUMP_TYPE type = MINIDUMP_TYPE((g_crash.full_memory ? MiniDumpWithFullMemory : MiniDumpWithIndirectlyReferencedMemory) | MiniDumpWithDataSegs | MiniDumpWithHandleData |
-                                              MiniDumpWithUnloadedModules | MiniDumpWithThreadInfo | MiniDumpWithProcessThreadData | MiniDumpWithFullMemoryInfo);
-    const BOOL ok = write(GetCurrentProcess(), GetCurrentProcessId(), file, type, j.ep ? &info : nullptr, nullptr, nullptr);
+    const BOOL ok = write_dump_of_this_process(write, file, g_crash.full_memory, j.ep ? &info : nullptr);
     const DWORD err = GetLastError();
     CloseHandle(file);
     j.status = ok ? Status::success() : Status::fail("MiniDumpWriteDump", uint32_t(err));

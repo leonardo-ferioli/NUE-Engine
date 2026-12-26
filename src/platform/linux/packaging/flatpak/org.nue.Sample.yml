@@ -34,6 +34,7 @@ modules:
   - name: nue
     buildsystem: cmake-ninja
     builddir: true
+    no-make-install: true   # NUE_INSTALL=OFF: there are no install rules, so ninja has no "install" target; build-commands copy the files
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DNUE_BUILD_TESTS=OFF

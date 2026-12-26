@@ -857,7 +857,9 @@ void win_crash_uninstall() {
 nue_result win_crash_write_dump(const char* directory, nue_crash_flags flags) {
     if (!directory) return NUE_ERR_INVALID_ARGUMENT;
     const std::wstring path = path_from_utf8(directory) + L"\\crash.dmp";
-    return from_status(write_minidump(nullptr, path, (flags & NUE_CRASH_FULL_DUMP) != 0));
+    const Status s = write_minidump(nullptr, path, (flags & NUE_CRASH_FULL_DUMP) != 0);
+    if (!s.ok) SetLastError(s.code);   // the result code groups most errors as NUE_ERR_BACKEND: the caller can still ask Windows for the exact one
+    return from_status(s);
 }
 
 void win_crash_release_input() { emergency_restore_desktop(); }
