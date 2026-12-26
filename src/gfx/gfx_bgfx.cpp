@@ -278,13 +278,8 @@ nue_result be_init(nue_gfx g, nue_renderer r, std::string& error) {
     init.swapChain.flags = impl->swap_flags;
     init.platformData.type = nw.kind == NUE_NATIVE_WAYLAND_SURFACE ? bgfx::NativeWindowHandleType::Wayland : bgfx::NativeWindowHandleType::Default;
     init.reset = global_reset_flags(g);
-#if BGFX_API_VERSION >= 178   // NUE_BGFX_FORK: the transient buffers grow on demand, these are where they start
     if (g->desc.transient_vertex_mb) init.limits.minTransientVbSize = g->desc.transient_vertex_mb << 20;
     if (g->desc.transient_index_mb) init.limits.minTransientIbSize = g->desc.transient_index_mb << 20;
-#else
-    if (g->desc.transient_vertex_mb) init.limits.maxTransientVbSize = g->desc.transient_vertex_mb << 20;
-    if (g->desc.transient_index_mb) init.limits.maxTransientIbSize = g->desc.transient_index_mb << 20;
-#endif
     if (g->desc.max_draw_calls) init.limits.numDrawCalls = g->desc.max_draw_calls;
     init.callback = &impl->callback;
     g->impl = impl;                                                     // the callback may fire during init
@@ -625,7 +620,7 @@ nue_result be_request_capture(nue_gfx g, nue_gfx_capture_fn fn, void* ud) {
     return NUE_OK;
 }
 
-// ---- native access (needs the bgfx patch, cmake/NueBgfxPatch.cmake; Direct3D 11, Direct3D 12 and Vulkan) -----------------------------------
+// ---- native access (<bgfx/nue_native.h>, which only NUE's bgfx has; Direct3D 11, Direct3D 12 and Vulkan) -----------------------------------
 
 bool native_renderer_type(bgfx::RendererType::Enum t) {
     return t == bgfx::RendererType::Direct3D11 || t == bgfx::RendererType::Direct3D12 || t == bgfx::RendererType::Vulkan || t == bgfx::RendererType::Metal;

@@ -1,6 +1,6 @@
 // hello_gfx drawing helper: a coloured triangle and a textured quad with ONE pre-compiled program, header only so the local GPU test can reuse it.
 //
-// The shaders are bgfx's own pre-compiled "ocornut_imgui" pair (vs_/fs_ocornut_imgui.bin.h in third_party/bgfx.cmake/bgfx/examples/common/imgui, BSD-2-Clause,
+// The shaders are bgfx's own pre-compiled "ocornut_imgui" pair (vs_/fs_ocornut_imgui.bin.h in third_party/nue_bgfx/bgfx/examples/common/imgui, BSD-2-Clause,
 // see docs/THIRD_PARTY_GFX.md): the .bin.h files already carry the binaries for Direct3D 11/12, Vulkan, Metal, OpenGL and OpenGL ES, so the sample needs no
 // shader compiler at build time and runs on every renderer the platform has. Vertex: float2 position (pixels), float2 uv, 4 x u8 colour; the shader
 // multiplies texel * colour and uses bgfx's u_viewProj.

@@ -35,7 +35,7 @@
     },
     {
       "name": "windows-x64-gfx",
-      "displayName": "Windows x64 + nue_gfx (bgfx) + legacy Direct3D 9 layer; needs: git submodule update --init --recursive third_party/bgfx.cmake",
+      "displayName": "Windows x64 + nue_gfx (bgfx) + legacy Direct3D 9 layer; needs: git submodule update --init third_party/nue_bgfx",
       "inherits": "windows-x64",
       "cacheVariables": { "NUE_WITH_GFX": "ON", "NUE_WITH_LEGACY_D3D9": "ON" }
     },
@@ -71,7 +71,7 @@
     },
     {
       "name": "android-arm64-gfx",
-      "displayName": "Android arm64-v8a + nue_gfx (bgfx) + legacy Direct3D 9 layer; needs: git submodule update --init --recursive third_party/bgfx.cmake",
+      "displayName": "Android arm64-v8a + nue_gfx (bgfx) + legacy Direct3D 9 layer; needs: git submodule update --init third_party/nue_bgfx",
       "inherits": "android-arm64",
       "cacheVariables": { "NUE_WITH_GFX": "ON", "NUE_WITH_LEGACY_D3D9": "ON" }
     },
@@ -91,7 +91,7 @@
     },
     {
       "name": "ios-arm64-gfx",
-      "displayName": "iOS arm64 + nue_gfx (bgfx, Metal); needs: git submodule update --init --recursive third_party/bgfx.cmake",
+      "displayName": "iOS arm64 + nue_gfx (bgfx, Metal); needs: git submodule update --init third_party/nue_bgfx",
       "inherits": "ios-arm64",
       "cacheVariables": { "NUE_WITH_GFX": "ON" }
     },

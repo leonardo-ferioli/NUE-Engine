@@ -190,7 +190,7 @@ ctest --preset windows-x64
 ```
 
 Presets: `windows-x86`, `windows-x64`, `linux-x64`, `android-arm64`, `ios-arm64`. The Direct3D 9 layer is built with
-`-DNUE_WITH_LEGACY_D3D9=ON` after initialising `third_party/bgfx.cmake`.
+`-DNUE_WITH_LEGACY_D3D9=ON` after initialising `third_party/nue_bgfx`.
 
 ## Documentation
 
