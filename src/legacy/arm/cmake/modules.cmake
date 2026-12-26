@@ -9,7 +9,8 @@
 #                              the module by itself needs neither bridge nor recompiler
 #
 # Its tests are tests/legacy/gba/audio/test_<x>.cpp: each one is a program and a test, nue_test_legacy_gba_audio_<x> (in the folder guest/ of the tests, of the guest
-# library). A guests.cmake in that folder is read as well: there the tests with recompiled code are declared (nue_arm_guest_test, below). The public headers of the
+# library). A guest.cmake in a folder below it, or a guests.cmake in it, is read as well: there the tests with recompiled code are declared (nue_arm_guest_test, below).
+# The public headers of the
 # module, include/nue_legacy/gba/audio/ and include/nue_legacy/gba/*.hpp, are compiled one by one with nothing before them, and so are the .hpp files in its folder.
 
 get_filename_component(NUE_ARM_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
@@ -184,6 +185,14 @@ function(nue_arm_tests id folder)
         set(NUE_ARM_TEST_ID "${id}")
         include("${folder}/guests.cmake")
     endif()
+    # A guest in a folder of its own, <tests>/<guest>/guest.cmake, with ${NUE_ARM_GUEST} for that folder: whoever adds one touches no file of others.
+    file(GLOB guests CONFIGURE_DEPENDS "${folder}/*/guest.cmake")
+    foreach(guest IN LISTS guests)
+        set(NUE_ARM_TEST_FOLDER "${folder}")
+        set(NUE_ARM_TEST_ID "${id}")
+        get_filename_component(NUE_ARM_GUEST "${guest}" DIRECTORY)
+        include("${guest}")
+    endforeach()
 endfunction()
 
 # A test program: exit code 0 passed, 77 skipped (it says why).

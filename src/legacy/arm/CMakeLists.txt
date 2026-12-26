@@ -14,7 +14,10 @@ foreach(part common a32 a64)
 endforeach()
 nue_arm_library(nue_legacy_arm_program legacy_arm_program SOURCES ${run_common})
 nue_arm_library(nue_legacy_arm_a32 legacy_arm_a32 SOURCES ${run_a32} LINK nue_legacy_arm_program)
-nue_arm_library(nue_legacy_arm_a64 legacy_arm_a64 SOURCES ${run_a64} LINK nue_legacy_arm_program INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}")
+file(GLOB a64_third_party CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/totk-pc-recomp/*.c")
+nue_arm_library(nue_legacy_arm_a64 legacy_arm_a64 SOURCES ${run_a64} LINK nue_legacy_arm_program THIRD_PARTY ${a64_third_party} INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}")
+# Recompiled code includes the header set for floating point and Advanced SIMD as "totk-pc-recomp/simd.h", through nue_legacy/arm/a64/simd.h.
+target_include_directories(nue_legacy_arm_a64 SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 nue_arm_library(nue_legacy_arm legacy_arm LINK nue_legacy_arm_a32 nue_legacy_arm_a64)
 
 if(NOT ANDROID AND NOT IOS)

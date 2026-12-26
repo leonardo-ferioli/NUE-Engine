@@ -4,6 +4,7 @@
 #include "nue_legacy/arm/a64/integer.h"
 #include "nue_legacy/arm/a64/memory.h"
 #include "nue_legacy/arm/a64/run.hpp"
+#include "nue_legacy/arm/a64/float.h"
 #include "nue_legacy/arm/a64/simd.h"
 
 #define A64_NS ::nue::legacy::arm
