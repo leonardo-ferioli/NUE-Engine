@@ -9,6 +9,11 @@
 #include <string>
 #include <thread>
 #include <vector>
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <time.h>
+#endif
 
 TEST_CASE(init_refcount_and_version_check) {
     CHECK(!nue_is_initialized());
@@ -339,6 +344,30 @@ TEST_CASE(precise_sleep_holds_with_every_core_busy) {
 #endif
 }
 
+static int64_t thread_cpu_ns() {   // processor time of the calling thread
+#if defined(_WIN32)
+    FILETIME created, ended, kernel, user;
+    GetThreadTimes(GetCurrentThread(), &created, &ended, &kernel, &user);
+    const auto ticks = [](const FILETIME& t) { return int64_t(uint64_t(t.dwHighDateTime) << 32 | t.dwLowDateTime); };
+    return (ticks(kernel) + ticks(user)) * 100;
+#else
+    timespec t;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return int64_t(t.tv_sec) * 1000000000 + t.tv_nsec;
+#endif
+}
+
+TEST_CASE(coarse_sleep_rests) {
+    // A real clock and the platform layer, if there is one: its precise wait ends in a busy one, which would be all of a sleep this short.
+    nue_test::Engine e(0);
+    const int64_t start = nue_time_ns(), cpu = thread_cpu_ns();
+    for (int i = 0; i < 500; ++i) nue_sleep_ns(200000, NUE_SLEEP_COARSE);
+    const int64_t wall = nue_time_ns() - start, used = thread_cpu_ns() - cpu;
+    std::printf("  500 coarse sleeps of 0.2 ms: %.1f ms, %.1f ms of processor time\n", wall / 1e6, used / 1e6);
+    CHECK(wall >= 90000000);                 // they do sleep (a timer in 100 ns units may round down)
+    CHECK(used < wall / 2);
+}
+
 TEST_CASE(allocator_hooks_and_alignment) {
     static int allocs, frees;
     allocs = frees = 0;
@@ -383,6 +412,7 @@ TEST_MAIN_BEGIN
     RUN(threads_mutex_cond_semaphore_tls);
     RUN(deterministic_time_and_sleep);
     RUN(real_clock_is_monotonic_and_precise_sleep_is_close);
+    RUN(coarse_sleep_rests);
     RUN(precise_sleep_wakes_on_time_for_1_to_16_ms);
     RUN(allocator_hooks_and_alignment);
 TEST_MAIN_END
