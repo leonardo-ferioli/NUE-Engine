@@ -523,12 +523,47 @@ def badges():
     badge("badge-licence.svg", "LICENCE", "AGPL-3.0 + COMMERCIAL")
 
 
+# --------------------------------------------------------------------------------------------------- social preview
+
+def social():
+    """The picture GitHub shows where the repository is linked: 1280 x 640, set by hand in Settings > Social preview.
+    GitHub wants a PNG; make one from this file with a browser, for example
+    msedge --headless --window-size=1280,640 --screenshot=social-preview.png social-preview.svg"""
+    w, h, m, s = 1280, 640, 36, 34
+    b = ['<rect width="%d" height="%d" fill="%s"/><rect width="%d" height="%d" fill="url(#grid)"/>' % (w, h, BG, w, h)]
+    b.append(line("".join("M%d %dh%dM%d %dv%d" % (cx, cy, dx * s, cx, cy, dy * s)
+                          for cx, cy, dx, dy in ((m, m, 1, 1), (w - m, m, -1, 1), (m, h - m, 1, -1), (w - m, h - m, -1, -1))), AMBER, 3))
+    lw, ly = 560, 92
+    lx = (w - lw) / 2
+    runs, lh = logo_runs(lx, ly, lw, every=3)
+    b.append('<path d="%s" fill="%s"/>' % (runs, INK))
+    b.append('<clipPath id="wm"><path d="%s"/></clipPath><g clip-path="url(#wm)"><rect x="%s" y="%s" width="%d" height="38" fill="%s"/></g>'
+             % (runs, n(lx), n(ly + lh * 0.34), lw, AMBER))
+    b.append(mono(w / 2 + 10, ly + lh + 48, "RUNTIME", 22, AMBER, "middle", weight=700, ls=20))
+    y = ly + lh + 96
+    b.append(dm("EVERY GAME IS BECOMING NATIVE SOFTWARE.", w / 2, y, 4.4, anchor="middle"))
+    b.append(dm("NUE IS THE RUNTIME UNDERNEATH.", w / 2, y + 54, 4.4, fill=AMBER, anchor="middle"))
+    y2 = h - 92
+    b.append(line("M96 %dH%d" % (y2 - 36, w - 96), DIM, 1.5, extra='stroke-dasharray="3 8"'))
+    b.append(mono(96, y2, "ANY CONSOLE IN", 15, AMBER, weight=700, ls=3))
+    b.append(mono(330, y2, "XBOX · PLAYSTATION · NINTENDO · SEGA · WINDOWS", 17, INK, ls=1.5))
+    b.append(mono(96, y2 + 36, "EVERY DEVICE OUT", 15, AMBER, weight=700, ls=3))
+    b.append(mono(330, y2 + 36, "WINDOWS · LINUX · STEAM DECK · ANDROID · iOS · macOS", 17, INK, ls=1.5))
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d" role="img" aria-label="%s" font-family="%s">'
+           '<defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="2" height="2" fill="#211f1b"/></pattern></defs>'
+           % (w, h, w, h, "NUE Engine: every game is becoming native software, NUE is the runtime underneath", MONO)) + "".join(b) + "</svg>\n"
+    with open(os.path.join(OUT, "social-preview.svg"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(svg)
+    print("%-26s %6d bytes" % ("social-preview.svg", len(svg.encode("utf-8"))))
+
+
 def build(lang=None):
     global LANG, STR
     LANG = lang
     STR = json.load(open(os.path.join(HERE, "i18n", lang + ".json"), encoding="utf-8")) if lang else {}
     print("--", lang or "en")
     hero(); badges(); pipeline(); legacy_layers(); platforms(); stack(); upscaling(); flow(); reverse_engineering()
+    if not lang: social()
 
 
 if __name__ == "__main__":
