@@ -1,0 +1,5 @@
+# Instructions of the Cell and of the 750 that third_party/powerpc-rs/isa.yaml does not have, in its format. Encodings from the PowerPC Architecture Book.
+opcodes:
+  - { name: ldbrx, ext: Ppc64, bitmask: 0xfc0007fe, pattern: 0x7c000428, args: [ rD, rA.nz, rB ] }
+  - { name: stdbrx, ext: Ppc64, bitmask: 0xfc0007fe, pattern: 0x7c000528, args: [ rS, rA.nz, rB ] }
+  - { name: mtocrf, ext: Ppc64, bitmask: 0xfc1007fe, pattern: 0x7c100120, args: [ crm, rS ] }

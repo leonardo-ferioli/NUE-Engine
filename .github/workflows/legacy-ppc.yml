@@ -1,0 +1,154 @@
+# legacy-ppc: the PowerPC consoles (PlayStation 3, Wii U, Wii, GameCube) and what they share: src/legacy/ppc/consoles.cmake. A file of its own: ci.yml builds none of it.
+#   together   every module at once, with all their tests, on Linux and Windows. This is the job to read for compile errors: it says what does not build and goes on
+#              with the rest
+#   alone      each module by itself, with only what it needs, on Linux: a module that leans on a neighbour it does not name fails here
+# clang, as the recompiled code needs it. No SDL and no submodules: the adapter over NUE's bgfx is built by legacy-d3d11x.yml.
+name: legacy-ppc
+
+on:
+  push:
+    branches: ["**"]
+    paths: &paths
+      - ".github/workflows/legacy-ppc.yml"
+      - "src/legacy/ppc/**"
+      - "src/legacy/spu/**"
+      - "src/legacy/spirv_kit/**"
+      - "src/legacy/dol/**"
+      - "src/legacy/ps3/**"
+      - "src/legacy/wiiu/**"
+      - "src/legacy/wii/**"
+      - "src/legacy/gamecube/**"
+      - "include/nue_legacy/ppc/**"
+      - "include/nue_legacy/spu/**"
+      - "include/nue_legacy/spirv_kit/**"
+      - "include/nue_legacy/dol/**"
+      - "include/nue_legacy/ps3/**"
+      - "include/nue_legacy/wiiu/**"
+      - "include/nue_legacy/wii/**"
+      - "include/nue_legacy/gamecube/**"
+      - "tests/legacy/ppc/**"
+      - "tests/legacy/spu/**"
+      - "tests/legacy/spirv_kit/**"
+      - "tests/legacy/dol/**"
+      - "tests/legacy/ps3/**"
+      - "tests/legacy/wiiu/**"
+      - "tests/legacy/wii/**"
+      - "tests/legacy/gamecube/**"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time, and the newest push waits: a run that is cancelled by every push never tells anything.
+concurrency:
+  group: legacy-ppc-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CCACHE_MAXSIZE: 1G
+  SDL_VIDEODRIVER: dummy
+  SDL_AUDIODRIVER: dummy
+
+jobs:
+  together:
+    name: ${{ matrix.preset }}-ppc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  preset: linux-x64 }
+          - { os: windows-latest, preset: windows-x64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the clang of Visual Studio (see the desktop job in ci.yml)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
+          if (-not $vs) { throw "No Visual Studio with the VC.Llvm.Clang component on this runner" }
+          $bin = Join-Path $vs 'VC\Tools\Llvm\x64\bin'
+          if (-not (Test-Path (Join-Path $bin 'clang++.exe'))) { throw "No clang++.exe in $bin" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          & (Join-Path $bin 'clang++.exe') --version
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang ccache
+          { echo "CC=clang"; echo "CXX=clang++"; echo "CMAKE_C_COMPILER_LAUNCHER=ccache"; echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"; } >> "$GITHUB_ENV"
+      - name: Objects of earlier runs
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: legacy-ppc-together-${{ github.run_id }}
+          restore-keys: legacy-ppc-together-
+      - name: Configure with every module
+        run: |
+          options="$(sed -n 's/^nue_ppc_module(\([a-z0-9_]*\) .*/\1/p' src/legacy/ppc/consoles.cmake | tr 'a-z' 'A-Z' | sed 's/.*/-DNUE_WITH_LEGACY_&=ON/')"
+          cmake --preset ${{ matrix.preset }} -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF $options
+      # The targets of the modules only, and not NUE's other tests. -k 0: one broken module does not hide the errors of the others.
+      - name: Build
+        id: build
+        run: |
+          targets="$(cd build/${{ matrix.preset }} && ninja -t targets all | sed -n 's#^\(src/legacy/\(ppc\|spu\|spirv_kit\|dol\|ps3\|wiiu\|wii\|gamecube\)\(/[a-z0-9_]*\)*/all\): phony.*#\1#p' | sort -u)"
+          echo "$targets"
+          status=0
+          cmake --build build/${{ matrix.preset }} --target $targets -- -k 0 > build.log 2>&1 || status=$?
+          grep -E "error:|undefined (reference|symbol)|CMake Error|FAILED:" build.log | sort -u | head -200 || true
+          tail -5 build.log
+          exit $status
+      - name: The whole output of a build that failed
+        if: failure() && steps.build.outcome == 'failure'
+        run: tail -400 build.log
+      # Also after a build that failed: what was built is tested.
+      - name: Test
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        run: ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_(ppc|spu|spirv_kit|dol|ps3|wiiu|wii|gamecube)_' --no-tests=error --output-on-failure -j 4
+
+  alone:
+    name: linux-x64-ppc-alone
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang ccache
+          { echo "CC=clang"; echo "CXX=clang++"; echo "CMAKE_C_COMPILER_LAUNCHER=ccache"; echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"; } >> "$GITHUB_ENV"
+      - name: Objects of earlier runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: legacy-ppc-alone-${{ github.run_id }}
+          restore-keys: legacy-ppc-alone-
+      - name: Each module by itself
+        run: |
+          failed=""
+          for id in $(sed -n 's/^nue_ppc_module(\([a-z0-9_]*\) .*/\1/p' src/legacy/ppc/consoles.cmake); do
+            upper="$(echo "$id" | tr 'a-z' 'A-Z')"
+            echo "::group::$id"
+            build="build/alone/$id"
+            ok=yes
+            cmake --preset linux-x64 -B "$build" -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF "-DNUE_WITH_LEGACY_$upper=ON" > configure.log 2>&1 || { tail -40 configure.log; ok=no; }
+            if [ $ok = yes ]; then
+              folder="$(sed -n "s#^nue_ppc_module($id \([a-z0-9_/]*\) .*#\1#p" src/legacy/ppc/consoles.cmake)"
+              cmake --build "$build" --target "src/legacy/$folder/all" -- -k 0 > build.log 2>&1 || { grep -E "error:|undefined (reference|symbol)" build.log | sort -u | head -60; tail -20 build.log; ok=no; }
+              ctest --test-dir "$build" -R "^nue_test_legacy_${id}_" --output-on-failure -j 4 || ok=no
+            fi
+            echo "::endgroup::"
+            echo "$id: $ok"
+            [ $ok = yes ] || failed="$failed $id"
+            rm -rf "$build"
+          done
+          ccache -s | head -12
+          if [ -n "$failed" ]; then echo "::error title=modules that do not stand alone::$failed"; exit 1; fi

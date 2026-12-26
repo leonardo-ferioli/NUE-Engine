@@ -1,0 +1,83 @@
+// One program on its way through the recompiler: what the loader said, what the configuration asks, what the analysis found. The parts of the tool meet here:
+//
+//   config.cpp       TOML -> Options                        analyse/   Program -> functions, jump tables
+//   translate.cpp    a function -> C++, one instruction at a time, by the groups listed in emitter.hpp
+//   passes/          the text of a function -> better text     output.cpp   files
+#pragma once
+#include "isa/isa.hpp"
+
+#include <filesystem>
+#include <map>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace nue::legacy::ppc::tool {
+
+struct JumpTable {
+    uint32_t at = 0;                            // the bctr
+    uint32_t reg = 32;                          // the register that holds the index; 32: switch over the address in CTR
+    std::vector<uint32_t> labels;               // by index, or every possible address
+};
+
+struct Options {
+    std::filesystem::path program, out;         // folders
+    uint32_t files = 1;                         // the code goes into <name>.0.cpp ... <name>.<files - 1>.cpp, cut by address
+    bool comments = false;                      // the guest's instruction above each line
+    bool allow_unresolved = false;              // problems are warnings, and the code stops at each when it gets there
+    // what the console needs (its bridge's README says which)
+    uint32_t slow_above = 0;                    // accesses at or above this address go to hooks->load / store
+    uint32_t gather_pipe = 0;                   // the address of the write-gather pipe: stores proved to go there become PPC_PIPE_*
+    bool poll_loops = false;                    // PPC_LOOP() before backward branches
+    bool enter_hook = false;                    // PPC_ENTER() in every function
+    bool ordered_memory = false, hardware_fences = false;
+    std::set<uint32_t> host_functions;          // replaced by the port: always called through the table, never translated
+    std::set<uint32_t> flat_functions;          // translated so that LR and CTR may lead to any place in them
+    std::set<uint32_t> save_context, restore_context;   // calls that return twice (setjmp, OSSaveContext) and those that go back there
+    uint32_t restgpr_14 = 0, savegpr_14 = 0, restfpr_14 = 0, savefpr_14 = 0, restvr_20 = 0, savevr_20 = 0;      // 0: found by their code, or absent
+    std::map<uint32_t, uint32_t> functions;     // address -> size: what the analysis must take as given
+    std::map<uint32_t, JumpTable> jump_tables;
+    // speed and exactness
+    bool static_gqr = true;                     // a GQR nobody writes keeps the value the system gives it (gqr[])
+    uint32_t gqr[8] = {0, 0, 0x00040004, 0x00050005, 0x00060006, 0x00070007, 0, 0};
+    bool fused_madd = true, exact_estimates = true, exact_single = false, skip_flush_mode = false;
+    bool volatile_as_local = false, non_volatile_as_local = false, cr_as_local = false, xer_as_local = false, ctr_as_local = false, elide_return_lr = false;
+};
+bool read_options(const std::filesystem::path& toml, Options& options, std::string* error);
+
+struct Function {
+    uint32_t address = 0, size = 0;
+    std::string name;                           // of the generated function: <program>_<address in hexadecimal>
+    bool flat = false;
+    std::set<uint32_t> entries;                 // flat: places inside that something outside may enter
+};
+
+struct Unit {
+    Program program;
+    const Profile* cpu = nullptr;
+    Options options;
+    std::map<uint32_t, Function> functions;     // by address; they do not overlap
+    std::map<uint32_t, JumpTable> jump_tables;  // by the address of the bctr
+    std::unordered_map<uint32_t, const Import*> imports;        // by address
+    std::unordered_map<uint32_t, const Target*> targets;        // by the address of the word
+    std::vector<std::string> problems;          // what cannot be translated faithfully: the tool fails unless allow_unresolved
+
+    void problem(std::string text) { problems.push_back(std::move(text)); }
+    bool word(uint32_t address, uint32_t& value) const;         // a big-endian word of the image
+    Insn insn(uint32_t address) const;                          // invalid outside the image
+    bool executable(uint32_t address) const;
+    const Function* function_at(uint32_t address) const;        // starts there
+    const Function* function_around(uint32_t address) const;    // contains it
+    // Where a branch goes, after relocations.
+    uint32_t branch_target(const Insn& i) const { const auto t = targets.find(i.address); return t == targets.end() ? i.target() : t->second->target; }
+    // A call to this address goes through the table at run time.
+    bool external(uint32_t address) const { return imports.contains(address) || options.host_functions.contains(address); }
+};
+
+bool open_program(Unit& unit, std::string* error);      // reads options.program and fills cpu, imports, targets
+void find_functions(Unit& unit);                        // analyse/: functions and jump tables
+bool write_files(Unit& unit, std::string* error);       // translates everything into options.out. Files that would not change are left alone
+
+}  // namespace nue::legacy::ppc::tool

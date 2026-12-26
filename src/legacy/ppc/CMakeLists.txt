@@ -1,0 +1,37 @@
+# legacy_ppc: the PowerPC family. README.md says what is where.
+#   nue_legacy_ppc    what recompiled code and the consoles' bridges use: headers in include/nue_legacy/ppc, runtime/ (static library, nue::legacy_ppc)
+#   nue_ppc_tools     the recompiler as a library, for the program and for tests (development machines only)
+#   nue_ppc_recomp    the program
+# simde, toml++ and fmt are the copies of src/legacy/x360/third_party (docs/THIRD_PARTY_PPC.md): only their folders are used, not that module.
+set(NUE_PPC_X360_TP "${NUE_PPC_SOURCE_ROOT}/src/legacy/x360/third_party")
+
+file(GLOB runtime CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/runtime/*.cpp")
+add_library(nue_legacy_ppc STATIC ${runtime})
+add_library(nue::legacy_ppc ALIAS nue_legacy_ppc)
+nue_ppc_options(nue_legacy_ppc)
+target_include_directories(nue_legacy_ppc PUBLIC "${NUE_PPC_SOURCE_ROOT}/include")
+target_include_directories(nue_legacy_ppc SYSTEM PUBLIC "${NUE_PPC_X360_TP}/simde")
+target_compile_features(nue_legacy_ppc PUBLIC cxx_std_20)
+target_link_libraries(nue_legacy_ppc PUBLIC nue::nue)
+set_target_properties(nue_legacy_ppc PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+if(NOT ANDROID AND NOT IOS)
+    set(tools "")
+    foreach(folder isa asm analyse recomp passes)
+        file(GLOB found CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${folder}/*.cpp")
+        list(APPEND tools ${found})
+    endforeach()
+    add_library(nue_ppc_tools STATIC ${tools})
+    nue_ppc_options(nue_ppc_tools)
+    target_include_directories(nue_ppc_tools PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_include_directories(nue_ppc_tools SYSTEM PUBLIC "${NUE_PPC_X360_TP}/fmt/include" PRIVATE "${NUE_PPC_X360_TP}/tomlplusplus")
+    target_compile_definitions(nue_ppc_tools PUBLIC FMT_HEADER_ONLY=1 _CRT_SECURE_NO_WARNINGS NOMINMAX)
+    target_link_libraries(nue_ppc_tools PUBLIC nue_legacy_ppc)
+    add_executable(nue_ppc_recomp tool/main.cpp)
+    nue_ppc_options(nue_ppc_recomp)
+    target_link_libraries(nue_ppc_recomp PRIVATE nue_ppc_tools)
+endif()
+
+if(NUE_BUILD_TESTS AND NUE_PPC_TESTS AND NOT ANDROID AND NOT IOS)
+    nue_ppc_tests(ppc "${NUE_PPC_SOURCE_ROOT}/tests/legacy/ppc" nue_ppc_tools)
+endif()
