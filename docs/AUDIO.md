@@ -50,6 +50,7 @@ Reverb and convolver effects return the **wet signal only**; set the effect's `w
 Loop points come from WAV `smpl`, Vorbis comments (`LOOPSTART`, `LOOPEND` or `LOOPLENGTH`, FLAC / Vorbis / Opus) or the raw description; `nue_adec_set_loop(dec, n)`
 wraps inside the decoder, so a voice never sees the seam. Seeking is sample exact for every codec; ADPCM streams keep a state checkpoint every 256 codec frames.
 Memory sources never allocate in `read`; use `nue_adec_stream` (prefetch thread + lock-free ring) for file sources on the audio thread.
+That thread fills the ring, sleeps until half of it has been played and fills it again: two wake-ups a second with the default ring of one second, none after the end of the stream.
 
 ### XMA
 
@@ -61,7 +62,7 @@ model of the console's XMA unit ([LEGACY_X360.md](LEGACY_X360.md)), which is bui
   sample rate, mono, stereo and mid/side. Damaged and random data never crash; a damaged frame is silence and `NUE_ERR_CORRUPT`.
 * Checked once by hand against ffmpeg 9.1 on 195 sounds of a commercial game (30 and 48 kHz, mono and stereo, 16 million samples; not in the repository): same length, largest
   difference 0.016 of one 16-bit step. All its XMA sounds (more than 5000) decode without a damaged frame.
-* Cost on a desktop x64 CPU, through the XMA unit: about 9 us per mono and 16 us per stereo frame of 512 samples, 0.09 % and 0.15 % of one core per 48 kHz stream.
+* Cost on a laptop x64 CPU: about 2 us per mono and 4 us per stereo frame of 512 samples, 0.02 % and 0.04 % of one core per 48 kHz stream, plus the XMA unit's own work.
   **Not measured on ARM64** (NEON code compiled only).
 * Not done: XACT wave banks (`.xwb`) as a container. An entry can be opened with `nue_adec_open_raw_*` when the caller knows its offset, size and format.
 
@@ -69,7 +70,8 @@ model of the console's XMA unit ([LEGACY_X360.md](LEGACY_X360.md)), which is bui
 
 WMA 1 and 2 (format tags 0x0160 and 0x0161) in ASF files, through `nue_adec` like every other codec: `nue_adec_open_file`, `_source` or `_memory`, then `nue_adec_read_*`,
 `nue_adec_seek`, `nue_adec_stream`. The frame decoder (`src/audio/codecs/wma.cpp`) and the ASF reader (`codecs/dec_wma.cpp`) are our own code; the number tables come from FFmpeg's LGPL
-tree ([THIRD_PARTY_AUDIO.md](THIRD_PARTY_AUDIO.md)). The transform and the Huffman reader are shared with XMA (`codecs/wma_common.hpp`).
+tree ([THIRD_PARTY_AUDIO.md](THIRD_PARTY_AUDIO.md)). The transform and the Huffman reader are shared with XMA (`codecs/wma_common.hpp`),
+and so are the tables of the transform (`codecs/wma_transform.cpp`). Tables are made when the first stream that needs them is opened.
 
 * The compressed file is not held in memory. Opening reads the header and a few packets at both ends (about 135 KB of a 10 MB song), because the packets carry times that give the exact
   frame number; a seek reads a few packets around the target. A file without usable times is read once when it is opened. `read` and `seek` do not allocate.
@@ -81,7 +83,7 @@ tree ([THIRD_PARTY_AUDIO.md](THIRD_PARTY_AUDIO.md)). The transform and the Huffm
 * Checked once by hand against ffmpeg 9.1 (not in the repository). The 115 songs of a commercial game (WMA 2, 44.1 kHz stereo, 160 kbit/s, 8.8 hours): same length, largest difference
   0.024 of one 16-bit step, and 60 random seeks in each give exactly the samples of the straight decode. 84 files made by FFmpeg's encoder (WMA 1 and 2, 8 to 48 kHz, mono and stereo) and 35 made
   by the test writer: largest difference 0.013. Real WMA 1 files, and files from other encoders than FFmpeg's and Microsoft's, have not been tried.
-* Cost on a desktop x64 CPU: about 40 us per stereo frame of 2048 samples at 160 kbit/s, 0.08 % of one core per song. **Not measured on ARM64** (NEON code compiled only).
+* Cost on a laptop x64 CPU: about 13 us per stereo frame of 2048 samples at 160 kbit/s, 0.03 % of one core per song. **Not measured on ARM64** (NEON code compiled only).
 
 Known gaps: EA container parsing (SCHl, ABK) belongs to nue_assets; EA-XA "PCM frames" (0xEE) belong to that parser; only mono EA-XA is streamed; Opus mapping family 255
 (ambisonics) and chained Ogg streams are rejected; no MP3 / AAC / ATRAC (no vendored decoder yet: minimp3 is public domain and the next candidate).
@@ -93,6 +95,7 @@ NFSU2 itself does its own decoding in game code and uses DirectSound as a single
 * **Resampler** (`nue_resampler_*`, `nue_resample_buffer`): Kaiser windowed sinc, 4 qualities (36 / 68 / 128 / 260 taps, 60 / 80 / 100 / 120 dB), streaming, ratio can
   change while running, deterministic regardless of how input is chunked (tested bit for bit). Measured on a 1 kHz tone 48 -> 44.1 kHz: 77 / 96 / 124 / 133 dB
   SNR against 55 dB for `nue_audio_convert`. Latency = half the kernel in input frames.
+  Stereo 44.1 -> 48 kHz at medium quality takes about 1.4 ms of a laptop x64 CPU per second of sound (0.14 % of one core); mono, stereo and groups of four channels use SIMD.
 * **Channel mixer** (`nue_chanmix_*`, `nue_audio_convert_hq`): layouts by WAVE speaker mask, BS.775-style down mixes (center and surrounds at -3 dB), optional
   normalisation, LFE inclusion, surround fill for up mixes. Format conversion is identical to `nue_audio_convert`; mono -> stereo agrees; the 5.1 -> stereo gains
   differ on purpose (the engine converter halves the sum).
