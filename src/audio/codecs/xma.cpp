@@ -243,8 +243,13 @@ Bits nue_xma_decoder_s::runs(Bits b, float* out, uint32_t at, uint32_t len, uint
 const int32_t* nue_xma_decoder_s::scale_factors(Bits& b, Channel& c, uint32_t size, bool first, bool& have) const {
     const uint32_t n = bands->count[size];
     int32_t* work = c.sf[c.sf_saved ^ 1];
-    if (have) for (uint32_t i = 0; i < n; ++i) work[i] = c.sf[c.sf_saved][bands->map[size][c.sf_size][i]];
-    if (!first && !b.bit()) return work;
+    if (have && size == c.sf_size) {                               // the usual case: the ones of the last subframe as they are, or changes to them
+        if (!first && !b.bit()) return c.sf[c.sf_saved];
+        std::memcpy(work, c.sf[c.sf_saved], sizeof(c.sf[0]));
+    } else {
+        if (have) for (uint32_t i = 0; i < n; ++i) work[i] = c.sf[c.sf_saved][bands->map[size][c.sf_size][i]];
+        if (!first && !b.bit()) return work;
+    }
     if (!have) {
         c.sf_step = b.get(2) + 1;
         int32_t v = int32_t(45 / c.sf_step);
