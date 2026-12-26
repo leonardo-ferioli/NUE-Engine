@@ -31,6 +31,7 @@ void RecompilerConfig::Load(const std::string_view& configFilePath)
         inlineRegisterThunks = main["inline_register_thunks"].value_or(false);
         elideReturnLr = main["elide_return_lr"].value_or(false);
         directCalls = main["direct_calls"].value_or(false);
+        skipFlushMode = main["skip_flush_mode"].value_or(false);
         volatileRegistersAsLocalVariables = main["volatile_as_local"].value_or(false);
         functionTableAddress = main["function_table_address"].value_or(0u);
         hardwareFences = main["hardware_fences"].value_or(false);

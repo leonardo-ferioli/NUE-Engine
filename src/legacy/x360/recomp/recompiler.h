@@ -90,6 +90,8 @@ struct Recompiler
     void MergeFragments();
     std::string CalledName(size_t address, const std::string& name) const;
     bool VolatileRegistersToLocals(std::vector<std::string>& texts); // volatile_locals.cpp
+    static void WholeRegisters(std::string& text); // whole_registers.cpp
+    static void FuseUnalignedVectors(std::string& text, size_t& loads, size_t& stores); // unaligned_vectors.cpp
     void RecompileChunkedByAddress();
     // Functions that came from .pdata (authoritative sizes); used by EmitAnalysis.
     std::unordered_map<size_t, size_t> pdataFunctions; // base -> size from .pdata

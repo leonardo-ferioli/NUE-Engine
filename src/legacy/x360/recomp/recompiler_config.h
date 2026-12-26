@@ -61,6 +61,11 @@ struct RecompilerConfig
     // (PLT) for them in a shared library. Every function the port replaces must be in host_functions;
     // the others are strong symbols, so a forgotten one is a duplicate symbol at link time.
     bool directCalls = false;
+    // The vector unit treats denormal numbers (below 1.2e-38) as zero and the scalar one does not, so the
+    // translated code changes the host's floating-point mode where it goes from one to the other, and
+    // tests it at every start of a block. With this option it never does: vector instructions compute
+    // with denormals too, as the scalar ones.
+    bool skipFlushMode = false;
     // Volatile registers as locals, copied to and from ctx only where another function sees them
     // (volatile_locals.cpp). Needs direct_calls and chunk_by_address.
     bool volatileRegistersAsLocalVariables = false;
