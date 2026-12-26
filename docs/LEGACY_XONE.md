@@ -166,6 +166,7 @@ Many interfaces of the console are known only by the places that titles call. `w
 | `Windows.UI.Core.CoreWindow`, `CoreDispatcher`, `CoreApplicationView` | done; no keyboard events, and four events that are not known never come |
 | `Windows.ApplicationModel.Package` | `Id`; not `InstalledLocation` nor `Dependencies` |
 | `Windows.Storage.Streams.Buffer` | done, compared with Windows |
+| `Windows.Networking.Connectivity.NetworkInformation` | a machine with a wired adapter and no connection; the rest of its functions are not there |
 | `Windows.Xbox.Management.Deployment.PackageTransferManager`, `PackageTransferWatcher` | everything is installed, always |
 
 `tests/legacy/xone/test_app.cpp` is a small title of this kind: a view, its events, suspension, work for the window's thread.
@@ -174,7 +175,7 @@ Many interfaces of the console are known only by the places that titles call. `w
 
 - The task scheduler inside `msvcr110` (`Concurrency::task`), and in `vccorlib110` the two functions that a library with activatable classes uses to list them
   (`ModuleBase`).
-- Of the Windows Runtime: network information, JSON, `Uri` and others. The console's own classes (`Windows.Xbox`: users, controllers, connected storage and so on)
+- Of the Windows Runtime: JSON, `Uri` and others. The console's own classes (`Windows.Xbox`: users, controllers, connected storage and so on)
   are a module of their own on its branch: `docs/LEGACY_XONE_XBOX.md`.
 - Network (`ws2_32`: `docs/LEGACY_XONE_NET.md`) and audio (`mmdevapi`, `acphal`, `mfplat`, `mfreadwrite`: `docs/LEGACY_XONE_AUDIO.md`) are modules of their own, each
   on its branch: a program adds those that its title needs.

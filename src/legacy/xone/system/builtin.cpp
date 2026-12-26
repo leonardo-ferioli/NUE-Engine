@@ -10,6 +10,7 @@ namespace com { void add_exports(); }
 namespace platform { void add_exports(); }
 namespace stl { void add_exports(); }
 namespace streams { void add_buffer(); }
+namespace network { void add_information(); }
 namespace app { void add_window(); void add_application(); void add_package(); }
 
 void add_builtin_libraries() {
@@ -24,6 +25,7 @@ void add_builtin_libraries() {
         app::add_application();
         app::add_package();
         streams::add_buffer();
+        network::add_information();
     });
 }
 

@@ -229,6 +229,17 @@ void package(X64Context& c) {
     const GuestRef transfer = object(c, factory(c, u"Windows.Xbox.Management.Deployment.PackageTransferManager", Guid{0xD6CF4CAE, 0x9EB1, 0x4CBE, {0xB4, 0x26, 0x7E, 0x75, 0xD4, 0x29, 0xF8, 0x46}}).get(), 6);
     CHECK(value<bool>(c, transfer.get(), 7, 1000u) && value<int32_t>(c, transfer.get(), 10) == 2);
 }
+// The network of a machine without a connection: an adapter, and nothing beyond it.
+void network(X64Context& c) {
+    const GuestRef information = factory(c, u"Windows.Networking.Connectivity.NetworkInformation", Guid{0x5074F851, 0x950D, 0x4165, {0x9C, 0x15, 0x36, 0x56, 0x19, 0x48, 0x1E, 0xEA}});
+    CHECK(!value<void*>(c, information.get(), 7));
+    const GuestRef profiles = object(c, information.get(), 6);
+    CHECK(value<uint32_t>(c, profiles.get(), 7) == 1);
+    void* first = nullptr;
+    CHECK(method(c, profiles, 6, 0, &first) == S_Ok);
+    const GuestRef profile = GuestRef::take(first), adapter = object(c, first, 11);
+    CHECK(value<int32_t>(c, first, 7) == 0 && value<uint32_t>(c, adapter.get(), 8) == 6 && value<Guid>(c, adapter.get(), 10) != Guid{});
+}
 }  // namespace
 
 int main() {
@@ -245,6 +256,7 @@ int main() {
     X64Context& c = current();
     results(c);
     package(c);
+    network(c);
     life(c);                                                                                    // first: it sees the window for the first time
     left_for_the_window(c);
     const GuestRef restart = factory(c, u"Windows.ApplicationModel.Core.CoreApplication", Guid{0x55C3AA69, 0x234F, 0x48A7, {0xAD, 0xBB, 0x23, 0x6B, 0x4E, 0x4F, 0x7F, 0xB0}});
