@@ -56,6 +56,19 @@ struct RecompilerConfig
     // samples ctx.lr at an arbitrary moment (crash logs, profilers) can name a callee; it is only
     // exact at function entry.
     bool elideReturnLr = false;
+    // Calls between recompiled functions name the function itself (__imp__sub_X) instead of the weak
+    // symbol a port can replace, so the compiler can inline small ones and needs no jump table entry
+    // (PLT) for them in a shared library. Every function the port replaces must be in host_functions;
+    // the others are strong symbols, so a forgotten one is a duplicate symbol at link time.
+    bool directCalls = false;
+    // The vector unit treats denormal numbers (below 1.2e-38) as zero and the scalar one does not, so the
+    // translated code changes the host's floating-point mode where it goes from one to the other, and
+    // tests it at every start of a block. With this option it never does: vector instructions compute
+    // with denormals too, as the scalar ones.
+    bool skipFlushMode = false;
+    // Volatile registers as locals, copied to and from ctx only where another function sees them
+    // (volatile_locals.cpp). Needs direct_calls and chunk_by_address.
+    bool volatileRegistersAsLocalVariables = false;
     std::unordered_set<uint32_t> keepFunctions;
     // Functions the port replaces with host code (hooks). non_volatile_as_local's analysis
     // doesn't look at their guest code, and treats calls to them as ordinary calls. List

@@ -33,8 +33,8 @@ int main(int argc, char** argv) {
     PPCContext ctx{};
     ctx.fpscr.loadFromHost();
     ctx.r1.u64 = stack + 65536 - 256;
-    // the functions in the order make_guest writes them: add, fold, vadd
-    const uint32_t add = 0x82001000u, fold = add + 8, vadd = fold + 24 * 4;
+    // the functions in the order make_guest writes them: add, fold, vadd, chain, copy16, shifts
+    const uint32_t add = 0x82001000u, fold = add + 8, vadd = fold + 24 * 4, chain = vadd + 5 * 4, copy16 = chain + 13 * 4, shifts = copy16 + 8 * 4;
 
     if (test == "scalar") {
         const uint32_t values[] = { 1, 0x100, 0x12340000, 0xFFFFFFFF, 41 };
@@ -50,6 +50,19 @@ int main(int argc, char** argv) {
         CHECK(ctx.r3.u32 == expected);
         CHECK(stored == expected);
         CHECK(ctx.r1.u64 == sp && ctx.r31.u64 == 0x1122334455667788ull);   // the callee restored them from the guest stack
+    } else if (test == "calls") {
+        ctx.r3.u64 = 100; ctx.r4.u64 = 7;
+        ctx.r31.u64 = 0x1122334455667788ull;
+        const uint64_t sp = ctx.r1.u64;
+        PPC_CALL_INDIRECT_FUNC(chain);
+        CHECK(ctx.r3.u32 == 114);
+        CHECK(ctx.r1.u64 == sp && ctx.r31.u64 == 0x1122334455667788ull);
+        // where the last call came from, for walks of the guest stack: chain's own frame is 112 bytes below
+        uint32_t from = 0;
+        CHECK(x360::load_be(*memory, uint32_t(sp) - 112 - 8, &from));
+#ifdef PPC_CONFIG_VOLATILE_AS_LOCAL
+        CHECK(from == chain + 8 * 4);
+#endif
     } else if (test == "vector") {
         for (uint32_t i = 0; i < 4; ++i) {
             CHECK(x360::store_be(*memory, data + 4 * i, 1.5f + float(i)));
@@ -61,6 +74,32 @@ int main(int argc, char** argv) {
             float v = 0;
             CHECK(x360::load_be(*memory, data + 32 + 4 * i, &v));
             CHECK(v == 1.5f + 11.0f * float(i));
+        }
+    } else if (test == "unaligned") {
+        // every pair of offsets: 16 bytes arrive, the ones around them stay
+        for (uint32_t from = 0; from < 16; ++from)
+            for (uint32_t to = 0; to < 16; ++to) {
+                for (uint32_t i = 0; i < 48; ++i) { base[data + i] = uint8_t(i + 1); base[data + 64 + i] = 0xEE; }
+                const uint32_t word = data + 128 + (to & 12);
+                ctx.r3.u64 = data + from; ctx.r4.u64 = data + 64 + 8 + to; ctx.r5.u64 = word + (to & 3);
+                PPC_CALL_INDIRECT_FUNC(copy16);
+                bool good = true;
+                for (uint32_t i = 0; i < 48; ++i) {
+                    const bool inside = i >= 8 + to && i < 24 + to;
+                    good &= base[data + 64 + i] == (inside ? uint8_t(from + i - 8 - to + 1) : 0xEE);
+                }
+                for (uint32_t i = 0; i < 4; ++i) good &= base[word + i] == uint8_t(from + (to & 12) + i + 1);
+                CHECK(good);
+            }
+    } else if (test == "shifts") {
+        const uint32_t a[] = { 0x80000001, 0x12345678, 0xFFFFFFFF, 0x80000000 }, n[] = { 1, 0xFFFFFFE4, 31, 32 };      // only the lower five bits count
+        for (uint32_t i = 0; i < 4; ++i) CHECK(x360::store_be(*memory, data + 4 * i, a[i]) && x360::store_be(*memory, data + 16 + 4 * i, n[i]));
+        ctx.r3.u64 = data; ctx.r4.u64 = data + 16; ctx.r5.u64 = data + 32;
+        PPC_CALL_INDIRECT_FUNC(shifts);
+        for (uint32_t i = 0; i < 4; ++i) {
+            uint32_t left = 0, right = 0, signed_right = 0;
+            CHECK(x360::load_be(*memory, data + 32 + 4 * i, &left) && x360::load_be(*memory, data + 48 + 4 * i, &right) && x360::load_be(*memory, data + 64 + 4 * i, &signed_right));
+            CHECK(left == a[i] << (n[i] & 31) && right == a[i] >> (n[i] & 31) && signed_right == uint32_t(int32_t(a[i]) >> (n[i] & 31)));
         }
     } else if (test == "half_float") {
         CHECK(ppc_half_to_float(0x3C00) == 1.0f && ppc_half_to_float(0xC100) == -2.5f);

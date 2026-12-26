@@ -46,7 +46,7 @@ target_compile_features(nue_x360_loader PUBLIC cxx_std_20)
 target_compile_definitions(nue_x360_loader PUBLIC FMT_HEADER_ONLY=1 _CRT_SECURE_NO_WARNINGS NOMINMAX)
 target_compile_options(nue_x360_loader PRIVATE -w)   # imported code: its warnings are not ours to read on every build
 
-set(NUE_X360_EMITTER recomp/recompiler.cpp recomp/recompiler_config.cpp recomp/nonvolatile_context.cpp)
+set(NUE_X360_EMITTER recomp/recompiler.cpp recomp/recompiler_config.cpp recomp/nonvolatile_context.cpp recomp/volatile_locals.cpp recomp/unaligned_vectors.cpp recomp/whole_registers.cpp)
 add_executable(nue_x360_recomp recomp/main.cpp recomp/test_recompiler.cpp ${NUE_X360_EMITTER})
 add_executable(nue_x360_analyse analyse/main.cpp)
 target_link_libraries(nue_x360_analyse PRIVATE nue_x360_loader)

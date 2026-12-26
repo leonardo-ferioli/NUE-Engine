@@ -1,4 +1,4 @@
-// Writes guest.elf (big-endian ELF32, PowerPC) and its config: three functions assembled by hand. bad.elf has an instruction word that does not exist.
+// Writes guest.elf (big-endian ELF32, PowerPC) and its config: six functions assembled by hand. bad.elf has an instruction word that does not exist.
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
@@ -30,6 +30,25 @@ std::vector<u32> fold() {
 // void vadd(const float4* a, const float4* b, float4* out)
 std::vector<u32> vadd() {
     return { x(0, 0, 3, 103), x(1, 0, 4, 103), 4u << 26 | 0u << 21 | 0u << 16 | 1u << 11 | 10u /* vaddfp v0,v0,v1 */, x(0, 0, 5, 231), kBlr };
+}
+
+// u32 chain(u32 a, u32 b): add(add(a, b), b) with direct calls; b lives in r31 across the first one. `at` is its distance from add, in bytes.
+std::vector<u32> chain(int at) {
+    auto bl = [at](int index) { return 18u << 26 | (u32(-(at + index * 4)) & 0x03FFFFFC) | 1u; };
+    return { kMflr12, d(36, 12, 1, -8), std_(31, -16, 1), d(37, 1, 1, -112), mr(31, 4), bl(5), mr(4, 31), bl(7),
+             d(14, 1, 1, 112), d(32, 12, 1, -8), kMtlr12, ld(31, -16, 1), kBlr };
+}
+
+// void copy16(const void* from, void* to, u32* word): 16 bytes between any two addresses, and one word of them with stvewx
+std::vector<u32> copy16() {
+    return { d(14, 9, 0, 16), x(0, 0, 3, 519) /* lvlx v0,0,r3 */, x(1, 9, 3, 551) /* lvrx v1,r9,r3 */, 4u << 26 | 0u << 21 | 0u << 16 | 1u << 11 | 1156u /* vor v0,v0,v1 */,
+             x(0, 0, 4, 647) /* stvlx v0,0,r4 */, x(0, 9, 4, 679) /* stvrx v0,r9,r4 */, x(0, 0, 5, 199) /* stvewx v0,0,r5 */, kBlr };
+}
+
+// void shifts(const u32x4* a, const u32x4* n, u32x4* out): out[0] = a << n, out[1] = a >> n, out[2] = a >> n with its sign
+std::vector<u32> shifts() {
+    auto v = [](u32 vt, u32 xo) { return 4u << 26 | vt << 21 | 0u << 16 | 1u << 11 | xo; };
+    return { x(0, 0, 3, 103), x(1, 0, 4, 103), v(2, 388), v(3, 644), v(4, 900), x(2, 0, 5, 231), d(14, 9, 0, 16), x(3, 9, 5, 231), d(14, 9, 0, 32), x(4, 9, 5, 231), kBlr };
 }
 
 struct Blob {
@@ -75,17 +94,22 @@ bool write(const std::string& path, const std::vector<std::vector<u32>>& functio
     return out.good();
 }
 
-bool config(const std::string& dir, const char* name, const char* out) {
+bool config(const std::string& dir, const char* name, const char* out, const char* options = "", const char* elf = nullptr) {
     std::ofstream f(dir + "/" + name + ".toml");
-    f << "[main]\nfile_path = \"" << name << ".elf\"\nout_directory_path = \"" << out << "\"\n";
+    f << "[main]\nfile_path = \"" << (elf ? elf : name) << ".elf\"\nout_directory_path = \"" << out << "\"\n" << options;
     return f.good();
 }
 }  // namespace
 
+// Everything that keeps registers out of ctx, as a port sets it for speed.
+constexpr const char* kFast = "ctr_as_local = true\nxer_as_local = true\nreserved_as_local = true\ncr_as_local = true\nskip_msr = true\n"
+    "non_volatile_as_local = true\nchunk_by_address = 0x20000\ndirect_calls = true\nvolatile_as_local = true\nelide_return_lr = true\nskip_flush_mode = true\n";
+
 int main(int argc, char** argv) {
     if (argc != 2) return std::fprintf(stderr, "usage: nue_x360_make_guest <directory>\n"), 2;
     const std::string dir = argv[1];
-    const bool ok = write(dir + "/guest.elf", { add(), fold(), vadd() }) && config(dir, "guest", "ppc") &&
+    const bool ok = write(dir + "/guest.elf", { add(), fold(), vadd(), chain((2 + 24 + 5) * 4), copy16(), shifts() }) && config(dir, "guest", "ppc") &&
+                    config(dir, "fast", "ppc_fast", kFast, "guest") &&
                     write(dir + "/bad.elf", { { 0x04000000u | 0x7FFu, kBlr } }) && config(dir, "bad", "ppc_bad") && config(dir, "missing", "ppc_missing");
     return ok ? 0 : 1;
 }
