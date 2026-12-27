@@ -78,18 +78,18 @@ double to_double(bool negative, int exponent, u128 s, unsigned direction) {
     return std::bit_cast<double>(sign | ((field << 52) + kept + up));
 }
 
-double to_double(const Number& v) {
+double to_double(const Number& v, unsigned direction) {
     const uint64_t sign = uint64_t(v.negative) << 63;
     switch (v.kind) {
     case Number::Zero: return std::bit_cast<double>(sign);
-    case Number::Finite: return to_double(v.negative, v.exponent, u128(v.significand) << 64, 0);
+    case Number::Finite: return to_double(v.negative, v.exponent, u128(v.significand) << 64, direction);
     case Number::Infinite: return std::bit_cast<double>(sign | 0x7FF0000000000000ull);
     default: return std::bit_cast<double>(sign | 0x7FF8000000000000ull | (v.significand >> 11 & 0xFFFFFFFFFFFFFull));
     }
 }
 
 void put(X86Context& ctx, unsigned n, const Number& v) {
-    x87_put(ctx, n, to_double(v));
+    x87_put(ctx, n, to_double(v, direction_of(ctx)));                   // the processor keeps all 64 bits, and rounds so when they are stored
     if (v.kind != Number::Finite || !(v.significand & 0x7FF) || v.exponent > 62 || v.exponent < 53) return;
     const unsigned below = unsigned(63 - v.exponent);
     if (v.significand & ((1ull << below) - 1)) return;

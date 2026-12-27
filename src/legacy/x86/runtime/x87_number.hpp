@@ -26,7 +26,7 @@ X87Tbyte tbyte(const Number& v);
 
 // Rounds to a double. The value is significand / 2^127 * 2^exponent, with bit 127 set, or 0. `direction` is the rounding field: 0 nearest, 1 down, 2 up, 3 to zero.
 double to_double(bool negative, int exponent, u128 significand, unsigned direction);
-double to_double(const Number& v);                                  // to nearest
+double to_double(const Number& v, unsigned direction = 0);
 
 void put(X86Context& ctx, unsigned n, const Number& v);             // st[n], which is not empty. A 64-bit integer keeps its bits
 void push(X86Context& ctx, const Number& v);
