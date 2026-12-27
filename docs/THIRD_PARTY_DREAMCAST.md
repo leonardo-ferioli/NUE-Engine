@@ -13,7 +13,7 @@ Decided; the row moves to the table above, with what was taken, when the code is
 | Component | For | Origin | Licence |
 |---|---|---|---|
 | envelope tables, ADPCM, the effect processor | `audio/`, adapted | [mamedev/mame](https://github.com/mamedev/mame) `d9c2ae35527f15aa2ed5a93edc0d92a0a6871ace`, `src/devices/sound/aica.cpp`, `aicadsp.cpp` | BSD-3-Clause by the files' own headers (ElSemi, Deunan Knute, R. Belmont) |
-| the tile accelerator's stream, texture layouts | `gfx/`, adapted | the same, `src/mame/sega/powervr2.cpp` | BSD-3-Clause (Angelo Salese, Olivier Galibert, David Haywood, MetalliC) |
+| the tile accelerator's stream, texture layouts | `gfx/`, adapted | the same, `src/mame/sega/powervr2.cpp` | BSD-3-Clause by the file's own header (Olivier Galibert) |
 | shading rules, modifier volumes, per-pixel order | `gfx/`, ported from WGSL and Zig | [Senryoku/Deecy](https://github.com/Senryoku/Deecy) `13f9a94`, `src/shaders`, `src/renderer.zig` | MIT; without the two places that come from GPL code (`aica.zig` `env_should_advance`, `sh4.zig` port A) |
 | a sound driver translated word by word | `arm7/`, the method and parts | [DCRecomp/IllbleedRecomp](https://github.com/DCRecomp/IllbleedRecomp) `6df1c83`, `translator/sh4/src/recomp.cpp`, `system/aica/arm7*` | MIT |
 | YUV converter, the parts of the stream that MAME leaves out | `gfx/`, adapted | [DCRecomp/BlueStingerRecomp](https://github.com/DCRecomp/BlueStingerRecomp) `13b7b8f`, `runtime/pvr`; [buhman/dreamcast](https://github.com/buhman/dreamcast) `c19821f`, `holly/ta_*_parameter.hpp` | MIT |

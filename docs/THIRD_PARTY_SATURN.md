@@ -13,8 +13,8 @@ Decided; the row moves to the table above, with what was taken, when the code is
 | Component | For | Origin | Licence |
 |---|---|---|---|
 | tables of the sound chip, its effect processor | `audio/`, adapted | [mamedev/mame](https://github.com/mamedev/mame) `d9c2ae35527f15aa2ed5a93edc0d92a0a6871ace`, `src/devices/sound/scsp.cpp`, `scspdsp.cpp` | BSD-3-Clause by the files' own headers (ElSemi, R. Belmont) |
-| the signal processor of the system control unit | `system/scu_dsp`, adapted | the same, `src/devices/cpu/scudsp/*` | BSD-3-Clause (Angelo Salese, Mariusz Wojcieszek) |
-| registers and programs of the controllers | `input/`, facts | the same, `src/devices/bus/sat_ctrl/*` | BSD-3-Clause |
+| the signal processor of the system control unit | `system/scu_dsp`, adapted | the same, `src/devices/cpu/scudsp/*` | BSD-3-Clause by the files' own headers (Angelo Salese, Mariusz Wojcieszek) |
+| registers and programs of the controllers | `input/`, facts | the same, `src/devices/bus/sat_ctrl/*` | BSD-3-Clause by the files' own headers (Fabio Priuli, Angelo Salese) |
 | disc image builder, small programs with expected pictures and sounds | tests, written again in C++ | [sconus/saturn-recomp](https://github.com/sconus/saturn-recomp) `1ed1a6e1bfb540e9d70426e370dc1d67da8714bd`, `tools/mkdisc`, `tests/` | MIT, Serge Conus |
 | the modem in the cartridge slot | `net/`, adapted | [callumjenkins/saturn-recomp](https://github.com/callumjenkins/saturn-recomp) `a7dfd0329533ad20d6918a51d0ea52b1cca812e5`, `runtime/src/machine/modem.cpp` | MIT |
 
