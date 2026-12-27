@@ -64,7 +64,8 @@ jobs:
               const int code = call(192, 0x10000000, 0x10000, 7, 0x32, -1, 0), window = call(192, 0x20000000, 0x10000, 3, 0x32, -1, 0);
               put("code "); hex(unsigned(code)); put("window "); hex(unsigned(window));
               const Action a = {handler, 0x4000000 | 4 | 0x40000000, back, {0, 0}};
-              for (const int s : {8, 11, 4, 5}) call(174, s, int(&a), 0, 8);
+              const int signals[4] = {8, 11, 4, 5};
+              for (int n = 0; n < 4; ++n) call(174, signals[n], int(&a), 0, 8);
               unsigned char* p = reinterpret_cast<unsigned char*>(code);
               p[0] = 0x31; p[1] = 0xC9; p[2] = 0xF7; p[3] = 0xF1; p[0x100] = 0xB8; p[0x101] = 42; p[0x102] = p[0x103] = p[0x104] = 0; p[0x105] = 0xC3;
               put("after the fault "); hex(unsigned(reinterpret_cast<int (*)()>(code)()));
@@ -73,7 +74,7 @@ jobs:
               call(1, 0, 0, 0);
           }
           EOF
-          clang++ --target=i686-linux-gnu -m32 -O1 -ffreestanding -fno-stack-protector -fno-exceptions -fno-pic -no-pie -nostdlib -static -fuse-ld=lld -o probe probe.cpp
+          clang++ --target=i686-linux-gnu -m32 -O1 -ffreestanding -fno-stack-protector -fno-exceptions -fno-pic -nostdlib -static -fuse-ld=lld -o probe probe.cpp
           file probe && ./probe
       - name: A 32-bit program on Windows
         if: runner.os == 'Windows'
