@@ -1,5 +1,5 @@
-// The interpreter with one mistake at a time, put in on purpose: the mistakes that emitters and interpreters of this processor have really had (research, cpu_sh.md 2.5 and 3.1). The test runs the cases of that instruction
-// again with each of them, and has to notice.
+// The interpreter with one mistake at a time, put in on purpose: mistakes that are easy to make, several of which other recompilers of this processor had (research, cpu_sh.md 2.5 and 3.1). The test runs the cases of that
+// instruction again with each of them, and has to notice.
 #pragma once
 
 #include "nue_legacy/sh/ops/integer.hpp"
