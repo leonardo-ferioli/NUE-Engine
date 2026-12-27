@@ -30,10 +30,10 @@ static bool traps(const std::function<void()>& f, const char* text) {
     return false;
 }
 
-// Runs a test with the portable code, and once more with the processor's own instructions if it has them.
-template <class F> static void with_both(F f) {
+// Runs a test with the portable code, and once more with the processor's own instructions if it has them. The workflow shows the line that says which.
+template <class F> static void with_both(const char* what, F f) {
     const bool has = x64_host_crypto;
-    std::printf("  the processor %s AES and the carry-less product\n", has ? "has" : "does not have");
+    std::printf("%s: the portable code%s\n", what, has ? " and this processor's own instructions. Compared with known answers, both" : " alone: this host cannot run them itself");
     x64_host_crypto = false;
     f();
     x64_host_crypto = has;
@@ -101,7 +101,7 @@ static void aes_vectors() {
     }
 }
 TEST_CASE(aes) {
-    with_both(&aes_vectors);
+    with_both("AES", &aes_vectors);
     if (!x64_host_crypto) return;
     Random random;
     for (int i = 0; i < 2000; ++i) {
@@ -139,7 +139,7 @@ static void product_vectors() {
         CHECK(is(r, high, low));
     }
 }
-TEST_CASE(carryless_product) { with_both(&product_vectors); }
+TEST_CASE(carryless_product) { with_both("carry-less product", &product_vectors); }
 
 // ---------------------------------------------------------------------------------------------------- SSE4A
 TEST_CASE(fields) {
@@ -236,7 +236,7 @@ TEST_CASE(strings) {
 #if defined(__x86_64__)
     static constexpr auto kProcessor = all_of_the_processor(std::make_index_sequence<256>{});
     const bool ask = processor_has(20);                // SSE4.2
-    std::printf("  the processor %s\n", ask ? "is asked too" : "has no such instructions");
+    if (ask) std::printf("string compares, the portable code. Compared with this processor\n");
 #endif
     Random random;
     uint64_t hash = 0xCBF29CE484222325ull;
@@ -264,6 +264,32 @@ static uint64_t guest_image = 0x1230;                  // so that the first ldmx
 static X64_FUNC(divide_three_times) {
 #include "instructions/system_guest.inc"
     c.r[X64_RSP] += 8;
+}
+// The same with the change in sight of the compiler, as it is after optimisation at link time: only the barriers keep the divisions in their places then.
+X64_INLINE void set_rounding(uint64_t mode) {          // as in MXCSR: 0 nearest, 1 down, 2 up
+#if defined(__x86_64__)
+    _mm_setcsr(uint32_t(0x1F80 | mode << 13));
+#elif defined(__aarch64__)
+    __asm__ volatile("msr fpcr, %0" : : "r"((mode == 1 ? 2ull : mode == 2 ? 1ull : 0ull) << 22));
+#endif
+}
+static X64_FUNC(divide_in_sight) {
+    x64_divss(c.v[0], c.v[3]);
+    x64_mode_barrier(c); set_rounding(1); x64_mode_barrier(c);
+    x64_divss(c.v[1], c.v[3]);
+    x64_mode_barrier(c); set_rounding(2); x64_mode_barrier(c);
+    x64_divss(c.v[2], c.v[3]);
+}
+TEST_CASE(barriers) {
+    const x64::HostFloatMode keep;
+    x64::apply_mxcsr(0x1F80);
+    X64Context c{};
+    for (int i = 0; i < 3; ++i) c.v[i].f[0] = 1.0f;
+    c.v[3].f[0] = 3.0f;
+    x64_mode_barrier(c);
+    divide_in_sight(c);
+    x64_mode_barrier(c);
+    CHECK(c.v[0].u[0] == 0x3EAAAAAB && c.v[1].u[0] == 0x3EAAAAAA && c.v[2].u[0] == 0x3EAAAAAB);
 }
 TEST_CASE(rounding) {
     const x64::HostFloatMode keep;
@@ -483,6 +509,7 @@ TEST_MAIN_BEGIN
     RUN(carryless_product);
     RUN(fields);
     RUN(strings);
+    RUN(barriers);
     RUN(rounding);
     RUN(fxsave);
     RUN(xsave);

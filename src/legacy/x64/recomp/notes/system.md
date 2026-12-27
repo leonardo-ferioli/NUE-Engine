@@ -35,7 +35,7 @@ An operation on two constants is still the compiler's, and rounds to nearest (`s
 
 ## The images
 
-As an AMD processor (family 17h) writes them, looked at byte by byte:
+As AMD's processors write them (one of family 17h was looked at byte by byte):
 
 - `fxsave` writes 416 bytes and leaves the last 96 alone. The valid bits of MXCSR are `2FFFF`.
 - `xsave` writes the parts that `edx:eax` asks for and changes only their bits in the header. MXCSR goes with either part of the vectors. The bits of `xmm` and `ymm` are always set, also when all
@@ -70,8 +70,10 @@ SSE4A (left out where the processor has no SSE4A: Intel's); MXCSR with any value
 translated, if one that is not on the console is, if a trap is not one, or if the tool writes other code for the function with three roundings than the one that `test_system.cpp` runs.
 
 `nue_test_legacy_x64_system`, on every host: AES against the vectors of FIPS 197 (keys of 128, 192 and 256 bits, there and back), the product against Intel's example and a loop over the bits, both with the
-host's instructions and without; the fields of SSE4A bit by bit; the string compares with strings that match and end, against the processor on x86-64 and against one number for all answers everywhere else;
-three divisions with two `ldmxcsr` between them, FTZ; the images of `fxsave` and `xsave` byte by byte, there and back, and, on x86-64, through the processor, which loads ours and writes its own.
+host's instructions and without; the fields of SSE4A bit by bit; the string compares with strings that match and end, against the processor on x86-64 and against one number for all answers everywhere;
+three divisions with two `ldmxcsr` between them, once through the run time and once with the change of rounding inlined, where only the barriers hold; FTZ; the images of `fxsave` and `xsave` byte by byte, there and back, and, on x86-64, through the processor, which loads ours and writes its own.
+
+On ARM64 the cases of SSE4A are compared only when the machine that wrote the answers down was AMD's; CI's are of both makers. The other test has SSE4A everywhere.
 
 Not tested: `X64_MEM_BASE` with these instructions; the detection of AES on Windows for ARM64 and on Apple's processors.
 
