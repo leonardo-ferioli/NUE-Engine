@@ -1,4 +1,4 @@
-#include "analyse/analysis.hpp"
+#include "analyse/analyser.hpp"
 
 namespace nue::legacy::mips::recomp {
 
@@ -9,11 +9,6 @@ const GuestFunction* Analysis::resolve(size_t from, uint32_t address) const {
     return found->second.size() == 1 ? &functions[found->second[0]] : nullptr;
 }
 
-// Not written yet: finding functions, labels and jump tables.
-Analysis analyse(const Program&, const Config&, Problems& problems) {
-    problems.add(0, "the analysis is not written yet");
-    return {};
-}
-bool write_analysis(const std::string&, const Program&, const Analysis&) { return false; }
+Analysis analyse(const Program& program, const Config& config, Problems& problems) { return analyser::Analyser(program, config, problems).run(); }
 
 }  // namespace nue::legacy::mips::recomp
