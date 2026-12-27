@@ -28,7 +28,7 @@ struct Discovery {
     struct Arrival { uint32_t from; bool several; };                // the first instruction that jumps there, and whether there are others
     std::unordered_map<uint32_t, Arrival> arrivals;                 // by the place jumped to
     std::set<uint32_t> immediates;                                  // addresses of code in push and mov
-    std::set<uint32_t> arrays;                                      // what `call [r * 4 + array]` calls through
+    std::set<uint32_t> arrays;                                      // what `call [r * 4 + array]`, `call [variable]` and `jmp [variable]` go through
     std::set<uint32_t> read;                                        // addresses in code sections that instructions read or write: data
     std::unordered_set<uint32_t> tables;                            // where tables begin, by the look of the instructions that use them, followed or not
     bool is_code(uint32_t address) const;                           // an instruction can begin there: bytes of the file that are neither data nor inside another one

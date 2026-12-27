@@ -146,8 +146,10 @@ void Discovery::note(const Insn& i) {
         const ZydisDecodedOperand& o = i.op[n];
         if (!is_memory(o) || o.mem.type != ZYDIS_MEMOP_TYPE_MEM || o.mem.segment == ZYDIS_REGISTER_FS || o.mem.segment == ZYDIS_REGISTER_GS) continue;
         const uint32_t v = uint32_t(o.mem.disp.value);
-        if (i.d.meta.category == ZYDIS_CATEGORY_CALL) {
-            if (o.mem.base == ZYDIS_REGISTER_NONE && o.mem.index != ZYDIS_REGISTER_NONE && o.mem.scale == 4 && unit.program.find(v)) arrays.insert(v);
+        const bool jump = i.d.meta.category == ZYDIS_CATEGORY_UNCOND_BR;
+        if (i.d.meta.category == ZYDIS_CATEGORY_CALL || (jump && o.mem.index == ZYDIS_REGISTER_NONE)) {      // jumps through arrays are jump_tables.cpp's
+            const bool array = o.mem.index == ZYDIS_REGISTER_NONE || o.mem.scale == 4;                      // a variable that has a function from the beginning is an array of one
+            if (o.mem.base == ZYDIS_REGISTER_NONE && array && unit.program.find(v) && !unit.imports.contains(v)) arrays.insert(v);
         } else if (i.d.meta.category != ZYDIS_CATEGORY_UNCOND_BR && unit.program.executable(v)) read.insert(v);
     }
 }
