@@ -3,11 +3,21 @@
 #include "nue_legacy/x86/flags.h"
 
 #include <limits>
+#include <type_traits>
 
 namespace nue::legacy::x86 {
 
 template <class T> inline constexpr unsigned x86_bits = sizeof(T) * 8;
 template <class T> X86_INLINE uint32_t x86_msb(T v) { return uint32_t(v) >> (x86_bits<T> - 1) & 1; }
+template <class T> X86_INLINE int32_t x86_signed(T v) { return int32_t(std::make_signed_t<T>(v)); }                 // the operand as a signed number
+
+// al, ax or eax: what cmpxchg, the string instructions, multiplies and divides work on without naming it.
+template <class T> X86_INLINE T x86_accumulator(const X86Context& ctx) { return T(ctx.eax.u32); }
+template <class T> X86_INLINE void x86_set_accumulator(X86Context& ctx, T v) {
+    if constexpr (sizeof(T) == 1) ctx.eax.l = v;
+    else if constexpr (sizeof(T) == 2) ctx.eax.u16 = v;
+    else ctx.eax.u32 = v;
+}
 
 // ZF, SF and PF of a result.
 template <uint32_t N, class T> X86_INLINE void x86_result(X86Flags& f, T r) {

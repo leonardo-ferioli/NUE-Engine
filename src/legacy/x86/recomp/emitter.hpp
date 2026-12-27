@@ -69,17 +69,18 @@ private:
 
 // In this order: a file may leave a form of its instructions to a later one.
 bool emit_atomic(Emitter& e);           // lock prefix, xchg with memory, cmpxchg, cmpxchg8b, xadd
-bool emit_move(Emitter& e);             // mov movzx movsx lea xchg cbw cwde cwd cdq bswap xlat nop
+bool emit_move(Emitter& e);             // mov movzx movsx lea xchg cbw cwde cwd cdq bswap xlat lds les lfs lgs lss nop
 bool emit_arith(Emitter& e);            // add adc sub sbb cmp inc dec neg
 bool emit_logic(Emitter& e);            // and or xor not test
-bool emit_control(Emitter& e);          // call jmp jcc ret loop jecxz setcc cmovcc
+bool emit_control(Emitter& e);          // call jmp jcc ret loop loope loopne jecxz jcxz setcc cmovcc
 bool emit_stack(Emitter& e);            // push pop pushad popad pushfd popfd enter leave
 bool emit_shift(Emitter& e);            // shl shr sar rol ror rcl rcr shld shrd
 bool emit_bits(Emitter& e);             // bt bts btr btc bsf bsr, decimal adjust
 bool emit_muldiv(Emitter& e);           // mul imul div idiv
-bool emit_string(Emitter& e);           // movs stos cmps scas lods, rep
-bool emit_flags(Emitter& e);            // lahf sahf clc stc cmc cld std cli sti
-bool emit_system(Emitter& e);           // cpuid rdtsc in out int int3 hlt ud2, privileged instructions, prefetch, fences
+bool emit_string(Emitter& e);           // movs stos cmps scas lods ins outs, rep
+bool emit_flags(Emitter& e);            // lahf sahf salc clc stc cmc cld std cli sti
+bool emit_system(Emitter& e);           // cpuid rdtsc in out int int3 into bound hlt ud2, privileged instructions, prefetch, sfence.
+                                        // Names what is newer than the processor: whoever translates such an instruction stands before it
 bool emit_x87_move(Emitter& e);         // fld fst fild fist constants fxch fcmov
 bool emit_x87_arith(Emitter& e);        // fadd ... fsqrt fabs fchs frndint fprem fscale
 bool emit_x87_compare(Emitter& e);      // fcom fucom fcomi ftst fxam

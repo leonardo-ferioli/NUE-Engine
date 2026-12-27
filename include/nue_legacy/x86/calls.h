@@ -16,4 +16,8 @@ X86_INLINE void x86_call(X86Context& ctx, uint8_t* base, uint32_t target) {
     x86_call_slow(ctx, base, target);
 }
 
+// `push eax; ret`: a jump when a function begins at that address, and otherwise a return whose address the function had moved (an alloca probe, a prologue helper); then
+// it does nothing. The address is popped already, and the generated function returns after this. An address that is neither is an unknown call.
+void x86_return_to(X86Context& ctx, uint8_t* base, uint32_t target);
+
 }  // namespace nue::legacy::x86

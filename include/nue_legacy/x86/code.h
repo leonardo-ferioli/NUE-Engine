@@ -15,9 +15,12 @@
 #include "nue_legacy/x86/ops_arith.h"
 #include "nue_legacy/x86/ops_atomic.h"
 #include "nue_legacy/x86/ops_bits.h"
+#include "nue_legacy/x86/ops_flags.h"
 #include "nue_legacy/x86/ops_muldiv.h"
 #include "nue_legacy/x86/ops_shift.h"
+#include "nue_legacy/x86/ops_stack.h"
 #include "nue_legacy/x86/ops_string.h"
+#include "nue_legacy/x86/ops_system.h"
 #include "nue_legacy/x86/resume.hpp"
 #include "nue_legacy/x86/sse.h"
 #include "nue_legacy/x86/x87.h"
@@ -39,6 +42,7 @@
 // ---- calls. The return address is pushed first: X86_PUSH32(0x0001141Eu); X86_CALL(game_000113B0);
 #define X86_CALL(name) name(ctx, base)
 #define X86_CALL_ADDRESS(a) ::nue::legacy::x86::x86_call(ctx, base, a)                // pointers, imports, functions the port replaces, tail jumps
+#define X86_RETURN_TO(a) ::nue::legacy::x86::x86_return_to(ctx, base, a)              // a ret to an address the function pushed itself
 
 // ---- a backward branch, and the end of sti and popfd: the compiler reads memory again, and the machine gets its turn if it asked for it
 #define X86_SAFEPOINT() do { __asm__ __volatile__("" ::: "memory"); \

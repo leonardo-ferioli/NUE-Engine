@@ -37,7 +37,8 @@ public:
     virtual uint64_t rdtsc(X86Context& ctx);                                      // 733,333,333 per second of the host's clock
 
     virtual void interrupts(X86Context& ctx, bool enabled);                       // cli, sti and popfd changed IF; ctx.eflags already has it
-    virtual void privileged(X86Context& ctx, uint32_t address, const char* text); // wbinvd, rdmsr, mov cr0, lgdt ...: `text` is the instruction. Returns: it did nothing
+    virtual void privileged(X86Context& ctx, uint32_t address, const char* text); // wbinvd, rdmsr, mov cr0, lgdt ...: `text` is the instruction. Returns: it did nothing.
+                                                                                  // What it reads into registers is 0 already; whoever knows better writes them in ctx
     virtual void interrupt(X86Context& ctx, uint32_t address, uint32_t vector);   // int n, and int3 as vector 3. Returning goes on after it
     virtual void raise(X86Context& ctx, uint32_t address, uint32_t status);       // a fault the generated code found itself (divide by zero). Returning goes on after it
     [[noreturn]] virtual void trap(X86Context& ctx, uint32_t address, const char* why);   // code that was not translated, ud2, hlt, a jump table without the case
