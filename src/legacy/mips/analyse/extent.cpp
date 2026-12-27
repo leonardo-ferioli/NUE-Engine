@@ -11,6 +11,8 @@ constexpr uint32_t kExceptionReturn = 0x42000018;                          // er
 constexpr size_t kLookAhead = 2000;                                        // instructions that are read to find out whether a jump stays in the function
 
 std::string hex(uint32_t v) { char text[16]; std::snprintf(text, sizeof text, "%08X", unsigned(v)); return text; }
+// How far the stack pointer is from where it was when the function was entered, as far as that is known.
+int32_t sp_moved(const State& s) { return s.r[29].kind == Value::unknown && s.r[29].root == 29 ? int32_t(s.r[29].add) : 0; }
 bool stops_the_program(const Instruction& i) { return i.op() == 0 && (i.function() == 0x0C || i.function() == 0x0D); }       // syscall, break
 
 class Walker {
@@ -34,6 +36,7 @@ private:
     void follow(uint32_t pc, State s);
     bool transfer(uint32_t* pc, State* s, const Instruction& i);
     void through_register(uint32_t pc, const Value& to, const State& s);
+    void home(const State& s);
     void take(uint32_t pc, uint32_t table, const std::vector<uint32_t>& entries, const State& s);
     bool goes_on(uint32_t after, const std::vector<uint32_t>& entries) const;
     bool comes_back(uint32_t site, const State& s);
@@ -73,7 +76,7 @@ Walk Walker::run() {
             follow(p.address, std::move(p.state));
         }
     } while (decide());
-    for (const Distant& d : away_) leave(d.from, d.target);
+    for (const Distant& d : away_) { leave(d.from, d.target); if (sp_moved(d.state)) w_.unbalanced = true; }
     w_.labels.insert(sites_.begin(), sites_.end());
     std::erase_if(w_.labels, [&](uint32_t address) { return !(w_.mark(address) & kReached); });       // a call at the very end, a branch to a word that is no instruction
     return std::move(w_);
@@ -144,8 +147,8 @@ bool Walker::transfer(uint32_t* at, State* state, const Instruction& i) {
 
     if (i.jump_register()) {
         if (!i.links() || i.rd() == 0) {                                   // jalr $0 keeps no way back: a jr
-            if (i.rs() == 31) { w_.comes_home = true; return false; }
-            if (Tracker::return_address(to)) { w_.comes_home = true; w_.returns.insert(pc); return false; }
+            if (i.rs() == 31) { home(s); return false; }
+            if (Tracker::return_address(to)) { home(s); w_.returns.insert(pc); return false; }
             through_register(pc, to, s);
             return false;
         }
@@ -190,6 +193,11 @@ bool Walker::transfer(uint32_t* at, State* state, const Instruction& i) {
     if (test.known && !test.when_taken) s.know(test.bound);
     *at = back;
     return true;
+}
+
+void Walker::home(const State& s) {
+    w_.comes_home = true;
+    if (sp_moved(s)) w_.unbalanced = true;
 }
 
 // jr, and not a return: a jump table, or a pointer.
@@ -292,11 +300,9 @@ bool Walker::decide() {
 bool Walker::belongs(const Distant& d) const {
     if (d.target < w_.end) return true;
     if (starts_(d.target) || prologue(code_, d.target)) return false;
-    const Value& sp = d.state.r[29];
-    if (sp.kind == Value::unknown && sp.root == 29) {
-        if (sp.add != 0) return true;                                      // its frame is still there
-        if (d.state.framed) return false;                                  // it was given back: the work here is done
-    }
+    const int32_t moved = sp_moved(d.state);
+    if (moved < 0) return true;                                            // its frame is still there
+    if (moved > 0 || d.state.framed) return false;                         // it was given back: the work here is done
     bool gap = false;
     for (uint32_t at = w_.end; at < d.target && !gap; at += 4) gap = code_.word(at) != 0;
     if (!gap) return true;                                                 // what comes next, after padding

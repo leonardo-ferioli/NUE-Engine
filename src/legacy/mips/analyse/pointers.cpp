@@ -47,13 +47,15 @@ bool Analyser::sound(unsigned c, const Walk& w, const Walk::Transfer& t, bool ca
     if (to.empty()) return call;                                           // another image, which this one is linked with
     if (to.size() > 1) return true;
     const auto there = containing(to[0], t.target);
-    if (there != found_[to[0]].end()) return there->first == t.target;
+    if (there != found_[to[0]].end()) return there->first == t.target || !there->second.certain;
     const Instruction& i = image_.code[to[0]].at(t.target);
     return i.valid && !i.nop() && look(to[0], extent(to[0], t.target, 0)).problems.empty();
 }
 
 bool Analyser::passes(unsigned c, const Walk& w, Source source) {
     if (!w.problems.empty() || w.end == w.begin) return false;
+    if (source == Source::jump) return true;                               // no more and no less than whoever jumps there
+    if (w.unbalanced) return false;
     const bool kept = std::all_of(w.calls.begin(), w.calls.end(), [](const Walk::Transfer& t) { return t.kept_ra; });        // who calls has to keep its own way back
     const bool whole = (w.comes_home || w.goes_away || w.stops) && !w.falls;
     if (source == Source::exact) return begins(c, w.begin) || (whole && kept && !w.odd_reads);
@@ -88,7 +90,7 @@ bool Analyser::consider(unsigned c, uint32_t address, Source source, uint32_t si
     const auto in = containing(c, address);
     const bool inside = in != found_[c].end();
     if (inside) {
-        if (in->first == address) return false;
+        if (in->first == address || !in->second.certain) return false;      // inside a guess nothing is decided
         const uint8_t mark = in->second.walk.mark(address);
         if (mark & (kReached | kSlot)) {
             // Code of the function, and a label if anything (finish). But where only the way back from a call leads to it, the call was one that does not come back.

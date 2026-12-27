@@ -5,7 +5,9 @@
 //   pointers.cpp   relocations, addresses made in registers, words in data; what an address must look like to be believed
 //   gaps.cpp       what is left between the functions, and the result
 //
-// A function is certain or a guess. Certain ones begin where they begin: they end the function before them. A guess never does; if a function that is found later goes over it, it was a part of that one.
+// A function is certain or a guess. Certain ones begin where they begin: they end the function before them. A guess never does; if a function that is found later goes over it, it was a part of that one. The words
+// of a jump table, for one, look like the addresses of functions until the function with the switch is found. When nothing more is found, what is left of the guesses becomes certain (confirm), with
+// everything that follows from it.
 #pragma once
 
 #include "analyse/extent.hpp"
@@ -29,6 +31,7 @@ private:
         pair,                  // an address that code makes with lui and addiu or ori
         word,                  // a word in data that is the address of an instruction
         gap,                   // nobody mentions it
+        jump,                  // another guess jumps there: a part of the same function, or not
     };
     struct Found {
         bool certain = false;
@@ -46,7 +49,9 @@ private:
     void seed();
     void start(unsigned c, uint32_t address, uint32_t size = 0);           // a function that is certain
     void reach(unsigned c, const Walk::Transfer& t);                       // a function of section `c` calls or jumps to it
+    void suggest(unsigned c, const Walk::Transfer& t);                     // a guess of section `c` jumps to it
     void close();
+    bool confirm();
     void visit(unsigned c, uint32_t address);
     Extent extent(unsigned c, uint32_t address, uint32_t size) const;
     Walk look(unsigned c, const Extent& e) const;

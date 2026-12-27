@@ -28,7 +28,8 @@ In this order; after each function that is found, what it calls is followed firs
 
 From 2 on it is a guess, and a guess has to hold together: no invalid word, no way out of the section, an end. From 3 on it also has to begin where a function can (after the end of another one, after padding, after
 a table, or with a frame), and nothing may load data from it. From 4 on its calls must have kept `ra` first and go to places that can be functions; the last kind may not use a register that a caller does not set.
-A guess never cuts another function; it becomes a part of one that jumps into it.
+None returns with a stack pointer that it did not get. A guess never cuts another function; it becomes a part of one that jumps into it: the words of a jump table look like functions until the function with the switch
+is found. What a guess calls is certain, what it jumps to is a guess as well. When nothing more is found, the guesses that are left become certain, and the search goes on with what follows from that.
 
 A function ends after the last instruction that is reached. `j` and `b` ahead of everything that was reached stay in the function when its frame is still there or the code at the target comes back, and leave it
 when the frame was given back or a frame is made there. After a call, a syscall or a break the function goes on, unless what follows is padding, data, or the beginning of a function with a frame.

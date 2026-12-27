@@ -89,7 +89,7 @@ Analysis Analyser::run() {
     if (image_.code.empty()) problems_.add(program_.entry, "the program has no code section");
     seed();
     close();
-    while (exact() || pairs() || words() || gaps()) {}
+    while (exact() || pairs() || words() || gaps() || confirm()) {}
     return finish();
 }
 

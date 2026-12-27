@@ -89,6 +89,25 @@ void Analyser::reach(unsigned c, const Walk::Transfer& t) {
     else for (unsigned h : to) perhaps_.insert({h, t.target});
 }
 
+void Analyser::suggest(unsigned c, const Walk::Transfer& t) {
+    std::vector<unsigned> to = homes(c, t.target);
+    if (t.section >= 0) { to.clear(); if (const int known = image_.code_of(uint32_t(t.section)); known >= 0) to.push_back(unsigned(known)); }
+    if (to.size() != 1 || !image_.code[to[0]].has(t.target) || image_.imported(t.target) || image_.excluded(t.target) || containing(to[0], t.target) != found_[to[0]].end()) return;
+    found_[to[0]][t.target].source = Source::jump;
+    queue_.insert({to[0], t.target});
+}
+
+bool Analyser::confirm() {
+    const size_t before = changes_;
+    for (unsigned c = 0; c < found_.size(); ++c) {
+        std::vector<uint32_t> guesses;
+        for (const auto& [address, f] : found_[c]) if (!f.certain) guesses.push_back(address);
+        for (uint32_t address : guesses) start(c, address);
+    }
+    close();
+    return changes_ != before;
+}
+
 std::vector<unsigned> Analyser::homes(unsigned c, uint32_t address) const {
     if (image_.code[c].has(address)) return {c};
     return image_.holders(address);
@@ -122,7 +141,10 @@ Extent Analyser::extent(unsigned c, uint32_t address, uint32_t size) const {
 
 Walk Analyser::look(unsigned c, const Extent& e) const {
     const Functions& functions = found_[c];
-    return walk(image_, image_.code[c], e, [&](uint32_t a) { return functions.count(a) != 0; });
+    return walk(image_, image_.code[c], e, [&](uint32_t a) {
+        const auto it = functions.find(a);
+        return it != functions.end() && (it->second.certain || it->second.source <= Source::pair);
+    });
 }
 
 // What a function shows about the data around it.
@@ -149,10 +171,10 @@ void Analyser::visit(unsigned c, uint32_t address) {
     if (!f.certain && !passes(c, f.walk, f.source)) { functions.erase(it); return; }
     remember(c, f.walk);
 
-    // Guesses that it goes over. Where it jumps to is a part of it; what it only runs into, or passes by, is a function that something has the address of.
+    // Guesses that it goes over. Where it jumps to is a part of it; what it only runs into, or passes by, is a function that something has the address of. A guess leaves that open: it will be asked again.
     for (auto other = std::next(it); other != functions.end() && other->first < f.end;) {
         const uint32_t there = other->first;
-        if (f.size || (f.walk.mark(there) & kJoined)) {
+        if (!f.certain || f.size || (f.walk.mark(there) & kJoined)) {
             queue_.erase({c, there});
             other = functions.erase(other);
         } else {
@@ -161,7 +183,7 @@ void Analyser::visit(unsigned c, uint32_t address) {
         }
     }
     for (const Walk::Transfer& t : f.walk.calls) reach(c, t);
-    for (const Walk::Transfer& t : f.walk.leaves) reach(c, t);
+    for (const Walk::Transfer& t : f.walk.leaves) if (f.certain) reach(c, t); else suggest(c, t);
 }
 
 // The function whose extent has this address; the end of the map when none has.

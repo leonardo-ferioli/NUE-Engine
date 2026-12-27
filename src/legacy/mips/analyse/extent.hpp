@@ -56,6 +56,7 @@ struct Walk {
     bool goes_away = false;                              // jumps to another function or through a pointer
     bool stops = false;                                  // ends with a call that does not come back
     bool falls = false;                                  // goes on into what is at `limit`
+    bool unbalanced = false;                             // returns or goes away with a stack pointer that is not the one it was entered with: it begins in the middle of a function
 };
 
 struct Extent {
