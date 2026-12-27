@@ -134,9 +134,10 @@ std::vector<std::pair<uint32_t, std::string>> callable() {
 
 #if defined(NUE_PASSES_LOST)
 int g_lost = -1;                                                        // the copy that is left out
+unsigned char g_made[kCopies];
 namespace {
 // A copy at a call by name is there because the other side reads the register: nearly every one has to be missed. The others are made for whoever might be there, by the calling
-// convention or in a hook, and most of those do not look: they are counted only.
+// convention or in a hook, and most of those do not look: they are counted only. So are those where nobody comes: half of the functions are called by none of the others.
 TEST_CASE(a_copy_less) {
     Both& b = *g_both;
     const auto all = callable();
@@ -149,14 +150,15 @@ TEST_CASE(a_copy_less) {
         return false;
     };
     CHECK(!differs(-1));
+    const std::vector<unsigned char> made(g_made, g_made + kCopies);
     std::map<std::string, std::pair<int, int>> kinds;                   // of place -> missed, all
     std::string not_missed;
     for (int k = 0; k < kCopies; ++k) {
-        const bool missed = differs(k);
-        auto& [seen, count] = kinds[kCopyPlaces[k]];
+        auto& [seen, count] = kinds[made[k] ? kCopyPlaces[k] : "where nobody comes"];
+        const bool missed = made[k] && differs(k);
         ++count;
         seen += missed;
-        if (!missed && std::strstr(kCopyPlaces[k], "by name") && not_missed.size() < 2000) not_missed += std::string(kCopyNames[k]) + ";  ";
+        if (made[k] && !missed && std::strstr(kCopyPlaces[k], "by name") && not_missed.size() < 2000) not_missed += std::string(kCopyNames[k]) + ";  ";
     }
     g_lost = -1;
     CHECK(!differs(-1));

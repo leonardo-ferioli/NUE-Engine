@@ -1,4 +1,4 @@
-// Takes the C++ of the program `fast` and writes it again as `lost`, with a number for each copy between a local and the context: copy k is not made while g_lost is k. For the test that
+// Takes the C++ of the program `fast` and writes it again as `lost`, with a number for each copy between a local and the context: copy k is not made while g_lost is k, and g_made[k] says that somebody came there. For the test that
 // asks whether the comparison of wild_run.cpp notices one that is missing.
 //
 //   lose_copies <folder of fast.h> <folder for lost.h> <number of files>
@@ -59,7 +59,7 @@ int main(int argc, char** argv) {
         for (std::sregex_iterator m(text.begin(), text.end(), copy), end; m != end; ++m) {
             out.append(rest, (*m)[0].first);
             const std::string statement = m->str();
-            out += "if (g_lost != " + std::to_string(copies.size()) + ") { " + statement + "} ";
+            out += "if (copies_it(" + std::to_string(copies.size()) + ")) { " + statement + "} ";
             copies.push_back(statement.substr(0, statement.size() - 2));
             places.push_back(place(text, size_t((*m)[0].first - text.cbegin()), statement.rfind("ctx.", 0) == 0));
             rest = (*m)[0].second;
@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
         out.append(rest, text.cend());
         const size_t include = out.find("using namespace");
         if (include == std::string::npos) return std::fprintf(stderr, "no code in fast.%d.cpp\n", n), 1;
-        out.insert(include, "extern int g_lost;\n");
+        out.insert(include, "extern int g_lost;\nextern unsigned char g_made[];\nstatic inline bool copies_it(int k) { g_made[k] = 1; return g_lost != k; }\n");
         write(to / ("lost." + std::to_string(n) + ".cpp"), out);
     }
     write(to / "lost.module.cpp", renamed(read(from / "fast.module.cpp")));

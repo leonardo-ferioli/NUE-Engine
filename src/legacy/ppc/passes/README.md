@@ -82,7 +82,7 @@ where the Cell's two units take turns (`disableFlushMode()`, `ppc_vectorFlushMod
 
 ## Where it comes from
 
-The Xbox 360 recompiler has passes for the same options (`src/legacy/x360/recomp/{volatile_locals,nonvolatile_context,whole_registers}.cpp`; `docs/LEGACY_X360.md` says what they won). The idea of working on the
+The Xbox 360 recompiler has passes for the same options (`src/legacy/x360/recomp/{volatile_locals,nonvolatile_context,whole_registers}.cpp`). The idea of working on the
 text, the split into what is read for certain and what the convention allows, and the whole registers are theirs. These here are written anew: that recompiler leaves saves out by the shape of
 their text and believes the convention for r14-r31, and its register sets are the Xbox 360's.
 
