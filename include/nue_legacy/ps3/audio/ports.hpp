@@ -17,7 +17,7 @@ public:
     virtual bool start(uint32_t channels, Pull pull) = 0;
     virtual void stop() = 0;
 };
-std::unique_ptr<Sink> make_nue_sink();                           // a voice of NUE's mixer, or a clock at the right pace on a machine without sound
+std::unique_ptr<Sink> make_nue_sink();                           // over host_sound::Pull: the device asks for blocks, or a clock on a machine without sound
 
 struct Port {
     bool open = false, running = false;

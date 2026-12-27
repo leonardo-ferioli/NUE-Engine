@@ -3,6 +3,8 @@
 #include "nue_legacy/wiiu/audio/ax.hpp"
 #include "nue_legacy/wiiu/bridge/runtime.hpp"
 
+#include <memory>
+
 namespace nue::legacy::wiiu {
 
 struct AudioDesc { ax::Sink* sink = nullptr; /* null: NUE's mixer */ float gamepad_level = 0; /* how much of the GamePad's sound goes into the output */ };

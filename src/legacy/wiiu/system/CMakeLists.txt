@@ -1,1 +1,1 @@
-nue_ppc_part(wiiu_system)
+nue_ppc_part(wiiu_system LINK_PRIVATE nue_ppc_zlib)

@@ -1,5 +1,5 @@
 // Scalar floating point where the processor and the host differ. Written for the generated code (code.h includes it); the interpreters of tests may use it too.
-// Owner: package ppc-fp. Compile with -ffp-contract=off: what the guest did not fuse must not be fused.
+// Owner: package ppc-float. Compile with -ffp-contract=off: what the guest did not fuse must not be fused.
 #pragma once
 #include "nue_legacy/ppc/types.h"
 

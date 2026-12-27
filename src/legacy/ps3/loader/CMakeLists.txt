@@ -1,1 +1,1 @@
-nue_ppc_part(ps3_loader)
+nue_ppc_part(ps3_loader LINK_PRIVATE nue_ppc_zlib)

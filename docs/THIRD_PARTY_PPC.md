@@ -1,0 +1,41 @@
+# Third-party code in the PowerPC family (`src/legacy/ppc`)
+
+One register per console and one per shared module. This one covers the recompiler and the run time of the family; the others are
+[THIRD_PARTY_CELL_SPU.md](THIRD_PARTY_CELL_SPU.md), [THIRD_PARTY_ATRAC.md](THIRD_PARTY_ATRAC.md), [THIRD_PARTY_DOL.md](THIRD_PARTY_DOL.md) (what GameCube and Wii share), [THIRD_PARTY_PS3.md](THIRD_PARTY_PS3.md),
+[THIRD_PARTY_WIIU.md](THIRD_PARTY_WIIU.md), [THIRD_PARTY_WII.md](THIRD_PARTY_WII.md) and [THIRD_PARTY_GAMECUBE.md](THIRD_PARTY_GAMECUBE.md).
+
+**In the tree** says "yes" when the files are there. "decided" means that the licence was read and the piece is wanted: whoever brings it adds the files, their
+licence text, and changes the row. Code from outside lies in a `third_party/` folder of the module that uses it, apart from NUE's own.
+
+## Brought in
+
+| Component | In the tree | Where | Origin | Licence | In a game? |
+|---|---|---|---|---|---|
+| Instruction table | yes | `third_party/powerpc-rs/isa.yaml`; `isa/ops.inc` is generated from it | [powerpc-rs](https://github.com/encounter/powerpc-rs) `4643ee0` | MIT or Apache-2.0 (MIT taken) | no (tool) |
+| Register types, memory macros, names of the generated code | yes, rewritten around them | `include/nue_legacy/ppc/{types,memory,code}.h` | `src/legacy/x360` of NUE at `d97e5eb`, from [ReXenon](https://github.com/zer0ducksgiven/ReXenon) `c8f1b3e` and [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) | MIT (`licenses/ReXenon-XenonRecomp-MIT.md`) | **yes** |
+| Instruction printers, register passes, AltiVec helpers | decided | `recomp/`, `passes/`, `include/nue_legacy/ppc/altivec.h` | the same | MIT | the header: **yes** |
+| simde, fmt, toml++ | used where they are | `src/legacy/x360/third_party/{simde,fmt,tomlplusplus}` | see [THIRD_PARTY_X360.md](THIRD_PARTY_X360.md) | MIT | simde: **yes** |
+| Estimate tables of the 750 family, rules of the quantised loads and stores | decided | `include/nue_legacy/ppc/paired.h` | `runtime/include/cafe/ppc_ops.h` of the [Tekken Tag Tournament 2 port](https://github.com/Petexy/Tekken-Tag-2-Recompiled) `19ace6c` | MIT | **yes** |
+| Finding functions, jump tables and save helpers in CodeWarrior programs | decided (ported from Rust) | `analyse/` | [decomp-toolkit](https://github.com/encounter/decomp-toolkit) `3eb7314`, `src/analysis/` | MIT or Apache-2.0 | no (tool) |
+| Interpreter of the Gekko, as the reference of a test | decided | `tests/legacy/ppc/third_party/pureikyubu` | [pureikyubu](https://github.com/emu-russia/pureikyubu) `69572aa` | CC0-1.0 | no (test) |
+| Andrew Church's processor tests `ppc750cl.s`, `cell-ppu.s` | decided | `tests/legacy/ppc/achurch` | https://achurch.org/cpu-tests/ | "No copyright is claimed on this file" | no (test) |
+
+The GPL disassembler of `src/legacy/x360/disasm` is **not** used here: the family's tools carry no GPL code.
+
+## Read, not copied
+
+| Project | Licence | What for |
+|---|---|---|
+| Dolphin `fdecfb0`, RPCS3 `127867b`, decaf-emu `e6c528a` | GPL | behaviour of instructions; RPCS3's analysis of PPU programs |
+| Cemu `c9f3f1b`, ZeldaWWHDRecomp `0ba6a4b` | MPL-2.0 | Espresso: exact single loads and stores, passes, threads and cores |
+| DolRecomp `02e27ac` | GPL-3.0 | the other shape of a GameCube recompiler (functions entered at any instruction) |
+| ps3recomp `e85647a` (`runtime/ppu/ppu_vmx.h`, `tests/guest/gen_vectors.py`) | MIT | the 24 AltiVec instructions that the Xbox 360 does not have; a generator of known answers |
+| decaf-emu's results recorded on a console (`tests/cpu/data`) | GPL-3.0 | read from a checkout by a test that is given its folder, as Xenia's tests are; not in the tree |
+
+## For the owner
+
+- **CC0-1.0** (pureikyubu) is not in the list of licences of the order, though it asks for less than any of them. Treated as one that may be brought in.
+- **Signatures of SDK functions** (decomp-toolkit `assets/signatures`, MIT or Apache-2.0): each is the masked machine code of a function of the console's SDK. They are
+  not brought in. A port names the functions it needs, from its game's linker map or a list of its own.
+- **NWiiRecomp** (`595f176`): its licence forbids commercial use and use for machine learning. Only its README and headers were read, for how it is organised. Nothing
+  comes from it.

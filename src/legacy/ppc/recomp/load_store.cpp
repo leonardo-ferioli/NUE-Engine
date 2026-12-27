@@ -22,7 +22,7 @@ bool emit_load_store(Emitter& e) {
         case Op::stwx: a = {"u", 32, true, false, true}; break;
         default: return false;
     }
-    const std::string address = a.indexed ? e.indexed() : e.address(i.simm());
+    const std::string address = a.indexed ? e.indexed() : e.address();
     if (a.update) e.line("{{ const uint32_t ea = {};", address);
     const std::string at = a.update ? "ea" : address;
     if (a.store) e.line("PPC_STORE_U{}({}, {}.u{});", a.bits, at, e.r(i.rd()), a.bits);

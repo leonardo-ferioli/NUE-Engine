@@ -4,6 +4,12 @@
 #include "nue_legacy/dol/loader/disc.hpp"
 #include "nue_legacy/dol/system/chips.hpp"
 
+#include <functional>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+
 namespace nue::legacy::gamecube {
 
 // 0x0C006000: commands to the drive. Reads take the time of a drive (seek and transfer) in ticks of the clock, or none when `instant`.

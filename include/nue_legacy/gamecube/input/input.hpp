@@ -3,6 +3,8 @@
 #include "nue_legacy/dol/bridge/guest.hpp"
 #include "nue_legacy/dol/input/serial.hpp"
 
+#include <memory>
+
 namespace nue::legacy::gamecube {
 
 class Input {

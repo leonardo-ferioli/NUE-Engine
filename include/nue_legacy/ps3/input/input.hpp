@@ -2,6 +2,9 @@
 #pragma once
 #include "nue_legacy/ps3/bridge/runtime.hpp"
 
+#include <memory>
+#include <span>
+
 namespace nue::legacy::ps3 {
 
 struct PadState {                                                // names of what is printed on the console's controller

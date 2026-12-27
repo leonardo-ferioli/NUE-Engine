@@ -6,8 +6,8 @@
 # writes the module only adds files. While there are none it is an interface library with the module's headers. Folders named tool, tools and third_party are not part of it: a module names
 # the third-party files it uses (THIRD_PARTY <files>) and its programs itself.
 #
-# Its tests are tests/legacy/ps3/audio/test_<x>.cpp: each one is a program and a test, nue_test_legacy_ps3_audio_<x>. A guests.cmake in that folder is read as well:
-# there the tests with recompiled code are declared (nue_ppc_guest_test, below).
+# Its tests are tests/legacy/ps3/audio/test_<x>.cpp: each one is a program and a test, nue_test_legacy_ps3_audio_<x>. A guests.cmake in that folder and a guest.cmake
+# in each folder below it are read as well: there the tests with recompiled code are declared (nue_ppc_guest_test, below). NUE_PPC_TEST_FOLDER is the test folder.
 
 get_filename_component(NUE_PPC_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 
@@ -42,6 +42,9 @@ macro(nue_ppc_add_modules)
             message(FATAL_ERROR "The PowerPC consoles (src/legacy/ppc/consoles.cmake) need clang, as their recompiled code does (found ${CMAKE_CXX_COMPILER_ID})")
         endif()
     endif()
+    if(_wanted)
+        nue_ppc_add_zlib()
+    endif()
     if("d3d11x" IN_LIST _wanted AND NOT TARGET nue_legacy_d3d11x)
         nue_ppc_add_d3d11x()
     endif()
@@ -58,6 +61,17 @@ function(nue_ppc_add_d3d11x)
     set(NUE_BUILD_TESTS OFF)
     set(NUE_INSTALL OFF)
     add_subdirectory("${NUE_PPC_SOURCE_ROOT}/src/legacy/d3d11x" "${CMAKE_BINARY_DIR}/src/legacy/d3d11x")
+endfunction()
+
+# zlib's inflate for the loaders whose files are compressed: LINK_PRIVATE nue_ppc_zlib, #include <zlib.h>. The files are the audio module's copy (docs/THIRD_PARTY_AUDIO.md),
+# with the same renamed symbols (z_inflate). Nothing builds it that does not link it.
+function(nue_ppc_add_zlib)
+    set(from "${NUE_PPC_SOURCE_ROOT}/src/audio/third_party/zlib")
+    add_library(nue_ppc_zlib STATIC EXCLUDE_FROM_ALL "${from}/adler32.c" "${from}/crc32.c" "${from}/inffast.c" "${from}/inflate.c" "${from}/inftrees.c" "${from}/zutil.c")
+    target_include_directories(nue_ppc_zlib SYSTEM PUBLIC "${from}")
+    target_compile_definitions(nue_ppc_zlib PUBLIC Z_PREFIX)
+    target_compile_options(nue_ppc_zlib PRIVATE -w)
+    set_target_properties(nue_ppc_zlib PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endfunction()
 
 function(nue_ppc_options target)
@@ -98,7 +112,7 @@ function(nue_ppc_part id)
 
     if(NUE_BUILD_TESTS AND NUE_PPC_TESTS AND NOT ANDROID AND NOT IOS)
         if(NOT P_TESTS)
-            string(REPLACE "_" "/" P_TESTS "${id}")
+            set(P_TESTS "${NUE_PPC_FOLDER_${id}}")
         endif()
         nue_ppc_tests(${id} "${NUE_PPC_SOURCE_ROOT}/tests/legacy/${P_TESTS}")
     endif()
@@ -113,11 +127,12 @@ function(nue_ppc_tests id folder)
         nue_ppc_test(nue_test_legacy_${id}_${name} "${source}" LINK nue_legacy_${id} ${ARGN})
         target_include_directories(nue_test_legacy_${id}_${name} PRIVATE "${folder}" "${CMAKE_CURRENT_SOURCE_DIR}")
     endforeach()
-    if(EXISTS "${folder}/guests.cmake")
-        set(NUE_PPC_TEST_FOLDER "${folder}")
-        set(NUE_PPC_TEST_ID "${id}")
-        include("${folder}/guests.cmake")
-    endif()
+    set(NUE_PPC_TEST_FOLDER "${folder}")
+    set(NUE_PPC_TEST_ID "${id}")
+    file(GLOB guests CONFIGURE_DEPENDS "${folder}/guests.cmake" "${folder}/*/guest.cmake")
+    foreach(guest IN LISTS guests)
+        include("${guest}")
+    endforeach()
 endfunction()
 
 # A test program: exit code 0 passed, 77 skipped (it says why).
@@ -133,13 +148,16 @@ endfunction()
 
 # A test that runs recompiled code, with a guest that the test itself makes:
 #
-#   nue_ppc_guest_test(<name> GUEST make_guest.cpp TEST guest_test.cpp [OPTIONS <file.toml>] [FILES <n>] [LINK <libraries>] [CASES <case>...])
+#   nue_ppc_guest_test(<name> GUEST make_guest.cpp TEST guest_test.cpp [PROGRAMS <program>...] [OPTIONS <file.toml>] [FILES <n>] [LINK <libraries>] [CASES <case>...])
 #
 # GUEST is a program that gets a folder and writes `program/` there (nue::legacy::ppc::save(), or the console's own file read back by its loader) for a program named
 # "guest". It is recompiled with the options of OPTIONS (keys of [main] except program, out and files). TEST is compiled with the result (#include "guest.h") and
 # called with that folder and, when there are CASES, with the case: one ctest each, <name>_<case>. It returns 0, or 77 for a skipped one.
+#
+# A guest of several programs (a game and its modules): PROGRAMS names them, GUEST writes a folder with the name of each, and TEST includes "<program>.h" of each. When
+# <program>.toml lies next to OPTIONS (or to GUEST), its keys are added for that program.
 function(nue_ppc_guest_test name)
-    cmake_parse_arguments(G "" "GUEST;OPTIONS;FILES" "TEST;LINK;CASES" ${ARGN})
+    cmake_parse_arguments(G "" "GUEST;OPTIONS;FILES" "TEST;LINK;CASES;PROGRAMS" ${ARGN})
     if(NOT TARGET nue_ppc_recomp)
         return()
     endif()
@@ -147,32 +165,61 @@ function(nue_ppc_guest_test name)
         set(G_FILES 1)
     endif()
     set(folder "${CMAKE_CURRENT_BINARY_DIR}/${name}.guest")
-    file(MAKE_DIRECTORY "${folder}/code")
     set(options "")
+    get_filename_component(own_options "${G_GUEST}" DIRECTORY)
     if(G_OPTIONS)
         file(READ "${G_OPTIONS}" options)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${G_OPTIONS}")
+        get_filename_component(own_options "${G_OPTIONS}" DIRECTORY)
     endif()
-    file(CONFIGURE OUTPUT "${folder}/recomp.toml" CONTENT "[main]\nprogram = \"program\"\nout = \"code\"\nfiles = ${G_FILES}\n${options}" @ONLY)
     add_executable(${name}_make "${G_GUEST}")
     nue_ppc_options(${name}_make)
-    target_include_directories(${name}_make PRIVATE "${NUE_PPC_SOURCE_ROOT}/tests" "${NUE_PPC_SOURCE_ROOT}/tests/legacy/ppc")
+    target_include_directories(${name}_make PRIVATE "${NUE_PPC_SOURCE_ROOT}/tests" "${NUE_PPC_SOURCE_ROOT}/tests/legacy/ppc" "${NUE_PPC_TEST_FOLDER}")
     target_link_libraries(${name}_make PRIVATE nue_ppc_tools ${G_LINK})
-    set(generated "${folder}/code/guest.module.cpp")
+    set(generated "")
+    set(headers "")
+    set(configurations "")
+    set(folders "")
+    set(recompile "")
+    set(programs "${G_PROGRAMS}")
+    if(NOT programs)
+        set(programs guest)
+    endif()
     math(EXPR last "${G_FILES} - 1")
-    foreach(n RANGE ${last})
-        list(APPEND generated "${folder}/code/guest.${n}.cpp")
+    foreach(program IN LISTS programs)
+        if(G_PROGRAMS)
+            set(input "${program}")
+            set(code "${folder}/code/${program}")
+        else()
+            set(input program)
+            set(code "${folder}/code")
+        endif()
+        set(more "")
+        if(G_PROGRAMS AND EXISTS "${own_options}/${program}.toml")
+            file(READ "${own_options}/${program}.toml" more)
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${own_options}/${program}.toml")
+        endif()
+        file(MAKE_DIRECTORY "${code}")
+        set(configuration "${folder}/${program}.recomp.toml")
+        file(CONFIGURE OUTPUT "${configuration}" CONTENT "[main]\nprogram = \"${input}\"\nout = \"${code}\"\nfiles = ${G_FILES}\n${options}\n${more}" @ONLY)
+        list(APPEND configurations "${configuration}")
+        list(APPEND folders "${code}")
+        list(APPEND recompile COMMAND nue_ppc_recomp "${configuration}")
+        list(APPEND generated "${code}/${program}.module.cpp")
+        foreach(n RANGE ${last})
+            list(APPEND generated "${code}/${program}.${n}.cpp")
+        endforeach()
+        list(APPEND headers "${code}/ppc_config.h" "${code}/${program}.h")
     endforeach()
-    set(headers "${folder}/code/ppc_config.h" "${folder}/code/guest.h")
     add_custom_command(OUTPUT ${generated} ${headers}
         COMMAND ${name}_make "${folder}"
-        COMMAND nue_ppc_recomp "${folder}/recomp.toml"
+        ${recompile}
         COMMAND ${CMAKE_COMMAND} -E touch ${generated} ${headers}      # the recompiler leaves unchanged files alone
-        DEPENDS ${name}_make nue_ppc_recomp "${folder}/recomp.toml"
+        DEPENDS ${name}_make nue_ppc_recomp ${configurations}
         COMMENT "${name}: recompiling its guest" VERBATIM)
     add_executable(${name} ${G_TEST} ${generated} ${headers})
     nue_ppc_options(${name})
-    target_include_directories(${name} PRIVATE "${folder}/code" "${NUE_PPC_SOURCE_ROOT}/tests" "${NUE_PPC_SOURCE_ROOT}/tests/legacy/ppc" "${NUE_PPC_TEST_FOLDER}")
+    target_include_directories(${name} PRIVATE ${folders} "${NUE_PPC_SOURCE_ROOT}/tests" "${NUE_PPC_SOURCE_ROOT}/tests/legacy/ppc" "${NUE_PPC_TEST_FOLDER}")
     target_link_libraries(${name} PRIVATE nue_legacy_ppc ${G_LINK})
     set_source_files_properties(${generated} PROPERTIES COMPILE_OPTIONS "-Wno-unused-label;-Wno-unused-variable;-Wno-parentheses-equality;-Wno-unused-value")
     if(NOT G_CASES)

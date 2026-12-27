@@ -1,4 +1,5 @@
 // The public headers of this module compile by themselves and say what the other modules rely on.
+#include "nue_legacy/wiiu/system/dialogs.hpp"
 #include "nue_legacy/wiiu/system/system.hpp"
 #include "nue_test.h"
 

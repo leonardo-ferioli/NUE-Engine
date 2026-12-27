@@ -3,6 +3,7 @@
 #include "nue_legacy/dol/bridge/bus.hpp"
 #include "nue_legacy/dol/gfx/state.hpp"
 
+#include <array>
 #include <span>
 
 namespace nue::legacy::dol::gx {

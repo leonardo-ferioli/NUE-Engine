@@ -3,6 +3,8 @@
 #pragma once
 #include "nue_legacy/ps3/spu/spu.hpp"
 
+#include <memory>
+
 namespace nue::legacy::ps3 {
 
 class Spurs {

@@ -3,6 +3,8 @@
 #pragma once
 #include "nue_legacy/wiiu/bridge/runtime.hpp"
 
+#include <memory>
+
 namespace nue::legacy::wiiu {
 
 struct GamePadState {

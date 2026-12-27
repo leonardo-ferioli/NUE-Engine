@@ -3,7 +3,10 @@
 #include "nue_legacy/dol/bridge/bus.hpp"
 #include "nue_legacy/dol/system/expansion.hpp"
 
+#include <functional>
 #include <memory>
+#include <string>
+#include <string_view>
 
 namespace nue::legacy::dol {
 

@@ -56,6 +56,17 @@ public:
 private:
     ArgsCell args_;
 };
+class VaListCell {                                              // what v*printf gets: the address of the next place, which the caller's list keeps
+public:
+    VaListCell(const uint8_t* base, uint32_t address) : base_(base), at_(address) {}
+    uint32_t word() { return uint32_t(doubleword()); }
+    uint64_t doubleword() { const uint64_t v = from_be<uint64_t>(base_ + at_); at_ += 8; return v; }
+    double real() { return std::bit_cast<double>(doubleword()); }
+    uint32_t address() const { return at_; }
+private:
+    const uint8_t* base_;
+    uint32_t at_;
+};
 
 inline void set_result_cell(PPCContextCell& ctx, uint8_t* base, auto value) {
     using T = decltype(value);

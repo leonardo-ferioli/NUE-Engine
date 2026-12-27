@@ -4,7 +4,10 @@
 #include "nue_legacy/d3d11x/spirv.hpp"
 #include "nue_legacy/ps3/gfx/rsx.hpp"
 
+#include <array>
 #include <compare>
+#include <span>
+#include <string>
 #include <vector>
 
 namespace nue::legacy::ps3::rsx {

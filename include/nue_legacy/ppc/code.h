@@ -49,7 +49,7 @@ using PPCFunc = PPCFunctionOf<PPCContext>;
 
 // ---- places the bridge may ask to be called from
 #define PPC_LOOP() do { if (--ctx.downcount <= 0) [[unlikely]] ctx.hooks->poll(ctx, base); } while (0)              // before a backward branch (poll_loops)
-#define PPC_ENTER(function) do { if (ctx.attention) [[unlikely]] ctx.hooks->enter(ctx, base, function); } while (0)  // first in a function (enter_hook)
+#define PPC_ENTER(function) do { if (__atomic_load_n(&ctx.attention, __ATOMIC_RELAXED)) [[unlikely]] ctx.hooks->enter(ctx, base, function); } while (0)  // first in a function (enter_hook)
 
 // ---- stores to the write-gather pipe (gather_pipe): value is what the store would have written, as an unsigned integer
 #define PPC_PIPE_U8(v) ::nue::legacy::ppc::ppc_pipe<uint8_t>(ctx, base, uint8_t(v))

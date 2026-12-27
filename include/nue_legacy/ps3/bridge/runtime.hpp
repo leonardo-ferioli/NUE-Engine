@@ -11,6 +11,7 @@
 #include "nue_legacy/guest_memory.hpp"
 #include "nue_legacy/ppc/abi_cell.hpp"
 #include "nue_legacy/ppc/module.h"
+#include "nue_legacy/ps3/bridge/errors.hpp"
 #include "nue_legacy/ps3/bridge/lock_lines.hpp"
 #include "nue_legacy/ps3/bridge/regions.hpp"
 #include "nue_legacy/ps3/loader/executable.hpp"
