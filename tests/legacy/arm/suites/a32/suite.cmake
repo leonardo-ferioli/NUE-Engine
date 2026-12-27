@@ -12,7 +12,7 @@ target_include_directories(nue_arm_suite SYSTEM PRIVATE "${NUE_ARM_SUITE_THIRD_P
 target_link_libraries(nue_arm_suite PUBLIC nue_legacy_arm_a32)
 # A function for each form of an instruction, two thousand of them: compiled as they are, for they run a few hundred thousand times and no more. Their assertions are about a
 # pipeline that is not used here.
-set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/oracle/v4t.cpp" "${CMAKE_CURRENT_LIST_DIR}/oracle/v5te.cpp" PROPERTIES COMPILE_OPTIONS "-O0;-w;-UNDEBUG;-DNDEBUG")
+set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/oracle/v4t.cpp" "${CMAKE_CURRENT_LIST_DIR}/oracle/v5te.cpp" PROPERTIES COMPILE_OPTIONS "-w;-O0;-UNDEBUG;-DNDEBUG")
 
 if(TARGET nue_arm_tools)
     add_executable(nue_arm_suite_plant "${CMAKE_CURRENT_LIST_DIR}/plant.cpp")
@@ -28,7 +28,7 @@ function(nue_arm_suite_code name)
     get_filename_component(beside "${first}" DIRECTORY)
     target_include_directories(${name} PRIVATE "${beside}")
     target_link_libraries(${name} PRIVATE nue_legacy_arm_a32)
-    set_source_files_properties(${ARGN} PROPERTIES COMPILE_OPTIONS "-O1;-w")
+    set_source_files_properties(${ARGN} PROPERTIES COMPILE_OPTIONS "-w;-O1")
 endfunction()
 
 # nue_arm_suite_program(<name> SOURCES <files>... CODE <object libraries>... [INCLUDE <folders>...] [LINK <libraries>...])

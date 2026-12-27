@@ -12,8 +12,8 @@ two interpreters by another author, and test images for the Game Boy Advance. Th
 
 ## Where it ran
 
-In CI (`legacy-arm`), on Linux and on Windows. The two images of gba-tests ran there once, on both, fetched by the build for that one run (commit eb532e8): every test in both
-passes. Until the workflow fetches them their two tests are skipped.
+In CI (`legacy-arm`), on Linux (x64 and arm64) and on Windows. The two images of gba-tests ran on all three while the build fetched them by itself (commits
+eb532e8 to 4697040): every test in both passes. Until the workflow fetches them their two tests are skipped.
 
 | ctest, `nue_test_legacy_arm_a32_...` | What | Result |
 |---|---|---|
