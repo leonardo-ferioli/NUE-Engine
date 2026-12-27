@@ -70,7 +70,11 @@ The mistakes that the tests have to notice, for each group:
 | fpu | `fadd` rounds to the nearest whatever FPSCR says; `fmac` rounds the product too; the halves of a pair are exchanged |
 
 The guests of the pipeline and of the FPU, their models and their expected results belong to the tests of `legacy_sh` (`tests/legacy/sh`); these tests run them through a `CodeModule` with one function, which is the interpreter
-(`interp_program.hpp`).
+(`interp_program.hpp`). `single_*` takes the cases of integer, memory and system instructions as they are translated there. `make_single.cpp` makes what is not there: the jumps, the programs put together by chance, and the cases of the
+FPU once more, with their time counted.
+
+What `single_*` found when it first ran: nothing in the translation of 209 rows. The one result of 51,840 that was not the same was the difference named above, a store queue in a function where the tool had not seen one, in the slot of
+an `rte` that brought the other bank of registers.
 
 ## Origin
 
