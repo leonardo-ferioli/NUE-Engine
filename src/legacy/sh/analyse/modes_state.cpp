@@ -42,6 +42,7 @@ Bit Word::at(unsigned which) const {
 }
 
 Word add(const Word& a, const Word& b) {
+    if (b.kind == Word::number && b.value == 0) return a;        // also when all that is known of it are the two bits
     if (a.kind == Word::number && b.kind == Word::number) return number(a.value + b.value);
     if (a.kind == Word::number && b.kind == Word::given) return add(b, a);
     if (a.kind != Word::given || b.kind != Word::number) return {};

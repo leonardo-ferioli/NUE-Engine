@@ -216,7 +216,7 @@ TEST_CASE(pointers) {
         a.function("start");
         a.push_pr();
         a.write_fpscr(kStart);
-        if (where == in_a_register) { a.literal(toggles, r2); a.store(32, r2, r4); }
+        if (where == in_a_register) { a.literal(toggles, r2); a.store(32, r2, r5); }
         a.load(32, r4, r0); a.jsr(r0); a.nop();
         const uint32_t after = a.move();
         if (where == as_an_argument) { a.literal(toggles, r4); a.bsr(direct); a.nop(); }

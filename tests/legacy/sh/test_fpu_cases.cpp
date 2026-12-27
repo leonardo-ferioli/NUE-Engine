@@ -147,6 +147,7 @@ TEST_CASE(what_computes) {
         }
     }
     std::printf("  %u results\n", tried);
+    CHECK(tried > 30000);
     // No translation is left out: each has been given something it can compute.
     for (size_t k = 0; k < g.cases.size(); ++k) {
         const FpuCase& c = g.cases[k];

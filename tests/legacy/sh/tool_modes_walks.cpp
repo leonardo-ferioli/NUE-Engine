@@ -224,7 +224,7 @@ TEST_CASE(programs_by_chance) {
     }
     std::printf("  %llu questions, %llu answered\n", asked, told);
     CHECK(asked > 50000);
-    CHECK(told * 10 > asked);                                    // the programs are made to be difficult; compiled ones are not
+    CHECK(told * 3 > asked);                                     // the programs are made to be difficult; compiled ones are not
 }
 
 TEST_MAIN_BEGIN

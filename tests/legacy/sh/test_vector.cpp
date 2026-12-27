@@ -4,6 +4,7 @@
 #include "nue_test.h"
 
 #include <cmath>
+#include <initializer_list>
 
 using namespace nue::legacy::sh;
 using namespace nue::legacy::sh::ops;
