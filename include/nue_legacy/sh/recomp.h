@@ -5,7 +5,7 @@
 //
 // A function, as the tool writes it:
 //
-//   SH_WEAK_FUNC(sub_8C010012) { sub_8C010012_original(ctx, base); }            the port replaces sub_X; sub_X_original stays callable
+//   SH_WEAK_FUNC(sub_8C010012) { SH_LEAVE_TO(sub_8C010012_original) }            the port replaces sub_X; sub_X_original stays callable
 //   SH_FUNC(sub_8C010012_original) {
 //       SH_ENTER(0x8C010012)
 //       SH_STORE_U32(ctx.r[15] - 4u, ctx.pr); ctx.r[15] -= 4u;                   // 8C010012: sts.l pr,@-r15
@@ -53,10 +53,12 @@ using namespace nue::legacy::sh;            // generated files contain nothing b
 #define SH_WEAK_FUNC(name) extern "C" __attribute__((weak, noinline)) SH_PROTOTYPE(name)
 
 // ---- control
-#define SH_ENTER(address) if (ctx.pc != uint32_t(address)) goto resume;
+// Code can also be entered through another view of the memory (a cache routine that jumps past the cache): ctx.pc is then the address in that view. The bits of code_mask tell functions and labels apart, here as in
+// the FunctionTable; everything that the code itself writes in ctx.pc and PR is the address it was translated at.
+#define SH_ENTER(address) if (ctx.pc != uint32_t(address)) { if ((ctx.pc ^ uint32_t(address)) & SH_MEMORY::code_mask) goto resume; }
 #define SH_EXPECT(address) if (ctx.pc != uint32_t(address)) [[unlikely]] goto resume;
-#define SH_RESUME_BEGIN resume: switch (ctx.pc) {
-#define SH_RESUME_CASE(hex) case 0x##hex##u: ++ctx.resumed; goto loc_##hex;
+#define SH_RESUME_BEGIN resume: switch (ctx.pc & SH_MEMORY::code_mask) {
+#define SH_RESUME_CASE(hex) case 0x##hex##u & SH_MEMORY::code_mask: ++ctx.resumed; goto loc_##hex;
 #define SH_RESUME_END default: return; }
 
 #define SH_LOOKUP(target) (::nue::legacy::sh::lookup<SH_MEMORY::code_mask>(ctx, target))
@@ -74,7 +76,10 @@ using namespace nue::legacy::sh;            // generated files contain nothing b
 #define SH_CALL_EXPECTED(function, expected, target, back) \
     { const uint32_t to_ = (target); ctx.pc = to_; if (to_ == uint32_t(expected)) [[likely]] function(ctx, base); else SH_LOOKUP(to_)(ctx, base); SH_EXPECT(back) }
 #define SH_TAIL_CALL(function, target) { ctx.pc = uint32_t(target); SH_LEAVE_TO(function) }                                                                   // bra to another function
-#define SH_JUMP_INDIRECT(target) { const uint32_t to_ = (target); ctx.pc = to_; SH_LEAVE_TO(SH_LOOKUP(to_)) }                                                  // jmp, braf
+// jmp, braf. Where no function begins it may be a return that the program wrote by hand: a label of this function or of a caller. The frames look for it, as after any call, and FunctionTable::run asks the host about what is left;
+// asked from here, the host would enter the label on top of the frame that waits for it, once more for every turn of a loop.
+#define SH_JUMP_INDIRECT(target) \
+    { const uint32_t to_ = (target); ctx.pc = to_; ::nue::legacy::sh::Function* const function_ = SH_LOOKUP(to_); if (function_ == &::nue::legacy::sh::missing_function) [[unlikely]] goto resume; SH_LEAVE_TO(function_) }
 #define SH_RETURN(target) { ctx.pc = (target); return; }                                                                                                     // rts, rte
 #define SH_LEAVE_EXCEPTION() (::nue::legacy::sh::leave_exception<SH_PROFILE, SH_MEMORY>(ctx, base))                                                            // rte, before its slot
 
