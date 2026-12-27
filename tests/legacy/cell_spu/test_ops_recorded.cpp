@@ -2,9 +2,10 @@
 //
 // ps3autotests (https://github.com/RPCS3/ps3autotests at b5cff06, GPL-2.0) has the output of three SPU programs that somebody ran on a PlayStation 3: tests/cpu/spu_alu, spu_fpu and
 // spu_generic, 350,000 results. None of these files is here. A digest goes over all results of an instruction in the order of the console's program. They were computed outside this
-// repository by a model on whole numbers that was compared with the files line by line: 188,694 lines of spu_alu and spu_fpu and 163,491 of spu_generic say what it says. 34 lines
-// are damaged in the files, by the connection they came through; there the digest holds what the model says, and for rotmi, in whose place spu_alu ran roti by mistake. spu_fpu shows only the upper 20 bits of the fraction of a single, and
-// spu_generic, whose operands are the sets kFloatRows and kDoublePairs, shows all.
+// repository by a model on whole numbers that was compared with the files line by line: 188,694 lines of spu_alu and spu_fpu and 163,489 of spu_generic say what it says.
+//
+// Where the digest holds only what the model says: 32 lines are damaged in the files, by the connection they came through; for rotmi, spu_alu ran roti by mistake; and spu_fpu shows
+// only the upper 20 bits of the fraction of a single. spu_generic, whose operands are the sets kFloatRows and kDoublePairs, shows all of them.
 //
 // test_ops_recorded_files.cpp reads the files themselves, where there is a checkout.
 #include "nue_test.h"

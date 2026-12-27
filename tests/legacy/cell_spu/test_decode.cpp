@@ -78,7 +78,7 @@ TEST_CASE(the_whole_table) {
 TEST_CASE(not_on_this_console) {                                        // dfceq dfcmeq dfcgt dfcmgt dftsv
     for (const uint32_t opcode : {0x3C3u, 0x3CBu, 0x2C3u, 0x2CBu, 0x3BFu}) {
         CHECK(isa::decode(opcode << 21 | 5 << 14 | 4 << 7 | 3).op == Op::illegal);
-        CHECK_STR(shown(opcode << 21).substr(0, 5).c_str(), ".long");
+        CHECK(shown(opcode << 21).starts_with(".long "));
     }
     CHECK_EQ(isa::encode(isa::Insn{}), 0u);
 }
@@ -97,7 +97,10 @@ TEST_CASE(fields_and_text) {
         {0x7F000200, "heqi $4, 0"}, {0x4B014200, "hgt $4, $5"}, {0x37000203, "frest $3, $4"}, {0x6B814203, "dfma $3, $4, $5"}, {0x73000003, "fscrrd $3"},
         {0x77400180, "fscrwr $3"}, {0x25080203, "bizd $3, $4"}, {0x12000402, "hbrr 0x00108, 0x00120"}, {0x1180407F, "hbra 0x000FC, 0x00200"}, {0x35800202, "hbr 0x00108, $4"},
         {0x35900202, "hbrp 0x00108, $4"}};
-    for (const Line& l : lines) CHECK_STR(shown(l.word).c_str(), l.text);
+    for (const Line& l : lines) {
+        const std::string s = shown(l.word);
+        CHECK_STR(s.c_str(), l.text);
+    }
 
     const isa::Insn n = isa::decode(0x80C1C288);                        // four operands: the result comes first, the third operand last
     CHECK(n.op == Op::selb && n.rt == 6 && n.ra == 5 && n.rb == 7 && n.rc == 8);

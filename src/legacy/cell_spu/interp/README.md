@@ -51,6 +51,7 @@ a `heq` and its like set `kHalted` when the host leaves `ctx.leave` alone.
 |---|---|
 | `nue_test_legacy_cell_spu_decode` | every opcode against a second list; all 2048 beginnings of a word, with the rest at random: to fields and back; text; operands that do not fit |
 | `..._ops` | each function against `reference.hpp`, which is written from the document without vectors and without floating point: edges with edges, every number an instruction can carry, 20,000 rows at random each; the exact forms; what needs no state of the host, without it; that the operands tell every instruction from every other; the precision of the estimates |
+| `..._ops_exact`, `..._ops_fused` | the same with `SPU_EXACT_FLOAT`, and on x86-64 with `-mfma` |
 | `..._ops_recorded` | 156 digests over 220,000 results, computed outside by a model that says the same as 352,000 lines recorded on a PlayStation 3 (ps3autotests) |
 | `..._ops_recorded_files` | these lines themselves, when `NUE_PS3AUTOTESTS` names a checkout; without one, only its reader is tested and the rest is skipped |
 | `..._ops_console` | the rows of `cflts` and `cfltu` that ps3recomp measured |

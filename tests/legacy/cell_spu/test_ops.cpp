@@ -7,6 +7,9 @@
 #include <cmath>
 #include <iterator>
 #include <map>
+#if defined(__FMA__) && defined(__x86_64__)
+#include <cpuid.h>
+#endif
 
 using namespace nue::legacy::cell_spu;
 using namespace nue::legacy::cell_spu::test;
@@ -39,6 +42,15 @@ std::vector<SPURegister> edges(const Case& c) {
     return all;
 }
 
+// Three registers at random. In some rows b is a again but for a few bits, signs among them: what is equal, or cancels, never comes by chance.
+struct Row { SPURegister a, b, t; };
+Row at_random(Random& random, bool singles, bool doubles, uint32_t k) {
+    Row r{random.register_of(singles, doubles), random.register_of(singles, doubles), random.register_of(singles, doubles)};
+    if (k % 4 == 1) for (int w = 0; w < 4; ++w) if (random.below(2)) r.b.u32[w] = r.a.u32[w] ^ (singles ? random.below(2) << 31 | random.below(3) : random.below(2));
+    if (k % 4 == 2 && doubles) for (int h = 0; h < 2; ++h) r.b.u64[h] = r.a.u64[h] ^ uint64_t(random.below(2)) << 63 ^ random.below(5);
+    return r;
+}
+
 void against_the_reference(const std::vector<Case>& all, uint32_t rows) {
     const uint32_t before = spu_host_mode_enter();
     for (const Case& c : all) {
@@ -58,10 +70,8 @@ void against_the_reference(const std::vector<Case>& all, uint32_t rows) {
         if (in >= 3) for (const SPURegister& a : e) for (const SPURegister& b : e) for (size_t k = 0; k < 4; ++k) row(a, b, e[random.below(uint32_t(e.size()))], 0);
         // at random
         for (uint32_t k = 0; k < rows; ++k) {
-            SPURegister a = random.register_of(is_single(c), is_double(c)), b = random.register_of(is_single(c), is_double(c)), t = random.register_of(is_single(c), is_double(c));
-            if (k % 4 == 1) for (int w = 0; w < 4; ++w) if (random.below(2)) b.u32[w] = a.u32[w] ^ (is_single(c) ? random.below(2) << 31 | random.below(3) : random.below(2));       // nearly equal
-            if (k % 4 == 2 && is_double(c)) for (int h = 0; h < 2; ++h) b.u64[h] = a.u64[h] ^ uint64_t(random.below(2)) << 63 ^ random.below(5);
-            row(a, b, t, n[random.below(uint32_t(n.size()))]);
+            const Row r = at_random(random, is_single(c), is_double(c), k);
+            row(r.a, r.b, r.t, n[random.below(uint32_t(n.size()))]);
         }
         nue_test::checks() += 1;
         if (wrong) { ++nue_test::failures(); std::printf("  FAIL %s: %d rows differ\n", c.name(), wrong); }
@@ -112,8 +122,8 @@ TEST_CASE(told_apart) {
         Random random(99);
         const std::vector<int32_t> n = numbers(c);
         uint64_t digest = 0xCBF29CE484222325ull;
-        for (int k = 0; k < 600; ++k) {
-            const SPURegister a = random.register_of(k % 3 == 1, k % 3 == 2), b = random.register_of(k % 3 == 1, k % 3 == 2), t = random.register_of(k % 3 == 1, k % 3 == 2);
+        for (uint32_t k = 0; k < 600; ++k) {
+            const auto [a, b, t] = at_random(random, k % 3 == 1, k % 3 == 2, k);
             SPURegister f = random.register_of(false, false);
             Quad r, qf = reference::quad(f);
             c.want(r, qf, reference::quad(a), reference::quad(b), reference::quad(t), n[size_t(k) * 37 % n.size()]);
@@ -143,11 +153,31 @@ TEST_CASE(estimates) {
     CHECK(worst_root < 1.0 / 4096);
 }
 
+// A function that is wrong does not go unnoticed: the comparison itself.
+TEST_CASE(a_wrong_one_is_seen) {
+    Case c = case_of(isa::Op::fa);
+    c.want = case_of(isa::Op::fs).want;
+    const SPURegister one = words(0x3F800000, 0, 0, 0), zero = words(0, 0, 0, 0), sum = words(0, 0, 0, 0x3F800000);
+    int said = 5;                                                       // without a word
+    CHECK(agrees(c, one, zero, zero, 0, zero, said));                   // 1 + 0 is 1 - 0
+    CHECK(!agrees(c, one, one, zero, 0, zero, said));
+    CHECK(!agrees(c, zero, sum, zero, 0, zero, said));                  // in the last word only
+    c = case_of(isa::Op::dfm);
+    c.want = [](Quad& r, Quad&, const Quad& a, const Quad& b, const Quad&, int32_t) { Quad f; r = reference::dfm(a, b, f); };
+    CHECK(agrees(c, words(0x3FF00000, 0, 0, 0), words(0x3FF00000, 0, 0, 0), zero, 0, zero, said));
+    CHECK(!agrees(c, words(0, 1, 0, 0), zero, zero, 0, zero, said));    // the same result, but a flag of FPSCR is missing
+}
+
 TEST_MAIN_BEGIN
+#if defined(__FMA__) && defined(__x86_64__)
+unsigned a, b, c, d;
+if (!__get_cpuid(1, &a, &b, &c, &d) || (c & (1u << 12 | 1u << 27 | 1u << 28)) != (1u << 12 | 1u << 27 | 1u << 28)) return std::puts("this processor has no fused instructions"), 77;
+#endif
 RUN(all_of_them);
 RUN(against_reference);
 RUN(exact_forms);
 RUN(any_state_of_the_host);
 RUN(told_apart);
+RUN(a_wrong_one_is_seen);
 RUN(estimates);
 TEST_MAIN_END
