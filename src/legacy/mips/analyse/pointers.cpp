@@ -47,7 +47,12 @@ bool Analyser::sound(unsigned c, const Walk& w, const Walk::Transfer& t, bool ca
     if (to.empty()) return call;                                           // another image, which this one is linked with
     if (to.size() > 1) return true;
     const auto there = containing(to[0], t.target);
-    if (there != found_[to[0]].end()) return there->first == t.target || !there->second.certain;
+    if (there != found_[to[0]].end()) {
+        if (there->first == t.target || !there->second.certain) return true;
+        // In the middle of a function: a second entry, where the function runs on from the first one. Not a delay slot, and not a place that the function itself jumps to.
+        const uint8_t mark = there->second.walk.mark(t.target);
+        if (mark) return (mark & kReached) && !(mark & (kSlot | kJoined));
+    }
     const Instruction& i = image_.code[to[0]].at(t.target);
     return i.valid && !i.nop() && look(to[0], extent(to[0], t.target, 0)).problems.empty();
 }
