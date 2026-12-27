@@ -10,8 +10,8 @@ What the recompiler of 32-bit x86 and its run time take from other projects. The
 | Zycore | `src/legacy/x64/third_party/zycore` | [zycore-c](https://github.com/zyantific/zycore-c) `0b2432ced0884fd152b471d97ecf0258ff4d859f`, untouched | MIT | no (tool and tests) |
 | What the x87 functions answer to zeros, infinities, NaNs and arguments out of range, and the partial step of `fprem` | `src/legacy/x86/runtime/x87_{atan,log,exp,remainder}.cpp`, adapted | `src/runtime/x87.cpp` of [x86recomp](https://github.com/Awis13/x86recomp) `1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e` | MIT, `src/legacy/x86/licenses/x86recomp-MIT.txt` | yes |
 
-Used from the Xbox 360 module's folder, one copy in the tree ([THIRD_PARTY_X360.md](THIRD_PARTY_X360.md)): fmt and toml++ (tool), simde (MIT, **in a game** once SSE and
-MMX use it).
+Used from the Xbox 360 module's folder, one copy in the tree ([THIRD_PARTY_X360.md](THIRD_PARTY_X360.md)): fmt and toml++ (tool). simde stands on the include path of
+`nue_legacy_x86` and nothing uses it: MMX and SSE are NUE's own, on clang's vectors (`mmx.h` says why).
 
 The commit "x86: the outside code its modules start from, untouched" is the untouched copy.
 

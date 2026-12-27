@@ -1,0 +1,9 @@
+[memory]                    # as the Xbox: hardware high up, and memory once more at 0xF0000000
+high = 0xF0000000
+alias = 0xF0000000
+alias_size = 0x04000000
+alias_to = 0
+
+[analysis]
+pointers = false            # only what is called
+gaps = false
