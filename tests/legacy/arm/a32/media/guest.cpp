@@ -72,6 +72,44 @@ static Program armv6() {
     a.pop(0x4030);
     a.bx(14);
 
+    // lock(address, mine), unlock(address): as ARM's manual writes them for the ARMv6, with everything after the comparison under its condition
+    begin("lock");
+    a.label("lock_again");
+    a.word(0xE1902F9F);                             // ldrex r2, [r0]
+    a.cmp(2, imm(0));
+    a.word(0x1320F002);                             // wfene
+    a.word(0x01802F91);                             // strexeq r2, r1, [r0]
+    a.dp(CMP, 0, 2, imm(0), true, EQ);
+    a.b("lock_again", NE);
+    a.mcr(2, 15, 0, 7, 10, 5);
+    a.bx(14);
+    begin("unlock");
+    a.mov(1, imm(0));
+    a.mcr(1, 15, 0, 7, 10, 5);
+    a.str(1, 0);
+    a.mcr(1, 15, 0, 7, 10, 4);
+    a.word(0xE320F004);                             // sev
+    a.bx(14);
+    // guarded(lock, counter, times)
+    begin("guarded");
+    a.push(0x40F0);
+    a.mov(4, reg(0));
+    a.mov(5, reg(1));
+    a.mov(6, reg(2));
+    a.label("guarded_again");
+    a.mov(0, reg(4));
+    a.mov(1, imm(1));
+    a.bl("lock");
+    a.ldr(7, 5);
+    a.add(7, 7, imm(1));
+    a.str(7, 5);
+    a.mov(0, reg(4));
+    a.bl("unlock");
+    a.subs(6, 6, imm(1));
+    a.b("guarded_again", NE);
+    a.pop(0x40F0);
+    a.bx(14);
+
     // wait(flag): until somebody has written it
     begin("wait");
     a.label("wait_again");

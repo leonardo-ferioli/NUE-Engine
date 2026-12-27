@@ -73,7 +73,7 @@ In the decoder, with a reason that the message of the analysis repeats:
 
 ## Tests
 
-`tests/legacy/arm/test_a32_media*.cpp` and the guest in `tests/legacy/arm/a32/media`.
+`tests/legacy/arm/test_a32_media*.cpp` and the guest in `tests/legacy/arm/a32/media`. All of them run in CI (`legacy-arm`) on Linux and Windows.
 
 | Test | What it holds against what |
 |---|---|
@@ -81,4 +81,4 @@ In the decoder, with a reason that the message of the analysis repeats:
 | `test_a32_media_exclusive.cpp` | what makes a store fail, in four sizes and both memories; two host threads that count a million each in one place, in four sizes; a lock with `swp` |
 | `test_a32_media_decode.cpp` | 808 words, some for every row that the ARMv6 added, against the texts of LLVM's disassembler (23.1; `make_words.py`); 1,504 words beside them that are none, or are refused; every halfword of Thumb; reasons; the fields of the records |
 | `test_a32_media_text.cpp` | the statements of each group; that all 808 words become something; `setend be` refused by name |
-| `a32/media`, five cases | the whole tool: `arithmetic` 192 instructions as functions of a recompiled program over the same inputs, everything else unchanged; `exclusive` and `counting` the same for `ldrex` and `strex`, two host threads in recompiled code; `state` hints, `cps`, `srs`, `rfe` in the modes and stacks they name; `exceptions` an interrupt handler with `srsdb`, `cpsid`, `rfeia` that leaves no trace, from both states, and a `strlen` with `uadd8` and `sel` |
+| `a32/media`, five cases | the whole tool: `arithmetic` 192 instructions as functions of a recompiled program over the same inputs, everything else unchanged; `exclusive` and `counting` the same for `ldrex` and `strex`, two host threads in recompiled code, with the lock of ARM's manual (`wfene`, `strexeq`) and an old one (`swp`); `state` hints, `cps`, `srs`, `rfe` in the modes and stacks they name; `exceptions` an interrupt handler with `srsdb`, `cpsid`, `rfeia` that leaves no trace, from both states, and a `strlen` with `uadd8` and `sel` |

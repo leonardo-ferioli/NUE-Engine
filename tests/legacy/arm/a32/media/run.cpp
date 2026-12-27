@@ -163,10 +163,16 @@ void counting(Machine& m) {
     A32Core other(m.host);
     m.ready(other.c);
     constexpr uint32_t kTimes = 1000000;
+    m.host.poll = [](A32Context& g, uint8_t*) { g.budget = INT32_MAX; std::this_thread::yield(); };                                    // who waits in wfe lets the other one run
     const auto together = [&](const char* name, std::initializer_list<uint32_t> arguments) {
         const uint32_t key = m.key(name);
-        std::thread second([&] { a32_call(other.c, m.base, key, arguments); });
-        a32_call(m.c, m.base, key, arguments);
+        std::atomic<int> here{0};
+        const auto count = [&](A32Context& c) {
+            for (++here; here < 2;) {}                              // both begin at the same moment
+            a32_call(c, m.base, key, arguments);
+        };
+        std::thread second([&] { count(other.c); });
+        count(m.c);
         second.join();
     };
     for (uint32_t k = 0; k < 8; ++k) m.put(kData + 4 * k, 0u);
@@ -183,6 +189,9 @@ void counting(Machine& m) {
     together("locked", {kData + 24, kData + 28, 50000});
     CHECK_EQ(m.at<uint32_t>(kData + 24), 0u);
     CHECK_EQ(m.at<uint32_t>(kData + 28), 100000u);
+    together("guarded", {kData + 24, kData + 28, 50000});
+    CHECK_EQ(m.at<uint32_t>(kData + 24), 0u);
+    CHECK_EQ(m.at<uint32_t>(kData + 28), 200000u);
     CHECK_EQ(g_strange_writes.load(), 0);
 }
 
@@ -215,7 +224,14 @@ void state(Machine& m) {
     g_polls = 0;
     a32_call(c, m.base, m.key("wait"), {kData});
     CHECK_EQ(g_polls, 3);                                           // each time round, and not after 2,000 million of them
-    m.host.poll = a32_default_host().poll;
+    m.put(kData, 7u);                                               // somebody else has the lock, and gives it back in the third round
+    m.host.poll = [](A32Context& g, uint8_t*) { g.budget = INT32_MAX; if (++g_polls == 3) *flag = 0; };
+    g_polls = 0;
+    a32_call(c, m.base, m.key("lock"), {kData, 5});
+    CHECK_EQ(g_polls, 3);
+    CHECK_EQ(m.at<uint32_t>(kData), 5u);
+    a32_call(c, m.base, m.key("unlock"), {kData});
+    CHECK_EQ(m.at<uint32_t>(kData), 0u);
 
     // ---- cps: in user mode nothing, elsewhere the mode and the masks, with r13 and r14 of the mode
     enter(c, kModeUser);

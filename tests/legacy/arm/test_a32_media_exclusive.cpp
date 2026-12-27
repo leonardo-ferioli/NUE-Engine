@@ -3,6 +3,7 @@
 #include "nue_legacy/arm/a32/media.h"
 #include "nue_test.h"
 
+#include <atomic>
 #include <thread>
 #include <vector>
 
@@ -79,8 +80,13 @@ template <class T> void somebody_else() {
 
 constexpr uint32_t kTimes = 1000000;
 template <class F> void two_threads(F&& body) {
-    std::thread other([&] { body(1u); });
-    body(0u);
+    std::atomic<int> here{0};
+    const auto run = [&](uint32_t me) {
+        for (++here; here < 2;) {}                                              // both begin at the same moment
+        body(me);
+    };
+    std::thread other([&] { run(1); });
+    run(0);
     other.join();
 }
 template <class T> void counting() {
