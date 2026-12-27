@@ -51,6 +51,22 @@ Value Caller::value(const Value& v, bool keep_index) const {
     // A register that was not touched is what it is here, whether its pair makes an address or not.
     const uint32_t name = index_of(v);
     if (name >= 1 && name <= kEntryRegisters) return state_.r[name - 1];
+    if (v.e.base >= Base::bc) {
+        // INC B says nothing about C and does not need it, and C plus something is known without B.
+        const unsigned first = (unsigned(v.e.base) - unsigned(Base::bc)) * 2;
+        const Value &high = state_.r[first], &low = state_.r[first + 1];
+        Expression rest = v.e;
+        rest.base = Base::none;
+        if (v.kind == Value::Kind::low) {
+            Expression e = low.e;
+            if (low.kind != Value::Kind::low) e = some(index_of(low)).e;
+            return half(sum(e, expression(rest, keep_index)), false);
+        }
+        if (v.e.scale == 0 && !(v.e.offset & 0xFF)) {
+            if (high.number()) return number(high.n() + (v.e.offset >> 8));
+            if (high.kind == Value::Kind::high) return half(sum(high.e, rest), true);
+        }
+    }
     return half(expression(v.e, keep_index), v.kind == Value::Kind::high);
 }
 

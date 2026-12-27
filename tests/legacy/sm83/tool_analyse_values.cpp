@@ -191,6 +191,16 @@ TEST_CASE(summary) {
     CHECK(after.r[reg::h] == number(0x03) && after.r[reg::l] == number(0x05) && after.r[reg::a] == number(0x13));
     CHECK(after.cell(0xC000) && *after.cell(0xC000) == number(0x13) && after.cell(0xC005) && *after.cell(0xC005) == number(1));
     CHECK_EQ(shown_bank(view, after, 1), 0x13 % 4);
+
+    // One half of a pair is known, and the other is not: what is done to it alone is known as well.
+    const uint8_t halves[] = {0x04, 0x1C, 0x24, 0xC9};             // 0400 INC B; INC E; INC H; RET
+    std::copy(std::begin(halves), std::end(halves), rom.begin() + 0x400);
+    x.r[reg::c] = some(mixed(5, 5));
+    x.r[reg::d] = some(mixed(6, 6));
+    x.r[reg::h] = some(mixed(7, 7));
+    const State then = caller.outcome(routines.of(at(0, 0x400)).after, true);
+    CHECK(then.r[reg::b] == number(0x11) && then.r[reg::c] == x.r[reg::c] && then.r[reg::d] == x.r[reg::d] && then.r[reg::e] == number(0x14));
+    CHECK(!then.r[reg::h].number() && then.r[reg::l] == number(0x15));
 }
 
 TEST_MAIN_BEGIN
