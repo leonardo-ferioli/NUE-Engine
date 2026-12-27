@@ -50,6 +50,7 @@ bool a32_resume(A32Context& c, uint8_t* base) {
 bool a32_run(A32Context& c, uint8_t* base, uint32_t key, uint32_t until) {
     if (c.leaving) return false;
     if (c.depth == c.depth_limit) stop("arm: %u guest calls wait, and the host calls the guest once more", c.depth);
+    const A32GuestMode mode(c);
     const uint32_t me = c.depth;
     c.frames[c.depth++] = {until, c.r[13]};
     c.r[15] = key;

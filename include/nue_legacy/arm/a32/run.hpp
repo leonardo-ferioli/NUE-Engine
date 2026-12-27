@@ -42,6 +42,32 @@ uint32_t a32_call(A32Context& c, uint8_t* base, uint32_t key, std::initializer_l
 inline void a32_leave(A32Context& c) { c.leaving = 2; }
 inline void a32_stay(A32Context& c) { c.leaving = 0; }
 
+// ---- the host's floating-point mode, for the ARM11
+// c.fpscr = value (`vmsr`), and the host's rounding and flush to zero with it. The default NaN is the host's business only where it has one: vfp.h sees to it elsewhere.
+void a32_set_fpscr(A32Context& c, uint32_t value);
+// The host in the mode that c.fpscr says, and in its own again at the end: a32_run has one of these around the guest. Processors without floating point leave fpscr at 0,
+// which is the mode of the host.
+class A32GuestMode {
+public:
+    explicit A32GuestMode(const A32Context& c);
+    ~A32GuestMode();
+    A32GuestMode(const A32GuestMode&) = delete;
+    A32GuestMode& operator=(const A32GuestMode&) = delete;
+private:
+    uint64_t control_;
+};
+// The other way round, inside what answers the guest (svc, poll, a host function): Nintendo 3DS programs run with flush to zero and rounding towards zero, and a mixer or
+// a library of the host does not expect that.
+class A32HostMode {
+public:
+    explicit A32HostMode(const A32Context& c);
+    ~A32HostMode();
+    A32HostMode(const A32HostMode&) = delete;
+    A32HostMode& operator=(const A32HostMode&) = delete;
+private:
+    const A32Context& c_;
+};
+
 // What generated code uses through code.h.
 bool a32_resume(A32Context& c, uint8_t* base);
 void a32_dispatch_miss(A32Context& c, uint8_t* base, uint32_t key);

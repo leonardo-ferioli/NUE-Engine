@@ -41,6 +41,8 @@ public:
     struct SharedMemory { virtual ~SharedMemory() = default; virtual uint8_t* data() = 0; uint64_t bytes = 0; };
     virtual Handle create_shared_memory(uint64_t bytes, bool title_writes, std::shared_ptr<SharedMemory>& memory) = 0;
     virtual bool transfer_memory(Handle handle, uint64_t& address, uint64_t& bytes) = 0;    // what a title gave with svcCreateTransferMemory
+    // Whether these bytes are the title's to read, or to write: asked about the buffers that a message names. A kernel without a map says yes.
+    virtual bool allows(uint64_t address, uint64_t bytes, bool write) { (void)address; (void)bytes; (void)write; return true; }
     virtual uint64_t ticks() = 0;               // 19,200,000 a second
     // The core goes to another thread of the title while the host does something slow, and comes back before the function returns.
     virtual void blocking(const std::function<void()>& work) = 0;
