@@ -7,6 +7,7 @@
 #include "nue_test.h"
 #include "vfpu_reference.hpp"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -16,14 +17,20 @@ using vfpu_reference::raw;
 using vfpu_reference::real;
 
 struct PspEnv { using Context = AllegrexContext; using Memory = FlatMemory; static constexpr Abi abi = Abi::eabi32; };
-class Machine : public PipelineMachine<PspEnv> {
+class Machine {
+    using Pipeline = PipelineMachine<PspEnv>;
+    Pipeline machine_{NUE_GUEST_DIR_vfpu_flow "/vfpu_flow.nmp", vflow_module};
 public:
-    Machine() : PipelineMachine<PspEnv>(NUE_GUEST_DIR_vfpu_flow "/vfpu_flow.nmp", vflow_module) { reset(); }
+    static constexpr uint32_t kBlock = Pipeline::kData, kOut = 256;
+    Machine() { reset(); }
+    AllegrexContext& ctx = machine_.ctx;
+    std::vector<Pipeline::Event>& syscalls = machine_.syscalls;
+    std::function<void(AllegrexContext&)>& at_syscall = machine_.at_syscall;
     void reset() { nue::legacy::mips::ops::vfpu::reset_control(ctx); }
-    uint32_t word(uint32_t at) { return read<uint32_t>(kBlock + at); }
-    void set(uint32_t at, uint32_t v) { write<uint32_t>(kBlock + at, v); }
-    void set_float(uint32_t at, float v) { write<float>(kBlock + at, v); }
-    static constexpr uint32_t kBlock = kData, kOut = 256;
+    template <class... A> uint32_t call(const char* name, A... arguments) { return machine_.call(name, arguments...); }
+    uint32_t word(uint32_t at) { return machine_.read<uint32_t>(kBlock + at); }
+    void set(uint32_t at, uint32_t v) { machine_.write<uint32_t>(kBlock + at, v); }
+    void set_float(uint32_t at, float v) { machine_.write<float>(kBlock + at, v); }
 };
 
 // Calls one of the functions that take a number and leave three
