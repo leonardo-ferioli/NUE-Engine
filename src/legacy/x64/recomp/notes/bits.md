@@ -33,11 +33,14 @@ such an instruction does not end the life of the flags before it. `rcl` and `rcr
 
 | Test | |
 |---|---|
-| `nue_test_legacy_x64_bits` | every helper at every width against models that go one bit at a time: all 256 counts, each flag read alone and none read, bit offsets on both sides of the address, `crc32` by the table and by the host's instruction against the examples of RFC 3720 |
+| `nue_test_legacy_x64_bits` | every helper at every width against models that go one bit at a time: all 256 counts, each flag read alone and none read, bit offsets on both sides of the address, `crc32` against the examples of RFC 3720 |
 | `nue_test_legacy_x64_instructions_bits` | every form above against the processor. Immediate counts of 0 and 1 compare the flags that the decoder calls undefined; `bt [m16], r16` takes any offset. Not compared: AF of the shifts, and OF where the count is not known to be 0 or 1 |
 
 Covered by the first test only: a bit offset in a 32 or 64-bit register that leaves the operand, because a random one would leave the memory of the second; and the 16-bit `shld` and `shrd`
 by `cl`, because a random count is above 16 half of the time and processors differ there.
+
+`crc32` has three bodies: a table, the instruction of x86-64 (what generated code uses there) and the one of ARM64 where the compiler may use it, as for Apple's processors. CI runs the
+first two; the third is only written. So is a bit test with an offset in a register whose address is relative to `fs` or `gs` or has 32 bits: the cases cannot have such an operand.
 
 The semantics are those of the AMD64 manual, volume 3. What processors do where it says nothing was read in box64 (`src/emu/x64primop.c`, `src/emu/x64emu.c`), in the regression tests of FEX
 (`unittests/ASM/FEX_bugs`) and in the answers of CI's machines; no code was taken.
