@@ -181,6 +181,8 @@ int main(int argc, char** argv) {
     g.ctx.fcw = 0x027F;
     rest(g);
     images(g);
+    g.call("every");
+    CHECK(g.ctx.fcw == 0x037F && g.ctx.fsw == 0 && g.ctx.fempty == 0xFF);
     CHECK_EQ(g.ctx.esp.u32, esp);
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() ? 1 : 0;

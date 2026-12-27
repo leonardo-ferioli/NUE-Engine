@@ -231,6 +231,7 @@ TEST_CASE(arithmetic) {
         }
     }
     std::printf("  %lld runs\n", r.runs);
+    CHECK(r.runs > 21 * 8 * 3000);                                                           // of 3,156 for each instruction and mode: few results are out of range
 }
 
 TEST_CASE(others) {
@@ -247,13 +248,15 @@ TEST_CASE(others) {
         }
     }
     std::printf("  %lld runs\n", r.runs);
+    CHECK(r.runs > (long long)(std::size(kOthers)) * 2 * 2800);
 }
 
 TEST_CASE(functions) {
     const uint8_t memory[16] = {};
     const auto report = [](const Case& t, const Runner& r) {
         std::printf("  %-8s %lld of %lld one unit away\n", t.name, r.differ, r.runs);
-        CHECK(r.differ * 50 < r.runs);                                                       // the last of 64 bits is seldom the one that decides
+        CHECK(r.runs > 9000);
+        CHECK(r.differ * 500 < r.runs);                                                      // the last of 64 bits is seldom the one that decides
     };
     for (const Case& t : kFunctions) {
         Runner r;

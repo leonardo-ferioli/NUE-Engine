@@ -260,6 +260,36 @@ void images() {
     a.ret();
 }
 
+// Every encoding of D8 to DF that the processor has, with and without the prefix for 16 bits: that the tool translates it, and that a compiler takes what it writes.
+// Run once from end to end; what it computes is of no interest.
+int every() {
+    begin("every");
+    ZydisDecoder decoder;
+    ZydisDecoderInit(&decoder, ZYDIS_MACHINE_MODE_LEGACY_32, ZYDIS_STACK_WIDTH_32);
+    int count = 0;
+    for (const bool half : {false, true}) {
+        for (int opcode = 0xD8; opcode <= 0xDF; ++opcode) {
+            for (int form = 0; form < 72; ++form) {                         // 8 with memory, 64 with registers
+                const int modrm = form < 8 ? form << 3 | 5 : 0xC0 + form - 8;
+                std::vector<uint8_t> bytes;
+                if (half) bytes.push_back(0x66);
+                bytes.push_back(uint8_t(opcode));
+                bytes.push_back(uint8_t(modrm));
+                for (int n = 0; form < 8 && n < 4; ++n) bytes.push_back(uint8_t((kImages + 0x400) >> 8 * n));
+                ZydisDecodedInstruction d;
+                ZydisDecodedOperand operands[ZYDIS_MAX_OPERAND_COUNT];
+                if (ZYAN_FAILED(ZydisDecoderDecodeFull(&decoder, bytes.data(), bytes.size(), &d, operands)) || d.length != bytes.size()) continue;
+                if (d.mnemonic == ZYDIS_MNEMONIC_FISTTP) continue;          // SSE3
+                a.out.insert(a.out.end(), bytes.begin(), bytes.end());
+                ++count;
+            }
+        }
+    }
+    a.raw({0xDB, 0xE3});
+    a.ret();
+    return count;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -274,6 +304,9 @@ int main(int argc, char** argv) {
     compares();
     rest();
     images();
+    const int encodings = every();
+    std::printf("%d encodings\n", encodings);
+    if (encodings < 800) return 1;
     a.align(16);
     a.label("main");
     for (const std::string& name : names) a.call(name);                      // so that they are found; never run
