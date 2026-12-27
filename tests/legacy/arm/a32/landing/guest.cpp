@@ -48,8 +48,10 @@ static Program program(const char* name, Isa isa) {
     a.mov(0, reg(4));
     a.mov(1, reg(7));
     a.and_(2, 5, imm(1));
+    a.sub(13, 13, imm(8));                          // room for arguments: this call has another stack pointer than the one of save
     a.bl("one");
-    a.mov(6, imm(0xFF000000));                      // never
+    a.add(13, 13, imm(8));                          // never
+    a.mov(6, imm(0xFF000000));
     a.label("tries_caught");
     a.add(6, 6, reg(0));
     a.subs(5, 5, imm(1));

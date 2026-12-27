@@ -99,7 +99,7 @@ Each runs in CI on Linux (x64 and arm64) and on Windows. The Android compiler bu
 
 | Test | What it checks |
 |---|---|
-| `test_a32_run.cpp` | functions written by hand: every way back, away for good from each depth (also through functions of the host), a callback that leaves, recursion, 100,000 times `longjmp` out of a callback and 100,000 frames thrown away in one piece of the host's stack, C++ exceptions of the host through nested runs; modes and banks |
+| `test_a32_run.cpp` | functions written by hand: every way back, away for good from each depth (also through functions of the host), a callback that leaves, recursion, 100,000 times `longjmp` out of a callback and 100,000 frames thrown away in one piece of the host's stack, `longjmp` inside an interrupt handler, a way back over 3,000 calls in linear time, C++ exceptions of the host through nested runs; modes and banks |
 | `test_a32_run_depth.cpp` | 100,000 calls with room for 200, 1,000 and 3,000; without landings a stop that names who waits, or the interpreter goes on; an interrupt at every call of a guest at its limit |
 | `test_a32_run_fibers.cpp` | five threads with a context each that switch in `poll`; four threads over one context that the game's own scheduler switches, in both forms, over fibers and without them |
 | `test_a32_run_lookup.cpp` | modules and host functions in any order, relocatable ones at 2,000 places, three overlays over each other, what a look costs |

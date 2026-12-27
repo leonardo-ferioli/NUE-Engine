@@ -2,6 +2,8 @@
 // calls, out of callbacks that the host made, away for good from any depth, and round and round without the host's stack growing.
 #include "a32/landing/hand.hpp"
 
+#include <chrono>
+
 using namespace hand;
 
 static uint32_t g_trace;
@@ -285,6 +287,132 @@ TEST_CASE(frames_thrown_away) {
     CHECK(g_stack.used() < 1024);
 }
 
+// ---- a way back over thousands of calls costs each of them one look, not one look at all of the others
+static uint32_t g_top_sp;
+A32_FUNC(dives) {
+    if (c.r[0] == 0) { c.r[13] = g_top_sp; A32_JUMP(0xC010u); }
+    c.r[13] -= 8;
+    c.r[0] -= 1;
+    A32_CALL(dives, 0xB000u, 0xB010u);
+    c.r[5] = 0xBAD;
+    A32_RETURN(0xBAD0u);
+}
+A32_FUNC(sends_divers) {
+    c.r[13] -= 8;
+    A32_STR(c.r[13], c.r[14]);
+    g_top_sp = c.r[13];
+    while (c.r[4]--) {
+        c.r[0] = 3000;
+        A32_CALL(dives, 0xB000u, 0xC010u);
+    }
+    c.r[1] = A32_LDR(c.r[13]);
+    c.r[13] += 8;
+    A32_RETURN(c.r[1]);
+}
+TEST_CASE(far_returns) {
+    Machine m;
+    m.code.set(0xB000, &dives);
+    m.code.set(0xC000, &sends_divers);
+    m.c.r[4] = 500;
+    m.c.r[5] = 5;
+    m.c.r[14] = kA32HostKey;
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(a32_run(m.c, nullptr, 0xC000, kA32HostKey));
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    std::printf("  500 times 3000 calls down and back at once: %.0f ms\n", ms);
+    CHECK(ms < 700);                                                        // a few tens; well over a thousand when each looks at all
+    CHECK_EQ(m.c.r[5], 5u);
+    CHECK_EQ(m.c.depth, 0u);
+}
+
+// ---- an interrupt handler that goes over to the stack of the interrupted program, and uses longjmp there. IRQ mode's stack is the lower one, so by the numbers everything
+// that the handler has waiting is thrown away; but the handler has not ended, and the interrupted code must not go on yet.
+static uint32_t g_tries_left, g_handled;
+A32_FUNC(handler) {
+    switch (c.r[15]) {
+        case 0xD010u: goto L_0000D010;
+    }
+    c.r[13] -= 8;
+    A32_STR(c.r[13], c.r[14]);
+    a32_set_status(c, kModeSystem | kIrqOff, 1);
+    c.r[13] -= 8;
+    A32_STR(c.r[13], c.r[14]);
+    g_saved = c.r[13];
+L_0000D010: ;
+    if (g_tries_left) {
+        --g_tries_left;
+        c.r[13] -= 16;
+        A32_CALL_KEY(0xD100u, 0xD020u);
+    }
+    ++g_handled;
+    c.r[14] = A32_LDR(c.r[13]);
+    c.r[13] += 8;
+    a32_set_status(c, kModeIrq | kIrqOff, 1);
+    c.r[1] = A32_LDR(c.r[13]);
+    c.r[13] += 8;
+    A32_RETURN(c.r[1]);
+}
+A32_FUNC(throws_back) {
+    c.r[13] = g_saved;
+    A32_JUMP(0xD010u);
+}
+A32_FUNC(interrupted) {
+    c.r[13] -= 8;
+    A32_STR(c.r[13], c.r[14]);
+    A32_POLL(1, 0xD210u);
+    c.r[0] = g_handled;
+    c.r[1] = A32_LDR(c.r[13]);
+    c.r[13] += 8;
+    A32_RETURN(c.r[1]);
+}
+static const A32Entry kHandler[] = {{0xD000, &handler}, {0xD010, &handler}, {0xD100, &throws_back}, {0xD200, &interrupted}};
+static const A32Module kHandlerModule = module_of("handler", kHandler);
+TEST_CASE(longjmp_inside_a_handler) {
+    Machine m;
+    m.code.attach(kHandlerModule);
+    m.c.bank_r13_r14[kBankIrq][0] = kRam + 0x1000;
+    m.host.poll = [](A32Context& c, uint8_t* base) {
+        c.budget = 1;
+        const A32Place place(c);
+        const uint32_t link = c.r[15] + 4, sp = c.r[13], r14 = c.r[14];
+        a32_enter_exception(c, kModeIrq, link, false);
+        c.r[14] = kA32HostKey;
+        CHECK(a32_run(c, base, 0xD000, kA32HostKey));
+        CHECK(c.r[13] == kRam + 0x1000 && c.wall == 0);
+        a32_exception_return(c, base, link - 4);
+        CHECK(place.here() && c.r[13] == sp && c.r[14] == r14);
+    };
+    for (const uint32_t times : {0u, 1u, 5u}) {
+        g_tries_left = times;
+        g_handled = 0;
+        m.c.budget = 1;
+        CHECK_EQ(a32_call(m.c, nullptr, 0xD200), 1u);
+        CHECK_EQ(g_tries_left, 0u);
+        CHECK_EQ(m.c.depth, 0u);
+    }
+}
+
+// ---- arguments: four in registers, the rest on the stack, which is a multiple of eight at the call
+A32_FUNC(digits) {
+    CHECK_EQ(c.r[13] & 7, 0u);
+    c.r[4] = c.r[11] = 0;                                                   // not as it should, and the host has them back all the same
+    c.r[0] = c.r[0] * 100000 + c.r[1] * 10000 + c.r[2] * 1000 + c.r[3] * 100 + A32_LDR(c.r[13]) * 10 + A32_LDR(c.r[13] + 4);
+    c.r[1] = 99;
+    A32_RETURN(c.r[14]);
+}
+TEST_CASE(arguments) {
+    Machine m;
+    m.code.set(0xE000, &digits);
+    for (const uint32_t sp : {kStackTop, kStackTop - 4}) {
+        m.c.r[13] = sp;
+        m.c.r[4] = 4;
+        m.c.r[11] = 11;
+        m.c.r[15] = 0x1234;
+        CHECK_EQ(a32_call(m.c, nullptr, 0xE000, {1, 2, 3, 4, 5, 6}), 123456u);
+        CHECK(m.c.r[1] == 99 && m.c.r[13] == sp && m.c.r[4] == 4 && m.c.r[11] == 11 && m.c.r[15] == 0x1234);
+    }
+}
+
 // ---- a C++ exception of the host, from the middle of nested runs
 TEST_CASE(host_exceptions) {
     DownMachine m;
@@ -357,6 +485,9 @@ RUN(callback_that_leaves);
 RUN(longjmp_out_of_a_callback);
 RUN(recursion_and_the_stack_pointer);
 RUN(frames_thrown_away);
+RUN(far_returns);
+RUN(longjmp_inside_a_handler);
+RUN(arguments);
 RUN(host_exceptions);
 RUN(modes);
 RUN(memory);

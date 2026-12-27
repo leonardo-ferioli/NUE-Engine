@@ -1,7 +1,8 @@
 // The functions of a processor by their keys: a hash table (open addressing, at most half full) whose slots begin a chain of rows, one for each module that has the key. The
 // contexts keep 1024 answers of their own in front of it (context.h), so it is asked for jumps through pointers that collide there, and for new ones.
 //
-// What a look costs: README.md has the numbers of the last measurement (test_a32_run_lookup.cpp prints them).
+// What a look costs on the CI's machine: 7 ns among 2,000 functions and 21 ns among 100,000, where most of it is the memory of the table; 1 to 3 ns when the context has the
+// answer itself. To attach a module costs 50 ns for each function. test_a32_run_lookup.cpp prints it, README.md has the rest.
 #include "nue_legacy/arm/a32/module.hpp"
 #include "nue_legacy/arm/stop.hpp"
 
