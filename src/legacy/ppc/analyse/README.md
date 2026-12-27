@@ -31,9 +31,9 @@ function becomes flat, with the place among its `entries`.
 
 **Switches.** Tables of addresses in data, tables of distances behind the `bctr` (their base from the TOC, from a constant, from a register or the frame), rows of `b`, bodies of one size,
 runs of instructions that something jumps into. Entries of one, two or four bytes, shifted or not. The number of entries is the limit of the last comparison on every path, signed or not,
-or what a mask leaves; without one the table ends where its entries stop being labels of the function, or at its first case. Every label has to be an instruction. A table of distances behind its `bctr` is
-known by its own numbers when its address is not: it ends where its first case begins. The `switch` looks at the
-register that still holds the number, or else at the address in CTR. In the second case an entry of 0 is left out, and going there stops the program.
+or what a mask leaves; without one the table ends where its entries stop being labels of the function, or at its first case. Every label has to be an instruction. A table of distances
+behind its `bctr` is known by its own numbers when its address is not: it ends where its first case begins. The `switch` looks at the register that still holds the number, or else at the
+address in CTR. In the second case an entry of 0 is left out, and going there stops the program.
 
 **Helpers**: `_savegpr_14`, `_restgpr_14` with and without `_x`, `_savefpr_14`, `_restfpr_14`; `_savegpr0_14`, `_savegpr1_14` and their counterparts; `_savevr_20`, `_restvr_20` on the
 Cell. Each label is a function that runs on into the next.
