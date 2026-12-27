@@ -81,6 +81,13 @@ using namespace nue::legacy::mips;          // generated files contain nothing b
 #define MIPS_CALL_IMPORT(slots, index, stub, back) { ctx.pc = uint32_t(stub); (slots)[index](ctx, base); MIPS_EXPECT(back) }                             // jal to an import
 #define MIPS_TAIL_CALL(function, target) { ctx.pc = uint32_t(target); MIPS_LEAVE_TO(function) }                                                         // j to another function
 #define MIPS_JUMP_INDIRECT(target) { const uint32_t to_ = (target); ctx.pc = to_; MIPS_LEAVE_TO(MIPS_LOOKUP(to_)) }                                      // jr, not a return
+// The same as the tool writes it in code with checked returns: where no function begins, the address goes back to the caller. It may be the way back, kept in a register that nobody could follow; if it is not, somebody
+// further out has the label, and in the end FunctionTable::run asks the table and then Host::missing.
+#ifdef MIPS_CHECKED_RETURNS
+#define MIPS_GO(target) { const uint32_t to_ = (target); ctx.pc = to_; const auto function_ = MIPS_LOOKUP(to_); if (function_ == &::nue::legacy::mips::missing_function<MIPS_CONTEXT>) return; MIPS_LEAVE_TO(function_) }
+#else
+#define MIPS_GO(target) MIPS_JUMP_INDIRECT(target)
+#endif
 #define MIPS_RETURN(target) { ctx.pc = (target); return; }                                                                                             // jr ra
 
 // Taken before a jump backwards (and at the start of a function), with the cost of the code since the last one; `at` is the label it goes on from. In the output only when the
