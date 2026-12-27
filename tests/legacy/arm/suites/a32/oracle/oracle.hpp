@@ -2,8 +2,8 @@
 // NUE's decoder or emitter is in them.
 //
 // They are wrong in a few places, or follow what one processor does for both. Where SingleStepTests recorded something else, its answer is the one that counts: oracle.cpp
-// has each of these corrections with its reason, and the test a32/single_step runs every recorded case through here too (suite `oracle`), so each of them is needed and
-// enough. README.md has the list.
+// has each of these corrections with its reason, and the test a32/single_step runs every recorded case through here too, with them and without: each is needed, and together
+// they are enough. README.md has the list.
 #pragma once
 #include "nue_legacy/arm/program.hpp"
 #include "suites/a32/state.hpp"
@@ -22,6 +22,10 @@ public:
     virtual bool write(uint32_t address, uint32_t bytes, uint32_t value) = 0;
 };
 
+// The corrections of oracle.cpp.
+enum class Correction : uint32_t { None, StoredBase, UserBase, IntoPc, Status, OddHalfword, UserTransfer, Coprocessor14, Count };
+const char* correction_name(Correction k);
+
 class Oracle {
 public:
     Oracle(Memory& memory, bool v5) : memory_(memory), v5_(v5) {}
@@ -31,6 +35,8 @@ public:
 
     // The instruction at s.r[15]. False: it asked for memory where there is none, and what the state says now means nothing.
     bool step(State& s);
+    Correction corrected() const { return kind_; }                              // what the last step needed, or might have
+    void as_it_is(bool on) { as_it_is_ = on; }                                  // the interpreter without corrections: to show what they are for
     // Until the guest arrives at an address, or false: memory that is not there, or more instructions than `most`.
     bool run(State& s, uint32_t until, uint32_t most);
 
@@ -50,7 +56,8 @@ private:
     void odd_halfword(State& s, uint32_t w);
 
     Memory& memory_;
-    bool v5_, missing_ = false;
+    bool v5_, missing_ = false, as_it_is_ = false;
+    Correction kind_ = Correction::None;
     uint32_t writes_ = 0, corrected_ = ~0u, correction_ = 0;                    // the store that is given another value: which one, counted from 0
 };
 

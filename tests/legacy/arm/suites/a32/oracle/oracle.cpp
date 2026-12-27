@@ -2,6 +2,7 @@
 #include "suites/a32/oracle/oracle.hpp"
 
 #include <bit>
+#include <cstddef>
 
 namespace arm_suite {
 namespace {
@@ -26,6 +27,12 @@ bool data_processing(uint32_t w) { return !(w >> 26 & 3) && !(!(w >> 25 & 1) && 
 
 }  // namespace
 
+const char* correction_name(Correction k) {
+    static constexpr const char* kNames[] = {"none", "the base in the list of stm", "^ and a base that moves", "movs pc and its relatives", "msr", "ldrh at an odd address", "ldrt and its relatives", "coprocessor 14"};
+    static_assert(sizeof kNames / sizeof *kNames == size_t(Correction::Count));
+    return kNames[size_t(k)];
+}
+
 uint32_t Oracle::data_read(uint32_t address, uint32_t bytes) {
     uint32_t value = 0;
     if (!memory_.read(address, bytes, value)) missing_ = true;
@@ -45,7 +52,9 @@ void Oracle::block(State& s, uint32_t w) {
     const uint32_t list = w & 0xFFFF, rn = w >> 16 & 15, bytes = uint32_t(std::popcount(list)) * 4, mode = s.cpsr & kModeBits;
     const bool load = w >> 20 & 1, moves = w >> 21 & 1, user = (w >> 22 & 1) && !(load && list >> 15), listed = list >> rn & 1;
     const uint32_t old = reg(s, mode, rn), next = w >> 23 & 1 ? old + bytes : old - bytes;
+    if (moves && (w >> 22 & 1)) kind_ = Correction::UserBase;
     if (!load && listed) {
+        kind_ = Correction::StoredBase;
         corrected_ = uint32_t(std::popcount(list & ((1u << rn) - 1)));
         correction_ = !v5_ && moves && corrected_ ? next : reg(s, user ? uint32_t(kModeUser) : mode, rn);
     }
@@ -66,6 +75,7 @@ void Oracle::block(State& s, uint32_t w) {
 // movs pc, lr and its relatives. armajitto takes the saved status register first and computes with its carry (adcs pc). So the result is made in r0 and goes to pc from
 // there. In user and system mode, which have no saved status register, the ARM7 sets the flags of the result.
 void Oracle::into_pc(State& s, uint32_t w) {
+    kind_ = Correction::IntoPc;
     State value = s, back = s;
     execute(value, w & ~0xF000u);
     back.r[0] = value.r[0];
@@ -78,6 +88,7 @@ void Oracle::into_pc(State& s, uint32_t w) {
 // msr of the status register that runs. armajitto lets user mode change its mode, writes the reserved bits, and takes a mode whose highest bit is 0; recorded: user mode
 // has the flags alone, and that bit is always 1. T is not for msr to change.
 void Oracle::status(State& s, uint32_t w) {
+    kind_ = Correction::Status;
     const uint32_t mode = s.cpsr & kModeBits, turn = (w >> 8 & 15) * 2;
     const uint32_t v = w >> 25 & 1 ? std::rotr(w & 0xFF, int(turn)) : reg(s, mode, w & 15);
     const uint32_t fields = w >> 16 & (mode == kModeUser ? 8 : 9), kept = s.r[0];
@@ -88,6 +99,7 @@ void Oracle::status(State& s, uint32_t w) {
 
 // ldrh at an odd address: the ARM7 turns the halfword as a word, so that its lower byte becomes the highest of the register. armajitto turns 16 bits.
 void Oracle::odd_halfword(State& s, uint32_t w) {
+    kind_ = Correction::OddHalfword;
     const bool in_thumb = thumb(s);
     const uint32_t mode = s.cpsr & kModeBits, at = in_thumb ? w & 7 : w >> 12 & 15;
     uint32_t address = 0;
@@ -106,11 +118,17 @@ bool Oracle::step(State& s) {
     missing_ = false;
     writes_ = 0;
     corrected_ = ~0u;
+    kind_ = Correction::None;
+    if (as_it_is_) {
+        if (thumb(s) || holds(w >> 28, s.cpsr)) execute(s, w);
+        else s.r[15] += 4;
+        return !missing_;
+    }
     if (!v5_ && thumb(s) && ((w & 0xF800) == 0x8800 || (w & 0xFE00) == 0x5A00)) odd_halfword(s, w);
     else if (thumb(s)) {
         // stm rb!, {.., rb, ..} on the ARM9: rb as it was, as in ARM state.
         const uint32_t rb = w >> 8 & 7, before = w & ((1u << rb) - 1);
-        if (v5_ && (w & 0xF800) == 0xC000 && (w >> rb & 1) && before) { corrected_ = uint32_t(std::popcount(before)); correction_ = s.r[rb]; }
+        if (v5_ && (w & 0xF800) == 0xC000 && (w >> rb & 1) && before) { kind_ = Correction::StoredBase; corrected_ = uint32_t(std::popcount(before)); correction_ = s.r[rb]; }
         execute(s, w);
     } else if (!holds(w >> 28, s.cpsr)) s.r[15] += 4;
     else if ((w & 0x0E000000) == 0x08000000) block(s, w);
@@ -119,9 +137,9 @@ bool Oracle::step(State& s) {
     else if ((w & 0x0FF0FFF0) == 0x0120F000 || (w & 0x0FF0F000) == 0x0320F000) status(s, w);
     // ldrt and its relatives: armajitto takes the registers of user mode (all of them on the ARM7, the one that is moved on the ARM9). Recorded: those of the mode that
     // runs. User mode is for the memory to look at, and there is nothing here that would.
-    else if ((w & 0x0D200000) == 0x04200000 && (w & 0x02000010) != 0x02000010) execute(s, w & ~(1u << 21));
+    else if ((w & 0x0D200000) == 0x04200000 && (w & 0x02000010) != 0x02000010) { kind_ = Correction::UserTransfer; execute(s, w & ~(1u << 21)); }
     // Coprocessor 14 of the ARM7 answers in armajitto. Recorded: an undefined instruction, as with every other number.
-    else if (!v5_ && (w & 0x0F000F00) == 0x0E000E00) execute(s, w & ~0xF00u);
+    else if (!v5_ && (w & 0x0F000F00) == 0x0E000E00) { kind_ = Correction::Coprocessor14; execute(s, w & ~0xF00u); }
     else execute(s, w);
     return !missing_;
 }

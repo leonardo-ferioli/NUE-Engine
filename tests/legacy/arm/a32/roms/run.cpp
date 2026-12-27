@@ -11,6 +11,7 @@
 #endif
 
 #include "nue_legacy/arm/a32/memory.h"
+#include "nue_legacy/arm/a32/run.hpp"
 #include "nue_test.h"
 
 using namespace nue::legacy::arm;

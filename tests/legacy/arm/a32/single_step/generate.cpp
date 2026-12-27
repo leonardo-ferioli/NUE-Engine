@@ -70,8 +70,10 @@ int main(int argc, char** argv) {
         }
         table += code.empty() ? "    nullptr,\n" : fmt::format("    &{},\n", name);
         if (code.empty()) continue;
-        text[n * files / cases.all.size()] += code + "\n";
-        declarations += fmt::format("void {}(A32Context& c, uint8_t* base);\n", name);
+        // Declared before it is defined, as the recompiler's own files do: A32_FUNC says __restrict, which would be part of its name on Windows.
+        const std::string declaration = fmt::format("void {}(A32Context& c, uint8_t* base);\n", name);
+        text[n * files / cases.all.size()] += declaration + code + "\n";
+        declarations += declaration;
         ++written;
     }
     table += fmt::format("}};\nconst size_t kFunctionCount = {};\n", cases.all.size());

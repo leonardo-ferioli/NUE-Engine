@@ -7,7 +7,8 @@ endif()
 
 # A function, so that its names are not those of the file that reads this one.
 function(nue_arm_roms_suite)
-    set(NUE_ARM_TEST_ROMS "$ENV{NUE_ARM_TEST_ROMS}" CACHE PATH "arm.gba and thumb.gba of jsmolka/gba-tests, for a test of the ARM recompiler (tests/legacy/arm/a32/roms/fetch.cmake)")
+    file(TO_CMAKE_PATH "$ENV{NUE_ARM_TEST_ROMS}" given)
+    set(NUE_ARM_TEST_ROMS "${given}" CACHE PATH "arm.gba and thumb.gba of jsmolka/gba-tests, for a test of the ARM recompiler (tests/legacy/arm/a32/roms/fetch.cmake)")
     set(programs rom_own rom_wrong)
     if(EXISTS "${NUE_ARM_TEST_ROMS}/arm.gba" AND EXISTS "${NUE_ARM_TEST_ROMS}/thumb.gba")
         list(APPEND programs rom_arm rom_thumb)

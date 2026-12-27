@@ -113,6 +113,8 @@ int main(int argc, char** argv) {
     Recorded recorded;
     const std::unique_ptr<arm_suite::Oracle> interpreter = arm_suite::interpreter_v4t(recorded);
     std::map<const Aside*, uint32_t> left_out;
+    constexpr size_t kCorrections = size_t(arm_suite::Correction::Count);
+    uint32_t needed[kCorrections] = {};                                         // cases that the interpreter gets wrong as it is
     std::vector<uint32_t> run(cases.files.size()), wrong(cases.files.size());
     uint32_t reports = 0;
     for (size_t n = 0; n < cases.all.size(); ++n) {
@@ -125,8 +127,17 @@ int main(int argc, char** argv) {
         if (!oracle && !kFunctions[n]) { CHECK(planted); continue; }            // planted: the error is not in this one
         g_bus.begin(k);
         arm_suite::State is = k.before;
-        if (oracle) interpreter->step(is);
-        else {
+        if (oracle) {
+            interpreter->as_it_is(true);
+            interpreter->step(is);
+            g_bus.end();
+            const bool right = g_bus.wrong.empty() && difference(is, k.after, counts(k)).empty();
+            interpreter->as_it_is(false);
+            g_bus.begin(k);
+            is = k.before;
+            interpreter->step(is);
+            needed[size_t(interpreter->corrected())] += !right;
+        } else {
             A32Context& c = core.c;
             arm_suite::put(c, is);
             c.depth = 0;
@@ -159,6 +170,10 @@ int main(int argc, char** argv) {
     }
     std::printf("%u cases run, %u wrong, %u not run\n", all_run, all_wrong, all_left);
     CHECK_EQ(all_run + all_left, planted ? all_run + all_left : uint32_t(cases.all.size()));
+    for (size_t n = 0; oracle && n < kCorrections; ++n) {
+        std::printf("%4u wrong without the correction: %s\n", needed[n], arm_suite::correction_name(arm_suite::Correction(n)));
+        CHECK((needed[n] != 0) == (n != 0));                                    // each correction is for something that is there, and nothing else is wrong
+    }
     if (planted) {
         const bool shows = all_wrong && !nue_test::failures();
         std::printf(shows ? "the error shows\n" : "nobody noticed the error\n");
