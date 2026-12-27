@@ -23,7 +23,7 @@ All 38 instructions of `Ext::Paired`. `emitter.cpp` walks the table of instructi
 
 **One rounding.** `ps_madd` looks for the results that lie exactly between two singles with four instructions for both halves, and only then calls `ppc_settle_madd` of `float.h`. With
 `-mfma`, and on ARM64, the sum of the product is one instruction of the host. Without it the product of two singles is exact in a double, so a multiplication and an addition give the
-same: paired code does not need `-mfma` to be right, and never calls `fma()`.
+same: paired code does not need `-mfma` to be right, and calls the library's `fma()` only to settle one of those rare results, or with `exact_single`.
 
 **Quantised loads and stores.** A pair is one access of twice the size: a hook sees it whole. A load of floats moves bits, whatever the host's mode; a store of floats cuts what a
 single has no place for and writes 0 with its sign for a denormal number. Integers are clamped and cut; a NaN is stored as the limit on the side of its sign. Three forms of text:
@@ -36,6 +36,10 @@ single has no place for and writes 0 with its sign for a denormal number. Intege
 
 Stores that the analysis proves to go to the write-gather pipe (`Unit::pipe_stores`) become `PPC_PIPE_U8` to `U64` of the finished value, or `PPC_PSQ_PIPE`. The others compare the address
 with `gather_pipe` where they are above `slow_above` anyway, and append to `ctx.pipe` as well: both values, at the same address.
+
+**For the passes** (`src/legacy/ppc/passes`). A register that is written stands left of the `=` as a whole, and everything on the right only reads, so `ctx.f3` can become a local
+`PPCFRegister` by its name. `ppc_exact_ps_*(ctx, ...)` reads FPSCR in the context and no register. The `PPC_PSQ_*` macros need the context for the hooks and the pipe only. What
+float/README.md says of functions that write FPSCR holds for pairs too.
 
 ## Options
 
@@ -57,19 +61,27 @@ With any option:
 6. **HID2** is not looked at: paired singles and quantised accesses work also while a program has PSE or LSQE off, where the console raises an exception. The systems turn both on at the
    start and leave them on.
 7. **What the processor remembers beyond the bits.** After a move of a double that is too small for a single, `stfs` on the console stores the smallest ordinary single while `stfd` stores
-   0; `lfd` right after a paired instruction can leak into the second half (Andrew Church calls both faults of the hardware). Neither happens here.
+   0; the high word of an `lfd` can end up in the second half, depending on what is in the pipeline (both seen by Andrew Church). Neither happens here.
 8. **A denormal single that only moves while NI is on** stays as it is. It was measured with NI off only. Not measured either: a first half between two denormal singles on its way to a
    second half (cut here), and a double beyond the singles in a quantised store to an integer (clamped here).
 
 ## What clang makes of it
 
 Reasoned from the source and the compiler's rules, not measured. A product of two matrices is 8 `ps_muls` and 24 `ps_madds`. With `-mfma` one `ps_madds0` is a load that doubles the half
-of C, the fused operation, three vector instructions with a test and a branch that is not taken, and two conversions: about ten instructions for four guest operations. The running sum
+of C, the fused operation, three vector instructions with a test and a branch that is not taken, and two conversions: about ten instructions for two products and two sums. The running sum
 stays in a vector register from one to the next. The register is written and read in 16 bytes, so nothing waits for two halves written one by one, except where a scalar `lfs` or `fadds`
 fills both halves right before a paired instruction, with registers in the context. A `psq_st` of floats after a paired operation needs no conversion, because clang sees that the pair
 comes from two singles.
 
+## Missing, and accepted without effect
+
+None of the 38 instructions is missing. HID2 and the status bits of FPSCR have no effect (4 and 6 above). In ARM64 programs for Android the header is used as on Linux, and nothing has been
+compiled with it there: the recompiler and its tests belong to the development machine.
+
 ## The tests
+
+All of them ran and passed in CI on Linux x64, Linux ARM64 and Windows x64 (`legacy-ppc`, run 52053773997). Nothing was compared with a console here: what the
+consoles do comes from the sources below.
 
 | Test | What |
 |---|---|
