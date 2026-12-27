@@ -42,7 +42,7 @@ enum : unsigned {
 enum X87Op : unsigned { X87_ADD, X87_MUL, X87_SUB, X87_SUBR, X87_DIV, X87_DIVR, X87_SQRT };     // as in D8 /digit; the R forms are source - destination, source / destination
 struct X87Tbyte { uint64_t lo; uint16_t hi; };                                                       // ten bytes of memory: an 80-bit value or 18 decimal digits
 
-// D9 E8 to EE, the 64 bits of the processor rounded once more.
+// D9 E8 to EE, the 64 bits of the processor rounded once more, to nearest: x87_fld_constant.
 inline constexpr double kX87L2T = 0x1.a934f0979a371p+1, kX87L2E = 0x1.71547652b82fep+0, kX87Pi = 0x1.921fb54442d18p+1, kX87Lg2 = 0x1.34413509f79ffp-2, kX87Ln2 = 0x1.62e42fefa39efp-1;
 
 // ---- out of line (src/legacy/x86/runtime/x87*.cpp): faults, rare modes, and what is long
@@ -123,7 +123,7 @@ X86_INLINE void x87_pop(X86Context& ctx) {
 X86_INLINE void x87_ffree(X86Context& ctx, unsigned i) { ctx.fempty = uint8_t(ctx.fempty | 1u << x87_index(ctx, i)); ctx.fmmx = 0; }
 X86_INLINE void x87_fincstp(X86Context& ctx) { ctx.ftop = uint8_t((ctx.ftop + 1) & 7); ctx.fsw = uint16_t(ctx.fsw & ~X87_C1); }
 X86_INLINE void x87_fdecstp(X86Context& ctx) { ctx.ftop = uint8_t((ctx.ftop - 1) & 7); ctx.fsw = uint16_t(ctx.fsw & ~X87_C1); }
-X86_INLINE void x87_emms(X86Context& ctx) { ctx.fempty = 0xFF; ctx.fmmx = 0; }
+X86_INLINE void x87_emms(X86Context& ctx) { ctx.ftop = 0; ctx.fempty = 0xFF; ctx.fmmx = 0; }      // an MMX instruction like the others: the stack begins at 0 again
 
 // ---- moves
 
@@ -141,6 +141,12 @@ X86_INLINE void x87_fld(X86Context& ctx, double v) {                            
     if (v != v) [[unlikely]] v = x87_quiet(ctx, v);
     x87_push(ctx, v);
 }
+// fldpi and the other constants with more bits than a double has, in the direction of the rounding field. `above`: the exact number is above its nearest double.
+X86_INLINE void x87_fld_constant(X86Context& ctx, double nearest, bool above) {
+    const unsigned direction = ctx.fcw >> 10 & 3;
+    if (direction) [[unlikely]] nearest = std::bit_cast<double>(std::bit_cast<uint64_t>(nearest) + uint64_t(direction == 2) - uint64_t(!above));
+    x87_push(ctx, nearest);
+}
 X86_INLINE void x87_fild64(X86Context& ctx, int64_t v) {
     const bool room = !X86_X87_CHECKS || (ctx.fempty >> ((ctx.ftop - 1u) & 7) & 1);
     x87_push(ctx, double(v));
@@ -151,7 +157,11 @@ X86_INLINE void x87_fild64(X86Context& ctx, int64_t v) {
 X86_INLINE void x87_fld_st(X86Context& ctx, unsigned i) {
     const unsigned from = x87_index(ctx, i);
     double v = ctx.st[from].d;
-    if (x87_empty(ctx, 1u << from)) [[unlikely]] { x87_underflow(ctx); v = std::bit_cast<double>(0xFFF8000000000000ull); }
+    if (x87_empty(ctx, 1u << from)) [[unlikely]] {
+        x87_underflow(ctx);
+        v = std::bit_cast<double>(0xFFF8000000000000ull);
+        ctx.fempty = uint8_t(ctx.fempty | 1u << ((ctx.ftop - 1u) & 7));                  // of two faults only the first is told: whether there is room does not matter any more
+    }
     const unsigned integers = ctx.fint;
     x87_push(ctx, v);
     if (integers) [[unlikely]] x87_copy_integer(ctx, ctx.ftop, from);
@@ -163,6 +173,10 @@ X86_INLINE void x87_move(X86Context& ctx, unsigned to, unsigned from) {         
     if (ctx.fint) [[unlikely]] x87_copy_integer(ctx, to, from);
 }
 X86_INLINE void x87_fst_st(X86Context& ctx, unsigned i) { x87_move(ctx, x87_index(ctx, i), ctx.ftop); }
+// fst st(0), and fstp st(0), the usual way to drop a value: only an empty register makes a difference.
+X86_INLINE void x87_fst_st0(X86Context& ctx) { if (x87_empty(ctx, 1u << ctx.ftop)) [[unlikely]] x87_underflow_into(ctx, ctx.ftop); }
+// D9 D8+i, in no manual: a move that raises nothing. From an empty register it does nothing. A pop comes after it.
+X86_INLINE void x87_fstpnce(X86Context& ctx, unsigned i) { if (!x87_empty(ctx, 1u << ctx.ftop)) x87_move(ctx, x87_index(ctx, i), ctx.ftop); }
 X86_INLINE void x87_fcmov(X86Context& ctx, unsigned i, bool condition) {
     const unsigned from = x87_index(ctx, i);
     if (x87_empty(ctx, 1u << ctx.ftop | 1u << from)) [[unlikely]] return x87_underflow_into(ctx, ctx.ftop);
