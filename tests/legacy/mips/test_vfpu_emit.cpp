@@ -71,9 +71,10 @@ private:
     std::vector<Assembler::Label> wanted_;
 };
 
+void same(const std::string& got, const char* wanted) { CHECK_STR(got.c_str(), wanted); }  // which keeps the text while the two are compared
 void expect(const std::function<void(Assembler&)>& append, const char* wanted) {
     Bench b([&](Assembler& a, Bench&) { append(a); });
-    CHECK_STR(b.text(0).c_str(), wanted);
+    same(b.text(0), wanted);
     CHECK(b.problems.list().empty());
 }
 bool own(RabbitizerInstrId id) { return id > RABBITIZER_INSTR_ID_r4000allegrex_INVALID && id < RABBITIZER_INSTR_ID_r4000allegrex_USERDEF_00; }
@@ -115,7 +116,7 @@ TEST_CASE(names) {
         CHECK(i.valid);
         std::string name = RabbitizerInstrId_getOpcodeName(i.id);
         for (char& c : name) if (c == '.') c = '_';
-        CHECK_STR(name.c_str(), f.name.c_str());
+        same(name, f.name.c_str());
     }
     const auto named = [](const std::function<void(Assembler&)>& append, const char* wanted) {
         Bench b([&](Assembler& a, Bench&) { append(a); });
@@ -164,7 +165,7 @@ TEST_CASE(texts) {
     // Without a prefix before it the first instruction of a function asks for one; behind another that uses them there is none
     const auto second = [](const std::function<void(Assembler&)>& append, const char* wanted) {
         Bench b([&](Assembler& a, Bench&) { vzero(a, 1, S(7, 0, 0)); append(a); });
-        CHECK_STR(b.text(1).c_str(), wanted);
+        same(b.text(1), wanted);
     };
     second([](Assembler& a) { vadd(a, 3, C(1, 0), C(2, 0), C(3, 0)); }, "    ops::vfpu::put(ctx, ops::vfpu::vadd(3, ops::vfpu::get(ctx, 32, 33, 34), ops::vfpu::get(ctx, 48, 49, 50)), 16, 17, 18);\n");
     second([](Assembler& a) { vdot(a, 4, S(0, 1, 2), R(1, 0, 3), C(2, 1)); }, "    ops::vfpu::put(ctx, ops::vfpu::vdot(ops::vfpu::get(ctx, 19, 23, 27, 31), ops::vfpu::get(ctx, 36, 37, 38, 39)), 6);\n");
@@ -204,7 +205,7 @@ TEST_CASE(texts) {
     std::string condition;
     Unit u(b.program, b.config, b.analysis, 0, condition, b.problems);
     CHECK(condition_vfpu(u, b.at(0), &condition));
-    CHECK_STR(condition.c_str(), "(ctx.vfpu_control[3] >> 5 & 1) != 0");
+    same(condition, "(ctx.vfpu_control[3] >> 5 & 1) != 0");
 }
 
 // ---- prefixes. 0xF00E4 negates, 0x00FE4 takes the absolute value
@@ -227,10 +228,10 @@ TEST_CASE(prefixes_that_are_folded) {
     using general::t0; using general::zero;
     {
         Bench b([](Assembler& a, Bench&) { user(a); unit::vpfxs(a, kNegate); user(a); user(a); });
-        CHECK_STR(last_argument(b, 0).c_str(), ", ops::vfpu::take_prefix(ctx)");           // the beginning of the function: who knows
+        same(last_argument(b, 0), ", ops::vfpu::take_prefix(ctx)");           // the beginning of the function: who knows
         CHECK(folds(b, 1));
-        CHECK_STR(last_argument(b, 2).c_str(), ", ops::vfpu::Prefix{0xF00E4u, 0xE4u, 0x0u}");
-        CHECK_STR(last_argument(b, 3).c_str(), "");
+        same(last_argument(b, 2), ", ops::vfpu::Prefix{0xF00E4u, 0xE4u, 0x0u}");
+        same(last_argument(b, 3), "");
     }
     {                                                                                     // all three, with instructions between that have nothing to do with it; and of two of a kind the last
         Bench b([](Assembler& a, Bench&) {
@@ -246,17 +247,17 @@ TEST_CASE(prefixes_that_are_folded) {
             user(a);
         });
         for (const uint32_t n : {1u, 2u, 4u, 8u}) CHECK(folds(b, n));
-        CHECK_STR(last_argument(b, 9).c_str(), ", ops::vfpu::Prefix{0xF00E4u, 0x1u, 0x103u}");
+        same(last_argument(b, 9), ", ops::vfpu::Prefix{0xF00E4u, 0x1u, 0x103u}");
     }
     {                                                                                     // used up by an instruction that has no use for it
         Bench b([](Assembler& a, Bench&) { unit::vpfxs(a, kNegate); unit::vflush(a); user(a); });
         CHECK(folds(b, 0));
-        CHECK_STR(last_argument(b, 2).c_str(), "");
+        same(last_argument(b, 2), "");
     }
     {                                                                                     // in the slot of a branch that is not a likely one everything is as before it
         Bench b([](Assembler& a, Bench&) { auto l = a.label(); user(a); a.beq(t0, zero, l); user(a); user(a); a.bind(l); user(a); });
-        CHECK_STR(last_argument(b, 2).c_str(), "");
-        CHECK_STR(last_argument(b, 3).c_str(), "");
+        same(last_argument(b, 2), "");
+        same(last_argument(b, 3), "");
     }
 }
 
@@ -265,31 +266,31 @@ TEST_CASE(prefixes_that_wait) {
     {                                                                                     // a label between the two
         Bench b([](Assembler& a, Bench& bench) { user(a); unit::vpfxs(a, kNegate); bench.label(a.bound()); user(a); user(a); });
         CHECK(!folds(b, 1));
-        CHECK_STR(last_argument(b, 2).c_str(), ", ops::vfpu::take_prefix(ctx)");
-        CHECK_STR(last_argument(b, 3).c_str(), "");
+        same(last_argument(b, 2), ", ops::vfpu::take_prefix(ctx)");
+        same(last_argument(b, 3), "");
     }
     {                                                                                     // one of them before the label, one behind it
         Bench b([](Assembler& a, Bench& bench) { user(a); unit::vpfxs(a, kNegate); bench.label(a.bound()); unit::vpfxd(a, 0x100); user(a); });
         CHECK(!folds(b, 1));
         CHECK(folds(b, 2));
-        CHECK_STR(last_argument(b, 3).c_str(), ", ops::vfpu::take_prefix(ctx, 4, 0xE4u, 0xE4u, 0x100u)");
+        same(last_argument(b, 3), ", ops::vfpu::take_prefix(ctx, 4, 0xE4u, 0xE4u, 0x100u)");
     }
     {                                                                                     // a hook between them may look
         Bench b([](Assembler& a, Bench& bench) { user(a); unit::vpfxs(a, kNegate); bench.config.hooks[a.here()] = "look(ctx);"; user(a); });
         CHECK(!folds(b, 1));
-        CHECK_STR(last_argument(b, 2).c_str(), ", ops::vfpu::take_prefix(ctx)");
+        same(last_argument(b, 2), ", ops::vfpu::take_prefix(ctx)");
     }
     {                                                                                     // the user is in the slot of a jump: its value is known, but it was written
         Bench b([](Assembler& a, Bench&) { auto l = a.label(); user(a); unit::vpfxs(a, kNegate); a.beq(t0, zero, l); user(a); user(a); a.bind(l); user(a); });
         CHECK(!folds(b, 1));
-        CHECK_STR(last_argument(b, 3).c_str(), ", ops::vfpu::take_prefix(ctx, 7, 0xF00E4u, 0xE4u, 0x0u)");
-        CHECK_STR(last_argument(b, 4).c_str(), "");
+        same(last_argument(b, 3), ", ops::vfpu::take_prefix(ctx, 7, 0xF00E4u, 0xE4u, 0x0u)");
+        same(last_argument(b, 4), "");
     }
     {                                                                                     // the prefix is in the slot. Behind a branch that was not taken it is known too, behind a likely one it was not even set
         for (const bool likely : {false, true}) {
             Bench b([&](Assembler& a, Bench&) { auto l = a.label(); user(a); likely ? a.beql(t0, zero, l) : a.beq(t0, zero, l); unit::vpfxs(a, kNegate); user(a); a.bind(l); user(a); });
             CHECK(!folds(b, 2));
-            CHECK_STR(last_argument(b, 3).c_str(), likely ? ", ops::vfpu::take_prefix(ctx)" : ", ops::vfpu::take_prefix(ctx, 7, 0xF00E4u, 0xE4u, 0x0u)");
+            same(last_argument(b, 3), likely ? ", ops::vfpu::take_prefix(ctx)" : ", ops::vfpu::take_prefix(ctx, 7, 0xF00E4u, 0xE4u, 0x0u)");
         }
     }
     // Whoever may look at the control registers or change them: a call, the host, moves that name them
@@ -300,13 +301,13 @@ TEST_CASE(prefixes_that_wait) {
         uint32_t last = 0;
         Bench b([&](Assembler& a, Bench&) { user(a); unit::vpfxs(a, kNegate); other(a); last = (a.here() - kStart) / 4; user(a); });
         CHECK(!folds(b, 1));
-        CHECK_STR(last_argument(b, last).c_str(), ", ops::vfpu::take_prefix(ctx)");
+        same(last_argument(b, last), ", ops::vfpu::take_prefix(ctx)");
     }
     // and those that name other registers do not matter
     for (const auto& other : {std::function<void(Assembler&)>([](Assembler& a) { unit::mfvc(a, t0, 3); }), std::function<void(Assembler&)>([](Assembler& a) { unit::vmtvc(a, 8, 9); }), std::function<void(Assembler&)>([](Assembler& a) { unit::vsync2(a); })}) {
         Bench b([&](Assembler& a, Bench&) { user(a); unit::vpfxs(a, kNegate); other(a); user(a); });
         CHECK(folds(b, 1));
-        CHECK_STR(last_argument(b, 3).c_str(), ", ops::vfpu::Prefix{0xF00E4u, 0xE4u, 0x0u}");
+        same(last_argument(b, 3), ", ops::vfpu::Prefix{0xF00E4u, 0xE4u, 0x0u}");
     }
     {                                                                                     // the end of the function: the next one finds it
         Bench b([](Assembler& a, Bench&) { user(a); unit::vpfxs(a, kNegate); });
