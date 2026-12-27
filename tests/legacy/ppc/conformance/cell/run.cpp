@@ -13,13 +13,6 @@ namespace {
 PPCFunctionTable* g_table;
 uint8_t g_no_memory[16];
 
-// Answers that are not taken as they are, with what is expected in their place.
-struct Difference { const char* text; uint64_t operand, instead; const char* why; int count; };
-Difference g_accepted[] = {
-    {"frsp f3, f4", ps3recomp_rules::kNaNA, 0x7FF8000000000000ull, "of a NaN the first 35 bits go to the result and the other 29 are 0 (Book I, appendix, Floating-Point Round to "
-        "Single-Precision Model); ps3recomp keeps all of them", 0},
-};
-
 PPCCRRegister& cr_field(PPCContext& c, uint32_t n) {
     PPCCRRegister* const fields[8] = {&c.cr0, &c.cr1, &c.cr2, &c.cr3, &c.cr4, &c.cr5, &c.cr6, &c.cr7};
     return *fields[n];
@@ -29,6 +22,7 @@ TEST_CASE(against_known_answers) {
     static PPCContext c;
     ppc_clear(c, *g_table);
     std::map<std::string, uint32_t> functions;
+    std::map<std::string, size_t> disputed;                             // reasons, and how many answers of ps3recomp are not taken for each
     size_t integers = 0, reals = 0, open = 0;
     int shown = 0;
     for (const Answer& a : cell_answers()) {
@@ -48,8 +42,8 @@ TEST_CASE(against_known_answers) {
         for (uint32_t n = 0; n < 8; ++n) cr_field(c, n).set(a.cr_before >> (28 - 4 * n));
         ppc_call(c, g_no_memory, address);
 
-        uint64_t want = a.want;
-        for (Difference& d : g_accepted) if (a.text == d.text && a.r3 == d.operand && want != d.instead) { want = d.instead; ++d.count; }
+        const uint64_t want = a.disputed ? a.instead : a.want;
+        if (a.disputed && a.instead != a.want) ++disputed[a.disputed];
         uint32_t cr = 0;
         for (uint32_t n = 0; n < 8; ++n) cr |= cr_field(c, n).get() << (28 - 4 * n);
         const uint64_t found = a.floating ? c.f3.u64 : c.r3.u64;
@@ -67,10 +61,8 @@ TEST_CASE(against_known_answers) {
     }
     std::printf("  %zu instructions, %zu integer answers, %zu floating-point answers, %zu of them open\n", functions.size(), integers, reals, open);
     CHECK(functions.size() > 100 && integers > 3000 && reals > 450);
-    for (const Difference& d : g_accepted) {
-        std::printf("  %d times: %s, %s\n", d.count, d.text, d.why);
-        CHECK(d.count > 0);
-    }
+    for (const auto& [why, count] : disputed) std::printf("  %zu answers are not ps3recomp's: %s\n", count, why.c_str());
+    CHECK_EQ(disputed.size(), size_t(2));
 }
 }  // namespace
 

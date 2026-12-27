@@ -14,6 +14,7 @@
 
 using namespace nue::legacy::ppc;
 using namespace nue::legacy::ppc::test;
+using nue::legacy::kPageReadWrite;
 
 namespace {
 constexpr KnownFailure kKnown[] = {

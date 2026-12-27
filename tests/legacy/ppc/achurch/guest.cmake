@@ -27,8 +27,9 @@ function(nue_ppc_church name assembler source options define)
         target_compile_definitions(${target} PRIVATE ${define}=1 "CHURCH_OBJECT=\"${object}\"" "CHURCH_KNOWN=\"achurch/known_${name}.inc\"")
         add_dependencies(${target} ${test}_object)
     endforeach()
-    # One function of twenty thousand instructions and a switch over some thousand places: the higher levels of the optimiser take minutes over it.
-    set_property(SOURCE "${CMAKE_CURRENT_BINARY_DIR}/${test}.guest/code/guest.0.cpp" APPEND PROPERTY COMPILE_OPTIONS "-O1")
+    # One function of twenty thousand instructions and a switch over some thousand places. clang took eight minutes over the four of them with -O1. The other tests run
+    # the same instructions as the optimiser leaves them.
+    set_property(SOURCE "${CMAKE_CURRENT_BINARY_DIR}/${test}.guest/code/guest.0.cpp" APPEND PROPERTY COMPILE_OPTIONS "-O0")
 endfunction()
 
 nue_ppc_church(espresso NUE_PPC_AS ppc750cl.s options.toml CHURCH_ESPRESSO IGNORE_FPSCR_STATE=1 TEST_RECIPROCAL_TABLES=1 HAVE_UGQR=1)

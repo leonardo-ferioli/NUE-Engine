@@ -5,6 +5,7 @@
 //
 // Branches go over the addi, or to `landing` (addi r4, r4, 1; blr). The code lies low, where a conditional branch reaches with an absolute address too.
 #pragma once
+#include "conformance/gekko/state.hpp"
 #include "isa/isa.hpp"
 
 #include <string_view>

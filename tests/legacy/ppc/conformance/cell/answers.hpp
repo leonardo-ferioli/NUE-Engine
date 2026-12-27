@@ -16,7 +16,13 @@ struct Answer {
     int ca = -1;                                                        // -1: not looked at
     uint32_t cr = 0, cr_mask = 0;
     bool floating = false;
+    const char* disputed = nullptr;                                     // where the architecture says something else than ps3recomp: why, and what
+    uint64_t instead = 0;
 };
+inline constexpr const char* kWrappedMask = "a mask that goes round (MB > ME) takes in the whole upper half, where the rotated word stands once more: MASK(MB + 32, ME + 32) of Book I, "
+    "3.3.12, and what a Cell gave to Andrew Church's test. ps3recomp has zeros, or what was there";
+inline constexpr const char* kNaNToSingle = "of a NaN the first 35 bits go to the result and the other 29 are 0 (Book I, appendix, Floating-Point Round to Single-Precision Model); "
+    "ps3recomp keeps all of them";
 
 inline std::vector<Answer> cell_answers() {
     namespace p = ps3recomp_rules;
@@ -43,7 +49,7 @@ inline std::vector<Answer> cell_answers() {
             for (const auto& pair : p::kRecordPairs)
                 for (uint32_t ca = 0; ca < (rule.carry_in ? 2u : 1u); ++ca) {
                     const p::Result r = rule.of(pair[0], pair[1], ca);
-                    field(put({.text = std::string(rule.name) + ". r3, r4, r5", .r4 = pair[0], .r5 = pair[1], .ca_before = ca, .want = r.value}), p::cr_signed(r.value), 0);
+                    field(put({.text = std::string(rule.name) + ". r3, r4, r5", .r4 = pair[0], .r5 = pair[1], .ca_before = ca, .want = r.value, .ca = r.ca}), p::cr_signed(r.value), 0);
                 }
         }
     }
@@ -67,17 +73,22 @@ inline std::vector<Answer> cell_answers() {
     }
     const auto two = [](const char* name, uint32_t x, uint32_t y) { return std::string(name) + " r3, r4, " + to_string(x) + ", " + to_string(y); };
     const auto three = [&](const char* name, const uint32_t (&v)[3]) { return two(name, v[0], v[1]) + ", " + to_string(v[2]); };
+    // The mask as the architecture has it, from the one of ps3recomp.
+    const auto whole_mask = [](const uint32_t (&v)[3]) { return p::mask32(v[1], v[2]) | (v[1] > v[2] ? ~p::M32 : 0); };
     size_t number = 0;
     for (const uint64_t a : p::kRotated) {
-        for (const auto& v : p::kRlwinm) put({.text = three("rlwinm", v), .r4 = a, .want = p::rotl32dup(a, v[0]) & p::mask32(v[1], v[2])});
+        for (const auto& v : p::kRlwinm) {
+            const uint64_t r = p::rotl32dup(a, v[0]);
+            put({.text = three("rlwinm", v), .r4 = a, .want = r & p::mask32(v[1], v[2]), .disputed = v[1] > v[2] ? kWrappedMask : nullptr, .instead = r & whole_mask(v)});
+        }
         for (const auto& v : p::kRldicl) put({.text = two("rldicl", v[0], v[1]), .r4 = a, .want = p::rotl64(a, v[0]) & p::mask64(v[1], 63)});
         for (const auto& v : p::kRldicr) put({.text = two("rldicr", v[0], v[1]), .r4 = a, .want = p::rotl64(a, v[0]) & p::mask64(0, v[1])});
         for (const auto& v : p::kRldic) put({.text = two("rldic", v[0], v[1]), .r4 = a, .want = p::rotl64(a, v[0]) & p::mask64(v[1], 63 - v[0])});
         if (++number > 4) continue;
         for (const uint64_t old : {uint64_t(0), p::M64, uint64_t(0xCCCCCCCCCCCCCCCCull)})
             for (const auto& v : p::kRlwimi) {
-                const uint64_t m = p::mask32(v[1], v[2]);
-                put({.text = three("rlwimi", v), .r3 = old, .r4 = a, .want = (p::rotl32dup(a, v[0]) & m) | (old & ~m)});
+                const uint64_t r = p::rotl32dup(a, v[0]), m = p::mask32(v[1], v[2]), w = whole_mask(v);
+                put({.text = three("rlwimi", v), .r3 = old, .r4 = a, .want = (r & m) | (old & ~m), .disputed = v[1] > v[2] ? kWrappedMask : nullptr, .instead = (r & w) | (old & ~w)});
             }
         for (const uint64_t old : {uint64_t(0), uint64_t(0x5A5A5A5A5A5A5A5Aull)})
             for (const auto& v : p::kRldimi) {
@@ -141,7 +152,10 @@ inline std::vector<Answer> cell_answers() {
         real("fnabs f3, f4", a | p::kTop, a);
     }
     for (const double a : p::kToSingle) real("frsp f3, f4", p::fp_frsp(d(a)), d(a));
-    for (const uint64_t a : {p::kInf, p::kNaNA}) real("frsp f3, f4", p::fp_frsp(a), a);
+    real("frsp f3, f4", p::fp_frsp(p::kInf), p::kInf);
+    Answer& to_single = real("frsp f3, f4", p::fp_frsp(p::kNaNA), p::kNaNA);
+    to_single.disputed = kNaNToSingle;
+    to_single.instead = p::kNaN;
     for (const double a : p::kToWord) real("fctiwz f3, f4", p::fp_fctiwz(d(a)), d(a), 0, 0, p::M32);
     for (const uint64_t a : infinities) real("fctiwz f3, f4", p::fp_fctiwz(a), a, 0, 0, p::M32);
     for (const uint64_t a : p::kFromDoubleword) real("fcfid f3, f4", d(double(int64_t(a))), a);
