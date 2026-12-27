@@ -34,7 +34,8 @@ public:
     virtual void trap(Context& ctx, uint8_t* base, uint32_t pc) { (void)ctx; (void)base; fatal("mips: trap at %08X", pc); }
     virtual void overflow(Context& ctx, uint8_t* base, uint32_t pc) { (void)ctx; (void)base; fatal("mips: integer overflow at %08X", pc); }
 
-    // ---- coprocessor 0: `mfc0`, `mtc0` and their 64-bit forms by register number; `cop0` is any other operation (rfe, eret, ei, di, tlb*) with its whole word
+    // ---- coprocessor 0: `mfc0`, `mtc0` and their 64-bit forms by register number; `cop0` is any other operation (rfe, eret, ei, di, tlb*) with its whole word. Register 32 does not exist on the processors: a read
+    // of it is `bc0f` or `bc0t` asking for the condition line, in bit 0
     virtual uint64_t cop0_read(Context& ctx, unsigned reg) { (void)ctx; fatal("mips: read of coprocessor 0 register %u", reg); }
     virtual void cop0_write(Context& ctx, unsigned reg, uint64_t value) { (void)ctx; fatal("mips: write of %llX to coprocessor 0 register %u", static_cast<unsigned long long>(value), reg); }
     virtual void cop0(Context& ctx, uint8_t* base, uint32_t pc, uint32_t word) { (void)ctx; (void)base; fatal("mips: coprocessor 0 operation %08X at %08X", word, pc); }

@@ -54,12 +54,16 @@ using namespace nue::legacy::mips;          // generated files contain nothing b
 #define MIPS_EXPECT(address) if (ctx.pc != uint32_t(address)) [[unlikely]] goto resume;
 #define MIPS_RESUME_BEGIN resume: switch (ctx.pc) {
 #define MIPS_RESUME_CASE(hex) case 0x##hex##u: ++ctx.resumed; goto loc_##hex;
+// In the place of MIPS_RESUME_BEGIN, with the function's first address: the same memory is seen at several addresses (a cached and an uncached view), programs call code through the other one, and the table finds
+// the function by the bits of code_mask. Those bits decide here too; the rest is taken from the address the code was linked for. `hex` is a label of the function.
+#define MIPS_RESUME_AT(hex) resume: switch ((ctx.pc & MIPS_MEMORY::code_mask) | (0x##hex##u & ~MIPS_MEMORY::code_mask)) { MIPS_RESUME_CASE(hex)
 #define MIPS_RESUME_END default: return; }
 #else
 #define MIPS_ENTER(address)
 #define MIPS_EXPECT(address)
 #define MIPS_RESUME_BEGIN
 #define MIPS_RESUME_CASE(hex)
+#define MIPS_RESUME_AT(hex)
 #define MIPS_RESUME_END
 #endif
 
@@ -83,6 +87,15 @@ using namespace nue::legacy::mips;          // generated files contain nothing b
 // configuration asks for checkpoints.
 #ifndef MIPS_CHECKPOINT
 #define MIPS_CHECKPOINT(at, cycles) if ((ctx.slice->left -= (cycles)) < 0) [[unlikely]] { ctx.pc = uint32_t(at); MIPS_HOST(ctx.host->checkpoint(ctx, base)) MIPS_EXPECT(at) }
+#endif
+
+// How the tool charges time. A function made with checkpoints counts the cost of the pieces it runs in a local variable, `int64_t spent_`, which costs an addition to a register, and hands it over where it calls,
+// leaves or goes backwards. So a function with many branches pays for the ones it took.
+#ifndef MIPS_SPEND
+#define MIPS_SPEND() { ctx.slice->left -= spent_; spent_ = 0; }                                             // before a call, and before the function is left
+#define MIPS_LOOP(at) { const int64_t cost_ = spent_; spent_ = 0; MIPS_CHECKPOINT(at, cost_) }              // before a jump backwards to `at`
+// A loop with nothing in it waits for an interrupt: the time goes on to the end of the slice, where the next thing happens, instead of turn by turn.
+#define MIPS_IDLE(at) { if (ctx.slice->left > 0) ctx.slice->left = 0; spent_ = 0; MIPS_CHECKPOINT(at, 1) }
 #endif
 
 // ---- memory: any address, an address known to be memory, an address known to be a device
@@ -122,6 +135,7 @@ using namespace nue::legacy::mips;          // generated files contain nothing b
 #define MIPS_OVERFLOW(at, next) { ctx.pc = uint32_t(next); MIPS_HOST(ctx.host->overflow(ctx, base, uint32_t(at))) MIPS_EXPECT(next) }
 #define MIPS_COP0_READ(reg) (ctx.host->cop0_read(ctx, (reg)))
 #define MIPS_COP0_WRITE(reg, value) (ctx.host->cop0_write(ctx, (reg), (value)))
+#define MIPS_COP0_CONDITION() ((ctx.host->cop0_read(ctx, 32) & 1) != 0)      // bc0f, bc0t: the condition line of coprocessor 0 (on the PlayStation 2, whether the chosen DMA channels are done). Read as register 32
 #define MIPS_COP0(at, word, next) { ctx.pc = uint32_t(next); MIPS_HOST(ctx.host->cop0(ctx, base, uint32_t(at), uint32_t(word))) MIPS_EXPECT(next) }
 
 // ---- the geometry engine (r3000a). nue_legacy/ps1/bridge/recomp.h binds them to nue_legacy/ps1/gte/gte.hpp; without it the bridge gets everything
