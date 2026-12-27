@@ -1,0 +1,17 @@
+# Each guest of this folder is recompiled twice, as the programs `plain` (plain.toml: no pass) and `fast` (fast.toml: all of them), and both run in one test.
+set(here "${CMAKE_CURRENT_LIST_DIR}")
+set(ppc "${NUE_PPC_TEST_FOLDER}")
+foreach(cpu 750 cell)
+    nue_ppc_guest_test(nue_test_legacy_ppc_passes_every_${cpu} GUEST "${here}/every_make_${cpu}.cpp" TEST "${here}/every_run.cpp" PROGRAMS plain fast FILES 4)
+    nue_ppc_guest_test(nue_test_legacy_ppc_passes_wild_${cpu} GUEST "${here}/wild_make_${cpu}.cpp" TEST "${here}/wild_run.cpp" PROGRAMS plain fast FILES 2)
+    nue_ppc_guest_test(nue_test_legacy_ppc_passes_ways_${cpu} GUEST "${here}/ways/make_${cpu}.cpp" TEST "${here}/ways/run.cpp" PROGRAMS plain fast)
+    # The first guest, setjmp and thread switches, functions that stay in the context: with the tests they have.
+    nue_ppc_guest_test(nue_test_legacy_ppc_passes_first_${cpu} GUEST "${ppc}/first/guest_${cpu}.cpp" TEST "${ppc}/first/run.cpp" OPTIONS "${here}/locals.toml")
+    nue_ppc_guest_test(nue_test_legacy_ppc_passes_twice_${cpu} GUEST "${ppc}/flow/twice_${cpu}.cpp" TEST "${ppc}/flow/twice_run.cpp" OPTIONS "${here}/elsewhere/twice.toml")
+    nue_ppc_guest_test(nue_test_legacy_ppc_passes_flat_${cpu} GUEST "${ppc}/flat/guest_${cpu}.cpp" TEST "${ppc}/flat/run.cpp" OPTIONS "${here}/elsewhere/flat.toml")
+endforeach()
+nue_ppc_guest_test(nue_test_legacy_ppc_passes_relocatable GUEST "${ppc}/relocatable/make.cpp" TEST "${ppc}/relocatable/run.cpp" PROGRAMS game rel OPTIONS "${here}/elsewhere/relocatable/options.toml")
+if(TARGET nue_ppc_tools)
+    nue_ppc_test(nue_test_legacy_ppc_passes_text "${here}/text.cpp" LINK nue_ppc_tools)
+    target_include_directories(nue_test_legacy_ppc_passes_text PRIVATE "${NUE_PPC_TEST_FOLDER}")
+endif()

@@ -1,0 +1,12 @@
+# flat/options.toml with everything in locals.
+poll_loops = true
+volatile_as_local = true
+non_volatile_as_local = true
+cr_as_local = true
+xer_as_local = true
+ctr_as_local = true
+elide_return_lr = true
+flat_functions = [0x80003100, 0x80003200, 0x80003300, 0x80003500, 0x80003600]
+[[function]]
+address = 0x80003400
+entries = [0x80003404]

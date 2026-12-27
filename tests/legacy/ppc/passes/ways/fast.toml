@@ -1,0 +1,14 @@
+poll_loops = true
+enter_hook = true
+restgpr_14 = 0x80003100
+savegpr_14 = 0x80003180
+volatile_as_local = true
+non_volatile_as_local = true
+cr_as_local = true
+xer_as_local = true
+ctr_as_local = true
+elide_return_lr = true
+[[switch]]
+at = 0x80003208
+reg = 3
+labels = [0x8000320C, 0x80003214, 0x80003224]

@@ -1,0 +1,8 @@
+poll_loops = true
+enter_hook = true
+restgpr_14 = 0x80003100
+savegpr_14 = 0x80003180
+[[switch]]
+at = 0x80003208
+reg = 3
+labels = [0x8000320C, 0x80003214, 0x80003224]

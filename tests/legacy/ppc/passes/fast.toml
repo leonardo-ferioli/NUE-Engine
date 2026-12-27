@@ -1,0 +1,12 @@
+# The same with every register in a local.
+poll_loops = true
+enter_hook = true
+comments = true
+restgpr_14 = 0x80003100
+savegpr_14 = 0x80003180
+volatile_as_local = true
+non_volatile_as_local = true
+cr_as_local = true
+xer_as_local = true
+ctr_as_local = true
+elide_return_lr = true
