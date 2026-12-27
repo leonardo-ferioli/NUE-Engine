@@ -70,43 +70,80 @@ void report(const tool::Insn& i, const Registers& before, const Registers& expec
     if (expected.lr != found.lr || expected.ctr != found.ctr) std::printf("       lr or ctr has changed\n");
 }
 
+uint64_t g_runs;
 void run(PPCContext& c, const tool::Insn& i, const Registers& before) {
     Registers expected = before;
     ++nue_test::checks();
+    ++g_runs;
     if (!Model(expected, kCell).run(i)) { ++nue_test::failures(); std::printf("  the model does not know %s\n", text(i).c_str()); return; }
     put(c, before);
     ppc_call(c, g_no_memory, i.address);
     if (const Registers found = get(c); !same(expected, found)) report(i, before, expected, found);
 }
 
+// Calls `with` for every state an instruction is tried in.
+template <class F> void each_state(const tool::Insn& i, F with) {
+    const std::vector<uint64_t>& e = edges();
+    constexpr uint32_t kStates[4] = {0, kCa, kSo, kSo | kOv | kCa | 0x55};
+    Registers before;
+    for (uint64_t& r : before.r) r = noise();
+    before.lr = noise();
+    before.ctr = noise();
+    // The three register fields, whatever each of them means: every pair of values meets in (rA, rB) and in (rS, rB), and what is in the result's register varies.
+    for (size_t x = 0; x < e.size(); ++x)
+        for (size_t y = 0; y < e.size(); ++y)
+            for (uint32_t state = 0; state < 2; ++state) {
+                const auto edge = [&](size_t k) { return kCell ? e[k % e.size()] : e[k % e.size()] | noise() << 32; };
+                before.r[i.bits(6, 11)] = edge(x + y);
+                before.r[i.bits(11, 16)] = edge(x);
+                before.r[i.bits(16, 21)] = edge(y);
+                before.cr = uint32_t(noise() >> 16);
+                before.xer = kStates[((x + y) & 1) * 2 + state];
+                with(before);
+            }
+}
+
 TEST_CASE(against_the_model) {
     PPCContext c;
     ppc_clear(c, *g_table);
     const std::vector<uint32_t> words = integer_words(kCpu);
-    const std::vector<uint64_t>& e = edges();
-    constexpr uint32_t kStates[4] = {0, kCa, kSo, kSo | kOv | kCa | 0x55};
-    std::printf("  %zu instructions, %zu x %zu operands\n", words.size(), e.size(), e.size());
     for (size_t n = 0; n < words.size(); ++n) {
         const tool::Insn i = tool::decode(words[n], integer_function(n), tool::profile(kCpu));
         CHECK(i.op != tool::Op::invalid);
         CHECK(g_table->find(i.address) != g_table->miss());
-        Registers before;
-        for (uint64_t& r : before.r) r = noise();
-        before.lr = noise();
-        before.ctr = noise();
-        // The three register fields, whatever each of them means: every pair of values meets in (rA, rB) and in (rS, rB), and what is in the result's register varies.
-        for (size_t x = 0; x < e.size(); ++x)
-            for (size_t y = 0; y < e.size(); ++y)
-                for (uint32_t state = 0; state < 2; ++state) {
-                    const auto edge = [&](size_t k) { return kCell ? e[k % e.size()] : e[k % e.size()] | noise() << 32; };
-                    before.r[i.bits(6, 11)] = edge(x + y);
-                    before.r[i.bits(11, 16)] = edge(x);
-                    before.r[i.bits(16, 21)] = edge(y);
-                    before.cr = uint32_t(noise() >> 16);
-                    before.xer = kStates[((x + y) & 1) * 2 + state];
-                    run(c, i, before);
-                }
+        each_state(i, [&](const Registers& before) { run(c, i, before); });
     }
+    std::printf("  %zu instructions, %llu runs\n", words.size(), (unsigned long long)g_runs);
+    CHECK(words.size() > (kCell ? 1900u : 1450u));
+    CHECK_EQ(g_runs, uint64_t(words.size()) * edges().size() * edges().size() * 2);
+}
+
+// The operands and the comparison are sharp enough to tell an instruction from its neighbour in the list, which is mostly itself with a dot, with another amount or
+// another mask, or a relative: the code of one is held against the model of the other, and that has to fail somewhere. A translation that takes one for the other
+// would be found in the same way. What stays alike does the same thing: a nop and a hint, a field moved to itself, one word that is in the list twice.
+TEST_CASE(neighbours_differ) {
+    PPCContext c;
+    ppc_clear(c, *g_table);
+    const std::vector<uint32_t> words = integer_words(kCpu);
+    size_t pairs = 0, told_apart = 0;
+    for (size_t n = 0; n + 1 < words.size(); ++n) {
+        if (words[n] == words[n + 1]) continue;
+        ++pairs;
+        const tool::Insn i = tool::decode(words[n], integer_function(n), tool::profile(kCpu)), other = tool::decode(words[n + 1], 0, tool::profile(kCpu));
+        bool differs = false;
+        each_state(i, [&](const Registers& before) {
+            if (differs) return;
+            Registers expected = before;
+            Model(expected, kCell).run(other);
+            put(c, before);
+            ppc_call(c, g_no_memory, i.address);
+            differs = !same(expected, get(c));
+        });
+        told_apart += differs;
+        if (!differs) std::printf("  alike: %s and %s\n", text(i).c_str(), text(other).c_str());
+    }
+    std::printf("  %zu of %zu neighbours told apart\n", told_apart, pairs);
+    CHECK(told_apart * 100 >= pairs * 98);
 }
 
 TEST_CASE(against_known_results) {
@@ -147,6 +184,7 @@ int main(int argc, char** argv) {
     CHECK_EQ(guest_module.code_hash, code_hash(program));
     RUN(against_the_model);
     RUN(against_known_results);
+    RUN(neighbours_differ);
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() ? 1 : 0;
 }

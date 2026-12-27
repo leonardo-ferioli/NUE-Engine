@@ -65,13 +65,13 @@ void trap(Emitter& e, int bits, bool with_immediate) {
     std::string condition;
     const auto add = [&](uint32_t bit, const char* sign, const char* op) { if (to & bit) condition += (condition.empty() ? "" : " || ") + test(sign, op); };
     if (to == 0) return;
-    if (to == 31) { e.line("PPC_TRAP(0x{:X});", e.i.address); return; }
+    if (to == 31) { e.line("PPC_TRAP({});", e.place(e.i.address)); return; }
     add(16, "s", "<");
     add(8, "s", ">");
     add(4, "s", "==");
     add(2, "u", "<");
     add(1, "u", ">");
-    e.line("if ({}) PPC_TRAP(0x{:X});", condition, e.i.address);
+    e.line("if ({}) PPC_TRAP({});", condition, e.place(e.i.address));
 }
 }  // namespace
 

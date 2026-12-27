@@ -158,11 +158,13 @@ tool::Insn instruction(uint32_t word) {
 TEST_CASE(against_the_model) {
     PPCContext c;
     ppc_clear(c, *g_table, g_hooks);
-    std::printf("  %zu instructions\n", words().size());
+    const int checks = nue_test::checks();
+    int tried = 0;
     for (size_t n = 0; n < words().size(); ++n) {
         const tool::Insn i = tool::decode(words()[n], memory_function(n), tool::profile(kCpu));
         if (among(i.op, {tool::Op::lwarx, tool::Op::ldarx, tool::Op::stwcx_rc, tool::Op::stdcx_rc})) continue;
         CHECK(g_table->find(i.address) != g_table->miss());
+        ++tried;
         for (uint32_t round = 0; round < 64; ++round) {
             const uint32_t place = round < 4 ? 0x100 + round : 0x100 + uint32_t(noise() >> 30) % 0xD00;
             run(c, i, kData + place);
@@ -170,6 +172,10 @@ TEST_CASE(against_the_model) {
             if (kSlowFrom != 0) run(c, i, kDevice + (round == 0 ? 0 : place));                    // the first address behind the hooks, too
         }
     }
+    const int done = nue_test::checks() - checks;
+    std::printf("  %d instructions, %d checks\n", tried, done);
+    CHECK(tried > (kCell ? 540 : 450));
+    CHECK_EQ(done, tried * (1 + 64 * (kSlowFrom != 0 ? 3 : 2)));
 }
 
 uint32_t word_at(uint32_t address) { const uint8_t* p = base + address; return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; }

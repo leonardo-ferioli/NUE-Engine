@@ -54,9 +54,9 @@ contains them; a program that gets to one is told which.
 
 | Test | What |
 |---|---|
-| `nue_test_legacy_ppc_integer_750`, `_cell` | 1,500 and 2,000 instructions, among them every one that rewrites its own operands, each over all pairs of 18 or 31 edge values and two states of XER, against `reference.hpp`: a model written from the definitions, bit by bit. Compared are all registers, CR and XER, LR and CTR. On the 750 the upper halves hold noise. `known.hpp` has 80 results worked out by hand, mostly where the two modes differ |
+| `nue_test_legacy_ppc_integer_750`, `_cell` | 1,476 and 1,909 instruction words, among them each one that writes over its own operands, over all pairs of 18 or 31 edge values and two states of XER (3.6 million calls on the Cell), against `reference.hpp`: a model written from the definitions, bit by bit. Compared are all registers, CR and XER, LR and CTR. On the 750 the upper halves hold noise. `known.hpp` has 83 results worked out by hand, mostly where the two modes differ. A last case holds the code of each instruction against the model of the next one in the list, which has to fail |
 | `nue_test_legacy_ppc_integer_coverage` | the table of instructions against the five groups; relocated immediates and pipe stores in every instruction that can have them (the text) |
-| `nue_test_legacy_ppc_memory_750`, `_cell` | every load and store at aligned and odd addresses against a model, with the page around; reservations, also of four threads on one counter |
+| `nue_test_legacy_ppc_memory_750`, `_cell` | 457 and 555 loads and stores at aligned and odd addresses against a model, with the page around; reservations, also of four threads on one counter |
 | `nue_test_legacy_ppc_memory_slow_750`, `_slow_cell` | the same with `slow_above`: the hooks get each access with its width, address and value, and none below the limit |
 | `nue_test_legacy_ppc_memory_marked` | the bytes that arrive in the pipe; immediates that follow a module to another address |
 | `nue_test_legacy_ppc_system_gekko`, `_espresso`, `_cell` | special registers in the context and with the bridge, MSR, time base, `sc`, `rfi`, every trap condition, what does nothing, what stops |
