@@ -96,7 +96,8 @@ void add_pointers(Explorer& e);                 //            Program::pointers
 bool add_mentions(Explorer& e, bool data);      //            words of data, and pairs of instructions, that look like the address of a function. Whether any was one
 // Calls f(address in data, address of code) for every word that may be a pointer to a function. For all of them: also words that no function pointer looks like.
 void each_mention(const Explorer& e, bool all, const std::function<void(uint32_t, uint32_t)>& f);
-bool fill_gaps(Explorer& e);                    // gaps.cpp:  code that nothing names
+// gaps.cpp: code that nothing names. `all`: not only what makes a stack frame. Whether any was a function.
+bool fill_gaps(Explorer& e, bool all);
 
 // trial.cpp: whether code that nobody has come to is a function, from this address on: every path goes over instructions and ends as functions do.
 struct Trial { bool function = false; uint32_t end = 0; };

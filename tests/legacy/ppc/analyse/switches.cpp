@@ -35,13 +35,14 @@ TEST_CASE(every_shape) {
                 Listing l = listing(cpu);
                 add_start(l, name);
                 s.write(l, name);
+                l.gap("behind", {});
                 tool::Unit u;
                 const std::vector<std::string> notes = analysed(u, l.program("start", symbols));
                 CHECK(notes.empty());
 
                 // The function has its cases. Without symbols the default of a switch that has none is a function by itself, which nobody calls.
                 std::vector<Expected> functions = {{"start", ""}, {name, s.bounded || symbols ? "" : name + "none"}};
-                if (!s.bounded && !symbols) functions.push_back({name + "none", ""});
+                if (!s.bounded && !symbols) functions.push_back({name + "none", "behind"});
                 if (name == "looped") functions.push_back({name + "step", ""});
                 CHECK_FUNCTIONS(u, l, (functions));
 
@@ -185,6 +186,25 @@ TEST_CASE(a_switch_in_a_case) {
         CHECK(translates(u));
     }
 }
+// The function stands in data and nowhere else, behind the table of its own switch. Its cases look like functions too, and are none.
+TEST_CASE(a_switch_that_a_pointer_leads_to) {
+    for (const bool frame : {false, true}) {
+        Listing l = listing(Cpu::Gekko);
+        l.function("start", {blr()});
+        l.function("f", join(frame ? enter(l.cpu()) : std::vector<Word>{}, join({shapes::more_than(3, 1), shapes::above("fnone"), high(5, "table"), low(5, 5, "table")}, table_jump(5))));
+        const std::vector<Word> end = frame ? leave(l.cpu()) : std::vector<Word>{blr()};
+        l.block("f0", join({li(3, 1)}, end));
+        l.block("f1", join({li(3, 2)}, end));
+        l.block("fnone", join({li(3, 3)}, end));
+        l.data("table", {address("f0"), address("f1")});
+        l.data("pointer", {address("f")});
+        tool::Unit u;
+        CHECK(analysed(u, l.program("start", false)).empty());
+        CHECK_EQ(u.jump_tables.size(), size_t(1));
+        CHECK_FUNCTIONS(u, l, ({{"start", ""}, {"f", ""}}));
+        CHECK(translates(u));
+    }
+}
 TEST_CASE(what_the_configuration_says) {                                        // a table that nobody could find, given by hand, counts for the extent of the function too
     Listing l = listing(Cpu::Gekko);
     add_start(l, "f");
@@ -209,5 +229,6 @@ RUN(a_pointer_is_a_tail_call);
 RUN(a_table_of_functions);
 RUN(into_a_run_of_stores);
 RUN(a_switch_in_a_case);
+RUN(a_switch_that_a_pointer_leads_to);
 RUN(what_the_configuration_says);
 TEST_MAIN_END

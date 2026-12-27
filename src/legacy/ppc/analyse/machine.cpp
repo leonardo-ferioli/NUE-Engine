@@ -137,7 +137,7 @@ bool Machine::join(State& into, const State& from, uint32_t block, bool widen) c
     }
     for (size_t n = 0; n < into.cr.size(); ++n)
         if (into.cr[n].known && !(into.cr[n] == from.cr[n])) { into.cr[n] = {}; changed = true; }
-    if (std::erase_if(into.slots, [&](const Slot& o) { return std::find(from.slots.begin(), from.slots.end(), o) == from.slots.end(); }) != 0) changed = true;
+    if (std::erase_if(into.slots, [&](const Slot& o) { return std::none_of(from.slots.begin(), from.slots.end(), [&](const Slot& f) { return f == o; }); }) != 0) changed = true;
     return changed;
 }
 

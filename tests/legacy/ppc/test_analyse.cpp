@@ -90,7 +90,7 @@ TEST_CASE(relocated_pointers) {
     tool::Unit u;
     const std::vector<std::string> notes = analysed(u, p);
     CHECK_EQ(notes.size(), size_t(1));
-    if (!notes.empty()) CHECK_STR(notes[0].c_str(), (hex(l["constant"]) + ": a pointer leads here, and there is no function").c_str());
+    CHECK(!notes.empty() && notes[0] == hex(l["constant"]) + ": a pointer leads here, and there is no function");
     CHECK_FUNCTIONS(u, l, ({{"start", ""}, {"method", ""}}));
     CHECK_EQ(u.jump_tables.size(), size_t(1));
 }

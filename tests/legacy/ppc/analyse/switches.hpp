@@ -120,16 +120,16 @@ inline void open_row(Listing& l, const std::string& f) {
     add_cases(l, f, 0, 4);
 }
 // The way of GCC on the PlayStation 3: the table follows the bctr, its entries count from itself, and its address is in the TOC.
-inline std::vector<Word> relative_jump(const std::string& f) { return {i(Op::rldic, 9, 3, 2, 30), i(Op::lwax, 0, 9, 11), i(Op::add, 0, 0, 11), mtctr(0), bctr()}; }
+inline std::vector<Word> relative_jump() { return {i(Op::rldic, 9, 3, 2, 30), i(Op::lwax, 0, 9, 11), i(Op::add, 0, 0, 11), mtctr(0), bctr()}; }
 inline void relative(Listing& l, const std::string& f) {
-    l.function(f, join({more_than(3, 5, 7), above(f + "none", 7), by_toc(Op::lwz, 11, f + "slot")}, relative_jump(f)));
+    l.function(f, join({more_than(3, 5, 7), above(f + "none", 7), by_toc(Op::lwz, 11, f + "slot")}, relative_jump()));
     l.gap(f + "table", distances(f, 6));
     add_cases(l, f, 0, 6);
     l.data(f + "slot", {address(f + "table")});
 }
 // The table's address among other constants, whose address is in the TOC.
 inline void relative_far(Listing& l, const std::string& f) {
-    l.function(f, join({by_toc(Op::lwz, 8, f + "slot"), more_than(3, 5, 7), above(f + "none", 7), i(Op::lwz, 11, 4, 8)}, relative_jump(f)));
+    l.function(f, join({by_toc(Op::lwz, 8, f + "slot"), more_than(3, 5, 7), above(f + "none", 7), i(Op::lwz, 11, 4, 8)}, relative_jump()));
     l.gap(f + "table", distances(f, 6));
     add_cases(l, f, 0, 6);
     l.data(f + "slot", {address(f + "constants")});
@@ -137,7 +137,7 @@ inline void relative_far(Listing& l, const std::string& f) {
 }
 // And with the address put into the frame, because registers were short.
 inline void relative_kept(Listing& l, const std::string& f) {
-    l.function(f, join({i(Op::stdu, 1, -0x80, 1), by_toc(Op::lwz, 10, f + "slot"), i(Op::std, 10, 0x70, 1), more_than(3, 5, 7), above(f + "none", 7), i(Op::ld, 11, 0x70, 1)}, relative_jump(f)));
+    l.function(f, join({i(Op::stdu, 1, -0x80, 1), by_toc(Op::lwz, 10, f + "slot"), i(Op::std, 10, 0x70, 1), more_than(3, 5, 7), above(f + "none", 7), i(Op::ld, 11, 0x70, 1)}, relative_jump()));
     l.gap(f + "table", distances(f, 6));
     for (int k = 0; k < 6; ++k) l.block(f + std::to_string(k), {li(3, 100 + 10 * k), b(f + "out")});
     l.block(f + "none", {li(3, 999)});

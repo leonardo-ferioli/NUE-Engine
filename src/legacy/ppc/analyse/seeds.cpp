@@ -73,7 +73,11 @@ bool add_mentions(Explorer& e, bool data) {
         e.run();
         found = true;
     };
-    if (data) each_mention(e, false, [&](uint32_t at, uint32_t to) { if (!e.in_table(at)) look(to); });
+    if (data) {
+        std::set<uint32_t> places;                                              // the lowest first: a function comes before the cases of its switch
+        each_mention(e, false, [&](uint32_t at, uint32_t to) { if (!e.in_table(at) && !e.code.is(to, kReached)) places.insert(to); });
+        for (const uint32_t to : places) look(to);
+    }
     for (size_t n = 0; n < e.made.size(); ++n) {                                // the list grows while this goes on
         const uint32_t to = e.made[n];
         if (wide && !prologue(e.code, to)) continue;                            // there the code makes addresses of descriptors, and this is some number

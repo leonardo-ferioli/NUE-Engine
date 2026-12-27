@@ -7,7 +7,7 @@
 
 namespace nue::legacy::ppc::tool::analysis {
 
-bool fill_gaps(Explorer& e) {
+bool fill_gaps(Explorer& e, bool all) {
     Code& code = e.code;
     bool found = false;
     for (size_t n = 0; n < code.parts().size(); ++n) {
@@ -30,7 +30,8 @@ bool fill_gaps(Explorer& e) {
             // Unreached code in the middle of a function is what an optimiser left there, and a word that decodes behind data is more data. Only something that makes a frame of
             // its own is taken for a function in either place.
             const bool behind_data = at != code.parts()[n].begin && code.op(at - 4) == Op::invalid && code.word(at - 4) != 0;
-            if (prologue(code, at) || (!inside && !behind_data && placed_like_a_start(code, at))) {
+            const bool placed = placed_like_a_start(code, at);
+            if (prologue(code, at) ? all || placed : all && placed && !inside && !behind_data) {
                 if (try_function(e, at).function) {
                     e.add(at);
                     e.run();
