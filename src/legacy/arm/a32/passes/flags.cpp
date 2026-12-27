@@ -73,7 +73,8 @@ Flow flow_of(const CodeFunction& f, const Analysis& analysis, const Image& image
                 break;
             case Transfer::Switch: for (const uint32_t key : *t.targets) jump(key); break;
             case Transfer::Call:
-                node.back = at(t.back);
+                if (!t.targets) node.back = at(t.back);
+                else for (const uint32_t key : *t.targets) jump(key);
                 if (t.certain) node.callee = number(t.target);
                 if (node.callee < 0) node.outside |= kAll;
                 break;

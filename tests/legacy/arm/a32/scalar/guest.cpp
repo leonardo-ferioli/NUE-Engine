@@ -20,6 +20,12 @@ static Program program(const char* name, Isa isa, uint32_t cpu, uint32_t base) {
         else a.bx(14);
         a.pool();
     }
+    for (const Refusal& r : refusals(cpu)) {
+        begin(r.name, r.thumb);
+        r.code(a);
+        if (r.thumb) a.t_bx(14);
+        else a.bx(14);
+    }
     for (const Question& q : questions()) {
         begin(q.name, false);
         ask(a, q);

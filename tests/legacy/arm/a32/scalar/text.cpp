@@ -225,6 +225,10 @@ TEST_CASE(sites) {
     a.half(0xF800);                                 // 0x1014: the second half of a bl, alone
     a.label("there");                               // 0x1016
     a.t_bx(14);
+    a.t_bl("there");                                // 0x1018: whom it calls reads the table behind it and comes back at one of its places
+    a.word(0x00000604);
+    a.t_mov(0, 1);                                  // 0x1020
+    a.t_bx(14);
     Unit unit;
     unit.program.name = "p";
     unit.program.isa = Isa::V4T;
@@ -249,13 +253,18 @@ TEST_CASE(sites) {
     CodeFunction& g = function(0x1011, "g", {0x1010, 0x1014, 0x1016});
     g.sites[0x1010] = Site{Way::Jump, 0x1017, 0x1015, {}};
     g.sites[0x1016] = Site{Way::Return, kUnknown, 0, {}};
-    emit(unit, image, analysis, f);
-    emit(unit, image, analysis, g);
+    CodeFunction& h = function(0x1019, "h", {0x1018, 0x1020, 0x1022});
+    h.sites[0x1018] = Site{Way::Switch, kUnknown, 0, {0x1021, 0x1023}};
+    h.sites[0x1022] = Site{Way::Return, kUnknown, 0, {}};
+    for (const CodeFunction* const each : {&f, &g, &h}) emit(unit, image, analysis, *each);
     const auto has = [&](uint32_t key, const char* what) { return unit.code[key].find(what) != std::string::npos; };
     CHECK(has(0x1000, "A32_CALL_KEY((A32_LDR(c.r[1])) & ~3u, 0x100Cu);\n        goto L_0000100C;\n"));
     CHECK(has(0x1000, "const uint32_t to = a32_key(c.r[5]);\n        if (to == 0x1011u) {\n        A32_TAIL_KEY(g, 0x1011u);\n        }\n        A32_JUMP(to);\n"));
     CHECK(has(0x1011, "c.r[14] = 0x1015u;\n        goto L_00001016;\n"));
     CHECK(has(0x1011, "A32_CALL_KEY((c.r[14] + 0x0u) | 1u, 0x1017u);"));
+    CHECK(has(0x1019, "A32_CALL_KEY_OPEN(0x1017u, 0x101Du);\n        switch (A32_CAME_BACK_TO) {\n        case 0x1021u: A32_CALL_DONE;\n        goto L_00001020;\n"));
+    CHECK(has(0x1019, "        goto L_00001022;\n        }\n        A32_CALL_CLOSE(0x101Du);\n        A32_JUMP(0x101Du);\n"));
+    CHECK(has(0x1019, "case 0x1023u: goto L_00001022;"));                                               // at the head: a landing, whatever the option says
     CHECK(unit.problems.empty());
 }
 // Every goto has its label, every label is there once, and what is opened is closed. Over all cases, and with every way to let time pass.

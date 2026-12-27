@@ -147,6 +147,22 @@ static void ways(Machine& m, bool v5) {
     CHECK_EQ(m.call("jumps_through_memory", {5, 0x03000010}), 15u);
 }
 
+// A jump table that somebody changed: the guest goes where no case is, and the console is told.
+static uint32_t g_missed;
+static void miss(Machine& m) {
+    const uint32_t elsewhere = 0x08001235;
+    std::memcpy(m.image.data() + 0x0C, &elsewhere, 4);
+    m.host.stop = [](A32Context& c, A32Stop why, uint32_t address, uint32_t what) {
+        g_missed = why == A32Stop::SwitchMiss && address == 0x0800000A ? what : 0;
+        a32_leave(c);
+    };
+    m.c.r[0] = 0;
+    m.c.r[14] = kA32HostKey;
+    CHECK(!a32_run(m.c, nullptr, m.key("thumb_switch"), kA32HostKey));
+    a32_stay(m.c);
+    CHECK_EQ(g_missed, elsewhere);
+}
+
 // The cycles of whole functions, counted by hand from the table of the ARM7TDMI with every access at one cycle.
 static void cycles(Machine& m) {
     g_quiet = true;
@@ -170,6 +186,8 @@ static void cycles(Machine& m) {
     CHECK_EQ(spent("product", {6, 7}), 3 + 1 + 3);
     // t_same in t_sum: push of three 4; lsl 1; mov 1; the loop: lsl 1, bl 4, bx 3, add 1, sub 1, cmp 1, bgt 3 or 1; lsl 1; pop of two 4; pop of one 3; bx 3
     CHECK_EQ(spent("t_sum", {3}), 4 + 1 + 1 + 3 * (1 + 4 + 3 + 1 + 1 + 1) + 3 + 3 + 1 + 1 + 4 + 3 + 3);
+    // t_via: push of two 3; lsl 1; bl 4; via_r4: bx 3; t_triple: lsl 1, add 1, bx 3; add 1; pop of one 3, twice; bx 3
+    CHECK_EQ(spent("t_via", {5, m.key("t_triple")}), 3 + 1 + 4 + 3 + 1 + 1 + 3 + 1 + 3 + 3 + 3);
     // arm_switch by case 2: cmp 1, add into pc 3, b 3, mov 1, b 3, and again: cmp 1, add 3, b 3, mov 1, bx 3
     CHECK_EQ(spent("arm_switch", {2}), 1 + 3 + 3 + 1 + 3 + 1 + 3 + 3 + 1 + 3);
     g_quiet = false;
@@ -187,6 +205,7 @@ int main(int argc, char** argv) {
         CHECK(kPoints == "none" ? g_counts.polls == 0 : g_counts.polls > 100);
         CHECK(kDrop ? g_counts.drops > 100 : g_counts.drops == 0);
         if (kPoints == "blocks") cycles(m);
+        miss(m);
     }
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() ? 1 : 0;

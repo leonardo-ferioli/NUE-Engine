@@ -31,13 +31,15 @@ struct Planner {
             const Row& r = rows[n];
             if (r.t.kind == Transfer::Jump && r.t.target != kUnknown) label(r.t.target);
             if (r.t.targets) for (const uint32_t t : *r.t.targets) label(t);
-            if (r.t.kind == Transfer::Call && (r.t.back & ~1u) != r.i->end()) label(r.t.back);
+            if (r.t.kind == Transfer::Call && !r.t.targets && (r.t.back & ~1u) != r.i->end()) label(r.t.back);
             if (falls(*r.i, r.t) && !adjacent(n)) label(end(r));                         // a literal pool lies between, or this instruction overlaps the next
         }
     }
     // With landings = "all" the guest can leave at every call, system call and poll, and find the place again. The polls of `blocks` come later.
     void places() {
         for (const uint32_t key : function.landings) land(key);
+        // The callee goes to one of these by its own arithmetic. When the frame of the call is gone by then, the table of functions has to know them.
+        for (const Row& r : rows) if (r.t.kind == Transfer::Call && r.t.targets) for (const uint32_t t : *r.t.targets) land(t);
         if (unit.options.landings != Landings::All) return;
         const bool loops = unit.options.safe_points == SafePoints::Loops;
         for (const Row& r : rows) {

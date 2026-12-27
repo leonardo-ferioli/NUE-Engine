@@ -2,6 +2,8 @@
 #include "nue_legacy/arm/a32/alu.h"
 #include "nue_test.h"
 
+#include <initializer_list>
+
 using namespace nue::legacy::arm;
 
 static constexpr uint32_t kEdges[] = {0, 1, 2, 3, 0x7F, 0x80, 0xFF, 0x7FFF, 0x8000, 0x8001, 0xFFFF, 0x10000, 0x12345678, 0x3FFFFFFF, 0x40000000, 0x7FFFFFFE, 0x7FFFFFFF,

@@ -14,7 +14,7 @@ struct Transfer {
     bool links = false;                 // a jump that writes the return address all the same: Thumb's bl as a far branch
     uint32_t target = kUnknown;         // a key
     uint32_t back = 0;                  // Call: the key where the guest goes on
-    const std::vector<uint32_t>* targets = nullptr;         // Switch: keys
+    const std::vector<uint32_t>* targets = nullptr;         // Switch: keys. Call: the callee reads a table behind the call and comes back at one of these, not at `back`
 };
 Transfer transfer(const CodeFunction& function, const Instr& i, const Image& image);
 

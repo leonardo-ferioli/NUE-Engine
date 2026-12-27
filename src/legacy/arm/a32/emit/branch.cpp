@@ -39,10 +39,39 @@ std::string key_of(Writer& w, const Instr& i) {
 // The guest is back from a call, but not at the instruction after it: the program had put another address into lr.
 void go_on(Writer& w, const Instr& i, const Transfer& t) { if ((t.back & ~1u) != i.end()) emit_jump(w, i.pc, t.back); }
 
+// `bx rN` and nothing else: how Thumb code of the ARMv4T calls through a register (__call_via_rN). -1: another function.
+int through(const CodeFunction& f) {
+    const auto first = f.code.find(f.key & ~1u);
+    return first != f.code.end() && first->second.op == Op::Bx && first->second.cond == kAlways && first->second.rm < 14 ? first->second.rm : -1;
+}
+std::string subject(const Writer& w, const char* value) { return w.unit.program.relocatable ? fmt::format("{} - {}_base", value, w.unit.program.name) : value; }        // a case is a number
+void cases(Writer& w, const Instr& i, const Transfer& t, const char* first) {
+    for (const uint32_t key : std::set<uint32_t>(t.targets->begin(), t.targets->end())) {
+        w.line("case 0x{:X}u:{}", key, first);
+        emit_jump(w, i.pc, key);
+    }
+}
+
 void call(Writer& w, const Instr& i, const Transfer& t) {
     const CodeFunction* const known = t.target == kUnknown ? nullptr : w.analysis.find(t.target);
+    if (t.targets) {
+        if (t.certain && known) w.line("A32_CALL_OPEN({}, {}, {});", known->name, w.place(t.target), w.place(t.back));
+        else w.line("A32_CALL_KEY_OPEN({}, {});", t.certain ? w.place(t.target) : key_of(w, i), w.place(t.back));
+        w.line("switch ({}) {{", subject(w, "A32_CAME_BACK_TO"));
+        cases(w, i, t, " A32_CALL_DONE;");
+        w.line("}}");
+        w.line("A32_CALL_CLOSE({});", w.place(t.back));
+        w.line("A32_JUMP({});", w.place(t.back));                                       // where the table lies: nobody has code there
+        return;
+    }
     if (t.certain) {
-        if (known) w.line("A32_CALL({}, {}, {});", known->name, w.place(t.target), w.place(t.back));
+        if (const int n = known ? through(*known) : -1; n >= 0) {
+            if (w.unit.options.safe_points == SafePoints::Blocks) {
+                const Instr& bx = known->code.find(known->key & ~1u)->second;
+                w.line("A32_SPEND({});", cost(bx, transfer(*known, bx, w.image), w.facts->costs, kStackRegion).always);
+            }
+            w.line("A32_CALL_KEY(a32_key(c.r[{}]), {});", n, w.place(t.back));
+        } else if (known) w.line("A32_CALL({}, {}, {});", known->name, w.place(t.target), w.place(t.back));
         else w.line("A32_CALL_KEY({}, {});", w.place(t.target), w.place(t.back));
     } else if (known) {
         w.line("const uint32_t to = {};", key_of(w, i));
@@ -70,12 +99,8 @@ void jump(Writer& w, const Instr& i, const Transfer& t) {
 }
 void switch_over(Writer& w, const Instr& i, const Transfer& t) {
     w.line("const uint32_t to = {};", key_of(w, i));
-    if (w.unit.program.relocatable) w.line("switch (to - {}_base) {{", w.unit.program.name);        // a case is a number
-    else w.line("switch (to) {{");
-    for (const uint32_t key : std::set<uint32_t>(t.targets->begin(), t.targets->end())) {
-        w.line("case 0x{:X}u:", key);
-        emit_jump(w, i.pc, key);
-    }
+    w.line("switch ({}) {{", subject(w, "to"));
+    cases(w, i, t, "");
     w.line("}}");
     w.line("A32_SWITCH_MISS(0x{:X}u, to);", i.pc);
 }

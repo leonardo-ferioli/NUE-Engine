@@ -1,3 +1,4 @@
+nue_arm_test(nue_test_legacy_arm_a32_table_call "${NUE_ARM_GUEST}/table_call.cpp" LINK nue_legacy_arm_a32)
 # The same two programs, recompiled with each way to let time pass and with and without landings: six tests that must agree.
 foreach(points none loops blocks)
     foreach(landings none all)

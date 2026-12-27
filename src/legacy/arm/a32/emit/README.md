@@ -33,8 +33,9 @@ Every state below ran in CI on Linux and Windows (`tests/legacy/arm/a32/scalar`,
 | Unaligned addresses | the ARMv4 and v5 turn a word; `ldrh ldrsh` as each processor does; the ARM11 reads and writes what is there (`memory.h`) |
 | Block transfers | all four modes, `push pop`, `^` in both meanings, the base in the list as each processor does |
 | Branches | every `Site`: calls and jumps by name, through registers and memory; conditional ones; switches; returns; exception returns; both halves of a Thumb `bl`, also alone; veneers |
+| Calls of helpers | a call of a function that is `bx rN` and nothing else is a call through that register. A `bl` with a table behind it (`Way::Switch` at a call) is the call and a `switch` over where the callee came back: the macros ran in a test by hand, the text of the tool is only compared |
 | Status, coprocessors, system | `mrs msr` with any fields, saved status; `mrc mcr`, `mrc` into the flags; `svc`; the thread pointer of the ARM11 |
-| `bkpt`, `cdp ldc stc mrrc mcrr` of coprocessors 14 and 15 | stop at run time with the address, as the undefined exception that the processor takes. Only written: no test runs one |
+| `bkpt`, `cdp ldc stc mrrc mcrr` of coprocessors 14 and 15 | stop at run time with the address and the word, where the processor takes its undefined exception |
 
 ## The text
 
@@ -59,7 +60,7 @@ R_08000238: ;                               where the guest comes back to when i
 ```
 
 Words for the context: `c.r[0]` to `c.r[14]`, `c.n`, `c.z`, `c.c`, `c.v`, `c.q`, `c.ge`, `c.tls`, and `c.r[15]` in the head alone. Everything else that is given `c` is a macro of
-`code.h` or a function of `run.hpp` that sees all of it: `A32_LDR` and the other accesses, `A32_CALL`, `A32_CALL_KEY`, `A32_TAIL_KEY`, `A32_RETURN`, `A32_JUMP`, `A32_EXCEPTION_RETURN`, `A32_SVC`,
+`code.h` or a function of `run.hpp` that sees all of it: `A32_LDR` and the other accesses, `A32_CALL`, `A32_CALL_KEY`, `A32_CALL_OPEN`, `A32_CALL_KEY_OPEN`, `A32_CAME_BACK_TO`, `A32_CALL_DONE`, `A32_CALL_CLOSE`, `A32_TAIL_KEY`, `A32_RETURN`, `A32_JUMP`, `A32_EXCEPTION_RETURN`, `A32_SVC`,
 `A32_POLL`, `A32_SPEND`, `A32_MRC`, `A32_MCR`, `A32_UNDEFINED`, `A32_UNIMPLEMENTED`, `A32_SWITCH_MISS`, `a32_status`, `a32_set_status`, `a32_saved_status`, `a32_set_saved_status`, `a32_set_nzcv`,
 `a32_user_register`, `a32_set_user_register`. The functions of `alu.h` see only their arguments.
 
@@ -130,7 +131,7 @@ a row of the table with the function's name and a `case` at its head. A place th
 |---|---|
 | `test_a32_alu.cpp` | the shifter for every amount from 0 to 255, sums, saturation and halves over 28 edges, against a second way to compute them |
 | `test_a32_alu_memory.cpp` | every access at every alignment, for the three architectures and both memories; what reaches the console's registers |
-| `a32/scalar` (`v4`, `v5`, `v6`) | about 200 hand-worked cases of one or a few instructions: registers, flags, memory, all others unchanged; 196 functions that ask each condition after each kind of instruction, over 484 inputs each |
+| `a32/scalar` (`v4`, `v5`, `v6`) | 203 hand-worked cases of one or a few instructions, 169 to 193 for each processor: registers, flags, memory, and everything else unchanged; 196 functions that ask each condition after each kind of instruction, over 484 inputs each; what is refused at run time |
 | `a32/scalar/text.cpp` | the text: flags that nobody reads are not written, merged comparisons, literals, costs, landings, relocatable code, sites that the analysis seldom gives, labels |
-| `a32/flow` (six tests) | calls, returns, loops, switches, veneers, tail calls, flags as results, exception returns, recompiled with each kind of safe point and with and without landings. Every poll delivers an interrupt; with landings the host's stack is dropped at two of three polls, at every system call and in a host function |
+| `a32/flow` (six tests) | calls, returns, loops, switches, veneers, tail calls, flags as results, exception returns, recompiled with each kind of safe point and with and without landings. Every poll delivers an interrupt; with landings the host's stack is dropped at two of three polls, at every system call and in a host function. Cycles of whole functions, counted by hand; a jump table that was changed stops |
 | `a32/first` | the first guest: a jump table given by an option, a system call, both memories |

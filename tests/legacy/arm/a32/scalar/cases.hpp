@@ -283,6 +283,18 @@ inline std::vector<Case> cases(uint32_t cpu) {
     return list;
 }
 
+// What the processor refuses when it gets there: the console's host is told the address and the word, and the guest does not go on.
+struct Refusal { std::string name; bool thumb; std::function<void(A32Asm&)> code; };
+inline std::vector<Refusal> refusals(uint32_t cpu) {
+    if (cpu == kV4) return {};                                              // all of them came with the ARMv5TE, and the decoder knows it
+    return {{"stop_bkpt", false, [](A32Asm& a) { a.bkpt(0x1234); }},
+            {"stop_t_bkpt", true, [](A32Asm& a) { a.t_bkpt(7); }},
+            {"stop_cdp", false, [](A32Asm& a) { a.word(0xEE000E00); }},     // cdp p14, 0, c0, c0, c0, 0
+            {"stop_ldc", false, [](A32Asm& a) { a.word(0xED915E01); }},     // ldc p14, c5, [r1, #4]
+            {"stop_mrrc", false, [](A32Asm& a) { a.mrrc(0, 1, 15, 0, 2); }},
+            {"stop_mcrr", false, [](A32Asm& a) { a.mcrr(0, 1, 15, 0, 2); }}};
+}
+
 // Every condition after every kind of instruction that sets flags, once with the flags read again at the end (they are stored) and once with nobody else reading them (the
 // condition is written with what was compared). r3 is 1 when the condition holds. r0 and r1 are compared.
 enum class Asks { Cmp, Cmn, Tst, Teq, Subs, Ands, Muls };

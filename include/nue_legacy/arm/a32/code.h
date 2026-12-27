@@ -88,6 +88,13 @@ inline bool a32_back(A32Context& c, uint8_t* base, uint32_t back) {
 #define A32_CALL_KEY(key, back) do { const uint32_t a32_to = (key); if (!A32_NS::a32_enter(c, a32_to, back)) return; c.r[15] = a32_to; A32_NS::a32_dispatch(c, base); \
                                      if (!A32_NS::a32_back(c, base, back)) return; } while (0)
 #endif
+// A call whose callee chooses where to come back: compilers put a table behind a bl, and a helper reads it and goes to one of its places. A32_CALL_OPEN, a switch over
+// A32_CAME_BACK_TO with A32_CALL_DONE in each case, then A32_CALL_CLOSE for whatever else happened.
+#define A32_CALL_OPEN(function, key, back) do { if (!A32_NS::a32_enter(c, key, back)) return; c.r[15] = (key); function(c, base); } while (0)
+#define A32_CALL_KEY_OPEN(key, back) do { const uint32_t a32_to = (key); if (!A32_NS::a32_enter(c, a32_to, back)) return; c.r[15] = a32_to; A32_NS::a32_dispatch(c, base); } while (0)
+#define A32_CAME_BACK_TO (c.leaving ? 0u : c.r[15])
+#define A32_CALL_DONE (void)--c.depth
+#define A32_CALL_CLOSE(back) do { if (!A32_NS::a32_back(c, base, back)) return; } while (0)
 // ---- ways out
 #define A32_TAIL(function) [[clang::musttail]] return function(c, base)      // a branch to the start of another function, whose key is in c.r[15]
 #define A32_TAIL_KEY(function, key) do { c.r[15] = (key); [[clang::musttail]] return function(c, base); } while (0)

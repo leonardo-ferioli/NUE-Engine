@@ -42,6 +42,7 @@ Transfer transfer(const CodeFunction& function, const Instr& i, const Image& ima
             t.certain = i.target != kUnknown;
             t.target = t.certain ? i.target : site ? site->target : kUnknown;
             t.back = next;
+            if (site && site->way == Way::Switch && !site->targets.empty()) t.targets = &site->targets;
             return t;
         default: break;
     }
@@ -65,7 +66,7 @@ Transfer transfer(const CodeFunction& function, const Instr& i, const Image& ima
 
 bool falls(const Instr& i, const Transfer& t) {
     if (i.cond != kAlways) return true;
-    return t.kind == Transfer::None || (t.kind == Transfer::Call && (t.back & ~1u) == i.end());
+    return t.kind == Transfer::None || (t.kind == Transfer::Call && !t.targets && (t.back & ~1u) == i.end());
 }
 
 Reach reach(const CodeFunction& function, const Analysis& analysis, uint32_t key) {

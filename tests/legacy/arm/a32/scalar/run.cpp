@@ -86,13 +86,33 @@ static void all_cases(Machine& m, uint32_t cpu) {
 
         const int failures = nue_test::failures();
         CHECK(m.run(key));
-        CHECK_STR(m.flags().c_str(), k.flags_out.c_str());
+        const std::string flags = m.flags();
+        CHECK_STR(flags.c_str(), k.flags_out.c_str());
         for (int n = 0; n < 15; ++n) if (c.r[n] != want[n]) { std::printf("  r%d is %08x and not %08x\n", n, c.r[n], want[n]); CHECK(c.r[n] == want[n]); }
         for (uint32_t n = 0; n < kDataBytes; ++n) if (m.data[n] != memory[n]) { std::printf("  byte %x is %02x and not %02x\n", n, m.data[n], memory[n]); CHECK(m.data[n] == memory[n]); }
         if (nue_test::failures() != failures) std::printf("  ... in %s\n", k.name.c_str());
         ++count;
     }
     std::printf("%zu cases\n", count);
+}
+
+struct Stopped { A32Stop why = A32Stop::NoFunction; uint32_t address = 0, what = 0; int times = 0; };
+static Stopped g_stopped;
+static void all_refusals(Machine& m, uint32_t cpu) {
+    m.host.stop = [](A32Context& c, A32Stop why, uint32_t address, uint32_t what) {
+        g_stopped = {why, address, what, g_stopped.times + 1};
+        a32_leave(c);                                                       // a console does not come back from here; this one ends the guest
+    };
+    for (const Refusal& r : refusals(cpu)) {
+        const uint32_t key = m.key(r.name);
+        g_stopped = {};
+        CHECK(!a32_run(m.c, m.base, key, kReturn));
+        a32_stay(m.c);
+        uint32_t word = 0;
+        const std::span<const uint8_t> bytes = m.program.bytes(key & ~1u, r.thumb ? 2 : 4);
+        std::memcpy(&word, bytes.data(), bytes.size());
+        CHECK(g_stopped.times == 1 && g_stopped.why == A32Stop::Undefined && g_stopped.address == (key & ~1u) && g_stopped.what == word);
+    }
 }
 
 // What a condition says about the two numbers that were compared, in the words of the manual. `result` and the sums are of the instruction that set the flags.
@@ -159,6 +179,7 @@ int main(int argc, char** argv) {
     Machine m;
     if (!m.open(argv[1], which == "v4" ? v4_module : which == "v5" ? v5_module : v6_module)) return 1;
     all_cases(m, which == "v4" ? kV4 : which == "v5" ? kV5 : kV6);
+    all_refusals(m, which == "v4" ? kV4 : which == "v5" ? kV5 : kV6);
     all_questions(m);
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() ? 1 : 0;
