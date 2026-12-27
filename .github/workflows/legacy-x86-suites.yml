@@ -1,0 +1,128 @@
+# legacy-x86-suites: what legacy-x86.yml has no time for. It runs when this file changes and by hand (a dispatched workflow has to be on the default branch).
+#   probe      whether the runners start 32-bit programs without a C library, and what their clang writes for i686
+name: legacy-x86-suites
+
+on:
+  push:
+    paths: [".github/workflows/legacy-x86-suites.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: legacy-x86-suites-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: probe-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Use the clang of Visual Studio
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $vs 'VC\Tools\Llvm\x64\bin')
+          Get-CimInstance Win32_Processor | Select-Object Name
+          Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Lib\*\um\x86\kernel32.lib" | Select-Object FullName
+          Get-ChildItem (Join-Path $vs 'VC\Tools\Llvm\x64\bin') | Select-Object Name | Format-Wide -Column 6
+      - name: Tools of Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang lld llvm nasm > /dev/null
+          grep -m1 "model name" /proc/cpuinfo; uname -r; clang++ --version | head -1; nasm --version
+      - name: A 32-bit program on Linux
+        if: runner.os == 'Linux'
+        run: |
+          cat > probe.cpp <<'EOF'
+          static int call(int n, int a, int b, int c, int d = 0, int e = 0, int f = 0) {
+              int r;
+              __asm__ __volatile__("pushl %%ebp\n movl %[f], %%ebp\n int $0x80\n popl %%ebp" : "=a"(r) : "a"(n), "b"(a), "c"(b), "d"(c), "S"(d), "D"(e), [f] "m"(f) : "memory");
+              return r;
+          }
+          static void put(const char* s) { int n = 0; while (s[n]) ++n; call(4, 1, int(s), n); }
+          static void hex(unsigned v) { char t[10]; for (int n = 0; n < 8; ++n) t[n] = "0123456789abcdef"[v >> (28 - 4 * n) & 15]; t[8] = '\n'; t[9] = 0; put(t); }
+          struct Action { void (*handler)(int, void*, void*); unsigned flags; void (*restorer)(); unsigned mask[2]; };
+          extern "C" void back();
+          __asm__(".globl back\nback: movl $173, %eax\n int $0x80\n");
+          static void handler(int signal, void*, void* context) {
+              unsigned* registers = reinterpret_cast<unsigned*>(static_cast<char*>(context) + 20);
+              put("signal "); hex(unsigned(signal)); put("trapno "); hex(registers[12]); put("eip "); hex(registers[14]);
+              registers[14] = 0x10000100;
+          }
+          extern "C" void _start() {
+              const int code = call(192, 0x10000000, 0x10000, 7, 0x32, -1, 0), window = call(192, 0x20000000, 0x10000, 3, 0x32, -1, 0);
+              put("code "); hex(unsigned(code)); put("window "); hex(unsigned(window));
+              const Action a = {handler, 0x4000000 | 4 | 0x40000000, back, {0, 0}};
+              for (const int s : {8, 11, 4, 5}) call(174, s, int(&a), 0, 8);
+              unsigned char* p = reinterpret_cast<unsigned char*>(code);
+              p[0] = 0x31; p[1] = 0xC9; p[2] = 0xF7; p[3] = 0xF1; p[0x100] = 0xB8; p[0x101] = 42; p[0x102] = p[0x103] = p[0x104] = 0; p[0x105] = 0xC3;
+              put("after the fault "); hex(unsigned(reinterpret_cast<int (*)()>(code)()));
+              unsigned description[4] = {0xFFFFFFFF, 0x20000000, 0xFFFFF, 0x51};
+              put("set_thread_area "); hex(unsigned(call(243, int(description), 0, 0))); hex(description[0]);
+              call(1, 0, 0, 0);
+          }
+          EOF
+          clang++ --target=i686-linux-gnu -m32 -O1 -ffreestanding -fno-stack-protector -fno-exceptions -fno-pic -no-pie -nostdlib -static -fuse-ld=lld -o probe probe.cpp
+          file probe && ./probe
+      - name: A 32-bit program on Windows
+        if: runner.os == 'Windows'
+        run: |
+          cat > probe.cpp <<'EOF'
+          #define API extern "C" __declspec(dllimport)
+          typedef void* Handle;
+          API Handle __stdcall GetStdHandle(unsigned long);
+          API int __stdcall WriteFile(Handle, const void*, unsigned long, unsigned long*, void*);
+          API void* __stdcall VirtualAlloc(void*, unsigned long, unsigned long, unsigned long);
+          API void* __stdcall AddVectoredExceptionHandler(unsigned long, long(__stdcall*)(void*));
+          API void __stdcall ExitProcess(unsigned);
+          static void put(const char* s) { unsigned long n = 0, w; while (s[n]) ++n; WriteFile(GetStdHandle(-11), s, n, &w, nullptr); }
+          static void hex(unsigned v) { char t[10]; for (int n = 0; n < 8; ++n) t[n] = "0123456789abcdef"[v >> (28 - 4 * n) & 15]; t[8] = '\n'; t[9] = 0; put(t); }
+          static long __stdcall handler(void* p) {
+              unsigned** pointers = static_cast<unsigned**>(p);
+              put("exception "); hex(pointers[0][0]); put("eip "); hex(pointers[1][0xB8 / 4]);
+              pointers[1][0xB8 / 4] = 0x10000100;
+              return -1;
+          }
+          extern "C" void start() {
+              void* const code = VirtualAlloc(reinterpret_cast<void*>(0x10000000), 0x10000, 0x3000, 0x40);
+              void* const window = VirtualAlloc(reinterpret_cast<void*>(0x20000000), 0x10000, 0x3000, 4);
+              put("code "); hex(unsigned(code)); put("window "); hex(unsigned(window));
+              AddVectoredExceptionHandler(1, handler);
+              unsigned char* p = static_cast<unsigned char*>(code);
+              p[0] = 0x31; p[1] = 0xC9; p[2] = 0xF7; p[3] = 0xF1; p[0x100] = 0xB8; p[0x101] = 42; p[0x105] = 0xC3;
+              put("after the fault "); hex(unsigned(reinterpret_cast<int (*)()>(code)()));
+              ExitProcess(0);
+          }
+          EOF
+          clang++ --target=i686-pc-windows-msvc -O1 -ffreestanding -fno-stack-protector -fno-exceptions -nostdlib -fuse-ld=lld -Wl,/entry:start,/subsystem:console,/fixed,/base:0x400000 -lkernel32 -o probe.exe probe.cpp
+          ./probe.exe; echo "exit $?"
+      - name: What this clang writes for __try, x87 and switch
+        run: |
+          cat > guest.c <<'EOF'
+          extern int _except_handler3();
+          extern void raise_it(int);
+          int filter(int code) { return code == 7; }
+          int tried(int a) {
+              int r = 0;
+              __try {
+                  __try { raise_it(a); r = 1; } __finally { r += 10; }
+              } __except (filter(__exception_code())) { r += 100; }
+              return r;
+          }
+          double x87(double a, double b, float c) { return a * b + c / a; }
+          float sse(float a, float b) { return a * b + 1.5f; }
+          int pick(int n, int a) { switch (n) { case 0: return a * 3; case 1: return a ^ 77; case 2: return a - 9; case 3: return a << 4; case 4: return a / 7; case 5: return a % 11; case 7: return ~a; case 8: return a & 1234; } return 0; }
+          long long wide(long long a, long long b) { return a / b + a * b; }
+          EOF
+          clang --target=i686-pc-windows-msvc -march=pentium3 -mno-sse2 -O2 -ffreestanding -fno-stack-protector -mno-stack-arg-probe -S -masm=intel -o - guest.c
