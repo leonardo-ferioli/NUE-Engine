@@ -11,6 +11,7 @@
 #include "nue_legacy/ppc/program.hpp"
 
 #include <cstdio>
+#include <map>
 
 using namespace nue::legacy::ppc;
 using namespace nue::legacy::ppc::test;
@@ -39,6 +40,28 @@ bool leave_status_out(std::vector<uint8_t>& code) {
     }
     return found == 1;
 }
+
+// The places that only a computed LR leads to: some subroutines return behind words that follow their call, a vector or two that they compare with. They begin with
+// `mflr rX`, and add the distance to it: `addi rX, rX, 16; mtlr rX`. A loader would know such a place from nothing but the program, too, and says it like the start of a
+// function; in a flat function it becomes an entry.
+std::vector<uint32_t> returns_behind_data(const std::vector<uint8_t>& code) {
+    std::map<uint32_t, uint32_t> skips;                                 // subroutine -> bytes
+    for (size_t at = 0; at + 4 <= code.size(); at += 4) {
+        const uint32_t x = word_at(code, at) >> 21 & 31;
+        if (word_at(code, at) != (0x7C0802A6u | x << 21)) continue;
+        for (size_t k = at + 4; k < at + 80 && k + 8 <= code.size(); k += 4) {
+            const uint32_t w = word_at(code, k);
+            if ((w & 0xFFFF0000u) == (0x38000000u | x << 21 | x << 16) && !(w & 0x8003) && word_at(code, k + 4) == (0x7C0803A6u | x << 21)) { skips[uint32_t(at)] = w & 0xFFFF; break; }
+        }
+    }
+    std::vector<uint32_t> places;
+    for (size_t at = 0; at + 4 <= code.size(); at += 4) {
+        const tool::Insn i = tool::decode(word_at(code, at), kChurchCode + uint32_t(at), tool::profile(kChurchCpu));
+        if (i.op != tool::Op::b || !i.link()) continue;
+        if (const auto s = skips.find(i.target() - kChurchCode); s != skips.end()) places.push_back(i.address + 4 + s->second);
+    }
+    return places;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -58,6 +81,7 @@ int main(int argc, char** argv) {
     p.cpu = kChurchCpu;
     p.entry = kChurchCode;
     p.functions.push_back({kChurchCode, kPpcAbsolute, uint32_t(code.size()), "routine"});
+    for (const uint32_t place : returns_behind_data(code)) p.functions.push_back({place, kPpcAbsolute, 0, ""});
     p.sections.push_back({".text", kChurchCode, uint32_t(code.size()), true, true, code});
     if (save(p, folder / "program", &error)) return 0;
     std::fprintf(stderr, "%s\n", error.c_str());

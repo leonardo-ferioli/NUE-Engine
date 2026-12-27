@@ -77,16 +77,22 @@ void run_the_routine(const std::filesystem::path& folder) {
     std::printf("  %zu places try an instruction; the routine says %d\n", places, failures);
     CHECK(places > 1500);
     if (failures < 0) { CHECK(!"the routine did not get through its first instructions, or stopped"); return; }
-    CHECK(uint32_t(failures) * 32 < kRecordBytes);
+    CHECK(uint32_t(failures) < kRecordBytes / 32);
 
     const auto word = [&](uint32_t address) { return ppc_load_frame<uint32_t>(m.base, address); };
     std::set<uint32_t> found, refused;
     int unexpected = 0;
+    bool before = false;                                                // the record before was in the list
     for (int32_t n = 0; n < failures && uint32_t(n) * 32 < kRecordBytes; ++n) {
         const uint32_t record = kRecords + uint32_t(n) * 32, w = word(record), at = word(record + 4) - kChurchCode;
+        if (w == 0 && word(record + 4) == 0 && before) {                // one of the tests of mtocrf looks twice and writes down once
+            std::printf("  an empty record: what came before it failed in two ways\n");
+            continue;
+        }
         const tool::Insn i = tool::decode(w, kChurchCode + at, tool::profile(kChurchCpu));
         const KnownFailure* known = nullptr;
         for (size_t k = 0; k < kKnownCount; ++k) if (kKnown[k].at == at && kKnown[k].word == w) known = &kKnown[k];
+        before = known != nullptr;
         if (!found.insert(at).second && known) continue;                // one place in a loop
         if (i.op == tool::Op::invalid) refused.insert(at);
         unexpected += !known;

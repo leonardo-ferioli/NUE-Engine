@@ -1,8 +1,0 @@
-# One flat function: the routine calls places of its own with bl, returns to them with LR out of a register, and jumps through CTR. Numbers of its tables look like
-# branches to nowhere: they become stops that nothing gets to.
-allow_unresolved = true
-static_gqr = false
-# The test of bla returns to eight bytes behind the address in LR.
-[[function]]
-address = 0x01000000
-entries = [0x010002E4]
