@@ -1,0 +1,5 @@
+# The options of nue_test_legacy_ppc_float_fast_*, as far from the console as they go: a product is rounded before the sum, estimates are divisions, the host stays in the
+# mode it is in.
+fused_madd = false
+exact_estimates = false
+skip_flush_mode = true

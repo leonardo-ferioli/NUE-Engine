@@ -1,0 +1,2 @@
+# The options of nue_test_legacy_ppc_float_exact_*: every result to the last bit.
+exact_single = true
