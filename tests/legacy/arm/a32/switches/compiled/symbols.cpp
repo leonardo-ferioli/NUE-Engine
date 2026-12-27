@@ -55,13 +55,17 @@ static void against_the_symbols(const compiled_test::Compiled& c) {
     for (const nue::legacy::arm::Segment& s : c.program.segments) if (s.execute) for (uint32_t at = uint32_t(s.address); at < s.address + s.bytes.size(); at += 2) {
         const char kind = c.truth.at(at);
         if (kind == 'd') continue;
+        const bool filler = kind == 't' && (image.read(at, 2) == 0x46C0 || image.read(at, 2) == 0);          // mov r8, r8, in front of what has to be aligned
+        const bool found_it = kind == 'a' ? code.count(at & ~3u) != 0 : code.count(at | 1) || (code.count((at - 2) | 1) && image.instruction((at - 2) | 1).size == 4);
+        if (filler && !found_it) continue;
         ++all;
-        covered += kind == 'a' ? code.count(at & ~3u) : code.count(at | 1) || (code.count((at - 2) | 1) && image.instruction((at - 2) | 1).size == 4);
+        covered += found_it;
+        if (!found_it) std::printf("  %08X is code that nobody found\n", at);
     }
     size_t switches = 0, guessed = 0;
     for (const auto& [key, f] : found.functions) { guessed += f.guess; for (const auto& [pc, site] : f.sites) switches += site.way == a32::Way::Switch; }
     std::printf("  %zu functions (%zu by pointers), %zu switches, %zu of %zu halfwords of code\n", found.functions.size(), guessed, switches, covered, all);
-    CHECK(covered * 100 >= all * 99);                                   // the rest is filler between functions
+    CHECK_EQ(covered, all);
     CHECK(switches >= 3);
 }
 
