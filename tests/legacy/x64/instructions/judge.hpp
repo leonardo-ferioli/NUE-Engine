@@ -10,7 +10,9 @@
 namespace nue::x64test {
 
 inline constexpr size_t kMemory = 8192;                // what a case may touch
-uint64_t hash_of(const uint8_t* memory);
+// Bytes of that memory that say something about this program and not about the instruction (fnstenv stores where the last one was): they count as 0.
+struct Apart { size_t at = 0, bytes = 0; };
+uint64_t hash_of(const uint8_t* memory, Apart apart = {});
 
 class Judge {
 public:
@@ -26,10 +28,12 @@ public:
     // The translation stopped with a divide error, as the processor would. False: the judge remembers it otherwise.
     bool trapped(bool ours);
     // From the start state to what the instruction makes of it. `memory` holds the bytes before, and after a native run the bytes after; returns their hash.
-    uint64_t run(const X64Context& start, X64Context& c, uint8_t* memory);
+    uint64_t run(const X64Context& start, X64Context& c, uint8_t* memory, Apart apart = {});
 
 private:
     template <class T> void put(const T& v) { const auto* p = reinterpret_cast<const uint8_t*>(&v); data_.insert(data_.end(), p, p + sizeof v); }
+    void put_x87(const X64Context& start, const X64Context& c);
+    void take_x87(X64Context& c);
     template <class T> T take() { T v{}; if (at_ + sizeof v <= data_.size()) std::memcpy(&v, data_.data() + at_, sizeof v); else short_ = true; at_ += sizeof v; return v; }
     Native native_;
     bool reading_ = false, writing_ = false, short_ = false;

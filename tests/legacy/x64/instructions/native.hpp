@@ -1,4 +1,5 @@
-// Runs one instruction on this machine's processor, from the registers of an X64Context and back into it. x86-64 hosts with AVX and executable memory.
+// Runs one instruction on this machine's processor, from the registers of an X64Context (general, vector, flags, MXCSR, the x87 unit) and back into it. x86-64 hosts with
+// AVX and executable memory.
 #pragma once
 #include "nue_legacy/x64/x64_context.h"
 

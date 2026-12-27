@@ -1,4 +1,4 @@
-// The stub around the instruction, byte by byte: save the host's registers, load the guest's, the instruction, store, restore. Everything it touches is at a fixed
+// The stub around the instruction, byte by byte: save the host's registers, load the guest's (the x87 unit's too), the instruction, store, restore. Everything it touches is at a fixed
 // place in the same page, reached relative to rip, so it needs no register of its own.
 #include "native.hpp"
 
@@ -14,6 +14,7 @@ namespace {
 constexpr size_t kPages = 0x4000, kCode = 0x1000;
 // what is at the start of the page
 constexpr uint32_t kRegisters = 0x000, kVectors = 0x080, kFlags = 0x280, kMxcsr = 0x288, kHostStack = 0x290, kHostMxcsr = 0x298, kHostVectors = 0x300;
+constexpr uint32_t kX87 = 0x500, kHostX87 = 0x700;     // images of fxsave64: 512 bytes, aligned to 16. Only their x87 half matters
 
 struct Writer {
     uint8_t* page;
@@ -30,7 +31,29 @@ struct Writer {
     void load256(unsigned v, uint32_t from) { raw({0xC5, uint8_t(v < 8 ? 0xFC : 0x7C), 0x10}); place(uint8_t(v), from); }          // vmovups ymm, m256
     void store256(unsigned v, uint32_t to) { raw({0xC5, uint8_t(v < 8 ? 0xFC : 0x7C), 0x11}); place(uint8_t(v), to); }
     void mxcsr(bool load, uint32_t where) { raw({0x0F, 0xAE}); place(load ? 2 : 3, where); }
+    void fxsave(uint32_t where) { raw({0x48, 0x0F, 0xAE}); place(0, where); }
+    void fxrstor(uint32_t where) { raw({0x48, 0x0F, 0xAE}); place(1, where); }          // also writes xmm0..15 and MXCSR: those are loaded after it
 };
+
+// The x87 unit of a context (x64_x87.h) as fxsave64 writes it, and back. The image has the registers in the order of the stack, the context by their physical number.
+void put_x87(const X64Context& c, uint8_t* image) {
+    std::memset(image, 0, 512);
+    const uint16_t status = uint16_t((c.fsw & 0x477F) | (c.ftop & 7) << 11 | (c.fsw & ~c.fcw & 0x3F ? 0x8080 : 0));
+    std::memcpy(image, &c.fcw, 2);
+    std::memcpy(image + 2, &status, 2);
+    image[4] = c.ftag;
+    std::memcpy(image + 24, &c.mxcsr, 4);
+    for (unsigned i = 0; i < 8; ++i) std::memcpy(image + 32 + 16 * i, c.st[(c.ftop + i) & 7].b, 10);
+}
+void take_x87(X64Context& c, const uint8_t* image) {
+    uint16_t status;
+    std::memcpy(&c.fcw, image, 2);
+    std::memcpy(&status, image + 2, 2);
+    c.fsw = status & 0x477F;
+    c.ftop = status >> 11 & 7;
+    c.ftag = image[4];
+    for (unsigned i = 0; i < 8; ++i) { uint8_t* const r = c.st[(c.ftop + i) & 7].b; std::memset(r, 0, 16); std::memcpy(r, image + 32 + 16 * i, 10); }
+}
 
 bool processor_has_avx() {
 #if defined(__x86_64__)
@@ -60,6 +83,8 @@ void Native::load(const uint8_t* code, size_t bytes) {
     w.store64(4, kHostStack);
     w.mxcsr(false, kHostMxcsr);
     for (unsigned v = 0; v < 16; ++v) w.store256(v, kHostVectors + 32 * v);
+    w.fxsave(kHostX87);
+    w.fxrstor(kX87);
     w.mxcsr(true, kMxcsr);
     for (unsigned v = 0; v < 16; ++v) w.load256(v, kVectors + 32 * v);
     w.raw({0xFF}); w.place(6, kFlags); w.raw({0x9D});                                                  // push flags; popfq. Nothing after this changes them
@@ -72,6 +97,8 @@ void Native::load(const uint8_t* code, size_t bytes) {
     w.raw({0x9C, 0x8F}); w.place(0, kFlags);                                                           // pushfq; pop flags
     for (unsigned v = 0; v < 16; ++v) w.store256(v, kVectors + 32 * v);
     w.mxcsr(false, kMxcsr);
+    w.fxsave(kX87);
+    w.fxrstor(kHostX87);
     for (unsigned v = 0; v < 16; ++v) w.load256(v, kHostVectors + 32 * v);
     w.mxcsr(true, kHostMxcsr);
     w.raw({0x9D, 0x41, 0x5F, 0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5F, 0x5E, 0x5D, 0x5B, 0xC3});       // popfq; pop r15 r14 r13 r12 rdi rsi rbp rbx; ret
@@ -83,11 +110,13 @@ void Native::run(X64Context& c) {
     uint64_t flags = x64_flags_word(c);
     std::memcpy(page_ + kFlags, &flags, 8);
     std::memcpy(page_ + kMxcsr, &c.mxcsr, 4);
+    put_x87(c, page_ + kX87);
     reinterpret_cast<void (*)()>(reinterpret_cast<uintptr_t>(page_ + kCode))();
     std::memcpy(c.r, page_ + kRegisters, sizeof c.r);
     std::memcpy(c.v, page_ + kVectors, sizeof c.v);
     std::memcpy(&flags, page_ + kFlags, 8);
     std::memcpy(&c.mxcsr, page_ + kMxcsr, 4);
+    take_x87(c, page_ + kX87);
     x64_set_flags_word(c, flags);
 }
 
