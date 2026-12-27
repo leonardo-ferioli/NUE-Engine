@@ -22,12 +22,10 @@ struct Machine {
     std::unique_ptr<A32Core> core;
     static constexpr uint32_t kStack = 0x03003F00;
 
-    Machine(const Program& p, const A32Module& module) : image(kA32PageBytes), ram(kA32PageBytes), reads(kA32Pages), writes(kA32Pages), host(a32_default_host()) {
-        for (const Segment& s : p.segments) {
-            std::vector<uint8_t>& to = s.write ? ram : image;
-            std::copy(s.bytes.begin(), s.bytes.end(), to.begin() + std::ptrdiff_t(s.address & (kA32PageBytes - 1)));
-        }
-        reads[0x08000000 >> kA32PageShift] = image.data();
+    Machine(const Program& p, const A32Module& module) : ram(kA32PageBytes), reads(kA32Pages), writes(kA32Pages), host(a32_default_host()) {
+        for (const Segment& s : p.segments) if (!s.write) image.resize(std::max(image.size(), (size_t(s.address - 0x08000000 + s.size) + kA32PageBytes - 1) & ~size_t(kA32PageBytes - 1)));
+        for (const Segment& s : p.segments) std::copy(s.bytes.begin(), s.bytes.end(), s.write ? ram.begin() + std::ptrdiff_t(s.address & (kA32PageBytes - 1)) : image.begin() + std::ptrdiff_t(s.address - 0x08000000));
+        for (size_t n = 0; n < image.size() / kA32PageBytes; ++n) reads[(0x08000000 >> kA32PageShift) + n] = image.data() + n * kA32PageBytes;
         for (uint32_t a = 0x03000000; a < 0x04000000; a += kA32PageBytes) reads[a >> kA32PageShift] = writes[a >> kA32PageShift] = ram.data();
         code.attach(module);
         host.stop = [](A32Context&, A32Stop why, uint32_t address, uint32_t) { throw Stopped{why, address}; };

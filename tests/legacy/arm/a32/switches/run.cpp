@@ -33,6 +33,7 @@ int main(int argc, char**) {
     run(Isa::V4T, switches4_module);
     std::printf("ARMv5TE\n");
     run(Isa::V5TE, switches5_module);
+    CHECK(nue_test::checks() > 500);                                    // the forms were there
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() ? 1 : 0;
 }

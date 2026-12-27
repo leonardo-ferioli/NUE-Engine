@@ -111,6 +111,35 @@ inline void arm_forms(Maker& m) {
         m.other();
         m.to(all);
     });
+    m.arm("below", 0, four, Outside::Gives99, [&] {                             // cmp r0, #4; ldrcc: the count itself, and not the last number
+        a.cmp(0, imm(4));
+        m.load_pc(0, CC);
+        a.b(m.own("d"));
+        m.words();
+        m.cases();
+        m.other();
+        m.to(all);
+    });
+    m.arm("spilled", 0, four, Outside::Gives99, [&] {                           // the number lies on the stack between the comparison and the jump
+        a.push(0x4010);
+        a.sub(13, 13, imm(8));
+        a.str(0, 13, 4);
+        a.cmp(0, imm(3));
+        a.b(m.own("d"), HI);
+        a.mov(0, imm(0));
+        a.ldr(1, 13, 4);
+        m.load_pc(1, AL);
+        a.nop();
+        m.words();
+        for (int k = 0; k < 4; ++k) { a.label(m.own(std::to_string(k))); a.mov(0, imm(uint32_t(10 * (k + 1)))); a.b(m.own("end")); }
+        a.label(m.own("d"));
+        a.mov(0, imm(99));
+        a.label(m.own("end"));
+        a.add(13, 13, imm(8));
+        a.pop(0x4010);
+        a.bx(14);
+        m.to(all);
+    });
     m.arm("branches", 0, four, Outside::Gives99, [&] {                          // addls pc, pc, r0, lsl #2: the table is a row of branches
         a.cmp(0, imm(3));
         m.add_pc(0, 2, LS);
@@ -302,6 +331,40 @@ inline void thumb_forms(Maker& m) {
         m.jump();
         a.t_add_any(15, 0);
         for (uint32_t k = 0; k < 4; ++k) a.half(6 + 4 * k);
+        m.t_cases();
+        m.t_other();
+        m.to(all);
+    });
+    m.thumb("t_halfwords_bx", 0, four, Outside::Gives99, [&] {                  // the sum made in a register, with the bit of the state in the table
+        a.t_cmp(0, 3);
+        a.t_b(m.own("d"), HI);
+        a.t_add3(0, 0, 0);
+        a.t_add_any(0, 15);
+        a.t_mem(Mem::LDRH, 0, 0, 8);
+        a.t_lsl(0, 0, 16);
+        a.t_asr(0, 0, 16);
+        a.t_add_any(0, 15);
+        m.jump();
+        a.t_bx(0);
+        for (uint32_t k = 0; k < 4; ++k) a.half(9 + 4 * k);
+        m.t_cases();
+        m.t_other();
+        m.to(all);
+    });
+    m.thumb("t_bound_in_a_literal", 0, four, Outside::Gives99, [&] {            // a bound that is too large for cmp stands in the pool
+        a.t_ldr_lit(1, m.own("bound"));
+        a.t_alu(Alu::CMP, 0, 1);
+        a.t_b(m.own("d"), HI);
+        a.t_lsl(0, 0, 2);
+        a.t_adr(1, m.own("table"));
+        a.t_mem(Mem::LDR, 0, 1, reg(0));
+        m.jump();
+        a.t_mov_any(15, 0);
+        a.align(4);
+        a.label(m.own("bound"));
+        a.word(3);
+        a.label(m.own("table"));
+        m.words();
         m.t_cases();
         m.t_other();
         m.to(all);
