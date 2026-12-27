@@ -142,7 +142,7 @@ Missing:
 ## Differences from the console
 
 - `bcl`, `bclrl` and `bcctrl` write LR also when the branch is not taken. QEMU and RPCS3 do the same; Dolphin, decaf and pureikyubu write it only when the branch is
-  taken. Nobody here has measured it on a console. Compilers make no such call whose LR is read afterwards.
+  taken. Nobody here has measured it on a console.
 - `blr` in a function that is not flat returns to the caller even when LR was changed. Name such a function in `flat_functions`.
 - A tail call to a function of `save_context` is refused, except from a function that does nothing else: the frame it would come back to is gone.
 - After `ppc_resume` the registers are those of the call that saved, also when the guest has changed its own copy of them in memory (`ppc_saved_context` is there for
