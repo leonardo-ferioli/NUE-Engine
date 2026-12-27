@@ -43,7 +43,12 @@ public:
         throw Over{};
     }
     void privileged(X86Context&, uint32_t, const char* text) override { unexpected = text; }
+    uint32_t read(X86Context&, uint32_t address, uint32_t) override { return outside(address); }
+    void write(X86Context&, uint32_t address, uint32_t, uint32_t) override { outside(address); }
     void unknown_call(X86Context& ctx, uint32_t target) override { unexpected = "a call of an unknown address"; vector = target; ctx.esp.u32 += 4; throw Over{}; }
+
+private:
+    uint32_t outside(uint32_t address) { unexpected = "an address outside of memory"; vector = address; throw Over{}; }
 };
 
 std::vector<uint8_t> read_file(const std::string& path) {

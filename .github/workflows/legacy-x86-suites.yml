@@ -43,7 +43,7 @@ jobs:
           { echo "CC=clang"; echo "CXX=clang++"; } >> "$GITHUB_ENV"
           grep -m1 "model name" /proc/cpuinfo
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }} -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF -DNUE_WITH_LEGACY_X86=ON 2>&1 | grep -v "^-- "
+        run: cmake --preset ${{ matrix.preset }} -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF -DNUE_WITH_LEGACY_X86=ON 2>&1 | { grep -v "^-- " || true; }
       - name: Build
         run: |
           status=0

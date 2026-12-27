@@ -43,7 +43,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$" AND CMAKE_SYSTEM_NAME
         execute_process(COMMAND "${oracle_probe}" RESULT_VARIABLE started OUTPUT_QUIET ERROR_QUIET)
     endif()
     if(started EQUAL 2)                                                         # it wants two files
-        set(insn_oracle "${CMAKE_CURRENT_BINARY_DIR}/nue_x86_insn_oracle${CMAKE_EXECUTABLE_SUFFIX}")
+        set(insn_oracle "${CMAKE_CURRENT_BINARY_DIR}/insn/oracle${CMAKE_EXECUTABLE_SUFFIX}")           # not the name of the target
         add_custom_command(OUTPUT "${insn_oracle}" COMMAND ${oracle_command} "${insn_oracle}"
             DEPENDS ${oracle_sources} "${insn}/oracle/oracle.hpp" "${insn}/input.hpp" "${insn}/record.hpp" COMMENT "nue_x86_insn_oracle: a 32-bit program" VERBATIM)
         add_custom_target(nue_x86_insn_oracle DEPENDS "${insn_oracle}")

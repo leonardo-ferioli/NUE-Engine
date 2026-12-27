@@ -176,10 +176,11 @@ inline void put_pool(Memory& m, Random& r, bool numbers) {
         if (n < 16) m.write(kControls + 2 * n, any_control(r), 2);
     }
 }
-inline void put_strings(Memory& m, Random& r, State& s, uint32_t element) {
+inline void put_strings(const Case& c, Memory& m, Random& r, State& s) {
     uint32_t &esi = s.r[6], &edi = s.r[7];
+    const uint32_t element = c.element;
     const bool down = s.eflags & 0x400;
-    if (r.one_in(2)) edi = esi + r.below(33) - 16;                      // the two overlap: rep movs copies what it has just written
+    if (c.hold[6] == Hold::Pointer && c.hold[7] == Hold::Pointer && r.one_in(2)) edi = esi + r.below(33) - 16;                      // the two overlap: rep movs copies what it has just written
     const uint32_t alike = r.below(10);                                 // elements that are equal to each other, and to the accumulator
     for (uint32_t n = 0; n < alike; ++n) {
         const uint32_t at = down ? 0u - n * element : n * element;
@@ -225,7 +226,7 @@ inline void put_operand(const Case& c, Memory& m, Random& r, State& s, uint32_t 
     case Plant::Flags: m.write(at, 0x202 | (r.word() & 0x200CD5), 4); break;                          // no TF, no AC, and no NT, which the system would trip over
     case Plant::Control: m.write(at, any_control(r) | (r.word() & 0xE0C0), 2); break;
     case Plant::Mxcsr: m.write(at, any_mxcsr(r) | (r.word() & 0x3F), 4); break;
-    case Plant::Strings: put_strings(m, r, s, c.element); break;
+    case Plant::Strings: put_strings(c, m, r, s); break;
     case Plant::Environment: case Plant::Save: {
         uint8_t fx[512];
         put_unit(fx, r, r.one_in(6) ? Unit::Mmx : Unit::X87);
