@@ -124,9 +124,10 @@ bool make(const Recorded& t, const std::string& file, Made& made) {
     describe(i, how);                                                   // for the flags; where it says no, it is about addresses, and these are given
     const int segment = segment_of(i);
     if (segment == -2) return no("two segments");
-    // The stack of a 16-bit segment goes round at 64 KiB, and only sp and bp count.
+    // The stack of a 16-bit segment goes round at 64 KiB, and only sp and bp count: what the upper half of esp holds afterwards is a matter of the 386.
     const bool stack = i.d.meta.category == ZYDIS_CATEGORY_PUSH || i.d.meta.category == ZYDIS_CATEGORY_POP || i.mnemonic() == ZYDIS_MNEMONIC_ENTER || i.mnemonic() == ZYDIS_MNEMONIC_LEAVE;
-    if (stack && (t.in[ESP] < 0x100 || t.in[ESP] > 0xFF00 || t.in[EBP] > 0xFFFF)) return no("a stack that goes round at 64 KiB");
+    const bool frame = i.mnemonic() == ZYDIS_MNEMONIC_ENTER || i.mnemonic() == ZYDIS_MNEMONIC_LEAVE;
+    if (stack && (t.in[ESP] < 0x100 || t.in[ESP] > 0xFF00 || (frame && (t.in[EBP] < 0x100 || t.in[EBP] > 0xFF00)))) return no("a stack that goes round at 64 KiB");
 
     moo::Test& to = made.test;
     to = {};
@@ -134,6 +135,7 @@ bool make(const Recorded& t, const std::string& file, Made& made) {
     to.fs = (t.in[FS] & 0xFFFF) << 4;
     to.gs = (t.in[GS] & 0xFFFF) << 4;
     for (int n = 0; n < 8; ++n) { to.in[n] = t.in[kOrder[n]]; to.out[n] = t.out[kOrder[n]]; to.masks[n] = t.masks[kOrder[n]]; }
+    if (stack) to.masks[4] &= 0xFFFF;
     to.flags_in = t.in[EFLAGS] & 0xFFFF;                                // the upper half is that of a register the 386 does not have: ones
     to.flags_out = t.out[EFLAGS] & 0xFFFF;
     uint32_t open = 0;                                                  // as compare.cpp has it, for the count that this test has
