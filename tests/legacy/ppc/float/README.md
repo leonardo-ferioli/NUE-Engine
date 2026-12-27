@@ -44,8 +44,8 @@ With the options as they are:
 1. **Which NaN.** An operation without a result gives a NaN with the sign that the host gives it (negative on x86-64); the consoles' is positive. Of several NaN operands the consoles
    take the first in the order A, B, C, the host another one, and `fnmadd` and its like change the sign of a NaN. *Exact with `exact_single`.*
 2. **Single-precision instructions on numbers that are no singles.** `fadds fsubs fmuls fdivs fsqrts` round twice then. `fmuls` and `fmadds` of the 750 family take 25 bits of C, here
-   all. The Cell gives a NaN for a finite operand of 2^128 or more, and `fdivs` leaves a double there; here the numbers are computed. *Exact with `exact_single`.* Compilers do not
-   make such code; hand-written code does.
+   all. The Cell gives a NaN for a finite operand of 2^128 or more, and `fdivs` leaves a double there; here the numbers are computed. *Exact with `exact_single`.* Code
+   that keeps its floats in single-precision instructions and `lfs` never has such an operand.
 3. **A result just under the smallest ordinary number while NI is on** (750 family). The console makes it 0 when it is denormal before rounding, x86-64 when it still is after it.
    *Exact with `exact_single` for single-precision results.* For double-precision ones it stays: a result within 2^-1075 of 2^-1022.
 
@@ -59,13 +59,20 @@ With any option:
 8. **The upper word of `mffs`** on the Cell is 0; it is open in the architecture. On the 750 family it is `0xFFF80000`.
 9. **The Cell's estimates** come from an Xbox 360, whose processor has the same unit. RPCS3 has the same 128 numbers for `fres` and another end of its range: it gives 0 from 2^128 on,
    here results go on down to 2^-150.
-10. **Between two writes of FPSCR in one function** a compiler may keep a register of the guest that a pass made a local variable. The write is a barrier for registers in the context
-    only; see "for the passes".
+10. **Around a write of FPSCR** clang moves arithmetic whose operands are local variables, because to it the control register has nothing to do with them. `ppc_write_fpscr` holds
+    back what works on registers in the context; see "for the passes".
+11. **Not measured by anybody we know of**, and so a guess also with `exact_single`: on the Cell a number of 2^128 or more together with an infinity in a single-precision instruction
+    (a NaN here), and `fsqrts` of such a number (its root, rounded).
 
 **For the passes** (`src/legacy/ppc/passes`): in a function whose text contains `ppc_write_fpscr(` or `ppc_set_fpscr_bit(`, the floating-point registers have to stay in the context.
-Otherwise the compiler takes two divisions of the same numbers in two rounding modes for one.
+Otherwise the compiler takes two divisions of the same numbers in two rounding modes for one: `modes.cpp` caught it doing that with registers in the context, before the write named
+the context's address.
 
 ## The tests
+
+All of them ran and passed in CI on Linux x64, Linux ARM64 and Windows x64 (`legacy-ppc`, run 52050201922), about two million comparisons for the 750 family and one million for the
+Cell in each configuration. For Android nothing of this is compiled: the recompiler belongs to the development machine, and no module there includes `float.h` yet. Nothing was compared
+with a console here. No test runs scalar and vector code in turn: the vector instructions are another package's, so `cell_units` in `modes.cpp` sets the vector unit's mode itself.
 
 | Test | What |
 |---|---|
