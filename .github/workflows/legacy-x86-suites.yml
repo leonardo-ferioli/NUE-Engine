@@ -47,13 +47,11 @@ jobs:
       - name: Build
         run: |
           status=0
-          for s in integer string x87 mmx sse sequences; do targets="$targets nue_test_legacy_x86_insn_$s"; done
+          for s in insn_integer insn_string insn_x87 insn_mmx insn_sse insn_sequences c_sse c_x87 c_plain; do targets="$targets nue_test_legacy_x86_$s"; done
           time cmake --build build/${{ matrix.preset }} --target $targets -- -k 0 > build.log 2>&1 || status=$?
           grep -E "error:|warning:|undefined|CMake Error|FAILED:|not translated|cases, " build.log | sort -u | head -150 || true
           [ $status = 0 ] || tail -80 build.log
           exit $status
       - name: Test
         if: ${{ !cancelled() }}
-        run: ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_x86_insn_' --no-tests=error -V -j 2
-
-# x87 as the processor has it
+        run: ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_x86_(insn|c)_' --no-tests=error -V -j 2

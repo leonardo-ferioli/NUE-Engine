@@ -144,7 +144,7 @@ void describe_registers(const Insn& i, Case& how) {
     if (bit && is_memory(i.op[0]) && is_register(i.op[1])) free(index_of(i.op[1]), Hold::Bit);
     if (is_string(i)) {
         how.plant = Plant::Strings;
-        how.backwards = 1;
+        how.backwards = !how.fs;                                        // downwards from an offset that small is over the end of the segment
         how.element = uint8_t(how.bytes);
         how.runs = 200;
         for (unsigned n = 0; n < i.d.raw.prefix_count; ++n) if ((i.d.raw.prefixes[n].value & 0xFE) == 0xF2) how.hold[1] = Hold::Repeat;
