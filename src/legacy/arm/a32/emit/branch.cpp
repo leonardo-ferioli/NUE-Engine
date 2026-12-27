@@ -128,7 +128,7 @@ bool emit_branch(Writer& w, const Instr& i) {
         case Transfer::Jump: jump(w, i, t); break;
         case Transfer::Switch: switch_over(w, i, t); break;
         case Transfer::Return: { const std::string key = key_of(w, i); w.line("A32_RETURN({});", key); break; }
-        case Transfer::ExceptionReturn: { const std::string to = value_of(w, i); w.line("A32_EXCEPTION_RETURN({});", to); break; }
+        case Transfer::ExceptionReturn: { const std::string to = i.data() ? data_return(w, i) : value_of(w, i); w.line("A32_EXCEPTION_RETURN({});", to); break; }
     }
     return true;
 }

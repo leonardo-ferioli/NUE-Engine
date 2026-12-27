@@ -57,15 +57,16 @@ template <A32Memory m, int arch> inline void a32_str(A32Context& c, uint8_t* bas
 template <A32Memory m> inline uint32_t a32_ldrb(A32Context& c, uint8_t* base, uint32_t a) { return a32_load<m, uint8_t>(c, base, a); }
 template <A32Memory m> inline uint32_t a32_ldrsb(A32Context& c, uint8_t* base, uint32_t a) { return uint32_t(int32_t(int8_t(a32_load<m, uint8_t>(c, base, a)))); }
 template <A32Memory m> inline void a32_strb(A32Context& c, uint8_t* base, uint32_t a, uint32_t v) { a32_store<m, uint8_t>(c, base, a, v); }
-// Halfwords at an odd address: ARMv4 rotates (ldrh) or reads the byte (ldrsh), ARMv5 reads the aligned halfword, ARMv6 reads what is there.
+// Halfwords at an odd address: ARMv4 loads the aligned one and rotates it (ldrh) or keeps its upper byte (ldrsh), ARMv5 loads the aligned halfword, ARMv6 what is there.
 template <A32Memory m, int arch> inline uint32_t a32_ldrh(A32Context& c, uint8_t* base, uint32_t a) {
     if constexpr (arch >= 6) return a32_load<m, uint16_t>(c, base, a);
     const uint32_t v = a32_load<m, uint16_t>(c, base, a & ~1u);
     return arch == 4 ? a32_ror(v, (a & 1) * 8) : v;
 }
 template <A32Memory m, int arch> inline uint32_t a32_ldrsh(A32Context& c, uint8_t* base, uint32_t a) {
-    if constexpr (arch == 4) if (a & 1) return a32_ldrsb<m>(c, base, a);
-    return uint32_t(int32_t(int16_t(a32_load<m, uint16_t>(c, base, arch >= 6 ? a : a & ~1u))));
+    const int32_t v = int16_t(a32_load<m, uint16_t>(c, base, arch >= 6 ? a : a & ~1u));
+    if constexpr (arch == 4) if (a & 1) return uint32_t(v >> 8);
+    return uint32_t(v);
 }
 template <A32Memory m, int arch> inline void a32_strh(A32Context& c, uint8_t* base, uint32_t a, uint32_t v) { a32_store<m, uint16_t>(c, base, arch >= 6 ? a : a & ~1u, v); }
 

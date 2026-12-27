@@ -40,6 +40,24 @@ std::string data_value(const Writer& w, const Instr& i) {
     return i.logical() ? logic(i.op, a, b) : sum(i.op, a, b).text();
 }
 
+// movs pc, lr and its relatives. In user and system mode there is no saved status register to take, and the ARM7TDMI sets the flags of the result there, as for any other
+// register (recorded in SingleStepTests; the manual leaves it open). Of the other processors nothing is recorded, and there the flags stay.
+std::string data_return(Writer& w, const Instr& i) {
+    if (w.unit.program.isa != Isa::V4T) return data_value(w, i);
+    std::string carry, before;
+    const std::string b = w.operand(i, i.logical(), carry, before), a = i.rn < 0 ? "" : w.base_register(i);
+    if (i.logical()) {
+        if (!before.empty()) w.line("{}", before);
+        w.line("const uint32_t r = {};", logic(i.op, a, b));
+        w.line("if (!a32_has_saved_status(c)) {{ c.n = r >> 31; c.z = r == 0;{} }}", carry.empty() ? std::string() : fmt::format(" c.c = {};", carry));
+        return "r";
+    }
+    const Sum s = sum(i.op, a, b);
+    w.line("const A32Sum r = a32_add({}, {}{}, {});", s.first, s.subtracts ? "~" : "", s.second, s.in);
+    w.line("if (!a32_has_saved_status(c)) {{ c.n = r.value >> 31; c.z = r.value == 0; c.c = r.carry; c.v = r.overflow; }}");
+    return "r.value";
+}
+
 bool emit_data(Writer& w, const Instr& i) {
     if (i.op == Op::Clz) { w.line("c.r[{}] = a32_clz({});", i.rd, w.reg(i, i.rm)); return true; }
     if (!i.data()) return false;

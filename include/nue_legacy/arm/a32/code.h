@@ -35,6 +35,8 @@ inline void a32_set_nzcv(A32Context& c, uint32_t v) {
     c.c = v >> 29 & 1;
     c.v = v >> 28 & 1;
 }
+// Not in user and system mode: `movs pc, lr` has nothing to take the status from there.
+inline bool a32_has_saved_status(const A32Context& c) { return (c.mode & kModeBits) != kModeUser && (c.mode & kModeBits) != kModeSystem; }
 // Goes to c.r[15]. Comes back wherever the guest went from there.
 inline void a32_dispatch(A32Context& c, uint8_t* base) {
     const uint32_t key = c.r[15];

@@ -32,7 +32,8 @@ compiler builds the headers, not the tool.
 | Multiplication | `mul mla umull umlal smull smlal`; from the ARMv5TE on `smul smla smulw smlaw smlal` of halves, `qadd qsub qdadd qdsub`, `clz` |
 | Single transfers | `ldr str` of words, bytes, halfwords, signed; all indexings; `ldrt` and its relatives as loads and stores; `ldrd strd`; `swp swpb`; `pld` is nothing |
 | Unaligned addresses | the ARMv4 and v5 turn a word; `ldrh ldrsh` as each processor does; the ARM11 reads and writes what is there (`memory.h`) |
-| Block transfers | all four modes, `push pop`, `^` in both meanings, the base in the list as each processor does |
+| Block transfers | all four modes, `push pop`, `^` in both meanings, the base in the list as each processor does; with `^` the ARM7TDMI moves the base of user mode |
+| `movs pc, lr` and its relatives | the saved status register; in user and system mode, which have none, the ARM7TDMI sets the flags of the result |
 | Branches | every `Site`: calls and jumps by name, through registers and memory; conditional ones; switches; returns; exception returns; both halves of a Thumb `bl`, also alone; veneers |
 | Calls of helpers | a call of a function that is `bx rN` and nothing else is a call through that register. A `bl` with a table behind it (`Way::Switch` at a call) is the call and a `switch` over where the callee came back: the macros ran in a test by hand, the text of the tool is only compared |
 | Status, coprocessors, system | `mrs msr` with any fields, saved status; `mrc mcr`, `mrc` into the flags; `svc`; the thread pointer of the ARM11 |
@@ -63,7 +64,7 @@ R_08000238: ;                               where the guest comes back to when i
 Words for the context: `c.r[0]` to `c.r[14]`, `c.n`, `c.z`, `c.c`, `c.v`, `c.q`, `c.ge`, `c.tls`, and `c.r[15]` in the head alone. Everything else that is given `c` is a macro of
 `code.h` or a function of `run.hpp` that sees all of it: `A32_LDR` and the other accesses, `A32_CALL`, `A32_CALL_KEY`, `A32_CALL_OPEN`, `A32_CALL_KEY_OPEN`, `A32_CAME_BACK_TO`, `A32_CALL_DONE`, `A32_CALL_CLOSE`, `A32_TAIL_KEY`, `A32_RETURN`, `A32_JUMP`, `A32_EXCEPTION_RETURN`, `A32_SVC`,
 `A32_POLL`, `A32_SPEND`, `A32_MRC`, `A32_MCR`, `A32_UNDEFINED`, `A32_UNIMPLEMENTED`, `A32_SWITCH_MISS`, `a32_status`, `a32_set_status`, `a32_saved_status`, `a32_set_saved_status`, `a32_set_nzcv`,
-`a32_user_register`, `a32_set_user_register`. The functions of `alu.h` see only their arguments.
+`a32_user_register`, `a32_set_user_register`, `a32_has_saved_status`. The functions of `alu.h` see only their arguments.
 
 A function is entered with `c.r[15]` = the key where the guest arrives; `A32_CALL` and `A32_TAIL_KEY` write it.
 

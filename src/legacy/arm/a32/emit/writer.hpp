@@ -64,6 +64,7 @@ bool emit_media(Writer& w, const Instr& i);             // media.cpp: ARMv6 (v6k
 bool emit_vfp(Writer& w, const Instr& i);               // vfp.cpp: VFPv2 (v6k)
 
 std::string data_value(const Writer& w, const Instr& i);                                // data.cpp: the result of a data-processing instruction, as an expression
+std::string data_return(Writer& w, const Instr& i);                                     // data.cpp: the same of one that sets the flags and writes pc, after its statements
 void emit_jump(Writer& w, uint32_t from, uint32_t key);                                 // branch.cpp: to a key that is known, from the instruction at `from`
 
 // The whole function: its text goes to unit.code, its entries to unit.entries. Without `facts` it is written as if nothing were known about the rest of the program.
