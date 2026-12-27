@@ -16,7 +16,8 @@
 // `dst` and `src` may be the same register: a helper reads all of its operands before it writes.
 //
 // The VEX form: `vop dst, a, b` is  t = a; h(t, b); dst = t  on each half the vector length covers, and bits above the length are cleared;
-// a scalar VEX form takes the elements it does not compute from `a`.
+// a scalar VEX form takes the elements it does not compute from `a`. Both halves get the same immediate, except where it has bits for each element (shufpd, blendps,
+// blendpd): there the upper half gets `imm >> upper_shift`.
 //
 // Not a lane instruction, and not registered here: one whose VEX.256 form is not the 128-bit one done twice (conversions that widen or narrow: cvtps2pd, cvtdq2pd,
 // cvtpd2ps, cvtpd2dq, cvttpd2dq), one with an operand in a fixed register (blendvps), one that reads or writes a general register or the flags (pextrd, pinsrd, ptest,
@@ -36,7 +37,8 @@ struct LaneOp {
     const char* helper = "";             // "x64_addps"
     LaneShape shape = LaneShape::Binary;
     bool context = false;
-    unsigned memory_bytes = 16;          // how much of a memory source is read: 16, or 4 and 8 for scalar forms
+    unsigned memory_bytes = 16;          // how much of a memory source is read: 16, or 4 and 8 for scalar forms and movddup (whose VEX.256 form reads 32)
+    unsigned upper_shift = 0;            // VEX.256: how far the immediate is shifted for the upper half
 };
 
 // pslld and its kin are two instructions under one mnemonic: Binary, by the count in a register or in memory, and ShiftImm. Both are added; `by_immediate` says which is
