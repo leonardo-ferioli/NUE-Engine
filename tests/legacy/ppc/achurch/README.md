@@ -12,10 +12,11 @@ of the second, which a program there cannot try.
 
 ## How they run
 
-`guest.cmake` assembles them with GNU as where CMake finds `powerpc-linux-gnu-as` and `powerpc64-linux-gnu-as`. The workflow installs both on Linux x64; Ubuntu's archive for ARM64 has
-none, and on Windows there is none, so there the four tests report themselves as skipped. `make.cpp` takes the code out of the object file (`object.hpp`) and makes a guest of it: **one flat
-function** of twenty thousand instructions, because the routine calls places of its own, returns through any register and jumps through CTR. That makes it a test of flat functions as much
-as of the instructions. It is compiled without the optimiser, which took eight minutes over the four of them.
+`guest.cmake` assembles them with GNU as where CMake finds `powerpc-linux-gnu-as`, which writes the 64-bit objects of the Cell too (`-a64`). The workflow installs it on Linux x64
+and Linux ARM64, and fails where it cannot. On Windows there is none, nor in the job that builds each module alone, so there the four tests report themselves as skipped. `make.cpp`
+takes the code out of the object file (`object.hpp`) and makes a guest of it: **one flat function** of twenty thousand instructions, because the routine calls places of its own,
+returns through any register and jumps through CTR. That makes it a test of flat functions as much as of the instructions. It is compiled without the optimiser, which took eight
+minutes over the four of them.
 
 | Test | Routine and switches | Options of the recompiler |
 |---|---|---|
@@ -30,15 +31,15 @@ other file's switch into its routine `check_fpscr`; results are compared as befo
 
 ## What comes out
 
-Ran in CI on Linux x64 (`legacy-ppc`, run 52069825862).
+Ran in CI on Linux x64 and on Linux ARM64 (`legacy-ppc`, run 52071359798). Where ARM64 differs from x64, its number stands behind the stroke.
 
 | | espresso | broadway | cell | cell_exact |
 |---|---|---|---|---|
 | places that try an instruction | 1,892 | 1,892 | 1,944 | 1,944 |
-| places that fail | 260 | 144 | 166 | 108 |
+| places that fail | 260 / 243 | 144 | 166 / 157 | 108 |
 | an exception is enabled in FPSCR, and does not come | 120 | 120 | 38 | 38 |
 | a status bit of FPSCR, or CR1 made of them | | | 64 | 64 |
-| which NaN, without `exact_single` | 85 | | 38 | |
+| which NaN, without `exact_single` | 85 / 68 | | 38 / 29 | |
 | an operand that no single holds, without `exact_single` | 31 | | 20 | |
 | a word with reserved bits set, which the recompiler refuses | 19 | 19 | 5 | 5 |
 | a double in a paired instruction | 4 | 4 | | |
@@ -54,6 +55,18 @@ place fails that is not in its list, and when one in the list no longer does.
 - **A double in a paired instruction**: three of the four are described in `../paired/README.md` (7). The fourth was not known: `ps_rsqrte` of a register whose first half is far outside the
   singles (0x7FEFFFFFFFFFFFFF, or the smallest denormal double) gives the second half an exponent of 0 or -1 on the console, whatever it should be. Here it is the estimate of the second half.
   That is offsets 0x122A8 and 0x12340.
+
+## The two hosts
+
+With `exact_single` both hosts fail in the same places. Without it 22 entries of `known_espresso.inc` and 8 of `known_cell.inc` hold for ARM64 only (`Host::Arm64`), and 39 and 17 for
+x86-64 only (`Host::X64`):
+
+- **The NaN of an operation without a result** is negative on x86-64 and positive on ARM64, as on the consoles. So `fadd`, `fdiv`, `fmadd` and their like are right on ARM64 and wrong on x86-64,
+  and `fnmadd` and `fnmsub`, which change the sign after it, the other way round.
+- **Of two NaNs** x86-64 takes the first and ARM64 a signalling one before a quiet one. The consoles take the first in the order A, B, C. ARM64 also gives `fmsub` the NaN of B with its
+  sign changed.
+- **One rounding.** ARM64 has an instruction for `a * c + b`; the tests on x86-64 are built without `-mfma`. In four pairs of places C has more bits than the 25 that the 750 family
+  takes, in the mode that rounds toward zero: one of each pair is right with one rounding, the other with two (`Why::NoSingle`).
 
 ## How to look at a failure
 

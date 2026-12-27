@@ -42,7 +42,8 @@ where it matters. It holds for denormal singles, whose halves are elsewhere, for
 With the options as they are:
 
 1. **Which NaN.** An operation without a result gives a NaN with the sign that the host gives it (negative on x86-64); the consoles' is positive. Of several NaN operands the consoles
-   take the first in the order A, B, C, the host another one, and `fnmadd` and its like change the sign of a NaN. *Exact with `exact_single`.*
+   take the first in the order A, B, C, the host another one (ARM64 a signalling one before a quiet one), and `fnmadd` and its like change the sign of a NaN, on ARM64 `fmsub` that of
+   a NaN in B too. *Exact with `exact_single`.*
 2. **Single-precision instructions on numbers that are no singles.** `fadds fsubs fmuls fdivs fsqrts` round twice then. `fmuls` and `fmadds` of the 750 family take 25 bits of C, here
    all. The Cell gives a NaN for a finite operand of 2^128 or more, and `fdivs` leaves a double there; here the numbers are computed. *Exact with `exact_single`.* Code
    that keeps its floats in single-precision instructions and `lfs` never has such an operand.

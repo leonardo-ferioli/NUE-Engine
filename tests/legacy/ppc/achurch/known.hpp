@@ -25,6 +25,19 @@ inline const char* text_of(Why why) {
     }
     return "";
 }
-struct KnownFailure { uint32_t at, word; Why why; };                    // `at`: from the start of the routine
+// Without exact_single the arithmetic is the host's, and each kind of host is wrong in places where the other one is right (README.md, "The two hosts").
+enum class Host : uint8_t { Any, X64, Arm64 };
+#if defined(__aarch64__) || defined(_M_ARM64)
+constexpr Host kThisHost = Host::Arm64;
+#else
+constexpr Host kThisHost = Host::X64;
+#endif
+
+struct KnownFailure {
+    uint32_t at, word;                                                  // `at`: from the start of the routine
+    Why why;
+    Host host = Host::Any;
+    constexpr bool here() const { return host == Host::Any || host == kThisHost; }
+};
 
 }  // namespace nue::legacy::ppc::test

@@ -91,7 +91,7 @@ void run_the_routine(const std::filesystem::path& folder) {
         }
         const tool::Insn i = tool::decode(w, kChurchCode + at, tool::profile(kChurchCpu));
         const KnownFailure* known = nullptr;
-        for (size_t k = 0; k < kKnownCount; ++k) if (kKnown[k].at == at && kKnown[k].word == w) known = &kKnown[k];
+        for (size_t k = 0; k < kKnownCount; ++k) if (kKnown[k].here() && kKnown[k].at == at && kKnown[k].word == w) known = &kKnown[k];
         before = known != nullptr;
         if (!found.insert(at).second && known) continue;                // one place in a loop
         if (i.op == tool::Op::invalid) refused.insert(at);
@@ -101,7 +101,7 @@ void run_the_routine(const std::filesystem::path& folder) {
     }
     int gone = 0;
     for (size_t k = 0; k < kKnownCount; ++k)
-        if (!found.contains(kKnown[k].at)) { ++gone; std::printf("  {0x%05X, 0x%08X} is in the list of known failures and does not fail\n", kKnown[k].at, kKnown[k].word); }
+        if (kKnown[k].here() && !found.contains(kKnown[k].at)) { ++gone; std::printf("  {0x%05X, 0x%08X} is in the list of known failures and does not fail\n", kKnown[k].at, kKnown[k].word); }
     std::printf("  %zu places fail, %zu of them words the recompiler refuses; %d are not in the list, %d in the list do not fail\n", found.size(), refused.size(), unexpected, gone);
     CHECK_EQ(unexpected, 0);
     CHECK_EQ(gone, 0);
