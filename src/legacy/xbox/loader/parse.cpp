@@ -1,45 +1,15 @@
-// The executable's header, sections, certificate and import table. Offsets: xboxdevwiki, checked against pyxbe (MIT) and a homebrew program.
+// The executable's header, sections, certificate and import table; tls.cpp and extras.cpp have the rest. Offsets: xboxdevwiki, checked against pyxbe (MIT) and a homebrew
+// program.
 #include "nue_legacy/xbox/loader/kernel_exports.hpp"
 #include "nue_legacy/xbox/loader/xbe.hpp"
 #include "nue_legacy/xbox/memory_map.hpp"
+#include "reader.hpp"
 
 #include <algorithm>
-#include <cstring>
 
 namespace nue::legacy::xbox::loader {
 namespace {
 constexpr struct { uint32_t entry, imports; } kKeys[] = {{0xA8FC57AB, 0x5B6D40B6}, {0x94859D4B, 0xEFB1F152}, {0xE682F45B, 0x46437DCD}, {0x40B5C16E, 0x2290059D}};
-
-struct Reader {
-    std::span<const uint8_t> file;
-    bool ok = true;
-    bool has(uint64_t offset, uint64_t bytes) const { return offset <= file.size() && bytes <= file.size() - offset; }
-    uint32_t u32(uint64_t offset) { uint32_t v = 0; if (has(offset, 4)) std::memcpy(&v, file.data() + offset, 4); else ok = false; return v; }
-    uint16_t u16(uint64_t offset) { uint16_t v = 0; if (has(offset, 2)) std::memcpy(&v, file.data() + offset, 2); else ok = false; return v; }
-    std::string text(uint64_t offset, size_t longest) {
-        std::string s;
-        for (; s.size() < longest && has(offset + s.size(), 1) && file[offset + s.size()]; ) s += char(file[offset + s.size()]);
-        return s;
-    }
-};
-bool fail(std::string* error, std::string text) { if (error) *error = "XBE: " + std::move(text); return false; }
-
-std::string utf8(Reader& r, uint64_t offset, unsigned units) {
-    std::string s;
-    for (unsigned n = 0; n < units; ++n) {
-        uint32_t c = r.u16(offset + 2 * n);
-        if (c == 0) break;
-        if (c >= 0xD800 && c < 0xDC00 && n + 1 < units) {
-            const uint32_t low = r.u16(offset + 2 * n + 2);
-            if (low >= 0xDC00 && low < 0xE000) { c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00); ++n; }
-        }
-        if (c < 0x80) s += char(c);
-        else if (c < 0x800) { s += char(0xC0 | c >> 6); s += char(0x80 | (c & 63)); }
-        else if (c < 0x10000) { s += char(0xE0 | c >> 12); s += char(0x80 | (c >> 6 & 63)); s += char(0x80 | (c & 63)); }
-        else { s += char(0xF0 | c >> 18); s += char(0x80 | (c >> 12 & 63)); s += char(0x80 | (c >> 6 & 63)); s += char(0x80 | (c & 63)); }
-    }
-    return s;
-}
 }  // namespace
 
 bool parse(std::span<const uint8_t> file, Xbe& x, std::string* error) {
@@ -78,7 +48,7 @@ bool parse(std::span<const uint8_t> file, Xbe& x, std::string* error) {
     const uint64_t c = offset(x.certificate_address, 0x1D0);
     if (r.ok) {
         x.certificate.title_id = r.u32(c + 8);
-        x.certificate.title_name = utf8(r, c + 12, 40);
+        x.certificate.title_name = r.utf16(c + 12, 40);
         x.certificate.allowed_media = r.u32(c + 0x9C);
         x.certificate.region = r.u32(c + 0xA0);
         x.certificate.ratings = r.u32(c + 0xA4);
@@ -115,18 +85,16 @@ bool parse(std::span<const uint8_t> file, Xbe& x, std::string* error) {
     }
     if (!r.ok) return fail(error, "its headers point outside themselves");
 
-    const auto in_file = [&](uint32_t address) -> uint64_t {
-        for (const XbeSection& s : x.sections) if (address - s.address < s.file_size && s.file_size - (address - s.address) >= 4) return uint64_t(s.file_offset) + (address - s.address);
-        return ~0ull;
-    };
     for (uint32_t address = x.imports_address;; address += 4) {
-        const uint64_t at = in_file(address);
-        if (at == ~0ull) return fail(error, "its import table has no end");
+        const uint64_t at = in_file(x, address, 4);
+        if (at == kNowhere) return fail(error, "its import table has no end");
         const uint32_t v = r.u32(at);
         if (v == 0) break;
         if (!(v & 0x80000000) || (v & 0x7FFFFFFF) > 0xFFFF) return fail(error, "its import table is damaged");
         x.imports.push_back(v & 0x7FFFFFFF);
     }
+    if (!read_tls(r, x, error)) return false;
+    read_extras(file, x);
     return true;
 }
 
@@ -144,6 +112,7 @@ x86::Program to_program(std::span<const uint8_t> file, const Xbe& x, const std::
         const KernelExport* e = find_export(ordinal);
         p.imports.push_back({x.imports_address + uint32_t(4 * n), "xboxkrnl:" + std::to_string(ordinal) + (e ? " " + std::string(e->name) : std::string()), e && e->kind == ExportKind::Data, returns(ordinal)});
     }
+    p.functions = x.tls.callbacks;
     return p;
 }
 

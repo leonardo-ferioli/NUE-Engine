@@ -2,6 +2,7 @@
 #include "nue_legacy/xbox/loader/kernel_exports.hpp"
 #include "nue_legacy/xbox/loader/xbe.hpp"
 #include "nue_legacy/xbox/memory_map.hpp"
+#include "reader.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -23,14 +24,13 @@ constexpr uint32_t kReferenceCount = 0x18;      // in a section's header
 bool Image::load(std::span<const uint8_t> file, const Target& target, Image& image, std::string* error) {
     if (!parse(file, image.xbe_, error)) return false;
     const Xbe& x = image.xbe_;
+    if (!tls_at_start(x)) return fail(error, "its TLS directory names a section that is not loaded at the start");
     image.file_ = file;
     image.base_ = target.base;
-    if (!target.map(x.base, (x.image_size + kPage - 1) & ~(kPage - 1))) { if (error) *error = "XBE: no memory for the image"; return false; }
+    if (!target.map(x.base, (x.image_size + kPage - 1) & ~(kPage - 1))) return fail(error, "no memory for the image");
     std::memcpy(target.base + x.base, file.data(), x.headers_size);
-    for (const XbeSection& s : x.sections) {
-        put(target.base, s.header + kReferenceCount, 0);
-        if (s.flags & kSectionPreload) image.load_section(s.header);
-    }
+    for (const XbeSection& s : x.sections) put(target.base, s.header + kReferenceCount, 0);
+    for (const XbeSection& s : x.sections) if (s.flags & kSectionPreload) image.load_section(s.header);
     for (size_t n = 0; n < x.imports.size(); ++n) put(target.base, x.imports_address + uint32_t(4 * n), target.resolve(x.imports[n]));
     return true;
 }
@@ -48,7 +48,18 @@ const XbeSection* Image::find(uint32_t header) const {
     for (const XbeSection& s : xbe_.sections) if (s.header == header) return &s;
     return nullptr;
 }
+bool Image::loaded(const XbeSection& s) const { return get(base_, s.header + kReferenceCount) != 0; }
+
+// The kernel gives a section new pages, which are zero, and shares the first and the last with whoever has them already. Only those two can hold anything of others.
 void Image::copy(const XbeSection& s) const {
+    if (s.size == 0) return;
+    const uint32_t first = s.address & ~(kPage - 1), last = (s.address + s.size - 1) & ~(kPage - 1);
+    for (const uint32_t page : {first, last}) {
+        const auto in_page = [&](uint32_t address, uint32_t size) { return size && address < page + kPage && address + size > page; };
+        bool shared = in_page(xbe_.base, xbe_.headers_size);
+        for (const XbeSection& other : xbe_.sections) shared = shared || (loaded(other) && in_page(other.address, other.size));
+        if (!shared) std::memset(base_ + page, 0, kPage);
+    }
     std::memcpy(base_ + s.address, file_.data() + s.file_offset, s.file_size);
     std::memset(base_ + s.address + s.file_size, 0, s.size - s.file_size);
 }
