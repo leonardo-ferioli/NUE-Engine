@@ -89,7 +89,8 @@ direction, or that moves pc. Without a reason, because this processor has no suc
 
 ## Tests
 
-`tests/legacy/arm/test_a32_vfp*.cpp` and the folders `a32/vfp`, `a32/vfp_vectors` beside them.
+`tests/legacy/arm/test_a32_vfp*.cpp` and the folders `a32/vfp`, `a32/vfp_vectors` beside them. All of them ran in CI (`legacy-arm`) on Linux (x64 and arm64) and on Windows. The two words named under "Missing" are tested in the
+decoder and the emitter only, not through the tool. The Android job has not seen `vfp.h`: only recompiled code and the tests include it, and it builds neither.
 
 | Test | What it holds against what |
 |---|---|
