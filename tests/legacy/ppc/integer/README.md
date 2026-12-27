@@ -52,6 +52,9 @@ contains them; a program that gets to one is told which.
 
 ## The tests
 
+All of them ran and passed in CI on Linux x64, Linux ARM64 and Windows x64 (`legacy-ppc`, run 52045241360). On Android nothing of this is built: the recompiler is a tool of the
+development machine. Nothing was compared with a console here: the models are written from the architecture, and what the processors do beyond it comes from the sources named above.
+
 | Test | What |
 |---|---|
 | `nue_test_legacy_ppc_integer_750`, `_cell` | 1,476 and 1,909 instruction words, among them each one that writes over its own operands, over all pairs of 18 or 31 edge values and two states of XER (3.6 million calls on the Cell), against `reference.hpp`: a model written from the definitions, bit by bit. Compared are all registers, CR and XER, LR and CTR. On the 750 the upper halves hold noise. `known.hpp` has 83 results worked out by hand, mostly where the two modes differ. A last case holds the code of each instruction against the model of the next one in the list, which has to fail |
