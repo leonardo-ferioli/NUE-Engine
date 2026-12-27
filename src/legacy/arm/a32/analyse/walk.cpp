@@ -215,7 +215,7 @@ Walked Walker::collect() {
     const std::set<uint32_t> code = reached();
     std::unordered_map<uint32_t, uint32_t> data;                        // halfwords of literals and tables, and who reads them
     for (const uint32_t pc : code) for (const auto& [at, bytes] : rows_.at(pc).data) for (uint32_t a = at & ~1u; a < at + bytes; a += 2) data.emplace(a, pc);
-    uint32_t call = kUnknown;
+    uint32_t call = kUnknown, misread = kUnknown;                       // the last call before it; the end of data that was already complained about
     for (const uint32_t pc : code) {
         const Row& row = rows_.at(pc);
         const Instr& i = row.i;
@@ -238,7 +238,11 @@ Walked Walker::collect() {
         w.saves_stack |= row.saves_stack;
         w.away |= row.away;
         for (const uint32_t address : row.stored) if (leads_to_code(image_, address) && !labels_.count(address | thumb_)) w.maybe.insert(address);
-        for (uint32_t a = pc; a < i.end(); a += 2) if (data.count(a)) { w.troubles.push_back({Trouble::OwnData, a, call == kUnknown ? pc : call, {}}); break; }
+        for (uint32_t a = pc; a < i.end(); a += 2) {
+            if (!data.count(a)) continue;
+            if (a != misread) w.troubles.push_back({Trouble::OwnData, a, call == kUnknown ? pc : call, {}});         // once for a pool
+            misread = a + 2;
+        }
         if (row.site && row.site->way == Way::Call) call = pc;
     }
     for (const uint32_t key : labels_) if (f.code.count(key & ~1u)) f.landings.insert(key);

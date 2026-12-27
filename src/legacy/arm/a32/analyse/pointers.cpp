@@ -107,12 +107,16 @@ const char* Finder::faults(uint32_t key, const Walked& w) const {
     }
     if (code.empty()) return "nothing is there";
     size_t conditional = 0;
+    bool comes_back = false;
     for (const auto& [pc, i] : code) {
+        comes_back |= i.writes_pc() && i.op != Op::B;
         if (odd_code(i)) return "nobody writes such instructions";
         conditional += i.cond != kAlways;
     }
     if (!(key & 1) && code.size() >= 5 && conditional * 5 > code.size() * 4) return "nearly every instruction has a condition";
-    const std::span<const uint8_t> bytes = image_.program().bytes(key & ~1u, 8);                            // a string: printable, up to its end or for as long as we look
+    // A string: printable, up to its end or for as long as we look. Thumb code can be that as well (`bx lr` is "pG"), but no text says how to return.
+    if (comes_back) return nullptr;
+    const std::span<const uint8_t> bytes = image_.program().bytes(key & ~1u, 8);
     size_t printable = 0;
     while (printable < bytes.size() && bytes[printable] >= 0x20 && bytes[printable] < 0x7F) ++printable;
     if (printable == 8 || (printable >= 4 && printable < bytes.size() && bytes[printable] == 0)) return "it is text";

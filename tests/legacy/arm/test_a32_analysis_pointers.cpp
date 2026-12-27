@@ -45,6 +45,31 @@ TEST_CASE(a_word_in_data) {
     CHECK(f.at(a.address("handler")) && f.at(a.address("handler"))->guess);
 }
 
+// Thumb code whose every byte is a letter, beside a string that decodes.
+TEST_CASE(letters) {
+    A32Asm a(kBase);
+    a.bx(14);
+    a.label("pointers");
+    a.word_of("empty", 1);
+    a.word_of("getter", 1);
+    a.word_of("empty", 1);
+    a.word_of("string", 1);
+    a.label("empty");                                                   // "pG"
+    a.t_bx(14);
+    a.label("getter");                                                  // "@h@CpG"
+    a.t_ldr(0, 0, 4);
+    a.t_alu(Alu::MUL, 0, 0);
+    a.t_bx(14);
+    a.label("string");
+    for (const uint32_t two : {0x6568u, 0x6C6Cu, 0x206Fu, 0x6F77u, 0x6C72u, 0x2064u, 0x6F77u, 0x6C72u, 0x2064u}) a.half(two);
+    a.half(0);
+    const Found f = analysed(a, Isa::V4T, {kBase});
+    CHECK(f.clean());
+    CHECK(f.at(a.address("empty") + 1) != nullptr);
+    CHECK(f.at(a.address("getter") + 1) != nullptr);
+    CHECK(f.at(a.address("string") + 1) == nullptr);
+}
+
 // What the loader takes for a function and is none: a note, and no problem. What it takes for one and is one: without any other mark.
 TEST_CASE(guesses_of_the_loader) {
     A32Asm a(kBase);
@@ -161,6 +186,7 @@ TEST_MAIN_BEGIN
     RUN(the_guest_v4t);
     RUN(the_guest_v5te);
     RUN(a_word_in_data);
+    RUN(letters);
     RUN(guesses_of_the_loader);
     RUN(relocations);
     RUN(relocated_switch);
