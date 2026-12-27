@@ -61,9 +61,33 @@ TEST_CASE(only_its_own_instructions) {
     CHECK(decode(Profile::allegrex, 0, 0x7C851000).id == RABBITIZER_INSTR_ID_r4000allegrex_ext);
 }
 
+TEST_CASE(r5900_results_in_rd) {
+    const uint32_t sources = 1u << 4 | 1u << 5;
+    for (const uint32_t word : {0x00851019u, 0x00851018u, 0x70851019u}) {                   // multu, mult, multu1 v0, a0, a1
+        const Instruction i = decode(Profile::r5900, 0, word);
+        CHECK(i.valid);
+        CHECK_EQ(i.reads(), sources);
+        CHECK_EQ(i.writes(), 1u << 2);
+    }
+    const Instruction two = decode(Profile::r5900, 0, 0x00850019);                          // multu a0, a1: only LO and HI
+    CHECK(two.valid && two.id == RABBITIZER_INSTR_ID_cpu_multu);
+    CHECK_EQ(two.reads(), sources);
+    CHECK_EQ(two.writes(), 0u);
+    CHECK(!decode(Profile::r5900, 0, 0x00851059).valid);                                    // bits 6 to 10 are no part of it
+    CHECK(!decode(Profile::vr4300, 0, 0x00851019).valid);                                   // three operands: the R5900 only
+    CHECK(!decode(Profile::allegrex, 0, 0x00851019).valid);
+    for (const uint32_t word : {0x70001012u, 0x70001010u}) {                                // mflo1, mfhi1 v0
+        const Instruction i = decode(Profile::r5900, 0, word);
+        CHECK(i.valid);
+        CHECK_EQ(i.reads(), 0u);
+        CHECK_EQ(i.writes(), 1u << 2);
+    }
+}
+
 TEST_MAIN_BEGIN
 RUN(fields);
 RUN(control);
 RUN(load_delay);
 RUN(only_its_own_instructions);
+RUN(r5900_results_in_rd);
 TEST_MAIN_END

@@ -61,6 +61,13 @@ static bool mips1(const Instruction& i) {
     }
 }
 
+// Two things of the R5900 that rabbitizer's tables have wrong: multu also puts the low word in rd, as mult does (there it has two operands, and a word with rd is refused), and
+// mflo1 writes rd (there it reads it).
+static bool multu_to_rd(const Instruction& i) {
+    return i.profile == Profile::r5900 && i.id == RABBITIZER_INSTR_ID_cpu_multu && (i.word & 0xFC0007FFu) == 0x19;
+}
+static bool mflo1(const Instruction& i) { return i.id == RABBITIZER_INSTR_ID_r5900_mflo1; }
+
 Instruction decode(Profile profile, uint32_t address, uint32_t word) {
     static const bool configured = (configure(), true);
     (void)configured;
@@ -72,7 +79,7 @@ Instruction decode(Profile profile, uint32_t address, uint32_t word) {
     i.id = r.uniqueId;
     i.descriptor = r.descriptor;
     i.profile = profile;
-    i.valid = RabbitizerInstruction_isValid(&r);
+    i.valid = RabbitizerInstruction_isValid(&r) || multu_to_rd(i);
     if (profile == Profile::r3000a || profile == Profile::iop) {
         const bool known = mips1(i);
         // rfe, and the forms of coprocessor 2 that the decoder of the main table does not name, are instructions all the same
@@ -97,7 +104,7 @@ uint32_t Instruction::reads() const {
     uint32_t mask = 0;
     if (descriptor->readsRs) mask |= 1u << rs();
     if (descriptor->readsRt) mask |= 1u << rt();
-    if (descriptor->readsRd) mask |= 1u << rd();
+    if (descriptor->readsRd && !mflo1(*this)) mask |= 1u << rd();
     if (op() == 0x22 || op() == 0x26 || op() == 0x1A || op() == 0x1B) if (descriptor->doesLoad) mask |= 1u << rt();     // lwl, lwr, ldl, ldr keep part of what was there
     return mask & ~1u;
 }
@@ -106,7 +113,7 @@ uint32_t Instruction::writes() const {
     uint32_t mask = 0;
     if (descriptor->modifiesRs) mask |= 1u << rs();
     if (descriptor->modifiesRt) mask |= 1u << rt();
-    if (descriptor->modifiesRd) mask |= 1u << rd();
+    if (descriptor->modifiesRd || mflo1(*this) || multu_to_rd(*this)) mask |= 1u << rd();
     if (links() && !jump_register()) mask |= 1u << 31;
     return mask & ~1u;
 }
