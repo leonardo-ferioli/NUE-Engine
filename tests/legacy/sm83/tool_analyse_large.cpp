@@ -136,7 +136,7 @@ private:
             case 5: op2(0xE0, 0xA0 + random_(0x40)); break;
             case 6: op(0x13); break;
             case 7: { code.insert(here_); byte(0xCB); byte(0x10 | random_(8) << 3 | 2); break; }          // on D
-            default: op2(0xC6 | random_(8) << 3, random_(256)); break;
+            default: { const unsigned which = random_(8); op2(0xC6 | which << 3, random_(256)); break; }
         }
     }
 
@@ -211,7 +211,10 @@ TEST_CASE(noise) {
             }
         }
         config.rom[0x147] = types[seed % sizeof types];
-        for (unsigned n = 0; n < 200; ++n) config.entries.push_back({at(uint16_t(random(uint32_t(config.rom.size() / 0x4000))), uint16_t(random(0x8000))), "", n % 2 ? EntryFrom::symbol : EntryFrom::trace});
+        for (unsigned n = 0; n < 200; ++n) {
+            const uint16_t bank = uint16_t(random(uint32_t(config.rom.size() / 0x4000))), address = uint16_t(random(0x8000));          // one after the other: compilers do not agree on the order of arguments
+            config.entries.push_back({at(bank, address), "", n % 2 ? EntryFrom::symbol : EntryFrom::trace});
+        }
         Problems problems, again;
         const auto start = std::chrono::steady_clock::now();
         const Analysis a = analyse(config, problems);
