@@ -47,7 +47,7 @@ for vectors too. `lvrx` of an aligned address touches no memory, as on the conso
 
 `exact_single`, `fused_madd`, `exact_estimates` and `skip_flush_mode` mean what they mean for scalar instructions. With `exact_single` the four instructions of arithmetic give every bit, NaNs
 too; `fused_madd = false` rounds the product before the sum; `exact_estimates = false` divides, and asks the library for logarithm and power, which is more precise and for the last two
-slower; with `skip_flush_mode` the host stays in whatever mode it is in, and NJ is without effect.
+slower; with `skip_flush_mode` the host stays in whatever mode it is in: NJ is without effect, and a rounding mode that the guest writes to FPSCR reaches vectors too.
 
 ## Where a result is not the console's
 

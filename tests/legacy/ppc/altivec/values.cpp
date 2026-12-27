@@ -20,7 +20,7 @@ Vectors some_state(uint32_t k) {
     for (Bytes& b : s.v) for (uint8_t& x : b) x = uint8_t(noise() >> 16);
     s.cr = uint32_t(noise());
     s.vscr = (k & 1 ? kPpcNonJava : 0) | uint32_t(noise() >> 40 & 1);
-    s.fpscr = k & 2 ? kDown : 0;
+    s.fpscr = k & 2 && kRules.modes ? kDown : 0;                        // with skip_flush_mode nothing keeps it from the vector unit
     return s;
 }
 bool run(const tool::Insn& i, const Vectors& before) {

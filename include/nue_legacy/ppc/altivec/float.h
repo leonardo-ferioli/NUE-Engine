@@ -67,8 +67,8 @@ inline PPCLanesF64 ppc_vodd_sum(PPCLanesF64 p, PPCLanesF64 b) {
     if (flush)
         for (PPCLanesF64& s : sum) {
             const PPCLanesU64 bits = (PPCLanesU64)s, sign = bits & 0x8000000000000000ull;
-            const PPCLanesU64 small = (PPCLanesU64)((bits ^ sign) < 0x3810000000000000ull);                  // 2^-126
-            s = (PPCLanesF64)((bits & ~small) | sign);
+            const PPCLanesU64 tiny = (PPCLanesU64)((bits ^ sign) < 0x3810000000000000ull);                  // 2^-126
+            s = (PPCLanesF64)((bits & ~tiny) | sign);
         }
     return ppc_vnarrow(sum[0], sum[1]);
 }
@@ -80,8 +80,8 @@ inline PPCVec ppc_vmaddfp(PPCVec a, PPCVec c, PPCVec b) {
     // halves are elsewhere, the other function does it.
     const PPCLanesF64 low = ppc_vwide<0>(a) * ppc_vwide<0>(c) + ppc_vwide<0>(b), high = ppc_vwide<2>(a) * ppc_vwide<2>(c) + ppc_vwide<2>(b);
     const PPCLanesU32 below = __builtin_shufflevector((PPCLanesU32)low, (PPCLanesU32)high, 0, 2, 4, 6), above = __builtin_shufflevector((PPCLanesU32)low, (PPCLanesU32)high, 1, 3, 5, 7);
-    const PPCVec halfway = (below & 0x1FFFFFFFu) == 0x10000000u, small = (above & 0x7FFFFFFFu) - 1 < 0x380FFFFFu;       // 0 is not small
-    if (ppc_vany(halfway.v | small.v)) [[unlikely]] return ppc_vmadd_apart(a, c, b, false);
+    const PPCVec halfway = (below & 0x1FFFFFFFu) == 0x10000000u, tiny = (above & 0x7FFFFFFFu) - 1 < 0x380FFFFFu;        // 0 is not tiny
+    if (ppc_vany(halfway.v | tiny.v)) [[unlikely]] return ppc_vmadd_apart(a, c, b, false);
     return ppc_vnarrow(low, high);
 #endif
 }
