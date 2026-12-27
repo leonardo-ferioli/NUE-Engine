@@ -32,7 +32,7 @@ struct Slice {
 
 template <class Derived> struct ContextBase {
     uint32_t pc = 0;
-    uint32_t resumed = 0;                        // set by a function that was entered at one of its labels and knew it (FunctionTable::dispatch)
+    uint32_t resumed = 0;                        // counts the functions that were entered at one of their labels and knew it (FunctionTable::enter)
     const CodePage<Derived>* code = nullptr;     // FunctionTable::attach
     Host<Derived>* host = nullptr;               // the bridge
     Slice* slice = nullptr;                      // Clock::attach

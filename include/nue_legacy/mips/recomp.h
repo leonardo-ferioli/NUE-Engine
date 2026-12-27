@@ -26,6 +26,7 @@
 
 #include "nue_legacy/mips/function_table.hpp"
 #include "nue_legacy/mips/memory.hpp"
+#include "nue_legacy/mips/rounding.hpp"
 
 using namespace nue::legacy::mips;          // generated files contain nothing but generated code
 
@@ -52,7 +53,7 @@ using namespace nue::legacy::mips;          // generated files contain nothing b
 #define MIPS_ENTER(address) if (ctx.pc != uint32_t(address)) goto resume;
 #define MIPS_EXPECT(address) if (ctx.pc != uint32_t(address)) [[unlikely]] goto resume;
 #define MIPS_RESUME_BEGIN resume: switch (ctx.pc) {
-#define MIPS_RESUME_CASE(hex) case 0x##hex##u: ctx.resumed = 1; goto loc_##hex;
+#define MIPS_RESUME_CASE(hex) case 0x##hex##u: ++ctx.resumed; goto loc_##hex;
 #define MIPS_RESUME_END default: return; }
 #else
 #define MIPS_ENTER(address)
@@ -63,17 +64,25 @@ using namespace nue::legacy::mips;          // generated files contain nothing b
 #endif
 
 #define MIPS_LOOKUP(target) (::nue::legacy::mips::lookup<MIPS_MEMORY::code_mask>(ctx, target))
+// Around whatever goes to the host: its code runs in its own rounding mode (rounding.hpp). Nothing for a processor whose programs do not choose one. Host functions behind a call do it themselves (abi.hpp).
+#define MIPS_HOST(call) { leave_guest(ctx); call; enter_guest(ctx); }
+// A jump to another function takes the place of this one. Programs exist that only ever jump (coroutines, state machines), and they must not use up the host's stack, in a debug build either.
+#if defined(__clang__)
+#define MIPS_LEAVE_TO(function) [[clang::musttail]] return function(ctx, base);
+#else
+#define MIPS_LEAVE_TO(function) { function(ctx, base); return; }
+#endif
 #define MIPS_CALL(function, target, back) { ctx.pc = uint32_t(target); function(ctx, base); MIPS_EXPECT(back) }                                          // jal
 #define MIPS_CALL_INDIRECT(target, back) { const uint32_t to_ = (target); ctx.pc = to_; MIPS_LOOKUP(to_)(ctx, base); MIPS_EXPECT(back) }                 // jalr
 #define MIPS_CALL_IMPORT(slots, index, stub, back) { ctx.pc = uint32_t(stub); (slots)[index](ctx, base); MIPS_EXPECT(back) }                             // jal to an import
-#define MIPS_TAIL_CALL(function, target) { ctx.pc = uint32_t(target); function(ctx, base); return; }                                                    // j to another function
-#define MIPS_JUMP_INDIRECT(target) { const uint32_t to_ = (target); ctx.pc = to_; MIPS_LOOKUP(to_)(ctx, base); return; }                                 // jr, not a return
+#define MIPS_TAIL_CALL(function, target) { ctx.pc = uint32_t(target); MIPS_LEAVE_TO(function) }                                                         // j to another function
+#define MIPS_JUMP_INDIRECT(target) { const uint32_t to_ = (target); ctx.pc = to_; MIPS_LEAVE_TO(MIPS_LOOKUP(to_)) }                                      // jr, not a return
 #define MIPS_RETURN(target) { ctx.pc = (target); return; }                                                                                             // jr ra
 
 // Taken before a jump backwards (and at the start of a function), with the cost of the code since the last one; `at` is the label it goes on from. In the output only when the
 // configuration asks for checkpoints.
 #ifndef MIPS_CHECKPOINT
-#define MIPS_CHECKPOINT(at, cycles) if ((ctx.slice->left -= (cycles)) < 0) [[unlikely]] { ctx.pc = uint32_t(at); ctx.host->checkpoint(ctx, base); MIPS_EXPECT(at) }
+#define MIPS_CHECKPOINT(at, cycles) if ((ctx.slice->left -= (cycles)) < 0) [[unlikely]] { ctx.pc = uint32_t(at); MIPS_HOST(ctx.host->checkpoint(ctx, base)) MIPS_EXPECT(at) }
 #endif
 
 // ---- memory: any address, an address known to be memory, an address known to be a device
@@ -107,13 +116,13 @@ using namespace nue::legacy::mips;          // generated files contain nothing b
 #define MIPS_RAM_STORE_U128(a, v) (::nue::legacy::mips::store_memory128<MIPS_MEMORY>(base, (a), (v)))
 
 // ---- exceptions and coprocessor 0. `next` is the address after the instruction (after the branch when it sat in a delay slot)
-#define MIPS_SYSCALL(at, code, next) { ctx.pc = uint32_t(next); ctx.host->syscall(ctx, base, uint32_t(at), uint32_t(code)); MIPS_EXPECT(next) }
-#define MIPS_BREAK(at, code, next) { ctx.pc = uint32_t(next); ctx.host->breakpoint(ctx, base, uint32_t(at), uint32_t(code)); MIPS_EXPECT(next) }
-#define MIPS_TRAP(at, next) { ctx.pc = uint32_t(next); ctx.host->trap(ctx, base, uint32_t(at)); MIPS_EXPECT(next) }
-#define MIPS_OVERFLOW(at, next) { ctx.pc = uint32_t(next); ctx.host->overflow(ctx, base, uint32_t(at)); MIPS_EXPECT(next) }
+#define MIPS_SYSCALL(at, code, next) { ctx.pc = uint32_t(next); MIPS_HOST(ctx.host->syscall(ctx, base, uint32_t(at), uint32_t(code))) MIPS_EXPECT(next) }
+#define MIPS_BREAK(at, code, next) { ctx.pc = uint32_t(next); MIPS_HOST(ctx.host->breakpoint(ctx, base, uint32_t(at), uint32_t(code))) MIPS_EXPECT(next) }
+#define MIPS_TRAP(at, next) { ctx.pc = uint32_t(next); MIPS_HOST(ctx.host->trap(ctx, base, uint32_t(at))) MIPS_EXPECT(next) }
+#define MIPS_OVERFLOW(at, next) { ctx.pc = uint32_t(next); MIPS_HOST(ctx.host->overflow(ctx, base, uint32_t(at))) MIPS_EXPECT(next) }
 #define MIPS_COP0_READ(reg) (ctx.host->cop0_read(ctx, (reg)))
 #define MIPS_COP0_WRITE(reg, value) (ctx.host->cop0_write(ctx, (reg), (value)))
-#define MIPS_COP0(at, word, next) { ctx.pc = uint32_t(next); ctx.host->cop0(ctx, base, uint32_t(at), uint32_t(word)); MIPS_EXPECT(next) }
+#define MIPS_COP0(at, word, next) { ctx.pc = uint32_t(next); MIPS_HOST(ctx.host->cop0(ctx, base, uint32_t(at), uint32_t(word))) MIPS_EXPECT(next) }
 
 // ---- the geometry engine (r3000a). nue_legacy/ps1/bridge/recomp.h binds them to nue_legacy/ps1/gte/gte.hpp; without it the bridge gets everything
 #ifndef MIPS_GTE_COMMAND

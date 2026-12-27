@@ -7,6 +7,7 @@
 
 #include "nue_legacy/mips/abi.hpp"
 #include "nue_legacy/mips/bus.hpp"
+#include "nue_legacy/mips/device.hpp"
 
 #include <span>
 #include <string_view>

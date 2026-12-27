@@ -90,16 +90,20 @@ public:
         return nullptr;
     }
 
-    // Goes on from ctx.pc: a function that starts there, or the one that contains the address (code made with checked_returns looks at ctx.pc when it is entered).
-    void dispatch(Context& ctx, uint8_t* base) const {
-        if (Function<Context>* f = find(ctx.pc)) return f(ctx, base);
+    // Goes on from ctx.pc: a function that starts there, or the one that contains the address (code made with checked_returns looks at ctx.pc when it is entered). False: nothing that is in memory
+    // can be entered there, and nothing ran.
+    // The bridge's Host::missing asks this first. Generated code finds a function by its first address only, so a `jr` into the middle of one (a coroutine, the way back from an exception, longjmp
+    // written by hand) arrives there.
+    bool enter(Context& ctx, uint8_t* base) const {
+        if (Function<Context>* f = find(ctx.pc)) { f(ctx, base); return true; }
         if (const CodeEntry<Context>* e = containing(ctx.pc)) {
-            ctx.resumed = 0;
+            const uint32_t before = ctx.resumed;
             e->function(ctx, base);
-            if (ctx.resumed) return;               // otherwise the address is not a label of that function: it came back without doing anything
+            return ctx.resumed != before;          // the same: the address is not a label of that function, which came back without doing anything
         }
-        ctx.host->missing(ctx, base);
+        return false;
     }
+    void dispatch(Context& ctx, uint8_t* base) const { if (!enter(ctx, base)) ctx.host->missing(ctx, base); }
     void run(Context& ctx, uint8_t* base, uint32_t until) const { while (ctx.pc != until) dispatch(ctx, base); }
 
 private:

@@ -25,6 +25,10 @@ struct Memory {
     static constexpr uint32_t fold(uint32_t a) { return a & 0x3FFFFFFFu; }
     static constexpr bool is_device(uint32_t) { return false; }
 };
+// VRAM repeats every 2 MiB up to 0x047FFFFF, and programs read the depth buffer through a repeat. `fold` leaves that alone (it costs an operation in every access); the memory of the repeats is committed, so
+// that a stray access does not fault, and the graphics module writes into them what a program reads there. Host code takes an address apart with these.
+inline constexpr bool in_vram(uint32_t a) { return (a & 0x3F800000u) == kVram; }
+inline constexpr uint32_t vram_offset(uint32_t a) { return a & (kVramBytes - 1); }
 struct Env { using Context = psp::Context; using Memory = psp::Memory; static constexpr mips::Abi abi = mips::Abi::eabi32; };
 
 // A function that programs import. In a module:

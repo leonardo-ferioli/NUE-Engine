@@ -54,7 +54,8 @@ using Quad = mips::Reg128;            // 16 bytes: what the EE's DMA moves
 class EeDmaPort {
 public:
     virtual ~EeDmaPort() = default;
-    // Memory -> device. Returns how many quadwords were taken: fewer when the device is busy (a VIF that waits); the controller offers the rest again after `resume_dma`.
+    // Memory -> device. Returns how many quadwords were taken: fewer when the device is busy (a VIF that waits); the controller offers the rest again when the device calls
+    // DmaController::resume (ps2/system/parts.hpp).
     // `tag`: the upper half of the chain tag that brought this run, when the channel sends tags along (TTE), or null.
     virtual uint32_t dma_write(std::span<const Quad> quads, const uint64_t* tag) = 0;
     virtual uint32_t dma_read(std::span<Quad> quads) { (void)quads; return 0; }          // device -> memory

@@ -26,6 +26,17 @@ bool condition_fpu(Unit& unit, const Instruction& i, std::string* out);         
 bool condition_vu0(Unit& unit, const Instruction& i, std::string* out);           // vu0.cpp: bc2f, bc2t
 bool condition_vfpu(Unit& unit, const Instruction& i, std::string* out);          // vfpu.cpp: bvf, bvt
 
+// The headers of ops/ that the code of a processor uses, in order: the generated <name>.h includes them after recomp.h (output.cpp). All of them exist from the start; the package of a group fills its own.
+inline std::vector<std::string> ops_headers(Profile p) {
+    std::vector<std::string> names;
+    const auto add = [&](std::initializer_list<const char*> groups) { for (const char* group : groups) names.push_back("nue_legacy/mips/ops/" + std::string(group) + ".hpp"); };
+    add({"integer", "unaligned"});
+    if (p == Profile::vr4300) add({"fpu"});
+    if (p == Profile::r5900) add({"r5900", "mmi", "ee_float", "vu0"});
+    if (p == Profile::allegrex) add({"fpu", "allegrex", "vfpu"});
+    return names;
+}
+
 // One instruction that is not a branch or jump.
 void translate(Unit& unit, const Instruction& i);             // function.cpp
 

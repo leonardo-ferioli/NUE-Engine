@@ -22,7 +22,8 @@ public:
     // ---- control
     // Runs guest code from ctx.pc until it reaches the address `until` (FunctionTable::run on the console's table).
     virtual void run(Context& ctx, uint8_t* base, uint32_t until) = 0;
-    // A call or jump to ctx.pc, where no function is registered. By default the program stops with the address.
+    // A call or jump to ctx.pc, where no function begins. A bridge first tries FunctionTable::enter (the address may be a label inside a function), then what it knows about code that arrived in memory; by
+    // default the program stops with the address. It runs in the guest's rounding mode, like generated code (rounding.hpp).
     virtual void missing(Context& ctx, uint8_t* base) { (void)base; fatal("mips: call to %08X, where there is no recompiled code (from %08X)", ctx.pc, lo32(ctx.r[31])); }
     // The slice is used up (ctx.slice->left < 0). ctx.pc is the address of the label the code is about to go on from. Deliver interrupts and switch threads here.
     virtual void checkpoint(Context& ctx, uint8_t* base) = 0;

@@ -28,6 +28,9 @@ public:
     ArenaMemory& arena() { return *memory_; }                                             // committed: RDRAM, DMEM and IMEM, SRAM, a page for the layer's own objects at kLayerMemory
     uint32_t rdram_bytes() const { return options_.rdram_bytes; }
     mips::FunctionTable<Context>& functions() { return functions_; }
+    // For the programs that touch a register although their libultra is replaced (physical addresses 0x0404xxxx to 0x048xxxxx): audio, video and the signal processor add theirs. Reads that nobody claims give 0
+    // and are logged once with their name.
+    mips::DeviceMap& devices() { return devices_; }
     void set_service(unsigned number, void* object) { services_[number] = object; }
     void prepare(Context& ctx) const;                                                       // a context for a new guest thread
 
@@ -52,7 +55,7 @@ public:
     // ---- mips::Host
     void run(Context& ctx, uint8_t* base, uint32_t until) override { functions_.run(ctx, base, until); }
     void checkpoint(Context& ctx, uint8_t* base) override;
-    void missing(Context& ctx, uint8_t* base) override;
+    void missing(Context& ctx, uint8_t* base) override;                                    // names the import, or the ROM sections that belong at the address; then it stops
     void breakpoint(Context& ctx, uint8_t* base, uint32_t pc, uint32_t code) override;
     uint64_t cop0_read(Context& ctx, unsigned reg) override;                                // 9 Count, 12 Status
     void cop0_write(Context& ctx, unsigned reg, uint64_t value) override;                   // Status: bit 26 changes how the floating point registers are numbered
@@ -64,6 +67,7 @@ private:
     Options options_;
     std::unique_ptr<ArenaMemory> memory_;
     mips::FunctionTable<Context> functions_{Memory::code_mask};
+    mips::DeviceMap devices_;
     mips::Clock clock_;
     void* services_[kServiceCount] = {};
     std::vector<HostFunction> host_;

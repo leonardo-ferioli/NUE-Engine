@@ -16,6 +16,7 @@
 #pragma once
 
 #include "nue_legacy/mips/memory.hpp"
+#include "nue_legacy/mips/rounding.hpp"
 
 #include <tuple>
 #include <type_traits>
@@ -148,9 +149,11 @@ template <class Env, auto F> struct Thunk;
 template <class Env, class R, class... A, R (*F)(A...)> struct Thunk<Env, F> {
     using Context = typename Env::Context;
     static void run(Context& ctx, uint8_t* base) {
+        leave_guest(ctx);                                                        // the function runs in the host's rounding mode
         Arguments<Env> arguments(ctx, base);
         std::tuple<Hold<A>...> held{take<A>(ctx, arguments)...};                 // braces: the arguments are read in order
         std::apply([&](auto&... a) { finish(ctx, [&]() -> R { return F(give<A>(a)...); }); }, held);
+        enter_guest(ctx);
     }
 private:
     template <class T> static constexpr bool is_context = std::is_same_v<std::remove_cv_t<std::remove_reference_t<T>>, Context>;
@@ -249,7 +252,9 @@ inline R call_guest(typename Env::Context& ctx, uint8_t* base, uint32_t target, 
     writer.place(base);
     set32(ctx.r[31], kHostReturn);
     ctx.pc = target;
+    enter_guest(ctx);
     ctx.host->run(ctx, base, kHostReturn);
+    leave_guest(ctx);
     ctx.r[29] = sp;
     ctx.r[31] = ra;
     ctx.pc = pc;

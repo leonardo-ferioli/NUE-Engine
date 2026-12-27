@@ -44,19 +44,20 @@ public:
     template <class R = void, class... A> R call(EeContext& ctx, uint32_t address, A... arguments) { return mips::call_guest<EeEnv, R>(ctx, base(), address, arguments...); }
 
     // ---- mips::Bus: INTC lines. The registers I_STAT and I_MASK are the machine's (0x1000F000, 0x1000F010)
-    void raise(unsigned line) override { status_ |= 1u << line; wanted_ = true; }
+    void raise(unsigned line) override { status_ |= 1u << line; if (pending()) want_attention(); }
     mips::Clock& clock() override { return clock_; }
     uint8_t* memory(uint32_t physical, uint32_t bytes) override;     // main memory; with bit 31 or at 0x70000000 the scratchpad
     uint32_t pending() const { return status_ & mask_; }
     uint32_t irq_status() const { return status_; }
     uint32_t irq_mask() const { return mask_; }
-    void set_irq_mask(uint32_t mask) { mask_ = mask; }
+    void set_irq_mask(uint32_t mask) { mask_ = mask; if (pending()) want_attention(); }
     void clear_irq(uint32_t bits) { status_ &= ~bits; }
     // Something changed that the kernel must look at soon: the running code reaches its next checkpoint at once.
-    void want_attention() { wanted_ = true; clock_.slice().end = clock_.now(); clock_.slice().left = 0; }
+    void want_attention() { wanted_ = true; clock_.attention(); }
 
     // ---- mips::Host
     void run(EeContext& ctx, uint8_t* base, uint32_t until) override { functions_.run(ctx, base, until); }
+    void missing(EeContext& ctx, uint8_t* base) override;            // a label inside a function (FunctionTable::enter); otherwise it stops with the address and where it came from
     void checkpoint(EeContext& ctx, uint8_t* base) override;
     void syscall(EeContext& ctx, uint8_t* base, uint32_t pc, uint32_t code) override;
     void breakpoint(EeContext& ctx, uint8_t* base, uint32_t pc, uint32_t code) override;
@@ -92,7 +93,9 @@ public:
     uint8_t* base() const { return memory_->base(); }                // 2 MiB
     mips::FunctionTable<IopContext>& functions() { return functions_; }
     mips::DeviceMap& devices() { return devices_; }
-    mips::Slice& slice() { return slice_; }                          // IOP cycles left in this turn; ctx.slice of every IOP thread points here
+    mips::Slice& slice() { return slice_; }                          // of this turn, in IOP cycles: `end` less `left` is the IOP's time now. ctx.slice of every IOP thread points here
+    // The running IOP thread comes to its next checkpoint at once: an interrupt was raised, a better thread is ready. The kernel, which knows where the turn ends, opens the rest of it afterwards.
+    void want_attention() { slice_.end = uint64_t(int64_t(slice_.end) - slice_.left); slice_.left = 0; }
     void set_kernel(KernelInterface<IopContext>* kernel) { kernel_ = kernel; }
     void set_service(unsigned number, void* object) { services_[number] = object; }
     void prepare(IopContext& ctx) const;
@@ -100,15 +103,16 @@ public:
     void add_code(const mips::CodeModule<IopContext>& module);
     template <class R = void, class... A> R call(IopContext& ctx, uint32_t address, A... arguments) { return mips::call_guest<IopEnv, R>(ctx, base(), address, arguments...); }
 
-    void raise(unsigned line) override { status_ |= 1u << line; }
+    void raise(unsigned line) override { status_ |= 1u << line; if (pending()) want_attention(); }
     mips::Clock& clock() override { return clock_; }
     uint8_t* memory(uint32_t physical, uint32_t bytes) override;
     uint32_t pending() const { return master_ ? status_ & mask_ : 0; }
     uint32_t irq_mask() const { return mask_; }
-    void set_irq_mask(uint32_t mask) { mask_ = mask; }
+    void set_irq_mask(uint32_t mask) { mask_ = mask; if (pending()) want_attention(); }
     void clear_irq(uint32_t bits) { status_ &= ~bits; }
 
     void run(IopContext& ctx, uint8_t* base, uint32_t until) override { functions_.run(ctx, base, until); }
+    void missing(IopContext& ctx, uint8_t* base) override;           // the same; a stub that nobody bound stops with library, ordinal and name
     void checkpoint(IopContext& ctx, uint8_t* base) override;
     void syscall(IopContext& ctx, uint8_t* base, uint32_t pc, uint32_t code) override;
     void breakpoint(IopContext& ctx, uint8_t* base, uint32_t pc, uint32_t code) override;

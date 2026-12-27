@@ -57,23 +57,23 @@ public:
     uint32_t pending() const { return status_ & mask_; }
     uint32_t irq_status() const { return status_; }
     uint32_t irq_mask() const { return mask_; }
-    void set_irq_mask(uint32_t mask) { mask_ = mask; }
+    void set_irq_mask(uint32_t mask) { mask_ = mask; if (pending()) clock_.attention(); }
     void acknowledge(uint32_t keep) { status_ &= keep; }             // a write to I_STAT: bits written as 0 are cleared
 
     // ---- mips::Bus
-    void raise(unsigned line) override { status_ |= 1u << line; }
+    void raise(unsigned line) override { status_ |= 1u << line; if (pending()) clock_.attention(); }          // taken at the next checkpoint, not at the next event
     mips::Clock& clock() override { return clock_; }
     uint8_t* memory(uint32_t physical, uint32_t bytes) override;
     void wrote_code(uint32_t physical, uint32_t bytes) override { code_written(physical, bytes); }
 
     // ---- mips::Host
     void run(Context& ctx, uint8_t* base, uint32_t until) override { functions_.run(ctx, base, until); }
-    void missing(Context& ctx, uint8_t* base) override;               // looks for an overlay at ctx.pc first
+    void missing(Context& ctx, uint8_t* base) override;               // a label inside a function (FunctionTable::enter), then an overlay that arrived at ctx.pc; then it stops
     void checkpoint(Context& ctx, uint8_t* base) override;
     void syscall(Context& ctx, uint8_t* base, uint32_t pc, uint32_t code) override;
     void breakpoint(Context& ctx, uint8_t* base, uint32_t pc, uint32_t code) override;
     uint64_t cop0_read(Context& ctx, unsigned reg) override;
-    void cop0_write(Context& ctx, unsigned reg, uint64_t value) override;      // bit 16 of the status register (isolated cache): stores must not reach memory while it is set
+    void cop0_write(Context& ctx, unsigned reg, uint64_t value) override;      // bit 16 of the status register (isolated cache): stores must not reach memory while it is set. Bits 0 and 10 may let a waiting interrupt through: Clock::attention
     void cop0(Context& ctx, uint8_t* base, uint32_t pc, uint32_t word) override;
     uint64_t device_read(Context& ctx, uint32_t address, unsigned bytes) override;
     void device_write(Context& ctx, uint32_t address, uint64_t value, unsigned bytes) override;

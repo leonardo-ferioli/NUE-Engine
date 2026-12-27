@@ -42,6 +42,8 @@ public:
     Slice& slice() { return slice_; }
     uint64_t now() const { return uint64_t(int64_t(slice_.end) - slice_.left); }
     void spend(uint64_t cycles) { slice_.left -= int64_t(cycles); }                  // time that passes outside recompiled code
+    // The running code comes to its next checkpoint at once, and the time stays the same: an interrupt can be taken now, a more urgent thread is ready. Without this it would wait for the next event.
+    void attention() { slice_.end = now(); slice_.left = 0; }
 
     void at(Event& event, uint64_t when);                                            // arms it, or moves it
     void after(Event& event, uint64_t cycles) { at(event, now() + cycles); }

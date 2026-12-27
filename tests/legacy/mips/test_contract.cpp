@@ -18,6 +18,8 @@ MIPS_DECLARE(sub_1100)
 MIPS_DECLARE(sub_1200)
 MIPS_DECLARE(sub_1300)
 MIPS_DECLARE(sub_1400)
+MIPS_DECLARE(sub_1500)
+MIPS_DECLARE(sub_1600)
 
 // int f(int n) { return g(n) + 1; }        with g through the pointer in a1
 MIPS_FUNC(sub_1000) {
@@ -79,8 +81,25 @@ loc_1408:
     MIPS_RESUME_BEGIN MIPS_RESUME_CASE(1408) MIPS_RESUME_END
 }
 
-static const CodeEntry<R3000Context> kEntries[] = {{0x000, 0x20, sub_1000}, {0x100, 0x0C, sub_1100}, {0x200, 0x0C, sub_1200}, {0x300, 0x20, sub_1300}, {0x400, 0x14, sub_1400}};
-static const CodeSection<R3000Context> kSection = {".text", 0x1000, 0x414, 0, 0, kEntries, 5, true, nullptr, nullptr, 0};
+// Goes on at the address in a1, wherever that is: a coroutine's switch.
+MIPS_FUNC(sub_1500) {
+    MIPS_ENTER(0x1500)
+    MIPS_JUMP_INDIRECT(lo32(ctx.r[5]))                             // jr a1
+    MIPS_RESUME_BEGIN MIPS_RESUME_END
+}
+
+// if (a0 == 0) return; --a0; goes on at sub_1600 (itself) by a jump: a loop that calls nothing.
+MIPS_FUNC(sub_1600) {
+    MIPS_ENTER(0x1600)
+    if (lo32(ctx.r[4]) == 0u) MIPS_RETURN(lo32(ctx.r[31]))
+    set32(ctx.r[4], lo32(ctx.r[4]) - 1u);
+    set32(ctx.r[2], lo32(ctx.r[2]) + 1u);
+    MIPS_TAIL_CALL(sub_1600, 0x1600)
+    MIPS_RESUME_BEGIN MIPS_RESUME_END
+}
+
+static const CodeEntry<R3000Context> kEntries[] = {{0x000, 0x20, sub_1000}, {0x100, 0x0C, sub_1100}, {0x200, 0x0C, sub_1200}, {0x300, 0x20, sub_1300}, {0x400, 0x14, sub_1400}, {0x500, 0x08, sub_1500}, {0x600, 0x18, sub_1600}};
+static const CodeSection<R3000Context> kSection = {".text", 0x1000, 0x618, 0, 0, kEntries, 7, true, nullptr, nullptr, 0};
 
 // ---------------------------------------------------------------------------------------------------- the machine
 class TestHost final : public Host<R3000Context> {
@@ -91,7 +110,11 @@ public:
     unsigned checkpoints = 0, calls_to_nowhere = 0;
     void run(R3000Context& ctx, uint8_t* base, uint32_t until) override { table.run(ctx, base, until); }
     void checkpoint(R3000Context& ctx, uint8_t*) override { (void)ctx; ++checkpoints; clock.service(); }
-    void missing(R3000Context& ctx, uint8_t*) override { ++calls_to_nowhere; ctx.pc = lo32(ctx.r[31]); }
+    void missing(R3000Context& ctx, uint8_t* base) override {
+        if (table.enter(ctx, base)) return;                        // a label inside a function
+        ++calls_to_nowhere;
+        ctx.pc = lo32(ctx.r[31]);
+    }
     void prepare(R3000Context& ctx) { table.attach(ctx); ctx.host = this; ctx.slice = &clock.slice(); set32(ctx.r[29], 0x8000); }
 };
 
@@ -137,6 +160,45 @@ TEST_CASE(entered_in_the_middle) {
     CHECK_EQ(lo32(ctx.r[29]), 0x7018u);
     CHECK(host.table.containing(0x1014) != nullptr);
     CHECK(host.table.containing(0x1080) == nullptr);
+}
+
+TEST_CASE(jumped_into_the_middle) {
+    std::vector<uint8_t> memory(0x10000);
+    TestHost host;
+    R3000Context ctx;
+    host.prepare(ctx);
+    // sub_1500 jumps to a label of sub_1000 through a pointer. The end of sub_1000 takes its return address from the stack.
+    for (uint32_t at = 0x7F00; at < 0x8100; at += 4) store_memory<FlatMemory, uint32_t>(memory.data(), at, kHostReturn);
+    set32(ctx.r[2], 6);
+    CHECK_EQ((call_guest<FlatEnv, int32_t>(ctx, memory.data(), 0x1500u, 0, 0x1010u)), 7);
+    CHECK_EQ(host.calls_to_nowhere, 0u);
+    // An address inside a function that is not a label: nobody can be entered there.
+    call_guest<FlatEnv>(ctx, memory.data(), 0x1500u, 0, 0x1014u);
+    CHECK_EQ(host.calls_to_nowhere, 1u);
+}
+
+TEST_CASE(jumps_do_not_pile_up) {
+    std::vector<uint8_t> memory(0x10000);
+    TestHost host;
+    R3000Context ctx;
+    host.prepare(ctx);
+    set32(ctx.r[2], 0);
+    CHECK_EQ((call_guest<FlatEnv, int32_t>(ctx, memory.data(), 0x1600u, 3000000)), 3000000);       // as host calls they would need some hundred megabytes of stack
+}
+
+TEST_CASE(attention) {
+    std::vector<uint8_t> memory(0x10000);
+    TestHost host;
+    R3000Context ctx;
+    host.prepare(ctx);
+    call_guest<FlatEnv, int32_t>(ctx, memory.data(), 0x1300u, 10);
+    CHECK_EQ(host.checkpoints, 0u);                                // nothing is due
+    const uint64_t before = host.clock.now();
+    host.clock.attention();
+    CHECK_EQ(host.clock.now(), before);
+    call_guest<FlatEnv, int32_t>(ctx, memory.data(), 0x1300u, 10);
+    CHECK_EQ(host.checkpoints, 1u);
+    CHECK_EQ(host.clock.now(), before + 50);
 }
 
 TEST_CASE(checkpoints_count_time) {
@@ -205,6 +267,9 @@ RUN(calls);
 RUN(a_call_to_nowhere_asks_the_host);
 RUN(left_without_returning);
 RUN(entered_in_the_middle);
+RUN(jumped_into_the_middle);
+RUN(jumps_do_not_pile_up);
+RUN(attention);
 RUN(checkpoints_count_time);
 RUN(host_functions);
 RUN(code_that_moves);

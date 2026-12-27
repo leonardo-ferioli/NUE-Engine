@@ -5,7 +5,8 @@
 //   - one or more complete statements, no labels, no `goto`, no `return`: the same text may be used in a delay slot;
 //   - registers through gpr32 / gpr64 / write32 / write64, which know that $0 is a constant and never written;
 //   - what an instruction does beyond one line of C++ is an inline function in include/nue_legacy/mips/ops/<group>.hpp, called by the text: division, conversions, unaligned
-//     access, vectors. The interpreter (interp/) uses the same functions, so each has its meaning written once;
+//     access, vectors. It lives in the namespace nue::legacy::mips::ops::<group>, and the text writes `ops::<group>::name(...)`, so that groups cannot collide. The interpreter (interp/) uses the same
+//     functions, so each has its meaning written once. Which of these headers a processor's code includes: ops_headers() in groups.hpp;
 //   - an instruction that raises (syscall, break, trap, overflow) uses the MIPS_ macro with unit.next().
 #pragma once
 
