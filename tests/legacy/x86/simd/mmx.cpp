@@ -1,6 +1,8 @@
 // The helpers of mmx.h against loops over lanes in 64-bit integers: exact results, which are then cut or clamped to the lane.
 #include "values.hpp"
 
+#include "nue_legacy/x86/function_table.hpp"
+
 #include <array>
 #include <utility>
 

@@ -234,7 +234,7 @@ struct Programs {
         a.ret();
     }
     // void media_state(uint8_t* images): the environment of the x87 unit with two values on its stack; after an instruction on mm registers; after emms; and then again
-    // with two values, after cvtps2pi and after cvtpi2ps
+    // with two values, after cvtps2pi, and after cvtpi2ps from a register and from memory
     void media_state() {
         begin("media_state");
         take({ecx});
@@ -245,6 +245,7 @@ struct Programs {
         op(ZYDIS_MNEMONIC_EMMS); look(2);
         two(); op(ZYDIS_MNEMONIC_CVTPS2PI, {mm(0), xmm(0)}); look(3);
         two(); op(ZYDIS_MNEMONIC_CVTPI2PS, {xmm(0), mm(0)}); look(4);
+        two(); op(ZYDIS_MNEMONIC_CVTPI2PS, {xmm(0), absolute(simd_guest::kOnes, 8)}); a.raw({0xD9, 0xB1}); a.word(28 * 5);       // fnstenv [ecx + 140]
         a.raw({0xDB, 0xE3});
         a.ret();
     }

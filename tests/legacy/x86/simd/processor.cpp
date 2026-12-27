@@ -125,7 +125,7 @@ TEST_CASE(flags) {
     }
 }
 
-// Which instructions put the x87 unit into MMX state: with two values on its stack, one instruction, and a look at the environment.
+// Which instructions put the x87 unit into MMX state, as emit_mmx.cpp and emit_sse_convert.cpp have it: with two values on its stack, one instruction, and a look at the environment.
 #define STATE_AFTER(instruction) \
     [](const X86Xmm* memory, uint8_t* image) { \
         uint16_t mine = 0; \
@@ -139,7 +139,7 @@ TEST_CASE(state) {
         {"pmovmskb eax, mm0", STATE_AFTER("pmovmskb %%mm0, %%eax"), true},
         {"cvtps2pi mm0, m64", STATE_AFTER("cvtps2pi (%[memory]), %%mm0"), true},
         {"cvtpi2ps xmm0, mm0", STATE_AFTER("cvtpi2ps %%mm0, %%xmm0"), true},
-        {"cvtpi2ps xmm0, m64", STATE_AFTER("cvtpi2ps (%[memory]), %%xmm0"), true},
+        {"cvtpi2ps xmm0, m64", STATE_AFTER("cvtpi2ps (%[memory]), %%xmm0"), false},
         {"addps xmm0, xmm1", STATE_AFTER("addps %%xmm1, %%xmm0"), false},
         {"cvtss2si eax, xmm1", STATE_AFTER("cvtss2si %%xmm1, %%eax"), false},
     };

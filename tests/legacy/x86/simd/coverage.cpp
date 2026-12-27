@@ -89,6 +89,8 @@ TEST_CASE(forms) {
     CHECK(has({0x64, 0x0F, 0xF7, 0xD1}, "mmx_maskmovq(ctx, base, ctx.fs_base + ctx.edi.u32, ctx.st[2].mm, ctx.st[1].mm);"));
     CHECK(has({0x0F, 0x72, 0xE7, 0x1F}, "ctx.st[7].mm = mmx_psrad(ctx.st[7].mm, 31u);"));
     CHECK(has({0x0F, 0x77}, "x87_emms(ctx);"));
+    CHECK(has({0x0F, 0x2A, 0xC1}, "mmx_use(ctx);"));
+    CHECK(translated({0x0F, 0x2A, 0x01}).text.find("mmx_use") == std::string::npos);          // cvtpi2ps from memory
 }
 
 // The processor has eight predicates. A ninth is data, or code for another processor.

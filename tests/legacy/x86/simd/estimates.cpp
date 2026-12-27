@@ -20,6 +20,16 @@ bool is_root(uint64_t x, uint64_t r) {                                          
 uint64_t digits(float r) { return r == 1.0f ? uint64_t(1) << 24 : (bits(r) & 0x7FFFFF) | 0x800000; }                     // of 0.5 <= r <= 1, times 2^24
 bool from_half_to_one(float r) { return r >= 0.5f && r <= 1.0f; }
 
+// The two questions above say no to the neighbours of the right answer, and yes to it.
+TEST_CASE(neighbours) {
+    Random random{30};
+    for (int n = 0; n < 1000; ++n) {
+        const uint64_t x = 0x800001 + random.below(0x7FFFFE), twice = x << random.below(2);
+        const uint64_t reciprocal = digits(sse_reciprocal(real(127u << 23 | uint32_t(x & 0x7FFFFF)))), root = digits(sse_reciprocal_root(real((twice > x ? 128u : 127u) << 23 | uint32_t(x & 0x7FFFFF))));
+        CHECK(is_reciprocal(x, reciprocal) && !is_reciprocal(x, reciprocal - 1) && !is_reciprocal(x, reciprocal + 1));
+        CHECK(is_root(twice, root) && !is_root(twice, root - 1) && !is_root(twice, root + 1));
+    }
+}
 TEST_CASE(every_reciprocal) {
     for (const uint32_t mode : {kNearest, kDown, kUp, kToZero}) {
         uint32_t wrong = 0, first = 0;
@@ -100,6 +110,7 @@ TEST_CASE(special) {
 }  // namespace
 
 TEST_MAIN_BEGIN
+RUN(neighbours);
 RUN(every_reciprocal);
 RUN(every_root);
 RUN(exponents);
