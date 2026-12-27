@@ -4,6 +4,7 @@
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstdio>
 #include <filesystem>
@@ -46,8 +47,7 @@ bool read_config(const std::string& path, Config* out, std::string* error) {
     c.prefix = main["prefix"].value_or<std::string>("");
     c.runtime_header = main["runtime_header"].value_or<std::string>("");
     c.entry = uint32_t(main["entry"].value_or<int64_t>(0));
-    c.files = unsigned(main["files"].value_or<int64_t>(1));
-    if (c.files == 0) c.files = 1;
+    c.files = unsigned(std::clamp<int64_t>(main["files"].value_or<int64_t>(1), 1, 100000));
     c.checkpoints = main["checkpoints"].value_or(false);
     c.allow_unresolved = main["allow_unresolved"].value_or(false);
     const std::string profile = main["profile"].value_or<std::string>("");
@@ -62,6 +62,8 @@ bool read_config(const std::string& path, Config* out, std::string* error) {
         s.address = number(v["address"]);
         s.resident = v["resident"].value_or(false);
         s.code = v["code"].value_or(true);
+        s.says_resident = v["resident"].is_boolean();
+        s.says_code = v["code"].is_boolean();
         s.literals_change = v["literals_change"].value_or(false);
         if (const toml::array* f = v["functions"].as_array()) for (const toml::node& e : *f)
             s.functions.push_back({number(View(e)["address"]), number(View(e)["size"]), View(e)["name"].value_or<std::string>("")});
@@ -77,8 +79,16 @@ bool read_config(const std::string& path, Config* out, std::string* error) {
     }
     if (const toml::array* a = root["copy"].as_array()) for (const toml::node& n : *a) {
         const View v(n);
-        c.copies.push_back({v["name"].value_or<std::string>("copy"), number(v["from"]), number(v["to"]), number(v["size"])});
+        Copy copy{v["name"].value_or<std::string>(""), number(v["from"]), number(v["to"]), number(v["size"])};
+        if (copy.size == 0 || (copy.to & 1) || (copy.from & 1)) { *error = path + ": a [[copy]] needs `from`, `to` (even addresses) and `size`"; return false; }
+        if (copy.name.empty()) {
+            char text[16];
+            std::snprintf(text, sizeof text, "copy_%08X", unsigned(copy.to));
+            copy.name = text;
+        }
+        c.copies.push_back(std::move(copy));
     }
+    describe_copies(&c);
     if (const toml::array* a = root["hook"].as_array()) for (const toml::node& n : *a) c.hooks[number(View(n)["address"])] += View(n)["text"].value_or<std::string>("");
 
     if (c.program.empty() && c.sections.empty()) { *error = path + ": it names neither a `program` nor a [[section]]"; return false; }
@@ -103,15 +113,35 @@ bool read_program(const Config& config, Program* out, std::string* error) {
         p.name = config.name;
         p.entry = config.entry;
     }
+    const auto called = [&](const std::string& name) {
+        for (ProgramSection& e : p.sections) if (e.name == name) return &e;
+        return static_cast<ProgramSection*>(nullptr);
+    };
+    // First the bytes: the sections that have a file here, then the copies, which are made from any of them.
     for (const SectionConfig& c : config.sections) {
-        ProgramSection* s = nullptr;
-        for (ProgramSection& e : p.sections) if (e.name == c.name) s = &e;
+        if (c.file.empty()) continue;
+        ProgramSection* s = called(c.name);
         if (!s) {
-            if (c.file.empty()) { *error = "the program has no section " + c.name; return false; }
             p.sections.push_back({c.name, c.address, {}, c.code, c.resident, {}});
             s = &p.sections.back();
         }
-        if (!c.file.empty() && !read_bytes(c.file, &s->bytes)) { *error = "cannot open " + c.file; return false; }
+        if (!read_bytes(c.file, &s->bytes)) { *error = "cannot open " + c.file; return false; }
+    }
+    for (const Copy& c : config.copies) {
+        const ProgramSection* from = p.section_at(c.from);
+        if (!from || c.from - from->address + uint64_t(c.size) > from->bytes.size()) { *error = "the source of the copy " + c.name + " is not in the program"; return false; }
+        const auto begin = from->bytes.begin() + (c.from - from->address);
+        ProgramSection s{c.name, c.to, std::vector<uint8_t>(begin, begin + c.size), true, false, {}};
+        for (const ProgramRange& r : from->ignored) if (r.address - c.from < c.size) s.ignored.push_back({r.address - c.from + c.to, r.size});
+        p.functions.push_back({"", uint32_t(p.sections.size()), c.to, 0});
+        p.sections.push_back(std::move(s));
+    }
+    // Then what the configuration knows about them.
+    for (const SectionConfig& c : config.sections) {
+        ProgramSection* s = called(c.name);
+        if (!s) { *error = "the program has no section " + c.name; return false; }
+        if (c.says_resident) s->resident = c.resident;
+        if (c.says_code) s->code = c.code;
         s->ignored.insert(s->ignored.end(), c.ignored.begin(), c.ignored.end());
         if (!c.hash.empty()) {
             char text[24];
@@ -120,14 +150,7 @@ bool read_program(const Config& config, Program* out, std::string* error) {
         }
         for (const KnownFunction& f : c.functions) p.functions.push_back({f.name, uint32_t(s - p.sections.data()), f.address, f.size});
     }
-    for (const Copy& c : config.copies) {
-        const ProgramSection* from = p.section_at(c.from);
-        if (!from || c.from - from->address + uint64_t(c.size) > from->bytes.size()) { *error = "the source of the copy " + c.name + " is not in the program"; return false; }
-        const auto begin = from->bytes.begin() + (c.from - from->address);
-        ProgramSection s{c.name, c.to, std::vector<uint8_t>(begin, begin + c.size), true, false, {}};
-        p.functions.push_back({"", uint32_t(p.sections.size()), c.to, 0});
-        p.sections.push_back(std::move(s));
-    }
+    for (const ProgramSection& s : p.sections) if (s.code && (s.address & 1)) { *error = "section " + s.name + " begins at an odd address"; return false; }
     if (!config.seeds.empty()) {
         std::ifstream f(config.seeds);                    // it need not exist yet
         std::string line;

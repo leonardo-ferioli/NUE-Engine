@@ -7,7 +7,7 @@
 //   output = "generated"                  folder
 //   name = "game"                         files: <name>.h, <name>.0.cpp ..., <name>.module.cpp
 //   prefix = ""                           put before every symbol. Two modules in one program need different ones
-//   runtime_header = "nue_legacy/dreamcast/bridge/recomp.h"      the console's; without it guest memory is flat (FlatMemory)
+//   runtime_header = "nue_legacy/dreamcast/bridge/recomp.h"      the console's; without it guest memory is flat, in the processor's byte order (FlatMemory, FlatBigEndianMemory)
 //   files = 1                             how many .cpp files the functions of a section are spread over, by address
 //   checkpoints = true                    guest time is counted and interrupts can arrive inside loops (SH_CHECKPOINT)
 //   allow_unresolved = false              true: what cannot be translated becomes a call that stops the program there; false: the tool fails and lists it
@@ -28,14 +28,16 @@
 //   jump_tables = [ { jump = 0x8C010040, targets = [0x8C010100, ...] } ]
 //
 //   [[copy]]                              code that the game copies and runs somewhere else: translated a second time at that address, as a section of its own that is registered when its bytes arrive there
-//   name = "exceptions"
-//   from = 0x8C198140
+//   name = "exceptions"                   without one: copy_8C00F500
+//   from = 0x8C198140                     its first instruction
 //   to = 0x8C00F500
 //   size = 0x34
+//                                         What the tables of the sections say about these bytes (functions, not_code, ignored, changing_literals, jump_tables) holds at their new place as well, and a [[section]] with the
+//                                         copy's name can say more. A program that writes in the code before it copies it needs that: the bytes that arrive are not those of the file.
 //
 //   [[hook]]                              C++ put before an instruction
 //   address = 0x8C010020
-//   text = "my_hook(ctx, base);"
+//   text = "my_hook(ctx, base);"          what it calls is declared in the runtime header. The statement is in braces of its own; before the instruction in a delay slot it runs after the jump was decided
 #pragma once
 
 #include "nue_legacy/sh/program.hpp"
@@ -53,6 +55,7 @@ struct SectionConfig {
     std::string name, file, hash;
     uint32_t address = 0;
     bool resident = false, code = true, literals_change = false;
+    bool says_resident = false, says_code = false;                  // the two are in the file: they win over what the program says about a section that it has
     std::vector<KnownFunction> functions;
     std::vector<ProgramRange> not_code, ignored;
     std::set<uint32_t> changing_literals;
@@ -72,6 +75,9 @@ struct Config {
 
     const SectionConfig* section(const std::string& name) const;    // null when the file says nothing about it
 };
+
+// Gives every copy a SectionConfig, with what the others say about the bytes it is made from, at their new addresses. read_config has done it (config_copies.cpp).
+void describe_copies(Config* config);
 
 // False with a message (file, line and what is wrong).
 bool read_config(const std::string& path, Config* out, std::string* error);
