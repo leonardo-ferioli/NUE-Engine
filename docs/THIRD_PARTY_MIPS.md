@@ -1,6 +1,6 @@
 # Third-party code in the MIPS family module and the modules it shares
 
-`src/legacy/mips`, `src/legacy/raster`, `src/legacy/spu`, `src/legacy/disc`. The consoles have registers of their own: [PlayStation](THIRD_PARTY_PS1.md), [PlayStation 2](THIRD_PARTY_PS2.md),
+`src/legacy/mips`, `src/legacy/raster`, `src/legacy/spu`, `src/legacy/disc`, `src/legacy/host_sound`, `src/legacy/host_sockets`. The consoles have registers of their own: [PlayStation](THIRD_PARTY_PS1.md), [PlayStation 2](THIRD_PARTY_PS2.md),
 [PSP](THIRD_PARTY_PSP.md), [Nintendo 64](THIRD_PARTY_N64.md).
 
 ## In the tree
@@ -13,6 +13,9 @@ Licence texts: `src/legacy/mips/licenses/`, and beside the code.
 | toml++ (single header) | `src/legacy/mips/third_party/tomlplusplus` | [tomlplusplus](https://github.com/marzer/tomlplusplus) `c4369ae`, the copy of `src/legacy/x360` | MIT | no (tool); the Nintendo 64 loader reads a project's symbols with it |
 
 The switch between strands (`src/legacy/mips/runtime/strand.cpp`) is NUE's own, from `src/legacy/xone/kernel/fiber_switch.cpp`.
+
+The headers of `host_sound` and `host_sockets` are NUE's own, from the branch of the PowerPC consoles (`23aa015`). Compressed formats (cso, PRX, `sceDeflt`) use the audio module's copy of zlib
+([THIRD_PARTY_AUDIO.md](THIRD_PARTY_AUDIO.md)) through the target `nue_legacy_inflate`.
 
 **No GPL or LGPL code**, in the tools either.
 

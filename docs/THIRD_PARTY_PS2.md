@@ -18,7 +18,7 @@ Decided; the row moves to the table above, with what was taken, when the code is
 
 ## Read, not copied
 
-PCSX2 `a8609264` (GPL-3.0+), DobieStation `68dd073e` and PS2Recomp `d21b8ac6` (GPL-3.0), paraLLEl-GS `e687f142` (LGPL-3.0): behaviour only. [ps2tek](https://github.com/PSI-Rockin/ps2tek) `1c916606` (no licence): documentation.
+PCSX2 `a8609264` (GPL-3.0+; its analysis of vector programs, `microVU_Analyze.inl` and `microVU_Flags.inl`, among the rest), DobieStation `68dd073e` and PS2Recomp `d21b8ac6` (GPL-3.0), paraLLEl-GS `e687f142` (LGPL-3.0): behaviour only. [ps2tek](https://github.com/PSI-Rockin/ps2tek) `1c916606` (no licence): documentation.
 
 ## For the owner to look at
 

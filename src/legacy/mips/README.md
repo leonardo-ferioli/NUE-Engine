@@ -90,4 +90,5 @@ leaves the program or an instruction has no translation, unless `allow_unresolve
 ## Tests
 
 Guests are assembled in C++ by the tests (`tests/legacy/mips/asm/assembler.hpp`) and go through the whole path: `nue_mips_guest()` in a `guests.cmake` runs the maker, the tool and the compiler. A device is tested
-alone with `tests/legacy/mips/support/test_bus.hpp`. CI: `.github/workflows/legacy-mips.yml`, on Linux and Windows with clang, all modules together and each one alone, and built for Android.
+alone with `tests/legacy/mips/support/test_bus.hpp`. CI: `.github/workflows/legacy-mips.yml`, with clang on Linux (x64 and ARM64) and Windows, all modules
+together and each one alone, and built for Android.
