@@ -194,9 +194,9 @@ int main(int argc, char** argv) {
     }
     std::printf("%s: %u functions, %u runs, %u wrong, %u dropped\n", module.name, all.functions, all.runs, all.wrong, all.dropped);
     // How many there are, so that nobody loses some without seeing it: whoever changes what program.cpp draws writes the new numbers here.
-    CHECK_EQ(all.functions, v5 ? 0u : 0u);
-    CHECK_EQ(all.runs, v5 ? 0u : 0u);
-    CHECK_EQ(all.idle, v5 ? 0u : 0u);
+    CHECK_EQ(all.functions, v5 ? 3933u : 3671u);
+    CHECK_EQ(all.runs, v5 ? 31311u : 29220u);
+    CHECK_EQ(all.idle, v5 ? 8u : 7u);
     if (planted) {
         const bool shows = all.wrong && !nue_test::failures();
         std::printf(shows ? "the error shows\n" : "nobody noticed the error\n");

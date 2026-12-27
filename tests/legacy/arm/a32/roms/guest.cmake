@@ -8,6 +8,10 @@ endif()
 # A function, so that its names are not those of the file that reads this one.
 function(nue_arm_roms_suite)
     file(TO_CMAKE_PATH "$ENV{NUE_ARM_TEST_ROMS}" given)
+    if(NOT given AND DEFINED ENV{GITHUB_ACTIONS})                                # for one run of the CI: the workflow is to do this
+        set(given "${CMAKE_CURRENT_BINARY_DIR}/gba-tests")
+        execute_process(COMMAND ${CMAKE_COMMAND} "-DTO=${given}" -P "${NUE_ARM_GUEST}/fetch.cmake")
+    endif()
     set(NUE_ARM_TEST_ROMS "${given}" CACHE PATH "arm.gba and thumb.gba of jsmolka/gba-tests, for a test of the ARM recompiler (tests/legacy/arm/a32/roms/fetch.cmake)")
     set(programs rom_own rom_wrong)
     if(EXISTS "${NUE_ARM_TEST_ROMS}/arm.gba" AND EXISTS "${NUE_ARM_TEST_ROMS}/thumb.gba")

@@ -105,6 +105,10 @@ public:
         if (v5_) single(Signal, 200, "saturation and halves");
         single(Status, v5_ ? 120 : 60, "status register and coprocessor");
         thumb_single(900);
+        for (int n = 0; n < kLeaves; ++n) leaf(n);
+        for (int n = 0; n < 120; ++n) calls(n);
+        for (int n = 0; n < kLeaves; ++n) thumb_leaf(n);
+        for (int n = 0; n < 60; ++n) thumb_calls(n);
         return {b_.finish(), std::move(b_.functions)};
     }
 
@@ -190,6 +194,46 @@ private:
             b_.label(label + std::to_string(k + 1));
         }
         b_.t_bx(14);
+    }
+
+    // Calls: the recompiler follows the flags into the functions that are called and back out of them. Those are not run by themselves, for what they leave in a flag that no
+    // caller reads is not said. Some go on in another one, and some return early.
+    static constexpr int kLeaves = 40;
+    void leaf(int n) {
+        b_.align(4);
+        b_.label("leaf " + std::to_string(n));
+        for (uint32_t k = 1 + random_.below(6); k; --k) {
+            if (random_.percent(15)) b_.bx(14, arm_test::Cond(random_.below(14)));
+            any_arm(35);
+        }
+        if (n + 1 < kLeaves && random_.percent(25)) b_.b("leaf " + std::to_string(n + 1 + int(random_.below(uint32_t(kLeaves - n - 1)))));
+        else b_.bx(14);
+    }
+    void calls(int n) {
+        b_.begin("sequences with calls", "calls " + std::to_string(n), false, 1u << 13);
+        b_.push(0x4000);
+        for (uint32_t k = 3 + random_.below(8); k; --k) {
+            if (random_.percent(35)) b_.bl("leaf " + std::to_string(random_.below(uint32_t(kLeaves))), random_.percent(30) ? arm_test::Cond(random_.below(14)) : arm_test::AL);
+            else any_arm(35);
+        }
+        b_.pop(0x4000);
+        b_.bx(14);
+    }
+    void thumb_leaf(int n) {
+        b_.align(4);
+        b_.label("thumb leaf " + std::to_string(n));
+        for (uint32_t k = 1 + random_.below(5); k; --k) any_thumb();
+        b_.t_bx(14);
+    }
+    void thumb_calls(int n) {
+        b_.begin("Thumb sequences with calls", "thumb calls " + std::to_string(n), true, 1u << 13);
+        b_.t_push(0, true);
+        for (uint32_t k = 3 + random_.below(8); k; --k) {
+            if (random_.percent(35)) b_.t_bl("thumb leaf " + std::to_string(random_.below(uint32_t(kLeaves))));
+            else any_thumb();
+        }
+        b_.t_pop(8, false);                                                                 // the way back of the ARMv4T, which the ARMv5TE knows too
+        b_.t_bx(3);
     }
 
     // Loads of a constant behind the function, whole and in parts. The recompiler makes a number of each.
