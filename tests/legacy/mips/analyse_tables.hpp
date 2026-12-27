@@ -184,8 +184,8 @@ TEST_CASE(switches_of_every_processor) {
             return jump;
         });
         check_switch("the base in a saved register, over a call", profile, [](Assembler& a, Assembler::Label otherwise) {
-            a.addiu(sp, sp, -24); a.sw(ra, 20, sp); a.sw(s0, 16, sp); a.lui(s0, kTableHigh); a.addiu(s0, s0, kTableLow);
-            a.jalr(a0); a.nop();
+            a.move(s1, ra); a.lui(s0, kTableHigh); a.addiu(s0, s0, kTableLow);
+            a.jalr(a0); a.nop(); a.move(ra, s1);
             a.sltiu(v1, v0, 5); a.beq(v1, zero, otherwise); a.sll(v0, v0, 2);
             a.addu(v0, v0, s0); a.lw(v0, 0, v0); a.nop();
             const uint32_t jump = a.here();

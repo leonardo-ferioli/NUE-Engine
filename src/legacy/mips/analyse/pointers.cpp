@@ -63,7 +63,10 @@ bool Analyser::passes(unsigned c, const Walk& w, Source source) {
     for (auto t = touched_[c].lower_bound(w.begin); t != touched_[c].end() && *t < w.end; ++t) if (w.mark(*t) & (kReached | kSlot)) return false;
     if (source == Source::pair) return true;
     if (!whole || !kept) return false;
-    if (source == Source::gap && (w.odd_reads || !(w.comes_home || w.pointer_jumps.empty()))) return false;
+    if (source == Source::gap) {
+        // Small numbers in data are system calls and jumps as well. Code that nobody mentions has to return, or go to another function, or call one that does not come back.
+        if (w.odd_reads || !(w.comes_home || (w.goes_away && w.pointer_jumps.empty()) || !w.calls.empty())) return false;
+    }
     return std::all_of(w.calls.begin(), w.calls.end(), [&](const Walk::Transfer& t) { return sound(c, w, t, true); })
         && std::all_of(w.leaves.begin(), w.leaves.end(), [&](const Walk::Transfer& t) { return sound(c, w, t, source != Source::gap); });
 }

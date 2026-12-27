@@ -369,6 +369,8 @@ TEST_CASE(problems) {
         Assembler a(0x80010000);                                           // data that decodes badly, or well, and that nobody reaches
         a.jr(ra); a.nop();
         a.word(0xFFFFFFFF); a.word(0x24020001); a.word(0x12345678); a.word(0x03E00000);
+        a.word(13); a.word(0); a.word(1);                                  // break, and what looks like the end of the program after it
+        a.word(8); a.word(0); a.word(12); a.word(1);                       // jr zero, syscall
         const Result r = run_analysis(stripped(a.program(Profile::r3000a, "data")));
         CHECK(r.problems.empty());
         CHECK_EQ(r.analysis.functions.size(), 1u);
