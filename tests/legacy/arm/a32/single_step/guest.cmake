@@ -5,9 +5,12 @@ endif()
 include("${NUE_ARM_TEST_FOLDER}/suites/a32/suite.cmake")
 set(cases "${NUE_ARM_TEST_FOLDER}/a32/third_party/singlesteptests/cases.bin")
 
-add_executable(nue_test_legacy_arm_a32_single_step_generate "${NUE_ARM_GUEST}/generate.cpp" "${NUE_ARM_GUEST}/cases.cpp" "${NUE_ARM_GUEST}/asides.cpp")
+add_library(nue_test_legacy_arm_a32_single_step_cases STATIC "${NUE_ARM_GUEST}/cases.cpp" "${NUE_ARM_GUEST}/asides.cpp")
+nue_arm_options(nue_test_legacy_arm_a32_single_step_cases)
+target_link_libraries(nue_test_legacy_arm_a32_single_step_cases PUBLIC nue_arm_suite)
+add_executable(nue_test_legacy_arm_a32_single_step_generate "${NUE_ARM_GUEST}/generate.cpp")
 nue_arm_options(nue_test_legacy_arm_a32_single_step_generate)
-target_link_libraries(nue_test_legacy_arm_a32_single_step_generate PRIVATE nue_arm_tools nue_arm_suite)
+target_link_libraries(nue_test_legacy_arm_a32_single_step_generate PRIVATE nue_arm_tools nue_test_legacy_arm_a32_single_step_cases)
 
 # nue_arm_single_step(<program> <files> [<fault>])
 function(nue_arm_single_step name files)
@@ -22,7 +25,8 @@ function(nue_arm_single_step name files)
         COMMAND nue_test_legacy_arm_a32_single_step_generate "${cases}" "${folder}" ${files} ${ARGN}
         DEPENDS nue_test_legacy_arm_a32_single_step_generate "${cases}"
         COMMENT "${name}: one function for each recorded instruction" VERBATIM)
-    nue_arm_suite_program(${name} SOURCES "${NUE_ARM_GUEST}/run.cpp" "${NUE_ARM_GUEST}/cases.cpp" "${NUE_ARM_GUEST}/asides.cpp" GENERATED ${generated})
+    nue_arm_suite_code(${name}_code ${generated})
+    nue_arm_suite_program(${name} SOURCES "${NUE_ARM_GUEST}/run.cpp" CODE ${name}_code LINK nue_test_legacy_arm_a32_single_step_cases)
 endfunction()
 
 nue_arm_single_step(nue_test_legacy_arm_a32_single_step 6)

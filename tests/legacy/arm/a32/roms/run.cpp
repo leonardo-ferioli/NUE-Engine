@@ -109,7 +109,8 @@ private:
     uint32_t used_ = 0;
 };
 
-static int run(const std::filesystem::path& folder, const A32Module& module, uint32_t in, uint32_t expected) {
+// `by_hand`: how many of the refused words lie on the image's way. The last tests have most of them, so the number says that the run came to its end.
+static int run(const std::filesystem::path& folder, const A32Module& module, uint32_t in, uint32_t expected, uint32_t by_hand) {
     Machine m;
     if (!m.open(folder, module)) return 1;
     CHECK(!a32_run(m.c, nullptr, roms::kRom, kA32HostKey));                     // it never comes back
@@ -119,6 +120,7 @@ static int run(const std::filesystem::path& folder, const A32Module& module, uin
     CHECK_EQ(m.display, 0x404u);                                                // the first thing that each image does
     std::printf("%s: the first test that failed is %u (0: none), %u words run by hand\n", module.name, m.c.r[in], m.by_hand);
     CHECK_EQ(m.c.r[in], expected);
+    CHECK_EQ(m.by_hand, by_hand);
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() ? 1 : 0;
 }
@@ -127,11 +129,11 @@ int main(int argc, char** argv) {
     if (argc != 3) return 2;
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const std::string which = argv[2];
-    if (which == "own") return run(argv[1], rom_own_module, 12, 0);
-    if (which == "wrong") return run(argv[1], rom_wrong_module, 12, roms::kOwnTests);
+    if (which == "own") return run(argv[1], rom_own_module, 12, 0, 9);
+    if (which == "wrong") return run(argv[1], rom_wrong_module, 12, roms::kOwnTests, 9);
 #ifdef NUE_ARM_TEST_ROMS
-    if (which == "arm") return run(argv[1], rom_arm_module, 12, 0);
-    if (which == "thumb") return run(argv[1], rom_thumb_module, 7, 0);
+    if (which == "arm") return run(argv[1], rom_arm_module, 12, 0, 7);
+    if (which == "thumb") return run(argv[1], rom_thumb_module, 7, 0, 2);
 #endif
     std::printf("skipped: %s.gba of gba-tests was not there when CMake ran. fetch.cmake beside this file gets both, and NUE_ARM_TEST_ROMS names their folder\n", which.c_str());
     return 77;

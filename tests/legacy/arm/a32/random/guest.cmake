@@ -33,30 +33,27 @@ function(nue_arm_random_suite)
             COMMAND ${CMAKE_COMMAND} -E touch ${module} ${code}                     # the recompiler leaves unchanged files alone
             DEPENDS nue_arm_recomp "${folder}/random4/program.txt" "${folder}/random5/program.txt" "${folder}/${program}.toml"
             COMMENT "${name}: recompiling ${program}" VERBATIM)
-        nue_arm_suite_program(${name}_${program} SOURCES "${NUE_ARM_GUEST}/run.cpp" GENERATED ${module} ${code} INCLUDE "${folder}/code" LINK ${name}_guest nue_legacy_arm)
+        # The first file by itself: it has the sequences with branches, and it is where errors are planted.
+        list(POP_FRONT code first)
+        nue_arm_suite_code(${name}_${program}_first "${first}")
+        nue_arm_suite_code(${name}_${program}_rest ${module} ${code})
+        nue_arm_suite_program(${name}_${program} SOURCES "${NUE_ARM_GUEST}/run.cpp" CODE ${name}_${program}_first ${name}_${program}_rest INCLUDE "${folder}/code" LINK ${name}_guest nue_legacy_arm)
         target_compile_definitions(${name}_${program} PRIVATE RANDOM_PROGRAM=${program})
+        add_dependencies(${name}_${program} ${name}_${program}_rest)                # which has the generated headers
         nue_arm_suite_test(${name}_${program} ${name}_${program} ARGUMENTS "${folder}")
     endforeach()
 
-    # An error in the first file of the ARMv5TE's code, which has the sequences with branches: the others are compiled already, but objects of one target are not another's, so
-    # this program has the first file alone, broken, and the rest as a library.
     set(faults ${NUE_ARM_PLANT_FAULT})
-    list(FILTER faults EXCLUDE REGEX "^2$")                                         # there are no unaligned words in it
-    if(faults)
-        set(first "${folder}/code/random5.0.cpp")
-        set(rest ${code})
-        list(REMOVE_ITEM rest "${first}")
-        add_library(${name}_rest OBJECT ${rest} "${folder}/code/random5.module.cpp")
-        nue_arm_options(${name}_rest)
-        target_include_directories(${name}_rest PRIVATE "${folder}/code")
-        target_link_libraries(${name}_rest PRIVATE nue_legacy_arm)
-    endif()
+    list(FILTER faults EXCLUDE REGEX "^2$")                                         # there are no unaligned words in the first file
     foreach(fault IN LISTS faults)
-        set(broken "${folder}/fault_${fault}.cpp")
+        set(broken "${folder}/code/fault_${fault}.cpp")
         add_custom_command(OUTPUT "${broken}" COMMAND nue_arm_suite_plant ${fault} "${first}" "${broken}" DEPENDS nue_arm_suite_plant "${first}"
             COMMENT "${name}: planting error ${fault}" VERBATIM)
-        nue_arm_suite_program(${name}_fault_${fault} SOURCES "${NUE_ARM_GUEST}/run.cpp" $<TARGET_OBJECTS:${name}_rest> GENERATED "${broken}" INCLUDE "${folder}/code" LINK ${name}_guest nue_legacy_arm)
+        nue_arm_suite_code(${name}_fault_${fault}_first "${broken}")
+        nue_arm_suite_program(${name}_fault_${fault} SOURCES "${NUE_ARM_GUEST}/run.cpp" CODE ${name}_fault_${fault}_first ${name}_random5_rest INCLUDE "${folder}/code" LINK ${name}_guest nue_legacy_arm)
         target_compile_definitions(${name}_fault_${fault} PRIVATE RANDOM_PROGRAM=random5)
+        add_dependencies(${name}_fault_${fault}_first ${name}_random5_rest)
+        add_dependencies(${name}_fault_${fault} ${name}_random5_rest)
         nue_arm_suite_test(${name}_fault_${fault} ${name}_fault_${fault} FAILS ARGUMENTS "${folder}" planted)
     endforeach()
 endfunction()

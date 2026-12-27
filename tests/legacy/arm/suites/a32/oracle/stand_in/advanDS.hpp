@@ -6,7 +6,9 @@
 #include <type_traits>
 #include <utility>
 
+// How the emulator makes its handlers fast costs more to compile than all that runs here.
 #define ALWAYS_INLINE inline
+#define flatten unused
 
 namespace interp::arm { union PSR; }
 
