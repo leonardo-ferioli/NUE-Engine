@@ -6,6 +6,7 @@
 // To the compiler, arithmetic has nothing to do with this state: it may move an operation across the change. So the code that computes belongs into a function that is called in
 // between and not inlined, as recompiled code and the interpreter are.
 #pragma once
+#include <cmath>
 #include <cstdint>
 
 #include <x86/sse4.1.h>

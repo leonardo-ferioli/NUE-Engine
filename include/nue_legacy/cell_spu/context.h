@@ -8,6 +8,7 @@
 // and must look at `pc` when that returns: if it is not the address after the call, or `leave` is set, it returns as well. So a task switch, a stop or an odd
 // return unwinds to run() (runtime.hpp), and nothing has to be classified as call or return beforehand.
 #pragma once
+#include <cmath>                       // simde asks for std::isnan and does not include it
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
