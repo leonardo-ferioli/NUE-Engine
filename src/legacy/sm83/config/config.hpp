@@ -21,6 +21,9 @@
 //   [[ram_code]]                          these bytes of the ROM run at this address of memory: address, size, rom_bank, rom_address; changes = [1, 5]: offsets of operands that the program writes
 //   [[hook]]                              the port's own function runs instead: bank, address, function
 //
+// `address` is always the processor's, 0000 to 7FFF, and `bank` goes without saying only at 0000: bank 0. A key that is not in this list, a number that cannot be one of these or a name that C++ does not take is
+// an error of the file: what it was meant to say would be missing without a word.
+//
 // What is guessed and does not decode is dropped; what is written here and does not decode is an error. A `JP HL`, or a call into a bank that nobody can know, is neither: the run loop finds it when it runs.
 #pragma once
 
@@ -43,7 +46,10 @@ struct Location {
 };
 inline Location at(uint16_t bank, uint16_t address) { return {uint8_t(address >> 14 & 1), bank, address}; }
 
-struct Entry { Location where; std::string name; };
+// Who says that code begins there. A symbol file names data as well, so a symbol that does not decode is no error; what stands in the configuration or was run (a trace) is code.
+enum class EntryFrom : uint8_t { configured, symbol, trace };
+
+struct Entry { Location where; std::string name; EntryFrom from = EntryFrom::configured; };
 struct Data { Location where; uint32_t size = 0; };
 struct Table { Location where; unsigned entries = 0; int target_bank = -1; };                  // -1: the bank of the table, or bank 0 for addresses there
 struct InlineArguments { Location routine; unsigned bytes = 0; };
@@ -60,11 +66,14 @@ struct Config {
     std::vector<InlineArguments> inline_arguments;
     std::vector<RamCode> ram_code;             // with the ones of `traces`
     std::vector<Hook> hooks;
-    std::vector<uint8_t> rom;                  // the file, filled up with FF to a power of two of at least 32 KiB
+    std::vector<uint8_t> rom;                  // the file, filled up with FF to a power of two of at least 32 KiB: what a cartridge has, and what gb/loader makes of the same file
 };
 
 // Reads the file and everything it names. False with a message.
 bool read_config(const std::string& path, Config* out, std::string* error);
+
+// Adds the symbols of ROM in a symbol file to `out` (config_symbols.cpp). False when it cannot be opened.
+bool read_symbols(const std::string& path, std::vector<Entry>* out);
 
 // What goes wrong while a ROM is translated. The tool prints them all, then fails.
 struct Problem { Location where; std::string text; };
