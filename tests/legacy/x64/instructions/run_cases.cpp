@@ -245,7 +245,8 @@ int main() {
             std::printf("    flags %03llx -> %03llx, processor %03llx (compared %03llx)\n", (unsigned long long)x64_flags_word(start), (unsigned long long)mine, (unsigned long long)real, (unsigned long long)compared);
         }
     }
-    std::printf("%zu cases, %d comparisons, %d wrong, %d divide errors, %d cases this processor does not have\n", std::size(kCases), run, wrong, traps, skipped);
+    std::printf("%zu cases, %d comparisons, %d wrong, %d divide errors, %d cases this processor does not have. Compared with %s\n", std::size(kCases), run, wrong, traps, skipped,
+                judge.recorded() ? "what was recorded" : Native::name().c_str());
     if (!judge.complete()) { std::printf("the recording is of another list of cases\n"); return 1; }
     return wrong != 0 || run == 0;
 }

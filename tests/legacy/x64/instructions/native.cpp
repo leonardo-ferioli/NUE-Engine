@@ -77,6 +77,16 @@ Native::Native() {
 }
 Native::~Native() { if (region_) nue_vm_release(region_); }
 
+std::string Native::name() {
+#if defined(__x86_64__)
+    unsigned words[13] = {};                           // 48 characters, and a 0 after them
+    for (unsigned i = 0; i < 3; ++i) if (!__get_cpuid(0x80000002u + i, &words[4 * i], &words[4 * i + 1], &words[4 * i + 2], &words[4 * i + 3])) return "a processor without a name";
+    return reinterpret_cast<const char*>(words);
+#else
+    return "not an x86-64 processor";
+#endif
+}
+
 void Native::load(const uint8_t* code, size_t bytes) {
     Writer w{page_};
     w.raw({0x53, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x9C});             // push rbx rbp rsi rdi r12 r13 r14 r15; pushfq
