@@ -42,12 +42,17 @@ std::vector<SPURegister> edges(const Case& c) {
     return all;
 }
 
-// Three registers at random. In some rows b is a again but for a few bits, signs among them: what is equal, or cancels, never comes by chance.
+// Three registers at random. What is equal, or cancels, never comes by chance: in some rows b is a again but for a few bits, signs among them, and in some a has the number of the
+// instruction in it, as a word, as halfwords or as bytes.
 struct Row { SPURegister a, b, t; };
-Row at_random(Random& random, bool singles, bool doubles, uint32_t k) {
+Row at_random(Random& random, bool singles, bool doubles, uint32_t k, int32_t imm) {
     Row r{random.register_of(singles, doubles), random.register_of(singles, doubles), random.register_of(singles, doubles)};
     if (k % 4 == 1) for (int w = 0; w < 4; ++w) if (random.below(2)) r.b.u32[w] = r.a.u32[w] ^ (singles ? random.below(2) << 31 | random.below(3) : random.below(2));
     if (k % 4 == 2 && doubles) for (int h = 0; h < 2; ++h) r.b.u64[h] = r.a.u64[h] ^ uint64_t(random.below(2)) << 63 ^ random.below(5);
+    if (k % 4 == 3 && !singles && !doubles) {
+        const uint32_t as[4] = {uint32_t(imm), (uint32_t(imm) & 0xFFFF) * 0x10001u, (uint32_t(imm) & 0xFF) * 0x01010101u, random.integer()};
+        for (uint32_t& w : r.a.u32) w = as[random.below(4)] ^ (random.below(3) ? 0 : 1u << random.below(32));
+    }
     return r;
 }
 
@@ -70,8 +75,9 @@ void against_the_reference(const std::vector<Case>& all, uint32_t rows) {
         if (in >= 3) for (const SPURegister& a : e) for (const SPURegister& b : e) for (size_t k = 0; k < 4; ++k) row(a, b, e[random.below(uint32_t(e.size()))], 0);
         // at random
         for (uint32_t k = 0; k < rows; ++k) {
-            const Row r = at_random(random, is_single(c), is_double(c), k);
-            row(r.a, r.b, r.t, n[random.below(uint32_t(n.size()))]);
+            const int32_t imm = n[random.below(uint32_t(n.size()))];
+            const Row r = at_random(random, is_single(c), is_double(c), k, imm);
+            row(r.a, r.b, r.t, imm);
         }
         nue_test::checks() += 1;
         if (wrong) { ++nue_test::failures(); std::printf("  FAIL %s: %d rows differ\n", c.name(), wrong); }
@@ -123,10 +129,11 @@ TEST_CASE(told_apart) {
         const std::vector<int32_t> n = numbers(c);
         uint64_t digest = 0xCBF29CE484222325ull;
         for (uint32_t k = 0; k < 600; ++k) {
-            const auto [a, b, t] = at_random(random, k % 3 == 1, k % 3 == 2, k);
+            const int32_t imm = n[size_t(k) * 37 % n.size()];
+            const auto [a, b, t] = at_random(random, k % 3 == 1, k % 3 == 2, k, imm);
             SPURegister f = random.register_of(false, false);
             Quad r, qf = reference::quad(f);
-            c.want(r, qf, reference::quad(a), reference::quad(b), reference::quad(t), n[size_t(k) * 37 % n.size()]);
+            c.want(r, qf, reference::quad(a), reference::quad(b), reference::quad(t), imm);
             for (const uint8_t x : r.b) digest = (digest ^ x) * 0x100000001B3ull;
         }
         const auto [at, fresh] = seen.emplace(digest, c.name());
