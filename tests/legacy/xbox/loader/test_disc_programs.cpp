@@ -21,18 +21,23 @@ static std::string programs(const std::vector<std::string>& files, const std::st
     return s;
 }
 
+static bool is(const std::string& got, const std::string& expected) {
+    if (got != expected) std::printf("  got: %s\n", got.c_str());
+    return got == expected;
+}
+
 TEST_CASE(names) {
-    CHECK_STR(programs({"readme.txt", "xbe", ".xbe", "default.xbe.bak"}).c_str(), "");
-    CHECK_STR(programs({"DEFAULT.XBE", "a.txt"}).c_str(), "DEFAULT.XBE=default ");
-    CHECK_STR(programs({"a.xbe", "default.xbe", "Media/Game.xbe"}).c_str(), "default.xbe=default Media/Game.xbe=game a.xbe=a ");
-    CHECK_STR(programs({"a.xbe", "default.xbe"}, "mine").c_str(), "default.xbe=mine_default a.xbe=mine_a ");
+    CHECK(is(programs({"readme.txt", "xbe", ".xbe", "default.xbe.bak"}), ""));
+    CHECK(is(programs({"DEFAULT.XBE", "a.txt"}), "DEFAULT.XBE=default "));
+    CHECK(is(programs({"a.xbe", "default.xbe", "Media/Game.xbe"}), "default.xbe=default Media/Game.xbe=game a.xbe=a "));
+    CHECK(is(programs({"a.xbe", "default.xbe"}, "mine"), "default.xbe=mine_default a.xbe=mine_a "));
 }
 
 TEST_CASE(identifiers) {
-    CHECK_STR(programs({"My Game - Part 2!.xbe", "007.xbe", "\xE9.xbe"}).c_str(), "007.xbe=xbe007 My Game - Part 2!.xbe=my_game_part_2 \xC3\xA9.xbe=xbe ");
+    CHECK(is(programs({"My Game - Part 2!.xbe", "007.xbe", "\xE9.xbe"}), "007.xbe=xbe007 My Game - Part 2!.xbe=my_game_part_2 \xC3\xA9.xbe=xbe "));
     // Two files of one name are told apart by their folders, and what is still the same by a number.
-    CHECK_STR(programs({"default.xbe", "update/default.xbe"}).c_str(), "default.xbe=default update/default.xbe=update_default ");
-    CHECK_STR(programs({"a/b.xbe", "a_b.xbe", "c/b.xbe"}).c_str(), "a/b.xbe=a_b a_b.xbe=a_b_2 c/b.xbe=c_b ");
+    CHECK(is(programs({"default.xbe", "update/default.xbe"}), "default.xbe=default update/default.xbe=update_default "));
+    CHECK(is(programs({"a/b.xbe", "a_b.xbe", "c/b.xbe"}), "a/b.xbe=a_b a_b.xbe=a_b_2 c/b.xbe=c_b "));
 }
 
 TEST_MAIN_BEGIN

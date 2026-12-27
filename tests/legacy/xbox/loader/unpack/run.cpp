@@ -113,6 +113,19 @@ TEST_CASE(one_program) {
     CHECK_EQ(run(folder, {folder.file("title.iso"), folder.file("other"), "other"}).code, 0);
     CHECK(program_is(folder, "other", kGame, "other"));
 
+#if !defined(_WIN32)                                                                    // there the 400 MB before the partition would be written, here they are a hole
+    folder.write("whole.iso", {});
+    std::filesystem::resize_file(folder.path / "whole.iso", kTitlePartition);
+    const std::vector<uint8_t> partition = d.build();
+    std::ofstream out(folder.path / "whole.iso", std::ios::binary | std::ios::app);
+    out.write(reinterpret_cast<const char*>(partition.data()), std::streamsize(partition.size()));
+    out.close();
+    const Result r = run(folder, {"--list", folder.file("whole.iso")});
+    CHECK(r.code == 0 && r.says("the title's partition begins at 18300000"));
+    CHECK_EQ(run(folder, {folder.file("whole.iso"), folder.file("whole")}).code, 0);
+    CHECK(program_is(folder, "whole", kGame, "game"));
+#endif
+
     folder.write("default.xbe", kLauncher);                                            // without a disc around it
     CHECK_EQ(run(folder, {folder.file("default.xbe"), folder.file("bare")}).code, 0);
     CHECK(program_is(folder, "bare", kLauncher, "game"));
