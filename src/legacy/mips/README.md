@@ -153,8 +153,7 @@ Where it differs from the processors, and what is missing:
 - A load in the delay slot of a jump whose target is not known, or is another function that reads the register at once, gives its value one instruction early. The tool lists these loads as a comment at the end of the
   `analysis` file (`early_loads`).
 - An address that is not a multiple of the access's size raises no exception; the access is made where it says.
-- `mfc0` and `mtc0` of the R5900's performance counters (`mfps`, `mfpc`, `mtps`, `mtpc`: register 25 with a number in the low bits) are not in the decoder's tables and are reported as no instructions. So is
-  `multu` with a third operand.
+- `mfc0` and `mtc0` of the R5900's performance counters (`mfps`, `mfpc`, `mtps`, `mtpc`: register 25 with a number in the low bits) are not in the decoder's tables and are reported as no instructions.
 - `cfc0` and `ctc0` are reported as problems: none of the four processors has control registers there.
 - `bc0f` and `bc0t` ask the host for the condition line with `cop0_read(ctx, 32)`, bit 0: the bridge of the PlayStation 2 answers it (are the DMA channels that were asked for done?).
 - The configuration knows places by their address. Where overlays share one, a hook, a function of the host or an entry of `device_accesses` counts for each of them.
