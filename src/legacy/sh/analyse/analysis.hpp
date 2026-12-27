@@ -13,7 +13,7 @@ uint32_t code_address(const Program& program, uint32_t section, uint32_t address
 
 struct JumpTable {
     uint32_t jump = 0;                        // address of the `braf` or `jmp`
-    uint32_t table = 0;                       // of the table in memory; 0 when it came from the configuration, or when the code computes the target without one
+    uint32_t table = 0;                       // of the table in memory; 0 when only the configuration knows it, when the code computes the target without one, or when several switches share the jump
     std::vector<uint32_t> targets;            // addresses in the same function, each once, in the order they first appear
     std::vector<uint32_t> outside;            // targets that are functions of their own. For them the jump is an ordinary one, as for anything that is not in `targets` (SH_SWITCH_MISS)
     uint32_t view = 0;                        // the entries name the code through another view of the memory: the register holds target + view. 0 nearly always

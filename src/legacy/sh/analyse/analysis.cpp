@@ -1,4 +1,7 @@
-#include "analyse/analysis.hpp"
+// The parts put together: discovery (seeds.hpp) finds the functions, and this turns what it knows into what the emitter gets.
+#include "analyse/labels.hpp"
+#include "analyse/report.hpp"
+#include "analyse/used.hpp"
 
 namespace nue::legacy::sh::recomp {
 
@@ -29,11 +32,60 @@ const GuestFunction* Analysis::resolve(const Program& program, size_t from, uint
     return only;
 }
 
-// Not written yet: finding functions, blocks, literals and jump tables.
-Analysis analyse(const Program&, const Config&, Problems& problems) {
-    problems.add(0, "the analysis is not written yet");
-    return {};
+namespace discovery {
+
+static GuestFunction function_of(const Section& s, uint32_t address, const Walk& w) {
+    const Entry& e = s.entries.at(address);
+    GuestFunction f;
+    f.section = w.section;
+    f.address = address;
+    f.name = e.name;
+    f.found = e.found;
+    f.blocks = blocks_of(*s.map, w);
+    f.labels = labels_of(*s.map, w);
+    if (const auto asked = s.asked.find(address); asked != s.asked.end()) f.labels.insert(asked->second.begin(), asked->second.end());
+    for (const auto& [jump, t] : w.tables) {
+        JumpTable j;
+        j.jump = jump;
+        j.table = t.table;
+        j.view = t.view;
+        j.open = t.open;
+        if (t.open) j.targets.assign(w.starts.begin(), w.starts.end());
+        else for (uint32_t to : t.targets) (w.starts.count(to) ? j.targets : j.outside).push_back(to);
+        f.tables.push_back(std::move(j));
+    }
+    f.targets = w.targets;
+    f.nowhere = w.nowhere;
+    for (uint32_t to : w.tails) if (const auto other = s.walks.find(to); other != s.walks.end() && other->second.starts.empty()) f.nowhere.insert(to);          // a function that is none
+    f.inner = w.learned.inner;
+    find_idle(*s.map, w, &f);
+    return f;
 }
-bool write_analysis(const std::string&, const Program&, const Analysis&) { return false; }
+
+}  // namespace discovery
+
+Analysis analyse(const Program& program, const Config& config, Problems& problems) {
+    using namespace discovery;
+    Discovery d(program, config, problems);
+    d.run();
+    Analysis out;
+    for (Section& s : d.sections) {
+        s.map->forget();                                         // the marks of guesses that did not stay, and of functions as they were before others were found
+        for (const auto& [address, w] : s.walks) {
+            if (w.starts.empty()) continue;                      // no code: a problem already
+            for (uint32_t a : w.starts) s.map->mark(a, 2, kStart);
+            for (uint32_t a : w.slots) s.map->mark(a, 2, kSlot);
+            for (const auto& [a, l] : w.literals) s.map->mark(a, l.bytes, kLiteral);
+            for (const auto* tables : {&w.tables, &w.handlers}) for (const auto& [jump, t] : *tables) for (const ProgramRange& r : t.spans) s.map->mark(r.address, r.size, kTable);
+            out.by_address[address].push_back(out.functions.size());
+            out.functions.push_back(function_of(s, address, w));
+        }
+    }
+    find_changing_literals(d, &out);
+    out.used = used_bytes(d, out);
+    out.coverage = coverage_of(d);
+    check_labels(out, problems);
+    return out;
+}
 
 }  // namespace nue::legacy::sh::recomp
