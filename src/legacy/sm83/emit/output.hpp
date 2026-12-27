@@ -13,8 +13,9 @@ struct Output {
     std::vector<Run> runs;                         // in the order of the numbers that the tables give them: the first is 1
 };
 
-// Code in memory: the whole text of `<name>.ram.cpp`, with kWritten first. If there are blocks it defines `extern const RamBlock <prefix>ram_blocks[]`, in the order that program.hpp asks for.
-struct RamFile { std::string text; unsigned blocks = 0; };
+// Code in memory (ram.cpp): the whole text of `<name>.ram.cpp`, with kWritten first. If there are blocks it defines `extern const RamBlock <prefix>ram_blocks[]`, in the order that program.hpp asks for. `report`: its
+// part of <name>.report.txt.
+struct RamFile { std::string text; unsigned blocks = 0; std::string report = {}; };
 
 std::string header_text(const Output& o);                       // <name>.h
 std::string program_text(const Output& o, const RamFile& ram);  // <name>.program.cpp

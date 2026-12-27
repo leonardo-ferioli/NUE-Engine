@@ -2,8 +2,8 @@
 #include "emit/output.hpp"
 #include "emit/emit_text.hpp"
 #include "emit/files.hpp"
+#include "emit/ram.hpp"
 
-#include <cstdio>
 #include <filesystem>
 #include <system_error>
 
@@ -39,10 +39,7 @@ bool write_output(const Config& config, const Analysis& analysis, Problems& prob
     }
     remove_other_banks(stem, written);
 
-    // The place of emit/ram.cpp (package sm83-traces), which translates [[ram_code]]. Until it is there the interpreter runs all code in memory, which is right and slow, and the tool says so.
-    const RamFile ram{start, 0};
-    if (!config.ram_code.empty()) std::fprintf(stderr, "%s: code in memory is not translated by this version of the tool: %zu [[ram_code]] left to the interpreter\n", config.name.c_str(), config.ram_code.size());
-
+    const RamFile ram = ram_file(config, analysis, start);
     return write_file(stem + ".ram.cpp", ram.text) && write_file(stem + ".program.cpp", program_text(o, ram)) && write_file(stem + ".report.txt", report_text(o, ram));
 }
 

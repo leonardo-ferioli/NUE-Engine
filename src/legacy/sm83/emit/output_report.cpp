@@ -87,7 +87,7 @@ std::string report_text(const Output& o, const RamFile& ram) {
     for (const TableFound& t : analysis.tables) out += print("  %02X:%04X  %u entries\n", t.where.bank, t.where.address, t.entries);
     if (!config.hooks.empty()) out += "\nHooks\n";
     for (const Hook& h : config.hooks) out += print("  %02X:%04X  ", h.where.bank, h.where.address) + h.function + "\n";
-    if (!config.ram_code.empty()) out += print("\nCode in memory: %zu blocks given, %u translated; the others are interpreted\n", config.ram_code.size(), ram.blocks);
+    out += ram.report;
     if (!left.empty()) out += "\nLeft to the interpreter: their bytes go on in the other window, where another bank can be, or are no instruction\n";
     for (const Location& l : left) out += print("  %02X:%04X  ", l.bank, l.address) + analysis.code.at(l).instruction.text() + "\n";
 

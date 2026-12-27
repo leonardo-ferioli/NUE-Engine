@@ -3,8 +3,9 @@
 #   nue_sm83_guest(<name> MAKER <make_x.cpp> BANKS <n ...> [RAM] [LINK <targets>] [FROM <maker's name>] [TOOL <target>])
 #
 # MAKER is a main() that gets one argument, the folder to write in, and writes <name>.toml there (with  name = "<name>"  and  output = "generated") and the ROM that it names (tests/legacy/sm83/asm/assembler.hpp).
-# BANKS: the banks in which the tool finds code, one file for each (<name>.bank_NNN.cpp, three decimal digits). RAM: the program has code in memory (<name>.ram.cpp). The result is the static library
-# nue_guest_<name>, whose users see <name>.h and the macro NUE_GUEST_DIR_<name> with the folder, to load the ROM at run time.
+# BANKS: the banks in which the tool finds code, one file for each (<name>.bank_NNN.cpp, three decimal digits). RAM says that the program is about code in memory; its file (<name>.ram.cpp) is always built, since the
+# tool finds the routine that starts a transfer to object memory in any ROM by itself. The result is the static library nue_guest_<name>, whose users see <name>.h and the macro NUE_GUEST_DIR_<name> with the folder, to
+# load the ROM at run time.
 # One maker can write many cartridges in its folder: the first has MAKER, the others FROM <the first's name>.
 # TOOL: another program than nue_sm83_recomp that takes the same file and writes the same output.
 include_guard(GLOBAL)
@@ -45,9 +46,7 @@ function(nue_sm83_guest name)
         string(SUBSTRING "${digits}" ${from} 3 digits)
         list(APPEND generated "${out}/generated/${name}.bank_${digits}.cpp")
     endforeach()
-    if(G_RAM)
-        list(APPEND generated "${out}/generated/${name}.ram.cpp")
-    endif()
+    list(APPEND generated "${out}/generated/${name}.ram.cpp")
     add_custom_command(OUTPUT ${generated} "${out}/generated/${name}.h"
         COMMAND ${G_TOOL} "${out}/${name}.toml"
         COMMAND ${CMAKE_COMMAND} -E touch ${generated} "${out}/generated/${name}.h"

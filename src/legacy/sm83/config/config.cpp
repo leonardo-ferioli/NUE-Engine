@@ -1,5 +1,6 @@
 #include "config/config.hpp"
 
+#include "config/traces.hpp"
 #include "nue_legacy/sm83/program.hpp"
 
 #define TOML_EXCEPTIONS 0
@@ -191,8 +192,9 @@ bool read_config(const std::string& path, Config* out, std::string* error) {
     r.each(root, "ram_code", [&](const toml::table& t, const std::string& where) { read_ram_code(r, t, where, c); });
 
     if (!c.symbols.empty() && !read_symbols(c.symbols, &c.entries)) r.fail("cannot open " + c.symbols);
-    // The place of config/traces.cpp (package sm83-traces), which turns `traces` into entries and ram_code. Until it is there a file that names one is refused: what it asks for would not happen.
-    if (!c.traces.empty()) r.fail("`traces` cannot be read by this version of the tool");
+    if (main.contains("traces") && !main["traces"].is_array()) r.fail("`traces` in [main] is a list: [\"a.trace\"]");
+    std::string wrong;
+    if (!read_traces(&c, &wrong)) r.fail(wrong);
     if (!r.error().empty()) { *error = r.error(); return false; }
     *out = std::move(c);
     return true;
