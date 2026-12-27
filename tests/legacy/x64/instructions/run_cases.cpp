@@ -105,7 +105,7 @@ static bool close_enough(const X64St& a, const X64St& b) {
     std::memcpy(&ea, a.b + 8, 2);
     std::memcpy(&eb, b.b + 8, 2);
     const auto near_to = [](uint64_t x, uint64_t y, uint64_t d) { return (x > y ? x - y : y - x) <= d; };
-    if (ea == eb) return near_to(a.mm, b.mm, (ea & 0x7FFF) == 0 ? 1 : (ea & 0x7FFF) == 0x7FFF ? 0 : 1 << 15);
+    if (ea == eb) return near_to(a.mm, b.mm, (ea & 0x7FFF) == 0x7FFF ? 0 : (a.mm >> 48) + 1);
     if (((ea ^ eb) & 0x8000) || !near_to(ea, eb, 1)) return false;                                                        // else one below a power of two, one above
     const X64St &larger = ea > eb ? a : b, &smaller = ea > eb ? b : a;
     return (ea & 0x7FFF) != 0x7FFF && (eb & 0x7FFF) != 0x7FFF && near_to(larger.mm, 1ull << 63, 1 << 15) && near_to(smaller.mm, ~0ull, 1 << 15);

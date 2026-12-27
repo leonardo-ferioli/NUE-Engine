@@ -128,11 +128,11 @@ static std::string printed(double v, int64_t scale) {
     return s;
 }
 TEST_CASE(digits_out) {
-    CHECK_STR(printed(0.1, 100000000000000000).c_str(), "010000000000000001");
-    CHECK_STR(printed(-3.141592653589793, 10000000000000000).c_str(), "-031415926535897931");
-    CHECK_STR(printed(0.0, 1).c_str(), "000000000000000000");
-    CHECK_STR(printed(1.0 / 3.0, 100000000000000000).c_str(), "033333333333333331");
-    CHECK_STR(printed(123456789.0, 1).c_str(), "000000000123456789");
+    CHECK(printed(0.1, 100000000000000000) == "010000000000000001");
+    CHECK(printed(-3.141592653589793, 10000000000000000) == "-031415926535897931");
+    CHECK(printed(0.0, 1) == "000000000000000000");
+    CHECK(printed(1.0 / 3.0, 100000000000000000) == "033333333333333331");
+    CHECK(printed(123456789.0, 1) == "000000000123456789");
     uint8_t bytes[10];
     static constexpr uint8_t kNoAnswer[10] = {0, 0, 0, 0, 0, 0, 0, 0xC0, 0xFF, 0xFF};
     for (const X64F80 v : {number(1000000000000000000), kX64Indefinite, x64_f80(false, 0x7FFF, kX64F80One)}) {
