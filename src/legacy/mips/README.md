@@ -77,18 +77,109 @@ Headers in `include/nue_legacy/mips/`, in the order to read them:
 ## The tool
 
 `nue_mips_recomp <config.toml>`; every key is described in [config/config.hpp](config/config.hpp). It ends with an error and the list of addresses when a word is not an instruction of the processor, a branch
-leaves the program or an instruction has no translation, unless `allow_unresolved` says otherwise.
+leaves the program or an instruction has no translation, unless `allow_unresolved` says otherwise: then the place stops the program when it is reached (`Host::unimplemented`). Refused in any case: a
+configuration or program that cannot be read, a program for another processor, `checked_returns` for code that can be loaded anywhere (the labels are constants).
 
 | Folder | What | State |
 |---|---|---|
 | `decode/` | one decoder for everybody, on rabbitizer, and the questions of delay slots | written; `nue_test_legacy_mips_decode` |
-| `config/` | the TOML file | written |
-| `analyse/` | functions, labels, jump tables | not written yet |
-| `emit/` | `unit.hpp`: rules and tools of a group of instructions; `groups.hpp`: the groups; one file for each | contract; the groups are not written yet |
-| `runtime/` | the library `nue_legacy_mips` | written, but the ELF reader; `nue_test_legacy_mips_contract`, `_registers`, `_runtime` |
+| `config/` | the TOML file, and whether it suits the program | written; the pipeline guests and the refusal tests go through it |
+| `analyse/` | functions, labels, jump tables: [its README](analyse/README.md) | see there |
+| `emit/` | functions as C++: below | the driver and the whole-number groups are written; `nue_test_legacy_mips_emit`, `_pipeline_*` |
+| `runtime/` | the library `nue_legacy_mips` | written; `nue_test_legacy_mips_contract`, `_registers`, `_runtime`, `_rounding` |
+
+### `emit/`: from an analysed program to C++
+
+`output.cpp` writes `<name>.h`, `<name>.0.cpp` ..., `<name>.module.cpp` (files that did not change are left alone, so nothing is compiled again); `FunctionWriter` (`flow_writer.hpp`) writes one function, in passes until
+every label that something goes to exists; the groups (`groups.hpp`) write the instructions, with the tools of `unit.hpp`.
+
+| File | What |
+|---|---|
+| `function.cpp` | the walk over a function: labels, comments, hooks, the head and the end, what each piece costs |
+| `control.cpp` | branches, likely branches, jumps, calls, links, jump tables, jumps through a register, a branch in the slot of a branch |
+| `delay.cpp` | delay slots; the load delay of the R3000A and the I/O processor |
+| `flow_constants`, `flow_ranges`, `flow_cost` | addresses that `lui` made in the same block; which addresses are devices on each console; cycles |
+| `out_layout`, `out_names`, `out_header`, `out_module` | names, sections, relocations and imports of the whole output; the header; what `module.hpp` describes |
+| `integer`, `muldiv`, `memory`, `system`, `gte` | the whole-number groups. The others (`fpu_*`, `r5900`, `mmi`, `vu0`, `allegrex`, `vfpu`) have packages, tests and notes of their own |
+
+What the text does with the things that make MIPS hard to translate:
+
+| Case | Written as |
+|---|---|
+| a delay slot that changes what its branch looks at | condition or target first (`taken_`, `target_`), then the link, then the slot, then the jump |
+| likely branches | the slot is inside the `if` |
+| `bltzal`, `bgezal` | `ra` is written whether the branch is taken or not; the register is compared before |
+| `bal` to the instruction after its slot; `jal` or `bal` to a label of the same function that is no function | writes `ra` and goes on; a jump that writes `ra` |
+| a slot that is a label too | written a second time under its label |
+| `syscall`, `break`, a trap or an overflow in the slot of a branch | written once for each way: the host is told where the program goes on |
+| a branch in the slot of a branch | a problem. With `allow_unresolved`, what a PlayStation 2 does: one instruction at the first target, then the second target |
+| `jr` | a return (`ra`, or a register that the analysis knows to hold it), a `switch` over the addresses of a table that was found, otherwise a jump through the function table |
+| calls | the function by its name when it is certain which one is meant (a relocation says it, the same section, or the only one at that address), an import's slot, otherwise the function table: overlays that share an address go this way |
+| running off the end, `j` to another function | a jump of the host (`musttail`) |
+| a load before an instruction that reads the register (R3000A) | the old value is kept in `late_`; `lwl` and `lwr` merge with the value on its way; of two loads in a row the first is lost. Across a jump, a label and a loop: the instruction at the target is written a second time for those who bring a load along |
+| an endless loop | with checkpoints the time goes on to the next event (`MIPS_IDLE`); without them it keeps an effect, so that the compiler does not take it away |
+| code called or jumped to through another view of its memory (0xA0010000 for 0x80010000) | `MIPS_RESUME_AT`: the bits of `code_mask` find the label |
+| sections that can be loaded anywhere | every address as `placed[section] + offset`: `lui`, `addiu`, `ori`, loads and stores with a relocation, links, jump tables |
+| constant addresses | a device register, when the console's map says so, goes to `Host::device_read` and `device_write` without a test; memory loses the test |
+
+Guest time: one cycle for an instruction, more for the multiplier and the divider (`flow_cost.cpp`; a guess for the Allegrex). A function adds up what it runs in a local variable and hands it over where it calls,
+returns or jumps backwards, so that it pays for the way it took, and it can be interrupted at its start (unless it is a straight piece that calls nothing) and at every jump backwards. Caches and memory are not counted.
+
+Names: a function keeps the name of its symbol or of the configuration, made a C identifier with the prefix before it. What the host's C library, the language or the output itself call something gets `_guest` after it (`memcpy_guest`,
+`main_guest`); functions that would share a name get their section's name after it, then their address. A port replaces a function by defining it; `<name>_original` stays callable.
+
+### Coverage
+
+Whole numbers, by processor. "yes": translated and run by the guest named under Tests.
+
+| | `r3000a` | `iop` | `vr4300` | `r5900` | `allegrex` |
+|---|---|---|---|---|---|
+| arithmetic, logic, shifts, comparisons, `lui` | yes | yes | yes, 64 bits | yes, 64 bits | yes |
+| `movz`, `movn` | - | - | - | yes | yes |
+| `add`, `addi`, `sub` (and 64 bits) raise and write nothing | yes | yes | yes | yes | yes |
+| `mult`, `multu`, `div`, `divu`, `hi`, `lo` | yes | yes | yes, and `dmult` ... `ddivu` | `div`, `divu`, `hi`, `lo`; the multiplier with three operands and the second pair: `r5900.cpp` | yes; `madd` and family: `allegrex.cpp` |
+| loads and stores, `lwl` ... `swr` (`ldl` ... `sdr`) | yes | yes | yes, big-endian | yes | yes |
+| `ll`, `sc` (`lld`, `scd`) | - | - | yes (`lld`, `scd` written, not run) | - | written, not run |
+| branches, likely branches, links | yes | yes | yes | yes | yes |
+| `syscall`, `break`, traps | yes | yes | yes, six of the twelve traps written and not run | written | written |
+| coprocessor 0: moves, `rfe`, `eret`, `ei`, `di`, `tlb*`, `bc0f`, `bc0t` | yes | moves | yes, 64 bits too; `tlb*` written, not run | yes | written |
+| geometry engine: moves, loads, stores, commands | yes | - | - | - | - |
+
+Accepted and without effect: `cache`, `pref`. `sync` keeps the compiler from moving memory accesses across it.
+
+Where it differs from the processors, and what is missing:
+
+- A load in the delay slot of a jump whose target is not known, or is another function that reads the register at once, gives its value one instruction early. The tool lists these loads as a comment at the end of the
+  `analysis` file (`early_loads`).
+- An address that is not a multiple of the access's size raises no exception; the access is made where it says.
+- `mfc0` and `mtc0` of the R5900's performance counters (`mfps`, `mfpc`, `mtps`, `mtpc`: register 25 with a number in the low bits) are not in the decoder's tables and are reported as no instructions. So is
+  `multu` with a third operand.
+- `cfc0` and `ctc0` are reported as problems: none of the four processors has control registers there.
+- The VR4300's quotient for a 64-bit divisor whose low half has the other sign is "meaningless" on the chip (ares) and is what the division of the two numbers gives here.
 
 ## Tests
 
-Guests are assembled in C++ by the tests (`tests/legacy/mips/asm/assembler.hpp`) and go through the whole path: `nue_mips_guest()` in a `guests.cmake` runs the maker, the tool and the compiler. A device is tested
-alone with `tests/legacy/mips/support/test_bus.hpp`. CI: `.github/workflows/legacy-mips.yml`, with clang on Linux (x64 and ARM64) and Windows, all modules
-together and each one alone, and built for Android.
+Guests are assembled in C++ by the tests (`tests/legacy/mips/asm/assembler.hpp`) and go through the whole path: `nue_mips_guest()` in a `guests*.cmake` runs the maker, the tool and the compiler. A device is tested
+alone with `tests/legacy/mips/support/test_bus.hpp`. CI: `.github/workflows/legacy-mips.yml`, with clang on Linux (x64 and ARM64) and Windows, all modules together and each one alone, and built for Android.
+
+| Test (`nue_test_legacy_mips_...`) | What it checks | Where its truth comes from |
+|---|---|---|
+| `emit` | names, the map of each console against its `Memory::is_device`, costs, constants, the text of a function word for word, sections that move, early loads, problems, what is written to which file and what is left alone | the contract (`recomp.h`, `module.hpp`) |
+| `pipeline_ops` | `ops/integer.hpp`, `ops/unaligned.hpp` on registers of 32, 64 and 128 bits, both byte orders | definitions, written another way in the test: 64-bit intermediates, long multiplication, bytes moved one at a time |
+| `pipeline_r3000` | checked returns and checkpoints, two output files, a prefix: loops, calls, recursion, pointers, tail calls, two million jumps, a jump table; delay slots; load delay; division; unaligned access; `longjmp`; system calls, also in a slot and answered by going elsewhere; overflow; coprocessor 0; the geometry engine's registers; guest time to the cycle, an event that ends a waiting loop, an idle loop; device registers; the uncached view; imports; two overlays at one address; hooks | delay slots, load delay and division: ps2autotests (below). Two loads in a row, `lwl` and `lwr` on their way: psx-spx and ares. Otherwise the source of each guest function |
+| `pipeline_iop` | the same functions without checkpoints and without a prefix: a guest's `memcpy` and `main` beside the host's; a function replaced by the port | ps2autotests `tests/cpu/iop/{branchdelay,lsudelay,muldiv}.expected`, recorded on a PlayStation 2 |
+| `pipeline_vr4300` | big-endian, no checked returns: every whole-number instruction over pairs of 17 operands, the 64-bit multiplier and divider, likely branches, `ll` and `sc`, traps, `eret`, overlays, a function that the host replaces | MIPS III as arithmetic in the test; ares where the chip differs from the manual (`sra`, `mult`, `div`, `lwr`) |
+| `pipeline_r5900` | 64-bit comparisons, the upper halves of the registers, loads, the divider, `bc0f`, `ei`, `di` | ps2autotests `tests/cpu/ee/{alu,lsu,muldiv,branchdelay}.expected` |
+| `pipeline_allegrex` | a module of two sections at three places, its hash wherever it is, imports, checkpoints | the definition; division by zero as PPSSPP describes the recorded `cpu_div` of pspautotests |
+| `pipeline_unresolved` | what `allow_unresolved` leaves in the output | ps2autotests for the branch in a slot |
+| `tool_*` | the tool ends with a message and an error: a word that is no instruction, a branch in a slot, no program, no configuration, code that moves with checked returns | |
+
+Not checked against hardware: guest time, the traps, the order of an exception and a delay slot.
+
+## Origin
+
+| What | From | Licence |
+|---|---|---|
+| the results of the VR4300's `mult`, `div`, `sra`, `lwr` in `ops/integer.hpp`, `ops/unaligned.hpp`, `emit/integer.cpp`; its costs in `emit/flow_cost.cpp`; the rules of the load delay in `emit/delay.cpp` | [ares-emulator/ares](https://github.com/ares-emulator/ares) `620acad1fa87ad7e04abc1994621e21932693064`, `ares/n64/cpu/interpreter-ipu.cpp`, `ares/ps1/cpu/delay-slots.cpp`. Written again from it, not copied | ISC, (c) 2004-2025 ares team, Near et al: [licenses/ares-emulator__ares.txt](licenses/ares-emulator__ares.txt) |
+| the programs of `tests/legacy/mips/pipeline_parts.hpp` (delay slots, load delay) and the expected values of `pipeline_checks.hpp`, `test_pipeline_r5900.cpp` | [unknownbrackets/ps2autotests](https://github.com/unknownbrackets/ps2autotests) `97469ffbed8631277b94e28d01dabd702aa97ef3`, `tests/cpu/{iop,ee}`: the programs assembled again, lines of the `.expected` files | ISC, (c) 2014 ps2autotests project contributors: [licenses/unknownbrackets__ps2autotests.txt](licenses/unknownbrackets__ps2autotests.txt) |
+| the emitter | NUE's own. N64Recomp (MIT) was read as the model of its shape, PS2Recomp (GPL-3.0) for its design; no code of either | |
