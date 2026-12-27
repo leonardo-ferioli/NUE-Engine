@@ -57,8 +57,8 @@ or FTZ set, the order between threads. Besides:
 
 ## Tests
 
-`nue_test_legacy_x64_instructions_avx`: the VEX form of all lane instructions but the plain moves, in 128 and 256 bits where they have both, and what only AVX has. `nue_test_legacy_x64_instructions_avx_moves`:
-the rest. Each against the processor, on ARM64 against what one wrote down. The destination is neither source, the first, the second and both; memory at a multiple of 16 or 32 and away from it; all 32
+`nue_test_legacy_x64_instructions_avx` (3249 cases): the VEX form of all lane instructions but the plain moves, in 128 and 256 bits where they have both, and what only AVX has.
+`nue_test_legacy_x64_instructions_avx_moves` (1357 cases): the rest. Each against the processor, on ARM64 against what one wrote down. The destination is neither source, the first, the second and both; memory at a multiple of 16 or 32 and away from it; all 32
 predicates of the compares, all immediates of the roundings, `vshufpd`, `vblendpd` and `vpermilpd` that mean something, and some whose upper bits mean nothing. All 256 bits of all sixteen registers are
 compared, to the bit, except that any NaN stands for any NaN in sums, products, quotients and roots, and that the estimates are compared to 11 bits.
 
@@ -69,7 +69,8 @@ Not tested here:
 
 - that `vmaskmovps` does not even read what the mask leaves out: with a random mask no case can put it on a page that is not there;
 - other modes than `1F80` in MXCSR, in which all cases run: `vcvtps2ph` with bit 2 of the immediate rounds to nearest in all of them, and DAZ and FTZ are never set;
-- an exception for an address that is not aligned, at which the judge would stop.
+- an exception for an address that is not aligned, at which the judge would stop;
+- `vcvtps2ph` of a number exactly in the middle between two halves, which the random states hardly make: only the model had all of those.
 
 Not run by CI: the branches for a processor that is neither x86-64 with SSE4.2 nor ARM64.
 
