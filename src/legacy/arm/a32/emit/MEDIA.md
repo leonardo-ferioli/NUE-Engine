@@ -73,7 +73,7 @@ In the decoder, with a reason that the message of the analysis repeats:
 
 ## Tests
 
-`tests/legacy/arm/test_a32_media*.cpp` and the guest in `tests/legacy/arm/a32/media`. All of them ran in CI (`legacy-arm`) on Linux (x64 and arm64) and on Windows; the Android compiler only builds `media.h`.
+`tests/legacy/arm/test_a32_media*.cpp` and the guest in `tests/legacy/arm/a32/media`. All of them ran in CI (`legacy-arm`) on Linux (x64 and arm64) and on Windows. The Android job has not seen `media.h`: only recompiled code and the tests include it, and it builds neither.
 
 | Test | What it holds against what |
 |---|---|
