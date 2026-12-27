@@ -2,7 +2,7 @@
 # workflow only when its file is on the default branch).
 #   instructions   every instruction against the processor of the runner, and the programs in C, on Linux and Windows. The processor's answers of Linux are kept
 #   arm64          the same recompiled code on arm64 against those answers
-#   outside        FEX's 32-bit programs and the recorded instructions of an Intel 386EX, both read from a checkout and never copied
+#   outside        FEX's 32-bit programs, and 17,000 of the instructions that SingleStepTests recorded from an Intel 386EX: both read from a checkout and never copied
 name: legacy-x86-suites
 
 on:
