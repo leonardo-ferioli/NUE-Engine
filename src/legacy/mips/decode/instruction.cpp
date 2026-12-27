@@ -68,6 +68,10 @@ static bool multu_to_rd(const Instruction& i) {
 }
 static bool mflo1(const Instruction& i) { return i.id == RABBITIZER_INSTR_ID_r5900_mflo1; }
 
+// And two of the PSP: sv.s and sv.q, stores, are said to write their base register instead of reading it, and of ins nobody says that it keeps the bits of rt around the field.
+static bool vector_store(const Instruction& i) { return i.id == RABBITIZER_INSTR_ID_r4000allegrex_sv_s || i.id == RABBITIZER_INSTR_ID_r4000allegrex_sv_q; }
+static bool ins(const Instruction& i) { return i.id == RABBITIZER_INSTR_ID_r4000allegrex_ins; }
+
 Instruction decode(Profile profile, uint32_t address, uint32_t word) {
     static const bool configured = (configure(), true);
     (void)configured;
@@ -102,8 +106,8 @@ uint32_t Instruction::target() const {
 
 uint32_t Instruction::reads() const {
     uint32_t mask = 0;
-    if (descriptor->readsRs) mask |= 1u << rs();
-    if (descriptor->readsRt) mask |= 1u << rt();
+    if (descriptor->readsRs || vector_store(*this)) mask |= 1u << rs();
+    if (descriptor->readsRt || ins(*this)) mask |= 1u << rt();
     if (descriptor->readsRd && !mflo1(*this)) mask |= 1u << rd();
     if (op() == 0x22 || op() == 0x26 || op() == 0x1A || op() == 0x1B) if (descriptor->doesLoad) mask |= 1u << rt();     // lwl, lwr, ldl, ldr keep part of what was there
     return mask & ~1u;
@@ -111,7 +115,7 @@ uint32_t Instruction::reads() const {
 
 uint32_t Instruction::writes() const {
     uint32_t mask = 0;
-    if (descriptor->modifiesRs) mask |= 1u << rs();
+    if (descriptor->modifiesRs && !vector_store(*this)) mask |= 1u << rs();
     if (descriptor->modifiesRt) mask |= 1u << rt();
     if (descriptor->modifiesRd || mflo1(*this) || multu_to_rd(*this)) mask |= 1u << rd();
     if (links() && !jump_register()) mask |= 1u << 31;

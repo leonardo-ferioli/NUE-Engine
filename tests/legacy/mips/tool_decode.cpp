@@ -84,10 +84,24 @@ TEST_CASE(r5900_results_in_rd) {
     }
 }
 
+TEST_CASE(allegrex_stores_and_fields) {
+    for (const uint32_t word : {0xEBA00010u, 0xFBA00010u, 0xCBA00010u, 0xDBA00010u}) {      // sv.s, sv.q, lv.s, lv.q S000 or C000, 16(sp)
+        const Instruction i = decode(Profile::allegrex, 0, word);
+        CHECK(i.valid);
+        CHECK_EQ(i.reads(), 1u << 29);
+        CHECK_EQ(i.writes(), 0u);
+    }
+    const Instruction ins = decode(Profile::allegrex, 0, 0x7C827904);                       // ins v0, a0, 4, 12
+    CHECK(ins.valid && ins.id == RABBITIZER_INSTR_ID_r4000allegrex_ins);
+    CHECK_EQ(ins.reads(), 1u << 4 | 1u << 2);
+    CHECK_EQ(ins.writes(), 1u << 2);
+}
+
 TEST_MAIN_BEGIN
 RUN(fields);
 RUN(control);
 RUN(load_delay);
 RUN(only_its_own_instructions);
 RUN(r5900_results_in_rd);
+RUN(allegrex_stores_and_fields);
 TEST_MAIN_END
