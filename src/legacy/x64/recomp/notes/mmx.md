@@ -37,7 +37,8 @@ An instruction is the 128-bit one on half the width. What differs is where the 6
 | `twice` | the destination in both halves | `pshufb`, which ignores bit 3 of an index |
 
 Whatever is written to a register gets the exponent field FFFF with it. Every instruction, one that only reads a register too, marks all eight registers as in use and sets the top of the stack to 0;
-`emms` marks them as empty. A conversion from memory to a vector register is the odd one: `cvtpi2ps` does it although no MMX register takes part, `cvtpi2pd` does not.
+`emms` marks them as empty. `cvtpi2ps` and `cvtpi2pd` from memory touch no MMX register and leave the unit alone. For `cvtpi2ps` that is what the AMD processors of CI answered (EPYC 9V74 and 9V45), and the
+console's is AMD's too; Intel's manual (volume 2) says that this one changes the state all the same.
 
 Nothing of the host's MMX is used: simde's `mmx.h` is included by its other headers, and none of its functions is called.
 
@@ -58,4 +59,4 @@ of `palignr`; the encodings an assembler does not choose. Compared to the bit: r
 The program that lists the cases also gives every encoding with an MMX register to the tool, and stops the build if one is not translated, or if one of 3DNow! is.
 
 Not tested: `pmaddwd` with four factors of -32768, which the random states hardly make; `maskmovq` with a prefix for `fs`, `gs` or an address of 32 bits, which the cases cannot have; rounding modes other than to
-nearest, since the cases always run with MXCSR at `1F80`.
+nearest, since the cases always run with MXCSR at `1F80`. `run_cases.cpp` takes both answers of a processor for `cvtpi2ps` from memory, that of AMD and that of Intel's manual; no Intel processor has been asked yet.

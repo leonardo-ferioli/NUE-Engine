@@ -126,10 +126,9 @@ bool emit_movq2dq(Emit& e) {
 bool emit_movdq2q(Emit& e) { e.line("x64_set_mm(c, %u, x64_low_qword(c.v[%u]));", index_of(e, 0), e.vector_index(1)); return true; }
 
 bool emit_from_integers(Emit& e) {                     // cvtpi2ps cvtpi2pd
-    const bool floats = e.in.is(ZYDIS_MNEMONIC_CVTPI2PS);
-    e.line("%s(c.v[%u], %s);", floats ? "x64_cvtpi2ps" : "x64_cvtpi2pd", e.vector_index(0), source(e, 1).c_str());
-    // cvtpi2pd from memory has nothing to do with the unit. cvtpi2ps, which is older, changes its state from memory too.
-    if (floats || is_mm(e, 1)) e.line("x64_mm_state(c);");
+    e.line("x64_%s(c.v[%u], %s);", ZydisMnemonicGetString(e.in.info.mnemonic), e.vector_index(0), source(e, 1).c_str());
+    // From memory they have nothing to do with the unit. Intel's manual says otherwise of cvtpi2ps; AMD's processors, which the console's is, leave the unit alone.
+    if (is_mm(e, 1)) e.line("x64_mm_state(c);");
     return true;
 }
 bool emit_to_integers(Emit& e) {                       // cvtps2pi cvtpd2pi, cvttps2pi cvttpd2pi

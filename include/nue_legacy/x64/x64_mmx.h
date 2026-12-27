@@ -10,7 +10,7 @@
 #include "x64_sse_scalar.h"
 
 // ---------------------------------------------------------------------------------------------------- registers
-// What every instruction does to the unit, but for emms and the forms that touch no MMX register: all eight registers are in use, and the top of the stack is register 0.
+// What every instruction does to the unit, but for emms, and cvtpi2ps and cvtpi2pd from memory: all eight registers are in use, and the top of the stack is register 0.
 X64_INLINE void x64_mm_state(X64Context& c) { c.ftop = 0; c.ftag = 0xFF; }
 X64_INLINE uint64_t x64_mm(const X64Context& c, unsigned n) { return c.st[n].mm; }
 X64_INLINE void x64_set_mm(X64Context& c, unsigned n, uint64_t v) {
