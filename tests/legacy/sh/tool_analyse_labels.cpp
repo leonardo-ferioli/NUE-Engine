@@ -148,12 +148,12 @@ TEST_CASE(whatever_the_bytes_are) {
     uint32_t state = 0x2545F491;
     const auto random = [&] { state ^= state << 13; state ^= state >> 17; state ^= state << 5; return state; };
     unsigned found = 0;
-    for (Profile p : kBoth) for (unsigned round = 0; round < 12; ++round) {
+    for (Profile p : kBoth) for (unsigned round = 0; round < 60; ++round) {
         Program program;
         program.profile = p;
         program.name = "random " + std::to_string(round);
         program.entry = base_of(p);
-        ProgramSection s{"random", base_of(p), std::vector<uint8_t>(1024), true, true, {}};
+        ProgramSection s{"random", base_of(p), std::vector<uint8_t>(2048), true, true, {}};
         const auto put = [&](size_t at, uint16_t word) {
             s.bytes[at] = uint8_t(big_endian(p) ? word >> 8 : word);
             s.bytes[at + 1] = uint8_t(big_endian(p) ? word : word >> 8);
@@ -169,18 +169,18 @@ TEST_CASE(whatever_the_bytes_are) {
             put(at, word);
         }
         // Addresses among them, so that there is something to guess.
-        for (unsigned k = 0; k < 12; ++k) {
-            const size_t at = random() % 255 * 4;
-            const uint32_t address = base_of(p) + random() % 512 * 2;
+        for (unsigned k = 0; k < 24; ++k) {
+            const size_t at = random() % 511 * 4;
+            const uint32_t address = base_of(p) + random() % 1024 * 2;
             put(at, uint16_t(big_endian(p) ? address >> 16 : address));
             put(at + 2, uint16_t(big_endian(p) ? address : address >> 16));
         }
         program.sections.push_back(s);
-        for (unsigned k = 0; k < 4; ++k) program.functions.push_back({"", 0, base_of(p) + random() % 512 * 2, 0});
+        for (unsigned k = 0; k < 4; ++k) program.functions.push_back({"", 0, base_of(p) + random() % 1024 * 2, 0});
         found += unsigned(look(program).analysis.functions.size());
     }
-    std::printf("  %u functions in 24 programs of noise\n", found);
-    CHECK(found > 24);
+    std::printf("  %u functions in 120 programs of noise\n", found);
+    CHECK(found > 120);
 }
 
 TEST_MAIN_BEGIN

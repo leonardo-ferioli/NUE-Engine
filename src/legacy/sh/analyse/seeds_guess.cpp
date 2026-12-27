@@ -15,14 +15,6 @@ constexpr size_t kLongEnough = 8, kMostTogether = 4096;
 
 bool is_padding(uint32_t half) { return half == 0x0009 || half == 0; }
 
-// mov.l rN,@-r15 (r8 to r14), sts.l pr,@-r15, add #-N,r15, and on the SH-4 fmov.s frN,@-r15.
-bool opens_a_frame(const SectionMap& map, uint32_t a) {
-    if (!map.inside(a)) return false;
-    const uint32_t w = map.half(a);
-    if ((w & 0xFF0F) == 0x2F06) return (w >> 4 & 15) >= 8 && (w >> 4 & 15) <= 14;
-    return w == 0x4F22 || (w & 0xFF80) == 0x7F80 || (map.profile == Profile::sh4 && (w & 0xFF0F) == 0xFF0B);
-}
-
 // Nothing runs into `a` from above: behind data, behind the slot of a jump that always leaves, with padding between or not, or at the beginning of the section.
 bool boundary(const SectionMap& map, uint32_t a) {
     while (map.inside(a - 2) && !map.role(a - 2) && is_padding(map.half(a - 2))) a -= 2;

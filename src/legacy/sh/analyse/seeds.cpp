@@ -110,6 +110,8 @@ void Discovery::commit(Walk w) {
     for (const auto& [jump, t] : w.tables) if (!t.open) s.tables.try_emplace(jump, t);
     for (uint32_t to : w.calls) goes_to(w.section, to, Found::call);
     for (uint32_t to : w.tails) goes_to(w.section, to, Found::tail);
+    // A far `jmp` to a stack frame goes to another function, as the last thing that this one does. Any other place it goes to is part of this one, until something else says what it is.
+    for (const auto& [jump, to] : w.targets) if (!map.at(jump).is(isa::kCall) && opens_a_frame(map, map.fold(to))) goes_to(w.section, to, Found::tail);
     s.walks.insert_or_assign(address, std::move(w));
 }
 

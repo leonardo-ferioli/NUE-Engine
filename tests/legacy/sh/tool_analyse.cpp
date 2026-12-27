@@ -165,6 +165,65 @@ TEST_CASE(far_jumps) {
     }
 }
 
+TEST_CASE(a_function_that_ends_with_another) {
+    for (Profile p : kBoth) {
+        // The last call of a function is a jump. What it goes to has a frame of its own, so it is a function, although nobody calls it.
+        const uint32_t b = base_of(p);
+        Assembler a(b, p);
+        const auto next = a.label();
+        a.function("main");                                      // 00
+        a.literal(next, r1); a.jmp(r1); a.mov(1, r4);
+        a.pool();                                                // 08
+        a.bind(next);                                            // 0C
+        a.push(r8); a.mov(r4, r8); a.mov(r8, r0); a.rts(); a.pop(r8);
+        const Looked l = look(a.program("last"));
+        CHECK_CLEAN(l);
+        CHECK_LIST(functions(l), from(b, {0x00, 0x0C}));
+        CHECK_LIST(blocks(l.need(b)), from(b, {0x00, 0x06}));
+        CHECK(l.need(b + 0x0C).found == Found::tail);
+        CHECK_EQ(target_of(l.need(b), b + 0x02), b + 0x0C);
+    }
+}
+
+TEST_CASE(a_large_program) {
+    for (Profile p : kBoth) {
+        // As many functions as a game has, each with two calls, one of them kept in a register, and a switch. Only the first has a name. It is here for its size: whatever grows with the square of it would show.
+        constexpr uint32_t kFunctions = 2000;
+        Assembler a(base_of(p), p);
+        a.function("main");
+        std::vector<Assembler::Label> f;
+        for (uint32_t k = 0; k < kFunctions; ++k) f.push_back(a.label());
+        for (uint32_t k = 0; k < kFunctions; ++k) {
+            const auto other = a.label(), t = a.label();
+            a.bind(f[k]);
+            a.push(r13); a.push_pr();
+            a.literal(f[(k * 7 + 3) % kFunctions], r13); a.literal(f[(k + 1) % kFunctions], r1);
+            a.jsr(r1); a.mov(1, r4);
+            a.jsr(r13); a.mov(2, r4);
+            a.mov(3, r1); a.cmp_hs(r1, r0); a.bt(other);
+            a.shll(r0); a.mov(r0, r1); a.mova(t); a.load_r0(16, r1, r0);
+            const uint32_t from_here = a.here() + 4;
+            a.braf(r0); a.nop();
+            a.align(4);
+            a.bind(t);
+            for (uint32_t c = 0; c < 3; ++c) a.half(uint16_t(a.address_of(t) + 6 + 4 * c - from_here));
+            for (int c = 0; c < 3; ++c) { a.bra(other); a.mov(c, r0); }
+            a.bind(other);
+            a.pop_pr(); a.rts(); a.pop(r13);
+            a.pool();
+        }
+        const Looked l = look(a.program("large"));
+        CHECK_CLEAN(l);
+        CHECK_EQ(l.analysis.functions.size(), size_t(kFunctions));
+        size_t tables = 0, targets = 0;
+        for (const GuestFunction& g : l.analysis.functions) { tables += g.tables.size(); targets += g.targets.size(); }
+        CHECK_EQ(tables, size_t(kFunctions));
+        CHECK_EQ(targets, size_t(2 * kFunctions));
+        CHECK_EQ(l.analysis.coverage[0].tables, 6u * kFunctions);
+        CHECK_EQ(l.analysis.coverage[0].literals, 8u * kFunctions);
+    }
+}
+
 TEST_CASE(literals_that_the_program_writes) {
     for (Profile p : kBoth) {
         const uint32_t b = base_of(p);
@@ -312,6 +371,8 @@ TEST_MAIN_BEGIN
     RUN(a_register_that_a_call_destroys);
     RUN(calls_that_count_from_where_they_are);
     RUN(far_jumps);
+    RUN(a_function_that_ends_with_another);
+    RUN(a_large_program);
     RUN(literals_that_the_program_writes);
     RUN(bytes_that_do_not_count);
     RUN(programs_that_share_addresses);

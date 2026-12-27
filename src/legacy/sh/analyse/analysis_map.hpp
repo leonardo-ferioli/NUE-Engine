@@ -56,6 +56,9 @@ private:
 // A straight line from `a` to the first jump that always leaves, or `most` instructions of it, is code: every word decodes, slots hold what may be in a slot, and nothing of it is known as data.
 bool reads_like_code(const SectionMap& map, uint32_t a, unsigned most = 64);
 
+// The instruction at `a` is one that functions begin with: a push of a register that belongs to the caller, or of PR, or room on the stack.
+bool opens_a_frame(const SectionMap& map, uint32_t a);
+
 // Why the word at `slot` cannot be the delay slot of a jump; null when it can.
 const char* refused_in_slot(const SectionMap& map, uint32_t slot);
 
