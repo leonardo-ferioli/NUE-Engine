@@ -18,9 +18,14 @@ public:
     explicit Exports(x86::FunctionTable& functions) : functions_(functions), data_(loader::kMaxOrdinal + 1) {}
 
     void provide(uint32_t ordinal, x86::X86Function* function);
-    void provide_data(uint32_t ordinal, uint32_t address) { data_[ordinal] = address; }
+    void provide_data(uint32_t ordinal, uint32_t address) {
+        if (data_[ordinal]) twice_.push_back(ordinal);
+        data_[ordinal] = address;
+    }
     bool provided(uint32_t ordinal) const;
     uint32_t address(uint32_t ordinal) const;                                                   // what goes in an import table
+    // Exports that two parts of the kernel provided: a mistake, which a test looks for. provide() by a port that replaces a function does not count.
+    const std::vector<uint32_t>& twice() const { return twice_; }
     // An address for a host function that the guest gets as a pointer (a routine for a DPC, a handler). `name` must outlive this object.
     uint32_t callback(x86::X86Function* function, const char* name);
     // What an address among these is, for messages: "KeSetEvent (ordinal 145)"; "" when it is none.
@@ -33,6 +38,7 @@ public:
         static_assert(kExport.kind == loader::ExportKind::Cdecl || x86::argument_bytes<Function> == kExport.argument_bytes, "the arguments are not those of the kernel's function");
         constexpr x86::Convention kConvention = kExport.kind == loader::ExportKind::Fastcall ? x86::Convention::Fastcall : kExport.kind == loader::ExportKind::Cdecl ? x86::Convention::Cdecl
                                                                                                                                                                     : x86::Convention::Stdcall;
+        if (provided(Ordinal)) twice_.push_back(Ordinal);
         provide(Ordinal, &x86::host_function<Function, kConvention>);
     }
 
@@ -40,6 +46,7 @@ private:
     x86::FunctionTable& functions_;
     std::vector<uint32_t> data_;
     std::vector<const char*> callbacks_;
+    std::vector<uint32_t> twice_;
 };
 
 #define NUE_XBOX_EXPORT(exports, function) (exports).add<::nue::legacy::xbox::loader::ordinal_of(#function), &function>()

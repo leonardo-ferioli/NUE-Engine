@@ -27,12 +27,20 @@ ObjectType Objects::type_at(uint32_t address) {
     return ObjectType::Any;
 }
 
+uint32_t Objects::waitable(uint32_t body) const {
+    switch (type(body)) {
+        case ObjectType::File: return body + uint32_t(offsetof(FileObject, Event));
+        case ObjectType::Device: case ObjectType::Directory: case ObjectType::SymbolicLink: return 0;
+        default: return body;                                                   // also what is not an object: an event in the title's own memory
+    }
+}
+
 void Objects::reference(uint32_t body) { if (const auto o = objects_.find(body); o != objects_.end()) ++o->second.references; }
 void Objects::dereference(uint32_t body) {
     const auto o = objects_.find(body);
     if (o == objects_.end() || --o->second.references) return;
     o->second.references = 1;                                                   // on_delete may look at it, and take and give back references
-    if (on_delete) on_delete(o->second.type, body);
+    if (const auto f = on_delete_.find(o->second.type); f != on_delete_.end() && f->second) f->second(body);
     const Object gone = std::move(objects_.at(body));
     objects_.erase(body);
     if (gone.owned) kernel_.free(body - kHeader);

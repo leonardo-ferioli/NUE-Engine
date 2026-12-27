@@ -39,6 +39,19 @@ struct KApc { int16_t Type; int8_t ApcMode; uint8_t Inserted; uint32_t Thread; L
 struct KQueue { DispatcherHeader Header; ListEntry EntryListHead; uint32_t CurrentCount, MaximumCount; ListEntry ThreadListHead; };
 struct KWaitBlock { ListEntry WaitListEntry; uint32_t Thread, Object, NextWaitBlock; int16_t WaitKey, WaitType; };
 struct KInterrupt { uint32_t ServiceRoutine, ServiceContext, BusInterruptLevel, Irql; uint8_t Connected, ShareVector, Mode, Padding; uint32_t ServiceCount, DispatchCode[22]; };
+struct FileObject {                                                  // body of an object of type File: the title may hold a pointer to it, and waits on `Event`
+    int16_t Type;
+    uint8_t Access;                                                  // bits: 0 delete pending, 1 read, 2 write, 3 delete, 4 to 6 the same shared
+    uint8_t Flags;
+    uint32_t DeviceObject, FsContext, FsContext2;
+    NtStatus FinalStatus;
+    uint32_t Padding;
+    int64_t CurrentByteOffset;
+    uint32_t RelatedFileObject, CompletionContext;                   // CompletionContext: port and key (NtSetInformationFile), 0 without a port
+    int32_t LockCount;
+    KEvent Lock, Event;
+    uint32_t Padding2;
+};
 struct RtlCriticalSection { DispatcherHeader Event; int32_t LockCount, RecursionCount; uint32_t OwningThread; };     // LockCount -1: free
 
 struct KThread {
@@ -105,6 +118,7 @@ struct Kpcr {
 inline constexpr uint32_t kFloatSaveArea = 528;                     // at the top of every thread's stack
 
 static_assert(sizeof(KEvent) == 16 && sizeof(KSemaphore) == 20 && sizeof(KMutant) == 32 && sizeof(KTimer) == 40 && sizeof(KDpc) == 28 && sizeof(KApc) == 40 && sizeof(KQueue) == 40);
+static_assert(offsetof(FileObject, CurrentByteOffset) == 0x18 && offsetof(FileObject, Event) == 0x3C && sizeof(FileObject) == 0x50);
 static_assert(sizeof(KInterrupt) == 112 && sizeof(RtlCriticalSection) == 28 && sizeof(KWaitBlock) == 24 && sizeof(ObjectAttributes) == 12);
 static_assert(offsetof(KThread, TlsData) == 0x28 && offsetof(KThread, Priority) == 0x32 && offsetof(KThread, ApcState) == 0x34 && offsetof(KThread, KernelApcDisable) == 0x68);
 static_assert(offsetof(KThread, SuspendCount) == 0x75 && offsetof(KThread, Timer) == 0x88 && offsetof(KThread, ThreadListEntry) == 0x104 && sizeof(KThread) == 0x110);

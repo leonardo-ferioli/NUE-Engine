@@ -32,7 +32,11 @@ public:
 
     void reference(uint32_t body);
     void dereference(uint32_t body);                                            // the last one ends it
-    std::function<void(ObjectType, uint32_t body)> on_delete;                   // before the memory goes
+    // Called when the last reference of an object of that type goes, before its memory does. One function for each type, set by the folder the type belongs to: io/ for
+    // files, ke/ for timers and completion ports, ps/ for threads.
+    void on_delete(ObjectType type, std::function<void(uint32_t body)> f) { on_delete_[type] = std::move(f); }
+    // The DISPATCHER_HEADER that a wait on the object looks at: the body itself, or the event inside a file. 0: a wait on it ends at once (devices, directories, links).
+    uint32_t waitable(uint32_t body) const;
 
     // ---- handles: multiples of 4. The pseudo handle 0xFFFFFFFE is the current thread
     uint32_t open(uint32_t body);                                               // a new handle, which has a reference of its own
@@ -58,6 +62,7 @@ private:
     std::unordered_map<uint32_t, Object> objects_;                              // by body
     std::unordered_map<uint32_t, uint32_t> handles_;
     std::map<std::string, uint32_t> names_;
+    std::map<ObjectType, std::function<void(uint32_t body)>> on_delete_;
     uint32_t next_handle_ = 4;
 };
 

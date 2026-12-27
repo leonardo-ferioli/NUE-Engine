@@ -19,7 +19,8 @@ public:
     explicit Dispatcher(Kernel& kernel);
     ~Dispatcher();
 
-    // KeWaitForSingleObject and its family. `timeout` as the kernel takes it: null for ever, negative relative and positive absolute, in 100 ns.
+    // KeWaitForSingleObject and its family, on dispatcher headers (Objects::waitable gives the one of an object). `timeout` as the kernel takes it: null for ever, negative
+    // relative and positive absolute, in 100 ns.
     // kStatusSuccess + index, kStatusAbandonedWait + index, kStatusTimeout, and with `alertable` kStatusUserApc (its routines ran) and kStatusAlerted.
     NtStatus wait(std::span<const uint32_t> objects, bool all, bool alertable, const int64_t* timeout);
     NtStatus wait(uint32_t object, bool alertable = false, const int64_t* timeout = nullptr) { return wait({&object, 1}, false, alertable, timeout); }
@@ -42,6 +43,9 @@ public:
     void queue_apc(Thread& thread, uint32_t routine, uint32_t context, uint32_t argument1, uint32_t argument2);
     bool run_apcs();                                                // of the current thread
     void alert(Thread& thread);
+
+    // Completion ports. The object is a KQueue; a packet lies in it until NtRemoveIoCompletion takes it. io/ calls this when a request on a file that has a port is done.
+    void post_completion(uint32_t port, uint32_t key, uint32_t apc_context, NtStatus status, uint32_t information);
 
     void thread_ended(Thread& thread);                              // signals it, and abandons its mutants
     uint64_t deadline(const int64_t* timeout) const;                // in the clock's nanoseconds; kForever for null

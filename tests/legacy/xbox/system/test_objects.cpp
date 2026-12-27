@@ -23,7 +23,8 @@ TEST_CASE(handles) {
     Bed b;
     Objects& o = b.k.objects;
     std::vector<uint32_t> gone;
-    o.on_delete = [&](ObjectType t, uint32_t body) { CHECK(t == ObjectType::Event); gone.push_back(body); };
+    o.on_delete(ObjectType::Event, [&](uint32_t body) { gone.push_back(body); });
+    o.on_delete(ObjectType::Mutant, [&](uint32_t) { CHECK(false); });
     uint32_t body = o.create(ObjectType::Event, 16), handle = 0, found = 0;
     CHECK(body && body % 8 == 0);
     CHECK_EQ(*b.k.ptr<uint32_t>(body - 8), o.type_address(ObjectType::Event));  // OBJECT_HEADER.Type
@@ -40,6 +41,10 @@ TEST_CASE(handles) {
     CHECK_EQ(gone.size(), size_t(1));
     CHECK(o.type(body) == ObjectType::Any);
     CHECK(o.type_at(b.bridge.exports().address(22)) == ObjectType::Mutant);
+    const uint32_t file = o.create(ObjectType::File, sizeof(FileObject)), device = o.create(ObjectType::Device, 0), event = o.create(ObjectType::Event, 16);
+    CHECK_EQ(o.waitable(file), file + 0x3C);
+    CHECK_EQ(o.waitable(device), 0u);
+    CHECK_EQ(o.waitable(event), event);
 }
 
 TEST_CASE(names) {

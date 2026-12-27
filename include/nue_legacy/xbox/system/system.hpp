@@ -35,7 +35,11 @@ struct SystemConfig {
     // ---- what the title asks the console to do
     // HalReturnToFirmware: `launch` is the path of the executable the title wants to start next (XLaunchNewImage), or empty when it just ends. The run ends after it.
     std::function<void(uint32_t reason, const std::string& launch)> on_exit = {};
-    bool network_cable = false;                                     // PhyGetLinkState, until the network module says otherwise
+    // AvSetDisplayMode: what the display shows from now on. The host program hands it to gfx::Nv2a::set_display; the picture's address goes to the chip's own register.
+    std::function<void(uint32_t width, uint32_t height, uint32_t pitch, uint32_t format)> on_display_mode = {};
+
+    // ---- the network controller's cable
+    std::function<uint32_t()> link_state = {};                      // PhyGetLinkState: net::Ethernet::link_state. Null: there is no cable
 };
 
 class System {

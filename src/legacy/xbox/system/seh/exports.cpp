@@ -2,6 +2,6 @@
 
 namespace nue::legacy::xbox::system {
 
-void add_seh(Kernel&) {}                                            // package xbox-rtl
+void add_seh(Kernel&) {}                                            // package xbox-seh
 
 }  // namespace nue::legacy::xbox::system
