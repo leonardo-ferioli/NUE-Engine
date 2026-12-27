@@ -86,6 +86,16 @@ std::vector<Block> unknown(const SectionMap& map) {
     return out;
 }
 
+// A line of it runs into the beginning of a function that is known. Functions do that now and then, but a number or two that lie before a function do it always.
+bool falls_into_another(const SectionMap& map, const Walk& w) {
+    for (const Block& b : blocks_of(map, w)) {
+        uint32_t last = b.address;
+        while (last + length(map.at(last)) < b.end) last += length(map.at(last));
+        if (!always_leaves(map.at(last)) && w.tails.count(b.end)) return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 // What a guess may not do, besides what the walk refuses already.
@@ -124,6 +134,7 @@ bool Discovery::guess(uint32_t section, uint32_t address, Found found, size_t le
         Walk w = follow(added[k].first, added[k].second, {});
         good = !w.starts.empty() && w.bad.empty() && (k || w.nowhere.empty()) && sound(sections[w.section], w) && added.size() < kMostTogether;
         if (!good) break;
+        if (k == 0 && (found == Found::pointer || found == Found::scan) && falls_into_another(*sections[w.section].map, w)) { good = false; break; }
         if (k == 0 && w.starts.size() + w.slots.size() < least) { good = false; too_short = true; break; }
         // Everything it calls has to be good as well.
         for (uint32_t to : w.calls) {

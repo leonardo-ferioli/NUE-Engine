@@ -153,6 +153,23 @@ TEST_CASE(functions_that_nobody_uses) {
     }
 }
 
+TEST_CASE(numbers_before_a_function) {
+    for (Profile p : kBoth) {
+        // Two constants that nobody is seen to read. Behind a return, and the first is a push of r8 if it is an instruction: but what a function begins with goes on, and this runs into the next function.
+        const uint32_t b = base_of(p);
+        Assembler a(b, p);
+        a.function("main");
+        a.rts(); a.nop();                                        // 00
+        a.half(0x2F86); a.half(0x7001);                          // 04
+        a.function("next");                                      // 08
+        a.mov(1, r0); a.rts(); a.nop();
+        const Looked l = look(a.program("numbers"));
+        CHECK_CLEAN(l);
+        CHECK_LIST(functions(l), from(b, {0x00, 0x08}));
+        CHECK_EQ(l.analysis.coverage[0].unknown, 4u);
+    }
+}
+
 TEST_CASE(handlers_of_the_sh4) {
     const uint32_t b = base_of(Profile::sh4), vbr = b + 0x20;
     Assembler a(b, Profile::sh4);
@@ -259,6 +276,7 @@ TEST_MAIN_BEGIN
     RUN(callbacks);
     RUN(a_guess_that_is_wrong_leaves_nothing);
     RUN(functions_that_nobody_uses);
+    RUN(numbers_before_a_function);
     RUN(handlers_of_the_sh4);
     RUN(handlers_of_the_sh2);
     RUN(addresses_that_the_code_computes);

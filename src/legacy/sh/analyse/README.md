@@ -43,7 +43,8 @@ Nothing in an image says where a function begins, and data lies between the code
   stack and a detour over a `bra` make no difference.
 - **A wrong guess costs a lookup, never a wrong jump.** Targets, tables and idle loops are checked by the generated code. A guessed function has to be without a flaw, with everything it calls, or none of it stays.
 - **What a name is worth.** A number points at a function when the code loads or stores it, or its neighbours are such numbers too, and the place is behind a jump that leaves, behind data, or a stack frame; otherwise, or when the
-  number is alone in data, the code there must be eight instructions long and decode to the end. Texts and tables of addresses are refused whatever they decode to.
+  number is alone in data, the code there must be eight instructions long and decode to the end. Texts and tables of addresses are refused whatever they decode to, and so is a line that only runs into the next
+  function.
 - **Labels are found by address.** `FunctionTable::containing` takes the last function that begins at or before an address. `labels.cpp` gives each label to that function, or makes the code a function, and at the end looks for every
   label the way the run time does.
 - **`idle_if`.** A loop that looks through a pointer is idle only if that is main memory; a device's register can change with time alone. The analysis says which registers to ask about.
