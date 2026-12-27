@@ -26,7 +26,7 @@ public:
     PipelineMachine(const std::string& file, const CodeModule<Context>& module) : module(module), memory_(kBytes) {
         std::string error;
         if (!Program::load_file(file, &program, &error)) die("cannot read the guest: " + error);
-        bind_imports(module, &unbound, [this](const ImportStub& i) -> Function<Context>* { return resolve ? resolve(i) : nullptr; });
+        bind_imports(module, &unbound, [](const ImportStub& i) -> Function<Context>* { return resolve ? resolve(i) : nullptr; });
         table.attach(ctx);
         ctx.host = this;
         ctx.slice = &clock.slice();
@@ -106,7 +106,7 @@ public:
     void run(Context& c, uint8_t* b, uint32_t until) override { table.run(c, b, until); }
     void missing(Context& c, uint8_t* b) override {
         if (table.enter(c, b)) return;
-        ++calls_to_nowhere;
+        if (++calls_to_nowhere > 100) die("the guest is lost");          // rather than for ever
         c.pc = lo32(c.r[31]);
     }
     void checkpoint(Context& c, uint8_t*) override {

@@ -113,7 +113,7 @@ What the text does with the things that make MIPS hard to translate:
 | a slot that is a label too | written a second time under its label |
 | `syscall`, `break`, a trap or an overflow in the slot of a branch | written once for each way: the host is told where the program goes on |
 | a branch in the slot of a branch | a problem. With `allow_unresolved`, what a PlayStation 2 does: one instruction at the first target, then the second target |
-| `jr` | a return (`ra`, or a register that the analysis knows to hold it), a `switch` over the addresses of a table that was found, otherwise a jump through the function table |
+| `jr` | a return (`ra`, or a register that the analysis knows to hold it), a `switch` over the addresses of a table that was found, otherwise a jump through the function table. With checked returns an address where no function begins goes back to the caller first (`MIPS_GO`): it may be its own |
 | calls | the function by its name when it is certain which one is meant (a relocation says it, the same section, or the only one at that address), an import's slot, otherwise the function table: overlays that share an address go this way |
 | running off the end, `j` to another function | a jump of the host (`musttail`) |
 | a load before an instruction that reads the register (R3000A) | the old value is kept in `late_`; `lwl` and `lwr` merge with the value on its way; of two loads in a row the first is lost. Across a jump, a label and a loop: the instruction at the target is written a second time for those who bring a load along |

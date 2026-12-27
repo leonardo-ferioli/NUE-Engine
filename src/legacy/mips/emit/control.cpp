@@ -253,9 +253,9 @@ FunctionWriter::Flow FunctionWriter::pointer(const Instruction& i, unsigned late
     Unit& u = *unit_;
     const uint32_t at = i.address, after = at + 8;
     const bool links = i.links() && i.rd() != 0;                         // jalr $0 is a jr
-    const bool returns = !links && (i.rs() == 31 || function_.returns.count(at));
     const JumpTable* table = nullptr;
-    if (!links && !returns) for (const JumpTable& t : function_.tables) if (t.jump == at) table = &t;
+    if (!links) for (const JumpTable& t : function_.tables) if (t.jump == at) table = &t;
+    const bool returns = !links && !table && (i.rs() == 31 || function_.returns.count(at));
     const Instruction* s = slot_of(at);
     const unsigned loaded = s ? loaded_by(*s) : 0;
     if (loaded && !table) early_.push_back(at + 4);
@@ -287,7 +287,7 @@ FunctionWriter::Flow FunctionWriter::pointer(const Instruction& i, unsigned late
         jump_table(*table, loaded);
     } else {
         goes_elsewhere_ = true;
-        u.line("%s", handing_over("MIPS_JUMP_INDIRECT(target_)").c_str());
+        u.line("%s", handing_over(checked_ ? "MIPS_GO(target_)" : "MIPS_JUMP_INDIRECT(target_)").c_str());
     }
     --u.indent;
     u.line("}");

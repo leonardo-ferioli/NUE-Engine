@@ -549,6 +549,13 @@ inline void long_jump(Assembler& a) {
         a.jr(ra);
         a.addiu(sp, sp, 24);
     }
+    // The way back in a register, in a form that nobody follows: only at run time it turns out that the jump is a return.
+    a.function("home_in_disguise");                                      // int home_in_disguise(int a) { return a + 1; }
+    a.nor(t3, ra, zero);
+    a.addiu(v0, a0, 1);
+    a.nor(t3, t3, zero);
+    a.jr(t3);
+    a.nop();
     // int guarded(buffer, n) { s0 = 5; if (r = setjmp(buffer)) return r + s0; s0 = 6 (kept by nobody); deep(buffer, n); }
     {
         auto back = a.label();

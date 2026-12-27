@@ -204,6 +204,9 @@ template <class Machine> void check_long_jump(Machine& m) {
         CHECK_EQ(lo32(m.ctx.r[17]), 7u);                                 // no function that was left went on
         CHECK_EQ(lo32(m.ctx.r[29]), stack);
     }
+    CHECK_EQ(m.call("home_in_disguise", 5), 6u);
+    CHECK_EQ(m.call("apply", m["home_in_disguise"], 7, 0), 8u);          // from the guest and from the host
+    CHECK_EQ(m.calls_to_nowhere, 0u);
 }
 
 }  // namespace nue::legacy::mips::test
