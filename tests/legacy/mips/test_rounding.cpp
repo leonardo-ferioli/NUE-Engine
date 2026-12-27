@@ -68,7 +68,22 @@ TEST_CASE(nearest) { with(0, kUsual); }
 TEST_CASE(towards_zero) { with(1, {0x3F800000, 0xBF800000, 0x00400000}); }
 TEST_CASE(up) { with(2, {0x3F800001, 0xBF800000, 0x00400000}); }
 TEST_CASE(down) { with(3, {0x3F800000, 0xBF800001, 0x00400000}); }
-TEST_CASE(small_results_become_zero) { with(kFcr31Flush, {0x3F800000, 0xBF800000, 0x00000000}); }
+// FS is the business of the operations (ops/fpu.hpp, test_fpu_ops.cpp): the host keeps its small numbers, on every processor
+TEST_CASE(small_results_are_left_to_the_operations) {
+    with(kFcr31Flush, kUsual);
+    with(kFcr31Flush | 2, {0x3F800001, 0xBF800000, 0x00400000});
+}
+// From one mode to another without the usual one between them, and with everything else in fcr31 set
+TEST_CASE(every_change) {
+    for (uint32_t from = 0; from < 4; ++from) for (uint32_t to = 0; to < 4; ++to) {
+        set_float_modes(from | 0xFFFFFFFCu);
+        set_float_modes(to | 0x0180F07Cu);
+        const Seen seen = look();
+        set_float_modes(0);
+        CHECK(same(seen, {to == 2 ? 0x3F800001u : 0x3F800000u, to == 3 ? 0xBF800001u : 0xBF800000u, 0x00400000}));
+        CHECK(same(look(), kUsual));
+    }
+}
 TEST_CASE(contexts_without_modes) { CHECK(!chooses_rounding<R3000Context> && !chooses_rounding<R5900Context> && chooses_rounding<AllegrexContext>); }
 
 TEST_MAIN_BEGIN
@@ -76,6 +91,7 @@ RUN(nearest);
 RUN(towards_zero);
 RUN(up);
 RUN(down);
-RUN(small_results_become_zero);
+RUN(small_results_are_left_to_the_operations);
+RUN(every_change);
 RUN(contexts_without_modes);
 TEST_MAIN_END
