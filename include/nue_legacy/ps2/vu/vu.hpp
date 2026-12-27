@@ -5,6 +5,7 @@
 #include "nue_legacy/ps2/ps2.hpp"
 
 #include <functional>
+#include <vector>
 
 namespace nue::legacy::ps2 {
 
@@ -32,6 +33,14 @@ public:
     uint32_t next() const { return next_; }                 // where MSCNT goes on: after the last program's end
     // The code memory changed: what was prepared for the old programs is forgotten.
     void code_changed(uint32_t address, uint32_t bytes);
+
+    // A program that nue_ps2_vu_recomp translated (module ps2_vu_recomp). It stands for the code memory from byte `begin` on, `bytes` long, whose mips::code_hash is `hash`, when a program is started at
+    // `start`. `function` does what run() does and returns the cycles. run() looks for one the first time it meets a start after the code changed, and interprets when there is none.
+    struct Native { uint32_t start = 0, begin = 0, bytes = 0; uint64_t hash = 0; uint32_t (*function)(VectorUnit& unit) = nullptr; };
+    void add_natives(std::span<const Native> natives) { natives_.insert(natives_.end(), natives.begin(), natives.end()); }
+    // Called once for each program that is interpreted, with the bytes it can reach: a port writes them to a folder, and the tool translates the folder.
+    std::function<void(uint32_t start, uint32_t begin, std::span<const uint8_t> code)> met;
+    void set_next(uint32_t address) { next_ = address; }    // for a native function: where MSCNT goes on
     // Copies between this unit's registers and the EE's coprocessor 2 (unit 0): before and after a program that vcallms started.
     void take(const EeContext& ctx);
     void give(EeContext& ctx) const;
@@ -42,6 +51,7 @@ public:
 private:
     unsigned number_;
     std::span<uint8_t> code_, data_;
+    std::vector<Native> natives_;
     uint32_t next_ = 0;
 };
 

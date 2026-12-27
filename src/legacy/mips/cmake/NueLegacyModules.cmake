@@ -63,6 +63,23 @@ function(nue_legacy_everything name)
     endif()
 endfunction()
 
+# zlib's inflate, for the formats whose files are compressed (cso, PRX, sceDeflt): call this in the module's CMakeLists.txt, give nue_legacy_inflate to PRIVATE, and #include <zlib.h>. The files are the audio
+# module's copy (docs/THIRD_PARTY_AUDIO.md), with the same renamed symbols. Nothing builds it that does not link it.
+function(nue_legacy_use_inflate)
+    if(TARGET nue_legacy_inflate)
+        return()
+    endif()
+    get_property(repository GLOBAL PROPERTY NUE_LEGACY_REPOSITORY)
+    set(from "${repository}/src/audio/third_party/zlib")
+    add_library(nue_legacy_inflate STATIC EXCLUDE_FROM_ALL "${from}/adler32.c" "${from}/crc32.c" "${from}/inffast.c" "${from}/inflate.c" "${from}/inftrees.c" "${from}/zutil.c")
+    target_include_directories(nue_legacy_inflate SYSTEM PUBLIC "${from}")
+    target_compile_definitions(nue_legacy_inflate PUBLIC Z_PREFIX)
+    if(NOT MSVC)
+        target_compile_options(nue_legacy_inflate PRIVATE -w)
+    endif()
+    set_target_properties(nue_legacy_inflate PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endfunction()
+
 # Writes <file>, a source that includes every public header of the folders of include/nue_legacy that are given, so that each is compiled on its own. A console.hpp, which connects all the modules of a console,
 # is left to the tests of whole programs.
 function(nue_legacy_headers_source file)
@@ -83,7 +100,7 @@ function(nue_legacy_headers_source file)
     file(CONFIGURE OUTPUT "${file}" CONTENT "${text}" @ONLY)
 endfunction()
 
-# The library nue_legacy_<id> (alias nue::legacy_<id>) of every .cpp and .c of the folder, tools/ apart.
+# The library nue_legacy_<id> (alias nue::legacy_<id>) of every .cpp and .c of the folder, tools/ apart. Files in a folder called third_party, at any depth, are compiled without warnings.
 #   include/nue_legacy/<console>/<part>/*.hpp    its public headers: each is also compiled on its own, inside the library
 #   <folder>/tools/<name>.cpp                    a program nue_<console>_<name>, on desktop hosts
 #   tests/legacy/<console>/<part>/test_<x>.cpp   a test nue_test_legacy_<id>_<x>, linked with the library. Exit code 77: skipped
@@ -102,14 +119,14 @@ function(nue_legacy_module id console part)
     set(check "${CMAKE_CURRENT_BINARY_DIR}/${id}_headers.cpp")
     list(APPEND sources "${check}")                                                       # so that neither list is ever empty while it is filtered, and a module without sources still builds
     set(outside ${sources})
-    list(FILTER sources EXCLUDE REGEX "^${folder}/(tools|third_party)/")
+    list(FILTER sources EXCLUDE REGEX "^${folder}/(tools/|(.*/)?third_party/)")
     file(GLOB_RECURSE others CONFIGURE_DEPENDS "${folder}/*/CMakeLists.txt")          # a folder with one of its own is another module
     foreach(other IN LISTS others)
         get_filename_component(other "${other}" DIRECTORY)
         list(FILTER sources EXCLUDE REGEX "^${other}/")
         list(FILTER outside EXCLUDE REGEX "^${other}/")
     endforeach()
-    list(FILTER outside INCLUDE REGEX "^${folder}/third_party/")
+    list(FILTER outside INCLUDE REGEX "^${folder}/(.*/)?third_party/")
     if(part STREQUAL "")
         nue_legacy_headers_source("${check}" "${place}")
     else()
