@@ -122,8 +122,8 @@ std::vector<Location> Walk::to(const Origin& origin, uint16_t address, const Sta
     };
     const unsigned window = address >> 14;
     if (window > 1) {
+        pointers_.used(uint16_t(address + 1), origin, shown_banks(rom_, x));                         // it may be a JP that the program writes there; also when a trace has it, which does not say where it goes
         for (const RamCode& c : config_.ram_code) if (address >= c.address && size_t(address - c.address) < c.bytes.size()) return there;            // the configuration has the code
-        pointers_.used(uint16_t(address + 1), origin, shown_banks(rom_, x));                         // it may be a JP that the program writes there
         note(origin, false, "it goes to memory, to " + hex(address, 4));
         return there;
     }
