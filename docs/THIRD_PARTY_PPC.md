@@ -25,7 +25,7 @@ licence text, and changes the row. Code from outside lies in a `third_party/` fo
 | Table of the Cell's `fres`; recorded results of `fres` and `frsqrte` | yes (numbers) | `include/nue_legacy/ppc/float.h`; `tests/legacy/ppc/float/known.cpp` | [rexglue-sdk](https://github.com/rexglue/rexglue-sdk) `62ca06c`, `include/rex/ppc/fpu.h`, `tests/unit/ppc/estimate_cases.h` | BSD-3-Clause (`licenses/rexglue-sdk-BSD-3-Clause.md`) | the header: **yes** |
 | Expected results of Andrew Church's processor tests: estimates of the 750 family, edge cases of arithmetic, FPSCR | yes (numbers and steps, retyped as C++) | `tests/legacy/ppc/float/{church.hpp,known.cpp,status.cpp}` | https://achurch.org/cpu-tests/ppc750cl.s, `cell-ppu.s` | "No copyright is claimed on this file" | no (test) |
 | Expected results of the same tests: paired singles, quantised loads and stores | yes (numbers, retyped as C++) | `tests/legacy/ppc/{paired,quantized}/known.cpp` | https://achurch.org/cpu-tests/ppc750cl.s, read on 2026-12-26 | "No copyright is claimed on this file" | no (test) |
-| Finding functions, jump tables and save helpers in CodeWarrior programs | decided (ported from Rust) | `analyse/` | [decomp-toolkit](https://github.com/encounter/decomp-toolkit) `3eb7314`, `src/analysis/` | MIT or Apache-2.0 | no (tool) |
+| Finding functions, jump tables and save helpers: the values an abstract machine keeps, prologues, the helpers' first words | yes, written anew in C++ after its design | `analyse/` | [decomp-toolkit](https://github.com/encounter/decomp-toolkit) `3eb7314`, `src/analysis/{vm,slices,cfa,pass}.rs` | MIT or Apache-2.0 (MIT taken: `analyse/LICENSE-decomp-toolkit.md`) | no (tool) |
 | Interpreter of the Gekko, as the reference of a test | decided | `tests/legacy/ppc/third_party/pureikyubu` | [pureikyubu](https://github.com/emu-russia/pureikyubu) `69572aa` | CC0-1.0 | no (test) |
 | Andrew Church's processor tests `ppc750cl.s`, `cell-ppu.s` | decided | `tests/legacy/ppc/achurch` | https://achurch.org/cpu-tests/ | "No copyright is claimed on this file" | no (test) |
 
@@ -39,6 +39,8 @@ The GPL disassembler of `src/legacy/x360/disasm` is **not** used here: the famil
 | Cemu `c9f3f1b`, ZeldaWWHDRecomp `0ba6a4b` | MPL-2.0 | Espresso: exact single loads and stores, passes, threads and cores |
 | DolRecomp `02e27ac` | GPL-3.0 | the other shape of a GameCube recompiler (functions entered at any instruction) |
 | ps3recomp `e85647a` (`runtime/ppu/ppu_vmx.h`, `tests/guest/gen_vectors.py`) | MIT | the 24 AltiVec instructions that the Xbox 360 does not have; a generator of known answers |
+| ps3recomp `e85647a` (`tools/ppu_lifter.py`), Smash4PC `f145e7f` and the Tekken port `19ace6c` (`recomp/src/program.cpp`) | MIT | which shapes of jump tables PlayStation 3 programs have; that a function may be divided anywhere; tables of `b` in Wii U programs |
+| lld (`ELF/Arch/PPC64.cpp`), Linux (`arch/powerpc/lib/crtsavres.S`) | Apache-2.0 with LLVM exception; GPL-2.0 or later | the order of the instructions in the 64-bit helpers that save and restore registers |
 | decaf-emu's results recorded on a console (`tests/cpu/data`) | GPL-3.0 | read from a checkout by a test that is given its folder, as Xenia's tests are; not in the tree |
 
 ## For the owner
