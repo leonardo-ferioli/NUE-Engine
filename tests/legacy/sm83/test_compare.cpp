@@ -50,7 +50,7 @@ static void routine(Context& c) {
     switch (c.pc) { case 0x4000: goto E_4000; case 0x4001: goto E_4001; case 0x4003: goto E_4003; case 0x4006: goto E_4006; default: step(c); return; }
 E_4000: { tick(c, 1); c.a = c.b; }
     SM83_BOUNDARY(0x4001)
-    if (wrong(c, Mistake::uncut)) c.b = 8;                         // on the way from one instruction to the next
+    if (wrong(c, Mistake::uncut)) c.a = 8;                         // on the way from one instruction to the next
 E_4001: { tick(c, wrong(c, Mistake::time) ? 3 : 2); ops::add(c, wrong(c, Mistake::result) ? 0x12 : 0x11); }
     SM83_BOUNDARY(0x4003)
 E_4003: { tick(c, 3); write(c, 0xC200, uint8_t(c.a + (wrong(c, Mistake::memory) ? 1 : 0))); }
@@ -92,7 +92,7 @@ TEST_CASE(they_agree) {
     const Difference d = compare(options(by_hand));
     CHECK(d.kind == Difference::Kind::none);
     CHECK_EQ(d.frame, uint64_t(12));
-    CHECK_STR(d.message().c_str(), "12 frames, no difference");
+    CHECK(d.message() == "12 frames, no difference");
 
     const struct { const Program* program; const char* source; } guests[] = {
         {&sm83_ram_patch_program, kMemoryGuests[0].source},

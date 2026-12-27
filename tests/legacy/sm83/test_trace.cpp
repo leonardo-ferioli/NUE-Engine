@@ -30,8 +30,8 @@ static bool same_text(const std::string& a, const std::string& b) {
 TEST_CASE(code_in_memory) {
     static const char* const kRuns[] = {
         "ram C000 3E ?? 80 47 FE 40 30 01 14 CD ?? 02 C9\nram FF90 C3 ?? ??\n",
-        "ram C100 21 0C C1 36 14 2E 0E 34 3E C9 00 00\nram C100 C9\nram C10C 14 0E ?? EA 00 C1 04 C9\nram C180 31 8C C1 01 3C 04 C5 00 00 00\nram C18A 3C 04 31 FC DF C9\n"
-        "ram C190 08 96 C1 00 00\nram C195 21 FC DF 7D E0 A0 7C E0 A1 C9\nram C1B0 21 B8 E1 36 0C 00 00 00\nram C1B8 0C C9\n",
+        ("ram C100 21 0C C1 36 14 2E 0E 34 3E C9 00 00\nram C100 C9\nram C10C 14 0E ?? EA 00 C1 04 C9\nram C180 31 8C C1 01 3C 04 C5 00 00 00\nram C18A 3C 04 31 FC DF C9\n"
+        "ram C190 08 96 C1 00 00\nram C195 21 FC DF 7D E0 A0 7C E0 A1 C9\nram C1B0 21 B8 E1 36 0C 00 00 00\nram C1B8 0C C9\n"),
         "ram C200 3E C1 E0 46 3E 28 3D 20 FD C9\nram FF80 3E ?? E0 46 3E ?? 3D 20 FD C9\nram FF90 E2 05 20 FD C9\nram FFA0 F3 F5 3E C2 E0 46 3E 28 3D 20 FD F1 00 FB C9\n",
         "ram A000 3E 33 EA 00 A8 04 14 C9\nram CFF9 04 04 04 04 04 04 0C 3E 11 14 1D 20 F3 C9\nram FFF8 FA 00 A8 80 47 37 C9\n",
         "ram C301 1C C9\nram C300 *\n",
