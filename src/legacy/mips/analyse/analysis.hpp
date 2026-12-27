@@ -19,7 +19,16 @@ struct GuestFunction {
     std::set<uint32_t> labels;                // targets of branches and jump tables inside the function, and where control comes back to: after every call, syscall and break
     std::vector<JumpTable> tables;
     bool leaves_by_pointer = false;           // has a `jr` that is neither a return nor a table that was found: a tail call through a pointer, or something to look at
+    std::set<uint32_t> pointer_jumps;         // the addresses of those `jr`
+    std::set<uint32_t> returns;               // `jr` through another register that holds the function's return address (move v1, ra ... jr v1): a return like `jr ra`
+    std::vector<Range> unreached;             // parts between `address` and `address + size` that no path enters: a jump table, a literal, code after an endless loop. Not known to be instructions
 };
+
+// What the analysis promises to the emitter:
+//   - control enters a function at `address`, at a label, and nowhere else. A branch, a jump or a table whose target is not in the same function goes to another function, which begins there;
+//   - a function whose last instruction lets control go on continues in the function that begins at address + size;
+//   - a linking branch (`bal`, `bltzal`, `bgezal`) or `jal` to a label of its own function that is not a function (bal to the instruction after its slot, to learn where the code is) is a jump that writes ra;
+//   - an instruction in a delay slot belongs to the function of its branch. It is a label too when something jumps to it.
 
 struct Analysis {
     std::vector<GuestFunction> functions;     // by section, then by address; they do not overlap
