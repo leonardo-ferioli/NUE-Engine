@@ -1,0 +1,5 @@
+# The guests of this folder as the recompiler writes them without the passes.
+poll_loops = true
+enter_hook = true
+restgpr_14 = 0x80003100
+savegpr_14 = 0x80003180

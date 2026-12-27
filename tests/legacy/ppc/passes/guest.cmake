@@ -10,6 +10,9 @@ foreach(cpu 750 cell)
     nue_ppc_guest_test(nue_test_legacy_ppc_passes_twice_${cpu} GUEST "${ppc}/flow/twice_${cpu}.cpp" TEST "${ppc}/flow/twice_run.cpp" OPTIONS "${here}/elsewhere/twice.toml")
     nue_ppc_guest_test(nue_test_legacy_ppc_passes_flat_${cpu} GUEST "${ppc}/flat/guest_${cpu}.cpp" TEST "${ppc}/flat/run.cpp" OPTIONS "${here}/elsewhere/flat.toml")
 endforeach()
+# Some of the options without the others.
+nue_ppc_guest_test(nue_test_legacy_ppc_passes_some_750 GUEST "${here}/wild_make_750.cpp" TEST "${here}/wild_run.cpp" PROGRAMS plain fast FILES 2 OPTIONS "${here}/some/kept/options.toml")
+nue_ppc_guest_test(nue_test_legacy_ppc_passes_some_cell GUEST "${here}/wild_make_cell.cpp" TEST "${here}/wild_run.cpp" PROGRAMS plain fast FILES 2 OPTIONS "${here}/some/scratch/options.toml")
 # Whether the comparison of the random functions notices a copy that is missing: `lost` is `fast` with copies that can be left out one by one.
 if(TARGET nue_ppc_recomp)
     set(wild nue_test_legacy_ppc_passes_wild_750)
