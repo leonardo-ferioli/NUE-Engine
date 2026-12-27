@@ -11,7 +11,7 @@ recompiler, and results of a console. Andrew Church's processor tests, which bel
 | `nue_test_legacy_ppc_conformance_decaf_reader` | the reader of those files, on two that it writes itself | everywhere |
 | `nue_test_legacy_ppc_conformance_assembler` | the decoder's own text | everywhere |
 
-"Everywhere" is Linux x64, Linux ARM64 and Windows x64 in CI: all of them passed there (`legacy-ppc`, run @RUN@), except `_decaf_recorded`, which was skipped. Outside code lies in
+"Everywhere" is Linux x64, Linux ARM64 and Windows x64 in CI: all of them passed there (`legacy-ppc`, run 52069825862), except `_decaf_recorded`, which was skipped. Outside code lies in
 [../third_party](../third_party), with its licences.
 
 ## The 750 family against pureikyubu

@@ -30,7 +30,7 @@ other file's switch into its routine `check_fpscr`; results are compared as befo
 
 ## What comes out
 
-Ran in CI on Linux x64 (`legacy-ppc`, run @RUN@).
+Ran in CI on Linux x64 (`legacy-ppc`, run 52069825862).
 
 | | espresso | broadway | cell | cell_exact |
 |---|---|---|---|---|
