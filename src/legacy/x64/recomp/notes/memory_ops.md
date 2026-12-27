@@ -69,7 +69,11 @@ On x86-64 hosts a locked instruction becomes the same instruction. On the others
 The 32-bit addresses and the segment of the string instructions cannot run in the second and first: the memory of the cases is above 4 GiB, and `fs` is the host's. `cases_string.cpp` compares
 the line that the tool writes for them. The address computation of a locked instruction is the common one of `emit_operands.cpp`.
 
-The two tests of order can only catch a missing fence on a machine that reorders, and only some of the time.
+Not run by CI: the shorter fences of a port compiled for ARMv8.1 and later (`__ARM_FEATURE_ATOMICS`); CI's ARM64 builds are for any ARMv8 processor. The two tests of order can only catch a
+missing fence on a machine that reorders, and only some of the time.
+
+On x86-64 the order of ordinary loads and stores around these instructions is kept by the processor. That the compiler keeps it among plain accesses is not the business of these helpers: a
+locked instruction and a repeated one are a barrier for it, `X64_LOAD` and `X64_STORE` are not (`x64_memory.h`).
 
 The semantics are those of the AMD64 manual, volume 3. Read to settle doubts, no code taken: blink `blink/string.c` (ISC), box64 `src/emu/x64run.c` and `x64run0f.c` (MIT: the count of 0 with prefix
 67), FEX (MIT): its tests of `cmpxchg` and of overlapping copies, and `ArchHelpers/Arm64.cpp`, which also exchanges the aligned word around an unaligned operand.
