@@ -32,6 +32,15 @@ bool is_unusual(const Insn& i) {
     return false;
 }
 
+// What assemblers fill space with where int3 is not wanted: nop up to nine bytes long and more with prefixes, mov edi, edi, lea esi, [esi + 0].
+bool does_nothing(const Insn& i) {
+    if (!i.valid) return false;
+    const ZydisDecodedOperand &to = i.op[0], &from = i.op[1];
+    if (i.mnemonic() == ZYDIS_MNEMONIC_MOV) return is_register(to) && is_register(from) && to.size == 32 && to.reg.value == from.reg.value;
+    if (i.mnemonic() == ZYDIS_MNEMONIC_LEA) return to.size == 32 && from.mem.base == to.reg.value && from.mem.index == ZYDIS_REGISTER_NONE && from.mem.disp.value == 0;
+    return i.mnemonic() == ZYDIS_MNEMONIC_NOP;
+}
+
 bool can_be(const Discovery& found, const Insn& i, bool strict) {
     if (!i.valid || !of_a_pentium_3(i.d.meta.isa_set) || i.d.meta.branch_type == ZYDIS_BRANCH_TYPE_FAR) return false;
     const std::span<const uint8_t> b = found.unit.program.bytes(i.address, 2);
@@ -73,7 +82,14 @@ bool follows_an_end(const Discovery& found, uint32_t address) {
     if (byte(5) == 0xE9 && found.is_code(address + word(4))) return true;           // jmp
     if (byte(2) == 0xEB && found.is_code(address + uint32_t(int32_t(int8_t(byte(1)))))) return true;
     if (byte(6) == 0xFF && byte(5) == 0x25 && found.unit.imports.contains(word(4))) return true;       // jmp [import]
-    return byte(2) == 0xFF && (byte(1) & 0xF8) == 0xE0;                             // jmp r
+    if (byte(2) == 0xFF && (byte(1) & 0xF8) == 0xE0) return true;                   // jmp r
+    // Space that was filled with instructions: what stands before the filling decides. The end of a long nop is a shorter one, so each length is tried.
+    for (uint32_t n = 2; n <= ZYDIS_MAX_INSTRUCTION_LENGTH && n <= address - s->address; ++n) {
+        if (found.at(address - n) != Discovery::Unknown) break;
+        const Insn i = found.unit.decoder->at(address - n);
+        if (does_nothing(i) && i.d.length == n && follows_an_end(found, address - n)) return true;
+    }
+    return false;
 }
 
 bool begins_a_function(const Discovery& found, uint32_t address) {

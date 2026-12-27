@@ -4,7 +4,7 @@
 
 namespace nue::legacy::x86::tool {
 
-// Nothing runs into this address: before it stands padding, a return, a jump, a table, or the section begins here.
+// Nothing runs into this address: before it stands int3, a return, a jump, a table, or space filled with nop behind one of these, or the section begins here.
 bool follows_an_end(const Discovery& found, uint32_t address);
 // The same, and it is aligned as compilers align functions or stands behind int3.
 bool begins_a_function(const Discovery& found, uint32_t address);
