@@ -1,0 +1,31 @@
+# The guests of the pipeline tests: made by make_pipeline.cpp, translated by nue_sh_recomp, compiled, and run by test_pipeline_*.cpp. Their runtime header is pipeline_memory.hpp, in this folder.
+add_library(nue_sh_pipeline_headers INTERFACE)
+target_include_directories(nue_sh_pipeline_headers INTERFACE "${CMAKE_CURRENT_LIST_DIR}")
+
+nue_sh_guest(pipeline_sh2 MAKER make_pipeline.cpp FILES 2 LINK nue_sh_pipeline_headers)
+nue_sh_guest(pipeline_sh4 FROM pipeline_sh2 FILES 2 LINK nue_sh_pipeline_headers)
+foreach(processor sh2 sh4)
+    nue_sh_guest(holes_${processor} FROM pipeline_sh2 LINK nue_sh_pipeline_headers)
+    nue_sh_guest(plain_${processor} FROM pipeline_sh2)
+    nue_sh_guest(cases_${processor} FROM pipeline_sh2 FILES 4 LINK nue_sh_pipeline_headers)
+    nue_sh_guest(programs_${processor} FROM pipeline_sh2 FILES 4 LINK nue_sh_pipeline_headers)          # four sections that have code: main, one, two, copied
+    set(NUE_TEST_LINK_pipeline_${processor} nue_guest_pipeline_${processor} nue_guest_holes_${processor})
+    set(NUE_TEST_LINK_pipeline_plain_${processor} nue_guest_plain_${processor})
+    set(NUE_TEST_LINK_pipeline_cases_${processor} nue_guest_cases_${processor})
+    set(NUE_TEST_LINK_pipeline_programs_${processor} nue_guest_programs_${processor})
+endforeach()
+
+# What the tool has to refuse, with a message that says where, and with an exit code that stops a build.
+set(NUE_SH_PIPELINE_MADE "${CMAKE_CURRENT_BINARY_DIR}/guest_pipeline_sh2")
+function(nue_sh_refused name configuration expression)
+    add_test(NAME nue_test_legacy_sh_${name} COMMAND nue_sh_recomp "${NUE_SH_PIPELINE_MADE}/${configuration}.toml")
+    set_tests_properties(nue_test_legacy_sh_${name} PROPERTIES PASS_REGULAR_EXPRESSION "${expression}")
+endfunction()
+nue_sh_refused(bad_code bad_code "ERROR: failing because of the problems above")
+nue_sh_refused(bad_code_says_where bad_code "0000400[02]: ")
+nue_sh_refused(bad_slot bad_slot "delay slot")
+nue_sh_refused(missing_file missing_file "ERROR: unable to load the program")
+foreach(configuration bad_code bad_slot missing_file)
+    add_test(NAME nue_test_legacy_sh_${configuration}_fails COMMAND nue_sh_recomp "${NUE_SH_PIPELINE_MADE}/${configuration}.toml")
+    set_tests_properties(nue_test_legacy_sh_${configuration}_fails PROPERTIES WILL_FAIL TRUE)
+endforeach()
