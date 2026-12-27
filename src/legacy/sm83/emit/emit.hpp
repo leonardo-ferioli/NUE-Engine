@@ -28,6 +28,11 @@ using Inside = std::set<Location>;
 // interpreter reads the operand from what is shown.
 std::string emit_instruction(const Location& where, const isa::Instruction& i, const Inside& inside);
 
+// Whether the tool writes C++ for it: the opcode exists and all its bytes are in its window.
+bool translated(const Location& where, const isa::Instruction& i);
+// Whether control can go on at the next address.
+bool goes_on(const isa::Instruction& i);
+
 // The files of the output (config.hpp). False when one cannot be written.
 bool write_output(const Config& config, const Analysis& analysis, Problems& problems);
 

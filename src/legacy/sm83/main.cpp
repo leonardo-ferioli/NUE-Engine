@@ -21,7 +21,8 @@ int main(int argc, char** argv) {
     if (!write_output(config, analysis, problems)) { std::fprintf(stderr, "ERROR: cannot write the output in %s\n", config.output.c_str()); return 1; }
 
     for (const Problem& p : problems.list()) std::fprintf(stderr, "%02X:%04X: %s\n", p.where.bank, p.where.address, p.text.c_str());
-    std::printf("%s: %zu instructions, %zu places left to the run loop, %zu problems\n", config.name.c_str(), analysis.code.size(), analysis.unresolved.size(), problems.list().size());
+    std::printf("%s: %zu instructions, %zu places left to the run loop (%s/%s.report.txt), %zu problems\n", config.name.c_str(), analysis.code.size(), analysis.unresolved.size(), config.output.c_str(),
+                config.name.c_str(), problems.list().size());
     if (!problems.list().empty() && !config.allow_unresolved) { std::fprintf(stderr, "ERROR: failing because of the problems above\n"); return 1; }
     return 0;
 }

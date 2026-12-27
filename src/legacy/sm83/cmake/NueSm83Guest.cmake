@@ -1,20 +1,24 @@
 # Cartridges for a test, made by the test itself: a small program (MAKER) assembles them, nue_sm83_recomp translates them, and the C++ becomes a library that tests link.
 #
-#   nue_sm83_guest(<name> MAKER <make_x.cpp> BANKS <n ...> [RAM] [LINK <targets>] [FROM <maker's name>])
+#   nue_sm83_guest(<name> MAKER <make_x.cpp> BANKS <n ...> [RAM] [LINK <targets>] [FROM <maker's name>] [TOOL <target>])
 #
 # MAKER is a main() that gets one argument, the folder to write in, and writes <name>.toml there (with  name = "<name>"  and  output = "generated") and the ROM that it names (tests/legacy/sm83/asm/assembler.hpp).
 # BANKS: the banks in which the tool finds code, one file for each (<name>.bank_NNN.cpp, three decimal digits). RAM: the program has code in memory (<name>.ram.cpp). The result is the static library
 # nue_guest_<name>, whose users see <name>.h and the macro NUE_GUEST_DIR_<name> with the folder, to load the ROM at run time.
 # One maker can write many cartridges in its folder: the first has MAKER, the others FROM <the first's name>.
+# TOOL: another program than nue_sm83_recomp that takes the same file and writes the same output.
 include_guard(GLOBAL)
 
 function(nue_sm83_guest name)
-    cmake_parse_arguments(G "RAM" "MAKER;FROM" "LINK;BANKS" ${ARGN})
+    cmake_parse_arguments(G "RAM" "MAKER;FROM;TOOL" "LINK;BANKS" ${ARGN})
     get_property(repository GLOBAL PROPERTY NUE_LEGACY_REPOSITORY)
     if(G_FROM)
         set(maker_name "${G_FROM}")
     else()
         set(maker_name "${name}")
+    endif()
+    if(NOT G_TOOL)
+        set(G_TOOL nue_sm83_recomp)
     endif()
     set(out "${CMAKE_CURRENT_BINARY_DIR}/guest_${maker_name}")
     file(MAKE_DIRECTORY "${out}/generated")
@@ -45,9 +49,9 @@ function(nue_sm83_guest name)
         list(APPEND generated "${out}/generated/${name}.ram.cpp")
     endif()
     add_custom_command(OUTPUT ${generated} "${out}/generated/${name}.h"
-        COMMAND nue_sm83_recomp "${out}/${name}.toml"
+        COMMAND ${G_TOOL} "${out}/${name}.toml"
         COMMAND ${CMAKE_COMMAND} -E touch ${generated} "${out}/generated/${name}.h"
-        DEPENDS "${out}/made.stamp" nue_made_${maker_name} nue_sm83_recomp
+        DEPENDS "${out}/made.stamp" nue_made_${maker_name} ${G_TOOL}
         COMMENT "sm83: recompiling the test guest ${name}" VERBATIM)
     add_library(nue_guest_${name} STATIC ${generated} "${out}/generated/${name}.h")
     target_include_directories(nue_guest_${name} PUBLIC "${out}/generated")

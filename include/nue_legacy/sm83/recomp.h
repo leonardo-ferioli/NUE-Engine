@@ -16,7 +16,7 @@
 //   E_0163: { tick(c, 1); const uint16_t to = ops::pop(c); tick(c, 1); SM83_LEAVE(to) }           // RET
 //   }
 //
-// What each instruction becomes, with the machine cycle of every access: src/legacy/sm83/emit/instruction.hpp.
+// What each instruction becomes, with the machine cycle of every access: src/legacy/sm83/emit/emit.hpp.
 #pragma once
 
 #include "nue_legacy/sm83/ops.hpp"
