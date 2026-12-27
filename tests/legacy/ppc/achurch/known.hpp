@@ -7,11 +7,11 @@ namespace nue::legacy::ppc::test {
 enum class Why : uint8_t {
     Refused,            // the word has reserved bits set; the recompiler's table has no such instruction
     Enabled,            // an exception is enabled in FPSCR: the console leaves the register alone, and here the result is written (float/README.md, 5)
-    NaN,                // without exact_single: which NaN comes out, and its sign (float/README.md, 1)
+    NaN,                // without exact_single: which NaN comes out, and its sign (float/README.md, 1; altivec/README.md, 1)
     NoSingle,           // without exact_single: a single-precision or paired instruction on a number that no single holds (float/README.md, 2; paired/README.md, 2)
     Halves,             // a paired instruction on what a double-precision one left in the register: the processor remembers more than its bits (paired/README.md, 7)
     Reservation,        // stwcx. to another address than lwarx: here it succeeds only where the same value lies (integer/README.md)
-    Status,             // a status bit of FPSCR that an operation of the console sets, and no operation here (float/README.md, 5)
+    Status,             // cell-ppu.s: FPSCR is looked at directly, or CR1 after a form with a dot. No operation sets a status bit here (float/README.md, 5)
 };
 inline const char* text_of(Why why) {
     switch (why) {
