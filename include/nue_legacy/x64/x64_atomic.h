@@ -29,12 +29,16 @@ X64_INLINE void x64_lock_fence(bool complete) {
 
 // Compare and exchange of 16 bytes at an address that is a multiple of 16. False: `expected` receives what was there.
 X64_INLINE bool x64_cas128(uint8_t* p, uint64_t* expected, const uint64_t* desired) {
-    unsigned __int128* const whole = reinterpret_cast<unsigned __int128*>(p);
-#if defined(__x86_64__)                                // the instruction itself: the builtin is a call into a library where -mcx16 is not given
+#if defined(__x86_64__)
+    // The instruction itself: the builtin is a call into a library where -mcx16 is not given. It wants a value in rbx, which the compiler may be using to reach its own stack
+    // (a function with aligned variables and a catch, on Windows), so rbx is only borrowed; the other registers are named so that none of them can be rbx.
     bool done;
-    __asm__ __volatile__("lock cmpxchg16b %1" : "=@ccz"(done), "+m"(*whole), "+a"(expected[0]), "+d"(expected[1]) : "b"(desired[0]), "c"(desired[1]) : "memory");
+    uint64_t low = desired[0];
+    __asm__ __volatile__("xchgq %%rbx, %%rsi\n\tlock cmpxchg16b (%%rdi)\n\txchgq %%rbx, %%rsi"
+                         : "=@ccz"(done), "+a"(expected[0]), "+d"(expected[1]), "+S"(low) : "c"(desired[1]), "D"(p) : "memory");
     return done;
 #else
+    unsigned __int128* const whole = reinterpret_cast<unsigned __int128*>(p);
     unsigned __int128 seen = static_cast<unsigned __int128>(expected[1]) << 64 | expected[0];
     const unsigned __int128 wanted = static_cast<unsigned __int128>(desired[1]) << 64 | desired[0];
     const bool done = __atomic_compare_exchange_n(whole, &seen, wanted, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
