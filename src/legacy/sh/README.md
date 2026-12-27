@@ -77,10 +77,72 @@ Headers in `include/nue_legacy/sh/`, in the order to read them:
 | Folder | What | State |
 |---|---|---|
 | `isa/` | the instruction table (209 rows), its decoder, its text; used by the tool, the interpreter and the assembler of the tests | written; `nue_test_legacy_sh_isa` |
-| `config/` | the TOML file, the program it means | written |
-| `analyse/` | functions, blocks, literals, jump tables; `modes.hpp`: which form of a floating point instruction runs | the contract; not written yet |
-| `emit/` | `unit.hpp`: rules and tools of a group of instructions; `groups.hpp`: the groups; one file for each | the contract; the groups are not written yet |
+| `config/` | the TOML file, the program it means; `config_copies.cpp`: what is known about code holds where the game copies it to | written; `nue_test_legacy_sh_emit_text`, `_pipeline_programs_*` |
+| `analyse/` | functions, blocks, literals, jump tables ([README](analyse/README.md)); `modes.hpp`: which form of a floating point instruction runs, a package of its own | written; `nue_test_legacy_sh_analyse*` |
+| `emit/` | the C++: below | written for all that is not floating point; `nue_test_legacy_sh_emit_text`, `_pipeline_*` |
 | `runtime/` | the library `nue_legacy_sh` | written; `nue_test_legacy_sh_contract_sh2`, `_contract_sh4`, `_ops` |
+
+### What comes out
+
+`<name>.h` (which processor, the console's header, every function, `extern const CodeModule <prefix>module`), `<name>.<n>.cpp` (the functions of each section by address, `files` for a section that has code) and
+`<name>.module.cpp` (where the functions are, and the bytes that each section is known by). A file whose text is the same is left alone, so the compiler sees only what changed.
+
+A function is `sub_XXXXXXXX`, or what somebody called it. A name that the host's libraries have or that is a word of C++ gets `guest_` in front, and so does one that begins with `_`; of two functions with one name the later gets
+the name of its section in front. `sub_X` is weak: a port that defines its own takes its place everywhere, and `sub_X_original` stays callable.
+
+### How it is written
+
+| Files of `emit/` | What |
+|---|---|
+| `function`, `flow_function.hpp` | the driver: labels, blocks, comments, hooks, the switch that enters a function in the middle |
+| `flow_jump` | jumps, calls, returns, delay slots, jump tables |
+| `flow_time`, `flow_cost.hpp` | time and checkpoints; what an instruction costs |
+| `unit`, `groups.hpp` | what a group of instructions works with |
+| `integer`, `memory`, `system` | the groups; the meaning of what takes more than a line is in `ops/integer.hpp` and `ops/status.hpp` |
+| `fpu`, `vector` | floating point: the package of the FPU |
+| `output`, `out_*` | names, files, the module |
+
+- **Delay slots.** What decides a jump is read first, a call writes PR, the slot runs, then the jump uses what was read. An instruction that is a slot and a target is written twice. On the SH-2 a literal in a slot is counted from
+  where the jump goes: a constant when that is known, computed from the register when it is not. The SH-4 refuses it, and so does the tool.
+- **Time.** Every instruction costs one cycle, a product two (`flow_cost.hpp`, for an interpreter too). A straight piece charges its cost where it ends, on every way out, so the count is exact whatever way the program takes. Checkpoints
+  are before jumps backwards and at the start of functions that call, loop or go on in another function: every way back to the same place passes one.
+- **An address that is a constant** is read like any other: `Memory::direct` is a constant expression, and the compiler drops the way that is not taken. Nothing in the tool has to know where a console's memory is.
+- **`sleep` in a delay slot** stops with the jump done: the host gets the destination, and the function returns to whoever runs it.
+- **A jump to where no function begins** can be a return written by hand (`sts pr,r1` ... `jmp @r1`). The frames look for the label, as after any call; nothing stays on the host's stack.
+
+### Coverage
+
+| Group | Implemented | Accepted, without effect | Missing |
+|---|---|---|---|
+| control | the 12 jumps, calls and returns, `trapa`, `sleep`, `pref` (a store queue is the console's), `rte` of both processors | | |
+| integer | all 62 rows: moves between registers, arithmetic, comparisons, logic, shifts, products, steps of a division | | |
+| memory | all 44 rows: loads and stores in every addressing form, literals, `mova`, `mac.w`, `mac.l`, `tas.b`, the byte forms with GBR, `movca.l` (a store), `ocbi`, `ocbp`, `ocbwb` (the host is told) | | |
+| system | all 49 rows: `ldc`, `stc`, `lds`, `sts` of every register but FPSCR and FPUL, the banked registers, T, S and MAC | `nop`; `ldtlb`: the memory management unit is off | |
+| floating point | | | the 39 rows of the FPU, `fpu.cpp` and `vector.cpp`: another package. A program for the SH-2 never asks for them |
+
+Where it differs from the processors: no address error (an access that is not aligned is made, or goes to the host), no illegal instruction exception (the tool reports the word, or the program stops there), privileged instructions
+run in user mode, and the time is the count above, without caches, waiting for memory or the second pipeline of the SH-4.
+
+## Tests
 
 Tests assemble their guests in C++ (`tests/legacy/sh/asm/assembler.hpp`) and send them through the whole path: `nue_sh_guest()` in a `guests.cmake` runs the maker, the tool and the compiler. A device is tested alone
 with `tests/legacy/machine/support/test_bus.hpp`. CI: `.github/workflows/legacy-sh8.yml`, with clang on Linux (x64 and ARM64) and Windows, all modules together and each one alone, and built for Android.
+
+| Test | Checks | Where the expected results come from |
+|---|---|---|
+| `isa`, `ops` | the table and its decoder; the operations of `ops/` | words assembled by hand; wider numbers and whole divisions |
+| `contract_sh2`, `contract_sh4` | the words of generated code, on functions written by hand | worked out by hand |
+| `analyse*` | [analyse/README.md](analyse/README.md) | addresses counted by hand |
+| `emit_text` | the text of the emitter on analyses written by hand: time, idle loops, refused slots, where blocks go on, names, hooks; files that did not change; copies in the configuration | the text itself |
+| `pipeline_sh2`, `_sh4` | translated functions that run: every delayed jump with a slot that changes what the jump read, a slot that is a target, literals in slots (SH-2), `setjmp` and `longjmp`, a return that skips a level, returns by hand, two tasks on two stacks, interrupts in loops, in handlers and with an `rte` to elsewhere, `ldc ...,sr` also in a slot, `trapa`, `sleep`, loops that wait for memory and for a device, the exact time, code past the cache, store queues, the cache as memory, hooks, a function that the test replaces, divisions; code that could not be translated stops at its address | the listing of the first guest, assembled and run by hand in another model (research); C++ |
+| `pipeline_plain_*` | the same without a clock, in flat memory, literals read from memory | the same |
+| `pipeline_cases_*` | every row of integer, memory and system, with different registers, twice the same, r0 and r15, alone and in the slot of `rts`, from 16 states each: registers, memory, accesses to devices in their order, time | a second model of the instructions, `pipeline_model.hpp`, which shares nothing with `ops/` |
+| `pipeline_programs_*` | two programs at one address, one of which writes its own data; a stub that is patched, copied and run | worked out by hand |
+| `bad_code`, `bad_slot`, `missing_file` (and `_fails`) | the tool says what is wrong and where, and its exit code stops a build | |
+
+## Origin
+
+`isa/table.inc` from [shared-ptr/sh_insns](https://github.com/shared-ptr/sh_insns) `d279fa0` (MIT), and from its "issue" column the costs of `emit/flow_cost.hpp`. The driver of the emitter, one text for each jump with its slot
+inside, is after [DCRecomp/BlueStingerRecomp](https://github.com/DCRecomp/BlueStingerRecomp) `13b7b8f63880fad1c19e9e70a9b12872ee425239`, `translator/codegen/codegen.cpp` (MIT): `emit/flow_jump.cpp`; `ops/integer.hpp` has the idea of one
+inline function for each instruction from its `runtime/cpu/sh4_ops.h`, with the rules of `mac.w`, `mac.l` and 64-bit sums that the family's research found right. What the analysis took is in its own README. Texts in
+[licenses](licenses).
