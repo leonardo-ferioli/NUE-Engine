@@ -125,6 +125,33 @@ DB D3
     CHECK(b.problem(0, "0100", "only 3 instructions"));
 }
 
+// The opcode of LD BC,n16 swallows the instruction behind it: a program that wants to skip two bytes puts it there. Both are code, and they meet again.
+TEST_CASE(one_inside_of_the_other) {
+    Analysed a(kStart + R"(
+JR Z,two
+LD A,01
+DB 01
+two:
+LD A,02
+LD B,A
+JR NC,three
+LD A,03
+DB FE
+three:
+INC A
+RET
+)");
+    a.look();
+    a.expect(0, "0100", "0103");
+    a.expect(0, "main", "015F");
+    a.expect(0, "two", "0157");
+    a.expect(0, "three", "015E");
+    CHECK_EQ(int(a.at(0, "two").address), 0x0155);
+    CHECK_EQ(int(a.at(0, "three").address), 0x015D);
+    CHECK(a.exact());
+    CHECK(a.open({}));
+}
+
 // Interrupts are wanted when there is something for them.
 TEST_CASE(vectors) {
     Analysed a(R"(
@@ -432,6 +459,7 @@ TEST_MAIN_BEGIN
 RUN(address_in_memory);
 RUN(jump_in_memory);
 RUN(missing_opcodes);
+RUN(one_inside_of_the_other);
 RUN(vectors);
 RUN(entries);
 RUN(symbols);
