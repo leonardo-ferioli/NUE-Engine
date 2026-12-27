@@ -143,3 +143,4 @@ jobs:
           exit $status
       - name: Test
         run: ctest --test-dir build/linux-x64 -R '^nue_test_legacy_x86_suite_' --no-tests=error -V
+
