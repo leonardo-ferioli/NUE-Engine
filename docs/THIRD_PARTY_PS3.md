@@ -9,6 +9,9 @@ The conventions are those of [THIRD_PARTY_PPC.md](THIRD_PARTY_PPC.md): "decided"
 | Structures and numbers of system calls, pads, sound ports, GCM commands | decided | the headers of each part | [PSL1GHT](https://github.com/ps3dev/PSL1GHT) `d9a6032`: `ppu/include/`, `spu/libsputhread/` (not `tools/geohot`: it has keys) | MIT | **yes** |
 | Bits of the RSX's 3D class | decided | `gfx/` | [envytools](https://github.com/envytools/envytools) `f102b82`: `rnndb/graph/nv30-40_3d.xml` | MIT | **yes** |
 | Encoding of vertex and fragment programs | decided | `gfx/third_party/mesa` | [Mesa](https://gitlab.freedesktop.org/mesa/mesa) `436a827`: `src/gallium/drivers/nouveau/nv30/nvfx_shader.h` | MIT (the file has no notice of its own) | **yes** |
+| zlib (inflate, for debug SELF files) | used where it is | `src/audio/third_party/zlib` | see [THIRD_PARTY_AUDIO.md](THIRD_PARTY_AUDIO.md) | zlib | **yes** |
+| stb_image, stb_truetype (`cellPngDec`, `cellJpgDec`, `cellGifDec`, `cellFont`) | the first used where it is; the second decided | `src/texture/third_party/stb`; `system/sysutil/third_party/stb` | [stb](https://github.com/nothings/stb) | MIT or public domain | **yes** |
+| Structures and constants of the film libraries | decided | `system/media/` | [ps3recomp](https://github.com/sp00nznet/ps3recomp) `e85647a`: `libs/codec/{cellPamf,cellDmux,cellVdec,cellVpost,cellSail}.{c,h}`; not its FFmpeg files | MIT | **yes** |
 | Command words, textures, tiled regions of the RSX; formats of SPURS jobs | decided, piece by piece | `gfx/third_party/ps3recomp`, `spurs/third_party/ps3recomp` | [ps3recomp](https://github.com/sp00nznet/ps3recomp) `e85647a`: `libs/video/{rsx_commands.h,rsx_texture_layout.c,rsx_tiling.c,rsx_vertex_fetch.c}`, `runtime/spu/spurs_job.c` | MIT | **yes** |
 
 ## Read, not copied
