@@ -4,7 +4,8 @@
 
 namespace nue::legacy::arm {
 
-// The handler may show the text; it does not return. Tests set one that throws. Without one the program ends.
+// The handler may show the text; it does not return. Tests set one that throws. Without one the program ends. The first line is the sentence; a stop of recompiled code has
+// the guest's registers and its waiting calls below it (a32/run.hpp, a32_backtrace).
 using StopHandler = void (*)(const char* text);
 StopHandler set_stop_handler(StopHandler handler);                              // the one before it
 #if defined(__clang__) || defined(__GNUC__)

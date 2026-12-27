@@ -1,10 +1,8 @@
-// The run time without the recompiler: functions written by hand as the tool writes them. Modes, exceptions, and the guest going elsewhere than back to its caller.
-#define A32_ARCH 4
-#define A32_MODEL Pages
-#include "nue_legacy/arm/a32/code.h"
-#include "nue_test.h"
+// The run time without the recompiler: functions written by hand as the tool writes them. Modes, exceptions, and the guest going elsewhere than back to its caller: out of
+// calls, out of callbacks that the host made, away for good from any depth, and round and round without the host's stack growing.
+#include "a32/landing/hand.hpp"
 
-using namespace nue::legacy::arm;
+using namespace hand;
 
 static uint32_t g_trace;
 
@@ -36,37 +34,275 @@ A32_FUNC(top) {
     A32_RETURN(c.r[6]);
 }
 
-struct Machine {
-    A32Code code;
-    A32Core core;
-    Machine() {
-        code.set(0x1000, &top);
-        code.set(0x2000, &middle);
-        code.set(0x3000, &leaf);
-        code.set(0x4000, &tail);
-        core.c.code = &code;
-        core.c.r[13] = 0x8000;
-    }
-};
+static void set_first(Machine& m) {
+    m.code.set(0x1000, &top);
+    m.code.set(0x2000, &middle);
+    m.code.set(0x3000, &leaf);
+    m.code.set(0x4000, &tail);
+}
 
 TEST_CASE(ways_back) {
     Machine m;
-    a32_call(m.core.c, nullptr, 0x1000, {0});
+    set_first(m);
+    a32_call(m.c, nullptr, 0x1000, {0});
     CHECK_EQ(g_trace, 0x12356u);
-    a32_call(m.core.c, nullptr, 0x1000, {1});
+    a32_call(m.c, nullptr, 0x1000, {1});
     CHECK_EQ(g_trace, 0x1236u);                                             // middle never went on
-    a32_call(m.core.c, nullptr, 0x1000, {2});
+    a32_call(m.c, nullptr, 0x1000, {2});
     CHECK_EQ(g_trace, 0x123456u);
-    CHECK_EQ(m.core.c.depth, 0u);
-    CHECK_EQ(m.core.c.r[13], 0x8000u);
+    CHECK_EQ(m.c.depth, 0u);
+    CHECK_EQ(m.c.r[13], kStackTop);
 }
 TEST_CASE(leaving) {
     Machine m;
-    m.code.set(0x2000, [](A32Context& c, uint8_t*) { a32_leave(c); });         // what `top` calls through the table
-    CHECK(!a32_run(m.core.c, nullptr, 0x1000, kA32HostKey));
+    set_first(m);
+    m.code.set(0x2000, [](A32Context& c, uint8_t*) { a32_leave(c); });       // what `top` calls through the table
+    CHECK(!a32_run(m.c, nullptr, 0x1000, kA32HostKey));
     CHECK_EQ(g_trace, 1u);
-    CHECK_EQ(m.core.c.depth, 0u);
-    a32_stay(m.core.c);
+    CHECK(m.c.leaving == 2 && m.c.depth == 0);
+    CHECK(!a32_run(m.c, nullptr, 0x1000, kA32HostKey));                      // it stays away until somebody says otherwise
+    a32_stay(m.c);
+    m.code.set(0x2000, &middle);
+    a32_forget(m.c);
+    a32_call(m.c, nullptr, 0x1000, {0});
+    CHECK_EQ(g_trace, 0x12356u);
+}
+
+// ---- down(r0) goes r0 times into itself, each third time by way of a function of the host, asks the console at every level, and counts the levels on its way up.
+static uint32_t g_leave_at, g_ups, g_lost;
+A32_FUNC(down) {
+    switch (c.r[15]) {
+        case 0x6010u: goto L_00006010;
+    }
+    c.r[13] -= 8;
+    A32_STR(c.r[13], c.r[14]);
+    A32_STR(c.r[13] + 4, c.r[0]);
+    A32_SVC(1u, 0x6008u);
+    if (c.r[0] == 0) goto L_out;
+    c.r[0] -= 1;
+    if (c.r[0] % 3 == 0) A32_CALL_KEY(0x7000u, 0x6010u);
+    else A32_CALL(down, 0x6000u, 0x6010u);
+L_00006010: ;
+    ++g_ups;
+L_out: ;
+    c.r[0] = A32_LDR(c.r[13] + 4);
+    c.r[1] = A32_LDR(c.r[13]);
+    c.r[13] += 8;
+    A32_RETURN(c.r[1]);
+}
+static const A32Entry kDown[] = {{0x6000, &down}, {0x6010, &down}};
+static const A32Module kDownModule = module_of("down", kDown);
+
+static void through_the_host(A32Context& c, uint8_t* base) {
+    const uint32_t back = c.r[14];
+    uint32_t result = 0;
+    if (!a32_call(c, base, 0x6000, {c.r[0]}, result)) { ++g_lost; return; }
+    c.r[15] = back;
+}
+struct DownMachine : Machine {
+    explicit DownMachine(uint32_t depth = 1u << 16) : Machine(depth) {
+        code.attach(kDownModule);
+        code.set(0x7000, &through_the_host);
+        host.svc = [](A32Context& g, uint8_t*, uint32_t) { g_stack.look(); if (g.r[0] == g_leave_at) a32_leave(g); };
+    }
+};
+TEST_CASE(leaving_at_each_depth) {
+    DownMachine m;
+    for (uint32_t at = 0; at <= 12; ++at) {
+        g_leave_at = at;
+        g_ups = g_lost = 0;
+        m.c.r[0] = 12;
+        CHECK(!a32_run(m.c, nullptr, 0x6000, kA32HostKey));
+        CHECK(m.c.leaving == 2 && m.c.depth == 0 && m.c.run == 0);
+        CHECK_EQ(g_ups, 0u);                                                // nobody went on
+        CHECK_EQ(g_lost, (12 - at) / 3);                                    // the host passed 9, 6, 3 and 0 on: whoever did so on the way to `at` heard of it
+        a32_stay(m.c);
+        g_leave_at = ~0u;
+        m.c.r[13] = kStackTop;
+        CHECK_EQ(a32_call(m.c, nullptr, 0x6000, {12}), 12u);
+        CHECK_EQ(g_ups, 12u);
+    }
+}
+
+// ---- a callback of the host that leaves for whoever called the function that called the host. 5000 calls 5100, that the host, that 5200
+static uint32_t g_marks;
+A32_FUNC(whole) {
+    c.r[13] -= 8;
+    A32_STR(c.r[13], c.r[14]);
+    c.r[4] = c.r[13];
+    A32_CALL_KEY(0x5100u, 0x5010u);
+    g_marks = g_marks << 4 | 1;
+    c.r[1] = A32_LDR(c.r[13]);
+    c.r[13] += 8;
+    A32_RETURN(c.r[1]);
+}
+A32_FUNC(part) {
+    c.r[13] -= 16;
+    A32_STR(c.r[13], c.r[14]);
+    A32_CALL_KEY(0x7100u, 0x5110u);
+    g_marks = g_marks << 4 | 2;
+    c.r[1] = A32_LDR(c.r[13]);
+    c.r[13] += 16;
+    A32_RETURN(c.r[1]);
+}
+A32_FUNC(callback) {
+    if (c.r[0]) { c.r[13] = c.r[4]; c.r[0] = 77; A32_JUMP(0x5010u); }
+    c.r[0] = 55;
+    A32_RETURN(c.r[14]);
+}
+TEST_CASE(callback_that_leaves) {
+    Machine m;
+    m.code.set(0x5000, &whole);
+    m.code.set(0x5100, &part);
+    m.code.set(0x5200, &callback);
+    m.code.set(0x7100, [](A32Context& c, uint8_t* base) {
+        const uint32_t back = c.r[14], place = c.r[15];
+        uint32_t result = 0;
+        if (!a32_call(c, base, 0x5200, {c.r[0]}, result)) { ++g_lost; return; }
+        CHECK_EQ(c.r[15], place);
+        CHECK_EQ(result, 55u);
+        c.r[15] = back;
+    });
+    g_marks = g_lost = 0;
+    CHECK_EQ(a32_call(m.c, nullptr, 0x5000, {0}), 55u);
+    CHECK_EQ(g_marks, 0x21u);
+    CHECK_EQ(a32_call(m.c, nullptr, 0x5000, {1}), 77u);
+    CHECK_EQ(g_marks, 0x211u);                                              // `part` never went on
+    CHECK_EQ(g_lost, 1u);
+    CHECK_EQ(m.c.depth, 0u);
+}
+
+// ---- round and round. 8000 saves its place (8010 is behind that), asks the console, whose answer calls 8100, which calls 8200, which jumps back to the place: longjmp out
+// of a callback, r4 times. The host's stack is the same each time.
+static uint32_t g_saved;
+A32_FUNC(tries) {
+    switch (c.r[15]) {
+        case 0x8010u: goto L_00008010;
+        case 0x8020u: goto L_00008020;
+    }
+    c.r[13] -= 8;
+    A32_STR(c.r[13], c.r[14]);
+    g_saved = c.r[13];
+L_00008010: ;
+    if (c.r[4]-- == 0) goto L_out;
+    A32_SVC(2u, 0x8020u);
+L_00008020: ;
+    c.r[5] = 0xBAD;                                                         // the callback never comes back there
+L_out: ;
+    c.r[1] = A32_LDR(c.r[13]);
+    c.r[13] += 8;
+    A32_RETURN(c.r[1]);
+}
+A32_FUNC(tries_more) {
+    c.r[13] -= 24;
+    A32_CALL_KEY(0x8200u, 0x8110u);
+    A32_RETURN(0xBAD0u);
+}
+A32_FUNC(gives_up) {
+    g_stack.look();
+    c.r[13] = g_saved;
+    A32_JUMP(0x8010u);                                                      // r14 is still 0x8110, as after ldm r0, {.., sp, pc}
+}
+static const A32Entry kTries[] = {{0x8000, &tries}, {0x8010, &tries}, {0x8020, &tries}, {0x8100, &tries_more}, {0x8200, &gives_up}};
+static const A32Module kTriesModule = module_of("tries", kTries);
+TEST_CASE(longjmp_out_of_a_callback) {
+    Machine m;
+    m.code.attach(kTriesModule);
+    m.host.svc = [](A32Context& c, uint8_t* base, uint32_t number) {
+        CHECK_EQ(number, 2u);
+        const A32Place place(c);
+        uint32_t result = 0;
+        CHECK(!a32_call(c, base, 0x8100, {}, result));
+        CHECK(!place.here());
+    };
+    m.c.r[4] = 100000;
+    m.c.r[5] = 5;
+    m.c.r[14] = kA32HostKey;
+    CHECK(a32_run(m.c, nullptr, 0x8000, kA32HostKey));
+    CHECK_EQ(m.c.r[5], 5u);
+    CHECK_EQ(m.c.r[4], ~0u);
+    CHECK_EQ(m.c.r[13], kStackTop);
+    CHECK_EQ(m.c.depth, 0u);
+    std::printf("  %zu bytes of the host's stack between the first time and the last\n", g_stack.used());
+    CHECK(g_stack.used() < 1024);
+}
+
+// ---- recursion: the same place is awaited many times, and the stack pointer says which one is meant. Each level calls the next; the last one returns for the level that r1 names.
+static uint32_t g_level_sp[64], g_went_on;
+A32_FUNC(level) {
+    c.r[13] -= 8;
+    A32_STR(c.r[13], c.r[14]);
+    A32_STR(c.r[13] + 4, c.r[0]);
+    g_level_sp[c.r[0]] = c.r[13];
+    if (c.r[0] == 0) { c.r[13] = g_level_sp[c.r[1]]; A32_JUMP(0x9010u); }
+    c.r[0] -= 1;
+    A32_CALL(level, 0x9000u, 0x9010u);
+    c.r[0] = A32_LDR(c.r[13] + 4);
+    ++g_went_on;
+    c.r[2] = A32_LDR(c.r[13]);
+    c.r[13] += 8;
+    A32_RETURN(c.r[2]);
+}
+TEST_CASE(recursion_and_the_stack_pointer) {
+    Machine m;
+    m.code.set(0x9000, &level);
+    for (uint32_t to = 1; to <= 40; ++to) {
+        g_went_on = 0;
+        CHECK_EQ(a32_call(m.c, nullptr, 0x9000, {40, to}), 40u);
+        CHECK_EQ(g_went_on, 41 - to);                                       // the levels below it are gone
+        CHECK_EQ(m.c.depth, 0u);
+    }
+}
+
+// ---- two functions that throw their frame away and go on in the other: A000 calls A100, which drops A000's frame and jumps to A200 with A000's return address, and so on.
+A32_FUNC(state_a) {
+    c.r[13] -= 8;
+    A32_STR(c.r[13], c.r[14]);
+    c.r[6] = c.r[15] == 0xA000u ? 0xA200u : 0xA000u;                        // where to go next
+    A32_CALL_KEY(0xA100u, 0xA010u);
+    c.r[5] = 0xBAD;
+    A32_RETURN(0xBAD0u);
+}
+A32_FUNC(next_state) {
+    g_stack.look();
+    c.r[14] = A32_LDR(c.r[13]);
+    c.r[13] += 8;
+    if (c.r[4]-- == 0) A32_RETURN(c.r[14]);
+    A32_JUMP(c.r[6]);
+}
+TEST_CASE(frames_thrown_away) {
+    Machine m;
+    m.code.set(0xA000, &state_a);
+    m.code.set(0xA200, &state_a);
+    m.code.set(0xA100, &next_state);
+    m.c.r[4] = 100000;
+    m.c.r[5] = 5;
+    m.c.r[14] = kA32HostKey;
+    CHECK(a32_run(m.c, nullptr, 0xA000, kA32HostKey));
+    CHECK_EQ(m.c.r[5], 5u);
+    CHECK_EQ(m.c.r[4], ~0u);
+    CHECK_EQ(m.c.r[13], kStackTop);
+    CHECK(g_stack.used() < 1024);
+}
+
+// ---- a C++ exception of the host, from the middle of nested runs
+TEST_CASE(host_exceptions) {
+    DownMachine m;
+    g_leave_at = ~0u;
+    m.host.svc = [](A32Context& g, uint8_t*, uint32_t) { if (g.r[0] == 2) throw std::runtime_error("enough"); };
+    bool caught = false;
+    m.c.r[0] = 12;
+    m.c.fpscr = 0x00C00000;                                                 // the guest rounds towards zero
+    try { a32_run(m.c, nullptr, 0x6000, kA32HostKey); } catch (const std::runtime_error&) { caught = true; }
+    CHECK(caught && m.c.depth == 0 && m.c.run == 0 && m.c.leaving == 0);
+    volatile float one = 1, three = 3;
+    volatile float third = one / three;
+    CHECK(third > 0.33333332f);                                             // the host rounds to the nearest again
+    m.host.svc = [](A32Context&, uint8_t*, uint32_t) {};
+    m.c.r[13] = kStackTop;
+    g_ups = 0;
+    CHECK_EQ(a32_call(m.c, nullptr, 0x6000, {12}), 12u);
+    CHECK_EQ(g_ups, 12u);
 }
 TEST_CASE(modes) {
     A32Core core;
@@ -116,6 +352,12 @@ TEST_CASE(memory) {
 TEST_MAIN_BEGIN
 RUN(ways_back);
 RUN(leaving);
+RUN(leaving_at_each_depth);
+RUN(callback_that_leaves);
+RUN(longjmp_out_of_a_callback);
+RUN(recursion_and_the_stack_pointer);
+RUN(frames_thrown_away);
+RUN(host_exceptions);
 RUN(modes);
 RUN(memory);
 TEST_MAIN_END

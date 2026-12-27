@@ -51,9 +51,17 @@ struct A32Host {
     void (*miss)(A32Context& c, uint8_t* base, uint32_t key);
     // `what`: the instruction word, or the index. Does not return.
     void (*stop)(A32Context& c, A32Stop why, uint32_t address, uint32_t what);
+
+    // ---- from here on null when a console has nothing to say
+    // The guest went to c.r[15] with a stack pointer that no call has which waits on this host stack: a thread or a coroutine that the game's own code switched, or
+    // longjmp. A console that keeps a fiber for each thread of the guest looks for the one that this stack pointer belongs to (a32_awaits, run.hpp), changes calls and
+    // fibers (a32_change_calls), and returns true when this stack runs again: c.r[15] and c.r[13] then say where it goes on. False: the guest goes on on this host stack.
+    bool (*other_stack)(A32Context& c, uint8_t* base);
+    // What the title's file or its port calls the code at an address, "OS_Sleep + 0x10", for the texts of stops. False: it has no name.
+    bool (*name)(A32Context& c, uint32_t address, char* text, uint32_t bytes);
 };
 
-struct A32CacheLine { uint32_t key; uint32_t reserved; A32Function function; };
+struct A32CacheLine { uint32_t key; uint32_t landing; A32Function function; };         // landing: 1 for a row in the middle of a function, 2 when nobody has asked yet
 inline constexpr uint32_t kA32CacheLines = 1024;        // direct mapped by a32_cache_line()
 constexpr uint32_t a32_cache_line(uint32_t key) { return (key ^ key >> 10) & (kA32CacheLines - 1); }
 
@@ -88,11 +96,16 @@ struct alignas(16) A32Context {
     uint32_t bank_r13_r14[kBanks][2];   // 0x130  of the modes that are not running
     uint32_t bank_spsr[kBanks];         // 0x160  [kBankUser] is not used
     uint32_t fiq_r8_r12[5];             // 0x178  the other side of FIQ
-    uint32_t reserved;                  // 0x18C
+    uint32_t run;                       // 0x18C  the frame of the innermost a32_run
     void* code;                         // 0x190  the A32Code that `find` looks in (module.hpp)
     void* user;                         // 0x198  the bridge's
+    // What run.cpp remembers about `frames`. It belongs to a host stack, as they and `depth`, `depth_limit` and `run` do: a32_change_calls() exchanges all of it.
+    uint32_t wall;                      // 0x1A0  the frames below this one belong to code that an exception interrupted
+    uint32_t depth_end;                 // 0x1A4  the room in `frames`: what the host starts may go above depth_limit. 0: no more than that
+    struct { uint32_t key, sp, at, level; } sought;     // 0x1A8  the call `at` is the next one that has to look where the guest is, and those above it need not
+    uint32_t reserved[2];               // 0x1B8
 };
-static_assert(offsetof(A32Context, read_pages) == 0x60 && offsetof(A32Context, s) == 0xB0 && offsetof(A32Context, code) == 0x190 && sizeof(A32Context) == 0x1A0);
+static_assert(offsetof(A32Context, read_pages) == 0x60 && offsetof(A32Context, s) == 0xB0 && offsetof(A32Context, code) == 0x190 && sizeof(A32Context) == 0x1C0);
 
 inline constexpr uint32_t kA32PageShift = 14, kA32PageBytes = 1u << kA32PageShift, kA32PagedBytes = 0x10000000, kA32Pages = kA32PagedBytes >> kA32PageShift;
 
