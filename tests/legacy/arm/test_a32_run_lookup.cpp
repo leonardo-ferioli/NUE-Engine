@@ -58,9 +58,9 @@ TEST_CASE(places) {
     CHECK(!code.landing(0x1000) && code.landing(0x1010) && code.landing(0x1020) && !code.landing(0x1101) && !code.landing(0x1200) && !code.landing(0x1008));
     CHECK(code.at(0x1018).key == 0x1010 && code.at(0x1018).function == &f<1> && code.at(0x1100).key == 0x1101 && code.at(0x1145).key == 0x1101 && code.at(0x1204).key == 0x1200);
     CHECK(code.at(0x0FFC).module == nullptr && code.at(0x9000).module == nullptr);
-    CHECK_STR(code.describe(0x1144).c_str(), "00001144 (rom, 0x44 behind 00001100)");
-    CHECK_STR(code.describe(0x1200).c_str(), "00001200 (rom)");
-    CHECK_STR(code.describe(0x0800).c_str(), "00000800");
+    CHECK(is(code.describe(0x1144), "00001144 (rom, 0x44 behind 00001100)"));
+    CHECK(is(code.describe(0x1200), "00001200 (rom)"));
+    CHECK(is(code.describe(0x0800), "00000800"));
     code.set(0x1010, &f<9>);
     CHECK(!code.landing(0x1010));
 }
@@ -92,7 +92,7 @@ TEST_CASE(relocatable) {
 struct Overlay { std::vector<uint8_t> bytes; std::vector<A32Entry> entries; std::vector<A32Extent> extents; A32Module module; };
 static void make(Overlay& o, const char* name, uint32_t address, uint8_t seed, std::vector<A32Function> functions, bool same_first) {
     o.bytes.resize(functions.size() * 0x100);
-    for (size_t i = 0; i < o.bytes.size(); ++i) o.bytes[i] = uint8_t(i * 7 + (same_first && i < 0x100 ? 0 : seed) + i / 256);
+    for (size_t i = 0; i < o.bytes.size(); ++i) o.bytes[i] = uint8_t(i * 7 + (same_first && i < 0x100 ? 0 : seed * 37 + i / 256 * 11));      // no two alike but those
     for (uint32_t n = 0; n < functions.size(); ++n) {
         const uint32_t at = address + n * 0x100;
         const A32Extent extent = {at, 0x90 + n, crc32(o.bytes.data() + size_t(n) * 0x100, 0x90 + n)};
@@ -131,7 +131,7 @@ TEST_CASE(overlays) {
     CHECK(calls(first) == 20 && calls(second) == 21 && calls(third) == 22);              // `first` has the bytes of both, and the others say who is there
     put(c, third);                                                          // over the second half of b
     CHECK(calls(first) == 20 && calls(second) == 21 && calls(third) == 30 && calls(fifth) == 32);
-    CHECK_STR(m.code.describe(third + 4).c_str(), "00101204 (c, 0x4 behind 00101200)");
+    CHECK(is(m.code.describe(third + 4), "00101204 (c, 0x4 behind 00101200)"));
     put(a, first);                                                          // and a over both; the last function of c is still there, and games call into what they unloaded
     CHECK(calls(first) == 10 && calls(second) == 11 && calls(third) == 12 && calls(fifth) == 32);
 

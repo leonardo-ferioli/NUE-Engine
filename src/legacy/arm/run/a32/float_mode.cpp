@@ -16,8 +16,8 @@ uint64_t mode_of(uint32_t fpscr) {
 }
 #else
 constexpr uint64_t kModeBitsOfHost = 0x03C00000;                                    // default NaN, flush to zero, rounding: the same bits in the same places
-uint64_t host_control() { uint64_t v; __asm__("mrs %0, fpcr" : "=r"(v)); return v; }
-void set_host_control(uint64_t v) { __asm__("msr fpcr, %0" : : "r"(v)); }
+uint64_t host_control() { uint64_t v; __asm__ volatile("mrs %0, fpcr" : "=r"(v)); return v; }
+void set_host_control(uint64_t v) { __asm__ volatile("msr fpcr, %0" : : "r"(v)); }
 uint64_t mode_of(uint32_t fpscr) { return fpscr & kModeBitsOfHost; }
 #endif
 void apply(uint32_t fpscr) {

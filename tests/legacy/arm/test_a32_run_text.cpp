@@ -74,8 +74,8 @@ TEST_CASE(what_the_guest_was_doing) {
         return true;
     };
     A32Context& c = m.c;
-    CHECK_STR(a32_where(c, kRam + 0x211).c_str(), "00100210 Sound_Update + 0x10 (rom, 0x10 behind 00100200)");
-    CHECK_STR(a32_where(c, kRam + 0x100).c_str(), "00100100 (rom)");
+    CHECK(is(a32_where(c, kRam + 0x211), "00100210 Sound_Update + 0x10 (rom, 0x10 behind 00100200)"));
+    CHECK(is(a32_where(c, kRam + 0x100), "00100100 (rom)"));
     for (uint32_t n = 0; n < 16; ++n) c.r[n] = 0x01010101 * n;
     c.r[15] = kRam + 0x100;
     c.z = 1;
@@ -83,7 +83,7 @@ TEST_CASE(what_the_guest_was_doing) {
     wait(kA32HostKey, 0x700);
     for (uint32_t n = 0; n < 5; ++n) { wait(kRam + 0x110, 0x600 - n * 16); wait(kRam + 0x221, 0x5F8 - n * 16); }       // two functions that call each other
     wait(kRam + 0x130, 0x100);
-    CHECK_STR(a32_backtrace(c).c_str(),
+    CHECK(is(a32_backtrace(c),
               "  r0  00000000 01010101 02020202 03030303 04040404 05050505 06060606 07070707\n"
               "  r8  08080808 09090909 0a0a0a0a 0b0b0b0b 0c0c0c0c 0d0d0d0d 0e0e0e0e 00100100\n"
               "  n 0 z 1 c 0 v 0, mode 1f, 12 calls wait; went last to 00100100 (rom)\n"
@@ -91,7 +91,7 @@ TEST_CASE(what_the_guest_was_doing) {
               "  from 00100220 Sound_Update + 0x20 (rom, 0x20 behind 00100200), sp 000005b8\n"
               "  from 00100110 (rom, 0x10 behind 00100100), sp 000005c0\n"
               "  ... the same 4 more times\n"
-              "  from the host, sp 00000700\n");
+              "  from the host, sp 00000700\n"));
     CHECK(has(a32_backtrace(c, 1), "from 00100130 (rom, 0x30 behind 00100100), sp 00000100\n  ... and 11 more\n"));
     CHECK(a32_awaits(c, kRam + 0x130, 0x100) && !a32_awaits(c, kRam + 0x130, 0x104) && a32_awaits(c, kA32HostKey, 0x700));
     c.depth = 0;

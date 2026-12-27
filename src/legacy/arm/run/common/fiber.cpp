@@ -24,8 +24,8 @@ struct Fiber {
 static uint64_t control() { return _mm_getcsr(); }
 static void set_control(uint64_t v) { _mm_setcsr(uint32_t(v)); }
 #else
-static uint64_t control() { uint64_t v; __asm__("mrs %0, fpcr" : "=r"(v)); return v; }
-static void set_control(uint64_t v) { __asm__("msr fpcr, %0" : : "r"(v)); }
+static uint64_t control() { uint64_t v; __asm__ volatile("mrs %0, fpcr" : "=r"(v)); return v; }
+static void set_control(uint64_t v) { __asm__ volatile("msr fpcr, %0" : : "r"(v)); }
 #endif
 static void WINAPI start(void* p) noexcept {
     auto* const f = static_cast<Fiber*>(p);
@@ -185,7 +185,7 @@ Fiber* fiber_create(size_t stack_bytes, void (*entry)(void*), void* argument) {
     std::memset(top, 0, 9 * sizeof *top);
     uint32_t mxcsr;
     uint16_t x87;
-    __asm__("stmxcsr %0\n fnstcw %1" : "=m"(mxcsr), "=m"(x87));
+    __asm__ volatile("stmxcsr %0\n fnstcw %1" : "=m"(mxcsr), "=m"(x87));
     top[0] = uint64_t(x87) << 32 | mxcsr;
     top[3] = reinterpret_cast<uint64_t>(first);
     top[4] = reinterpret_cast<uint64_t>(f);
@@ -196,7 +196,7 @@ Fiber* fiber_create(size_t stack_bytes, void (*entry)(void*), void* argument) {
     top[0] = reinterpret_cast<uint64_t>(f);
     top[1] = reinterpret_cast<uint64_t>(first);
     top[11] = reinterpret_cast<uint64_t>(&nue_arm_begin_stack);
-    __asm__("mrs %0, fpcr" : "=r"(top[20]));
+    __asm__ volatile("mrs %0, fpcr" : "=r"(top[20]));
 #endif
     f->top = top;
     return f;

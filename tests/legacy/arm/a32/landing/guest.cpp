@@ -222,6 +222,19 @@ static Program program(const char* name, Isa isa) {
     a.pop(0x4010);
     a.bx(14);
 
+    // ---- deep(n): n calls of a function that uses every register there is. The sum of 1 to n
+    arm("deep");
+    a.push(0x4FF0);
+    a.mov(4, reg(0));
+    host();
+    a.mov(0, imm(0));
+    a.subs(5, 4, imm(1));
+    a.mov(0, reg(5), PL);
+    a.bl("deep", PL);
+    a.add(0, 0, reg(4));
+    a.pop(0x4FF0);
+    a.bx(14);
+
     // ---- from Thumb: t_tries(buffer) = 30 + 7, over a veneer and a Thumb frame
     thumb("t_tries");
     a.t_push(0x10, true);

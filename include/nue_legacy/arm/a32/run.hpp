@@ -38,8 +38,8 @@ private:
 void a32_forget(A32Context& c);                         // after a change of its A32Code, or of the memory that `find` compares
 // The guest's memory changed where code may be: A32Code::forget, and a32_forget when an answer may be wrong now. For the context of the processor whose code it is.
 void a32_wrote_code(A32Context& c, uint32_t address, uint32_t bytes);
-// How many calls a host stack takes. A recompiled function needs 50 to 200 bytes of it for a call, seldom more; this counts with four times the middle, and with what
-// the host's own functions need at the end.
+// How many calls a host stack takes: 512 bytes for each, which is more than recompiled code needs in a build with optimisation (a32/landing/run.cpp holds it to that), and
+// 64 KiB for the host's own functions at the end.
 constexpr uint32_t a32_depth_for(size_t stack_bytes) { return stack_bytes > (64u << 10) ? uint32_t((stack_bytes - (64u << 10)) / 512) : 16; }
 // For A32Code::compare. `from`: a const A32Context*, whose pages are read; or the base of the arena.
 bool a32_read_pages(const void* from, uint32_t address, void* out, uint32_t bytes);

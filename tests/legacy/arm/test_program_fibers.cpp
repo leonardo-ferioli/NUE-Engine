@@ -27,10 +27,10 @@ namespace {
 uint32_t rounding() { return _mm_getcsr() >> 13 & 3; }
 void set_rounding(uint32_t v) { _mm_setcsr((_mm_getcsr() & ~0x6000u) | v << 13); }
 #else
-uint64_t control() { uint64_t v; __asm__("mrs %0, fpcr" : "=r"(v)); return v; }
+uint64_t control() { uint64_t v; __asm__ volatile("mrs %0, fpcr" : "=r"(v)); return v; }
 uint32_t swapped(uint32_t v) { return v == 1 ? 2 : v == 2 ? 1 : v; }                     // up is 1 there
 uint32_t rounding() { return swapped(uint32_t(control() >> 22 & 3)); }
-void set_rounding(uint32_t v) { const uint64_t to = (control() & ~(uint64_t(3) << 22)) | uint64_t(swapped(v)) << 22; __asm__("msr fpcr, %0" : : "r"(to)); }
+void set_rounding(uint32_t v) { const uint64_t to = (control() & ~(uint64_t(3) << 22)) | uint64_t(swapped(v)) << 22; __asm__ volatile("msr fpcr, %0" : : "r"(to)); }
 #endif
 
 Fiber* g_main;

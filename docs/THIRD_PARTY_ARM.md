@@ -21,7 +21,7 @@ What the four consoles share. Each console has a register of its own: [Switch](T
 | Tests of a Game Boy Advance image | `tests/legacy/arm/a32/roms/own.hpp`, 22 tests after `arm/*.asm` and `thumb/memory.asm` (assembly, translated) | [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests) `a7113b6` | MIT, Copyright (c) 2019 Julian Smolka (`tests/legacy/arm/a32/roms/licenses/gba-tests-MIT.txt`) | no (test) |
 | toml++, fmt (headers) | `src/legacy/x360/third_party`, used from there | see [THIRD_PARTY_X360.md](THIRD_PARTY_X360.md) | MIT | no (tool) |
 | Packed formats of the BIOSes and of programs | `src/legacy/handheld` | NUE: written from their descriptions (the notes of this work, after GBATEK) | NUE's own | yes |
-| Host fibers | `run/common/fiber.cpp` | NUE: the same as `src/legacy/xone/kernel/fiber_switch.cpp` | NUE's own | yes |
+| Host fibers | `run/common/fiber.cpp` | NUE: began as `src/legacy/xone/kernel/fiber_switch.cpp` | NUE's own | yes |
 
 ## To be brought in by the packages that need it
 
@@ -43,6 +43,8 @@ Nothing of these is copied. What NUE does the same way was written from the desc
 |---|---|---|
 | [fearkov/3dsrecomp](https://github.com/fearkov/3dsrecomp) `d143f2c` | none | every return point an entry; registers in locals |
 | [mohammed-hajwani/any3ds](https://github.com/mohammed-hajwani/any3ds) `6d22a13` | GPL-2.0 | traps of compiler-made ARM11 code |
+| [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) `3d7135b`, `runtime/{core,coro,machine}.cpp` | MIT | an overlay's function runs only while its bytes are in memory (`run/a32/compare.cpp`, written anew); a host stack for each thread that the game switches |
+| [fearkov/zakuro](https://github.com/fearkov/zakuro) `14e5786`, `recompiled.rs` | MIT | modules at addresses that are known at run time; nothing of it is in the tree |
 | [fearkov/zakuro](https://github.com/fearkov/zakuro) `14e5786`, `arm/media.rs` | MIT | which rules the ARMv6's instructions on parts of registers have; `media.h` computes them another way (whole words at once), from ARM's description |
 | [fearkov/zakuro](https://github.com/fearkov/zakuro) `14e5786`, `vfp.rs` | MIT | that programs of the console use short vectors, and that moves must not flush. Not translated: `vfp.h` follows ARM's manual of the processor (DDI 0360F), which says more |
 | [hoanglt1223/anygba](https://github.com/hoanglt1223/anygba) `6c9f1e6` | MIT | the cycles of a block summed while translating (`a32/passes/time.cpp` counts them anew, from the ARM7TDMI's table) |

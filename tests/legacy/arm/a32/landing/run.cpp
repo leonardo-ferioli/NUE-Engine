@@ -62,6 +62,11 @@ static void run(const std::filesystem::path& folder, const A32Module& module) {
     CHECK_EQ(g.call("states", {kTimes}), kTimes / 2 * 101);
     same("states");
 
+    constexpr uint32_t kDeep = 1000;
+    CHECK_EQ(g.call("deep", {kDeep}), kDeep * (kDeep + 1) / 2);
+    std::printf("  deep: %zu bytes of the host's stack for a call\n", g_stack.used() / kDeep);
+    CHECK(g_stack.used() < size_t(kDeep) * 512);                            // what a32_depth_for() counts with
+
     if (kLandings == "none") {
         const uint32_t place = key(g.p, "tries") + 28;
         char option[64];

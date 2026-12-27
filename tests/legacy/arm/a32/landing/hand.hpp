@@ -85,6 +85,11 @@ template <class F> std::string stopped(F&& f) {
     set_stop_handler(before);
     return said;
 }
+inline bool is(const std::string& text, const char* wanted) {               // CHECK_STR keeps pointers, and the texts here are made on the spot
+    if (text == wanted) return true;
+    std::printf("  is:     %s\n  wanted: %s\n", text.c_str(), wanted);
+    return false;
+}
 inline bool has(const std::string& text, const char* part) {
     if (text.find(part) != std::string::npos) return true;
     std::printf("  not said: %s\n  in: %s\n", part, text.c_str());

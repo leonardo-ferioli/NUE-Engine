@@ -8,7 +8,7 @@ using namespace hand;
 
 static constexpr uint32_t kIrqStack = kRam + 0xF00, kCounts = kRam + 0x100;
 static uint32_t g_firmware, g_handler, g_vector;                            // keys: a function of the guest that the firmware calls, or one that is entered directly
-static uint32_t g_every, g_polls, g_taken, g_nested, g_nesting, g_thumb;
+static uint32_t g_every, g_random, g_taken, g_nested, g_nesting, g_thumb;
 
 // What is interrupted, all of it.
 struct Before {
@@ -46,7 +46,9 @@ static void through_the_vector(A32Context& c, uint8_t* base) {
 static void poll(A32Context& c, uint8_t* base) {
     c.budget = 1;
     g_stack.look();
-    if (c.mode & kIrqOff || g_nesting == 2 || ++g_polls % g_every) return;
+    if (c.mode & kIrqOff || g_nesting == 2) return;
+    g_random = g_random * 1664525 + 1013904223;                             // one in g_every, and not in step with the guest's loops
+    if ((g_random >> 16) % g_every) return;
     const Before before(c);
     ++g_taken;
     g_thumb += c.r[15] & 1;
@@ -67,7 +69,7 @@ static void run(const std::filesystem::path& folder, const A32Module& module) {
     const uint32_t work = key(p, "work");
     g_handler = key(p, "handler");
     const auto call = [&](uint32_t function, std::initializer_list<uint32_t> arguments, uint32_t every) {
-        g_polls = g_taken = g_nested = g_thumb = 0;
+        g_random = g_taken = g_nested = g_thumb = 0;
         g_every = every;
         g_stack = HostStack();
         c.budget = 1;
@@ -87,7 +89,7 @@ static void run(const std::filesystem::path& folder, const A32Module& module) {
         CHECK(g_taken > 100 && g_nested > 20 && g_thumb > 10);
         CHECK_EQ(m.word(kCounts) - before, g_taken);
         CHECK_EQ(m.word(kCounts + 4) - sum, 15 * g_taken);
-        std::printf("  every %u: %u interrupts, %u of them inside another, %u in Thumb code\n", every, g_taken, g_nested, g_thumb);
+        std::printf("  one poll in %u: %u interrupts, %u of them inside another, %u in Thumb code\n", every, g_taken, g_nested, g_thumb);
 
         g_vector = key(p, "vector");
         const uint32_t count = m.word(kCounts + 8);
