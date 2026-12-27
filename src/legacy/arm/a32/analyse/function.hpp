@@ -1,5 +1,5 @@
 // What the analysis says about a program, and all that the emitter knows: which instructions make each function, and for every instruction that writes pc from a value,
-// what that means there. The emitter decides nothing about control flow.
+// what that means there. The emitter decides nothing about control flow. README.md says how each idiom of a compiler is recognised.
 #pragma once
 #include "a32/instr.hpp"
 #include "tool/unit.hpp"
@@ -26,8 +26,9 @@ private:
 enum class Way : uint8_t {
     Return,             // to the caller: bx lr, pop {.., pc}, mov pc, lr, and `pop {r3}; bx r3`
     Call,               // through a register, or bl and blx to a constant that is no function of this program
-    Jump,               // elsewhere: a tail call through a register, or a place that the tool cannot name
-    Switch,             // one of `targets`, which are in this function; anything else is a stop
+    Jump,               // elsewhere: a tail call through a register, or a place that the tool cannot name. At a Thumb bl: a far branch, whose return address nobody reads
+    Switch,             // one of `targets`, which are in this function; anything else is a stop. At a bl or blx: the callee reads a table behind the call and comes back at
+                        // one of them. They are landings then, so that a text that takes it for a call finds its way through the table of functions
     ExceptionReturn,    // movs pc, lr; ldm {.., pc}^; rfe
 };
 struct Site {
@@ -45,15 +46,23 @@ struct CodeFunction {
     std::set<uint32_t> landings;        // keys inside it where the guest can come back to when its host frame is gone
     uint32_t first() const { return code.empty() ? key & ~1u : code.begin()->first; }
     uint32_t end() const { return code.empty() ? key & ~1u : code.rbegin()->second.end(); }
+
+    // ---- what else is known, for whoever can use it
+    std::map<uint32_t, uint32_t> data;  // the literals it loads and the tables of its jumps: address, bytes
+    bool guess = false;                 // no more than a pointer says that there is a function
+    bool returns = true;                // false: nobody comes back from a call of it
+    int8_t through = -1;                // it is `bx rN` and nothing else (__call_via_rN): a call of it is a call through that register
 };
 
 struct Analysis {
     std::map<uint32_t, CodeFunction> functions;                         // by key
     std::set<uint32_t> constants;                                       // literals that code loads: their addresses, as data
+    std::set<uint32_t> returns_twice;                                   // functions that save where they were called from, for somebody to come back to: setjmp
     const CodeFunction* find(uint32_t key) const { const auto it = functions.find(key); return it == functions.end() ? nullptr : &it->second; }
 };
 
 // From the entries of the program and of the options to all that they reach. What does not make sense goes to unit.problems (proven code) or unit.notes (guesses).
+// With options.out set, <name>.analysis.txt there says the same with a summary (report.cpp).
 Analysis analyse(Unit& unit, const Image& image);
 
 }  // namespace nue::legacy::arm::tool::a32
