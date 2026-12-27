@@ -79,6 +79,8 @@ struct alignas(64) R5900Context : ContextBase<R5900Context> {
     uint32_t vu_r = 0x3F800000;
     Fpr32 vu_i = {}, vu_q = {}, vu_p = {};
     uint32_t vu_cmsar0 = 0, vu_fbrst = 0, vu_tpc = 0;
+    // The accumulators remember that the last instruction that wrote them went over the largest number: multiplications that add to them go on from there (ops/ee_float.hpp). vacc: bit 3 is lane x .. bit 0 lane w.
+    uint8_t acc_over = 0, vacc_over = 0;
 };
 
 // PSP.

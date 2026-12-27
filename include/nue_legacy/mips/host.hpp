@@ -42,7 +42,9 @@ public:
 
     // ---- coprocessor 2, for what the generated code does not do inline: a command of the PlayStation's geometry engine when the console's header does not bind it, and
     // on the PlayStation 2 `vcallms` (value = address of the program in VU0's memory), `ctc2` to a control register with effects, and the waits of the `.i` forms
-    enum class Cop2 : uint8_t { command, start_program, write_control, read_control, wait };
+    // `read_unit1`, `write_unit1`: vector unit 0 sees the registers of unit 1 from address 0x4000 of its data memory on, and macro mode can load and store there (vlqi, vsqi, ...). `reg` counts 32-bit lanes from
+    // there: vf[reg / 4] for the first 128, then the integer and control registers, 4 lanes apart
+    enum class Cop2 : uint8_t { command, start_program, write_control, read_control, wait, read_unit1, write_unit1 };
     virtual uint64_t cop2(Context& ctx, uint8_t* base, uint32_t pc, Cop2 what, uint32_t reg, uint64_t value) {
         (void)ctx; (void)base; (void)what; (void)reg; (void)value;
         fatal("mips: coprocessor 2 operation at %08X, and nobody answers it", pc);
