@@ -142,6 +142,7 @@ void Discovery::note(const Insn& i) {
         const uint32_t v = uint32_t(i.op[count - 1].imm.value.u);
         if (unit.program.executable(v)) immediates.insert(v);
     }
+    if (m == ZYDIS_MNEMONIC_LEA && is_absolute(i.op[1]) && unit.program.executable(uint32_t(i.op[1].mem.disp.value))) immediates.insert(uint32_t(i.op[1].mem.disp.value));     // written by hand
     for (unsigned n = 0; n < count; ++n) {
         const ZydisDecodedOperand& o = i.op[n];
         if (!is_memory(o) || o.mem.type != ZYDIS_MEMOP_TYPE_MEM || o.mem.segment == ZYDIS_REGISTER_FS || o.mem.segment == ZYDIS_REGISTER_GS) continue;

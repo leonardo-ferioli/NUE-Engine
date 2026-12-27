@@ -64,6 +64,7 @@ public:
     }
 
 private:
+    std::string offset(const ZydisDecodedOperand& o) const;             // the address inside its segment
     enum class Access { Ram, Any, Hardware };
     Access access(const ZydisDecodedOperand& o) const;
 };

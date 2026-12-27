@@ -20,25 +20,28 @@ std::string Emitter::reg(ZydisRegister r) const {
     return "ctx.spare[0]";
 }
 
-std::string Emitter::address(const ZydisDecodedOperand& o) const {
+namespace {
+// The two segments that begin elsewhere than at 0. lea never adds one.
+std::string behind_segment(const ZydisDecodedOperand& o, const std::string& offset) {
+    if (o.mem.type == ZYDIS_MEMOP_TYPE_AGEN) return offset;
+    return o.mem.segment == ZYDIS_REGISTER_FS ? "ctx.fs_base + " + offset : o.mem.segment == ZYDIS_REGISTER_GS ? "ctx.gs_base + " + offset : offset;
+}
+}  // namespace
+
+std::string Emitter::offset(const ZydisDecodedOperand& o) const {
     std::string s;
     const auto add = [&](const std::string& term) { if (!s.empty()) s += " + "; s += term; };
     if (o.mem.base != ZYDIS_REGISTER_NONE) add(reg(o.mem.base));
     if (o.mem.index != ZYDIS_REGISTER_NONE) add(o.mem.scale > 1 ? fmt::format("{} * {}u", reg(o.mem.index), unsigned(o.mem.scale)) : reg(o.mem.index));
     const uint32_t offset = uint32_t(o.mem.disp.value);
     if (offset || s.empty()) add(fmt::format("0x{:X}u", offset));
-    if (i.d.address_width == 16) s = fmt::format("uint32_t(uint16_t({}))", s);
-    if (o.mem.type != ZYDIS_MEMOP_TYPE_AGEN) {                      // lea never adds a segment
-        if (o.mem.segment == ZYDIS_REGISTER_FS) s = "ctx.fs_base + " + s;
-        if (o.mem.segment == ZYDIS_REGISTER_GS) s = "ctx.gs_base + " + s;
-    }
-    return s;
+    return i.d.address_width == 16 ? fmt::format("uint32_t(uint16_t({}))", s) : s;
 }
+std::string Emitter::address(const ZydisDecodedOperand& o) const { return behind_segment(o, offset(o)); }
 
 std::string Emitter::bit_address(const ZydisDecodedOperand& o, const std::string& index) const {
-    const std::string s = fmt::format("x86_bit_address<{}>({}, {})", type(o.size), address(o), index);
-    const bool based = o.mem.segment == ZYDIS_REGISTER_FS || o.mem.segment == ZYDIS_REGISTER_GS;
-    return i.d.address_width == 16 && !based ? fmt::format("uint32_t(uint16_t({}))", s) : s;            // an address of 16 bits goes round at 64 KiB, wherever the bit is
+    const std::string s = fmt::format("x86_bit_address<{}>({}, {})", type(o.size), offset(o), index);
+    return behind_segment(o, i.d.address_width == 16 ? fmt::format("uint32_t(uint16_t({}))", s) : s);    // an address of 16 bits goes round at 64 KiB, wherever the bit is
 }
 
 Emitter::Access Emitter::access(const ZydisDecodedOperand& o) const {
