@@ -5,7 +5,9 @@
 #include "nue_legacy/x86/module.h"
 #include "nue_legacy/x86/x87.h"
 
+#include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -15,6 +17,14 @@
 #include <vector>
 
 extern const nue::legacy::x86::X86Module moo_module;
+
+// An instruction that goes outside of the machine's 16 MiB ends the test, with its name.
+static moo::Test running;
+static void on_fault(int) {
+    std::printf("  %s test %u: %s: outside of memory\n", running.file, unsigned(running.index), running.text);
+    std::fflush(stdout);
+    std::_Exit(1);
+}
 
 int main(int argc, char** argv) {
     using namespace nue::legacy::x86;
@@ -32,11 +42,13 @@ int main(int argc, char** argv) {
     std::memcpy(&head, data.data(), sizeof(head));
     const char* at = data.data() + sizeof(head);
     std::map<std::string, int> wrong;
+    std::signal(SIGSEGV, on_fault);
     int bad = 0;
     static constexpr const char* kNames[] = {"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"};
     for (uint32_t n = 0; n < head.tests; ++n) {
         moo::Test t;
         std::memcpy(&t, at, sizeof(t));
+        running = t;
         at += sizeof(t);
         std::vector<uint32_t> before(t.before), after(t.after);
         std::memcpy(before.data(), at, 4 * size_t(t.before));

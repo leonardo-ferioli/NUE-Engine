@@ -43,8 +43,8 @@ if(NUE_X86_FEX_DIR)
     set(index 0)
     foreach(source IN LISTS sources)
         get_filename_component(own "${NUE_X86_FEX_DIR}/${source}" DIRECTORY)
-        # As FEX assembles them, but without the segment registers, which are as they should be.
-        file(CONFIGURE OUTPUT "${folder}/asm/${index}.asm" CONTENT "BITS 32\norg 10000h\n%include \"${NUE_X86_FEX_DIR}/${source}\"\n" @ONLY)
+        # As FEX assembles them.
+        file(CONFIGURE OUTPUT "${folder}/asm/${index}.asm" CONTENT "BITS 32\norg 10000h\nmov eax, 0x17\nmov ds, ax\nmov es, ax\n%include \"${NUE_X86_FEX_DIR}/${source}\"\n" @ONLY)
         add_custom_command(OUTPUT "${folder}/asm/${index}.bin" COMMAND "${NUE_X86_NASM}" -w-all -f bin -i "${own}/" "${folder}/asm/${index}.asm" -o "${folder}/asm/${index}.bin"
             DEPENDS "${NUE_X86_FEX_DIR}/${source}" COMMENT "nasm ${source}" VERBATIM)
         string(APPEND list "${index} ${source}\n")

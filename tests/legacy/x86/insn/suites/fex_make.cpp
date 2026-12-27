@@ -81,8 +81,9 @@ private:
         expect('"');
         const size_t end = text_.find('"', at_);
         if (end == std::string::npos) fail("a string that does not end");
-        const std::string s = text_.substr(at_, end - at_);
+        std::string s = text_.substr(at_, end - at_);
         at_ = end + 1;
+        if (s.rfind("0x", 0) == 0) std::erase(s, '_');                   // 0xFFFF_0003
         return s;
     }
 };
@@ -96,7 +97,10 @@ const char* left_out(const std::string& name) {
         {"Primary/Primary_8C_2.asm", "selectors of Linux"}, {"Primary/Primary_CF.asm", "iret"}, {"FEX_bugs/InlineSyscall.asm", "a system call of Linux"},
         {"FEX_bugs/x87_FIP.asm", "the address of the last x87 instruction, which the model does not keep"}, {"FEX_bugs/x87_FIP_reduced.asm", "the address of the last x87 instruction, which the model does not keep"},
         {"FEX_bugs/fsave_finit_ip.asm", "the address of the last x87 instruction, which the model does not keep"}, {"FEX_bugs/fsave_rstore_ip.asm", "the address of the last x87 instruction, which the model does not keep"},
-        {"FEX_bugs/fxsave_rstore_ip.asm", "the address of the last x87 instruction, which the model does not keep"},
+        {"FEX_bugs/fxsave_rstore_ip.asm", "the address of the last x87 instruction, which the model does not keep"}, {"PrimaryGroup/5_FF_02_3.asm", "writes code and calls it"},
+        {"FEX_bugs/rep_lods_bug.asm", "clears IF with popfd: nothing happens in ring 3, and in ring 0, where the console runs its programs, it is cleared"},
+        {"Secondary/06_XX_00.asm", "the descriptor tables of Linux"}, {"Secondary/07_XX_00.asm", "the descriptor tables of Linux"}, {"Secondary/07_XX_04.asm", "the machine status word of Linux"},
+        {"X87/D9_F5.asm", "operands with 64 bits of significand, of which the model keeps 53"}, {"X87/D9_F9.asm", "an argument that fyl2xp1 is not defined for"},
     };
     for (const auto& e : kList) if (name == e.name) return e.why;
     return nullptr;

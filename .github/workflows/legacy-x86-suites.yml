@@ -114,8 +114,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      FEX: 1a5f14aa06f4afc078faaf7ac24455f6da3680b3
-      TESTS_80386: 96d4dca7dca4111928391204e0bec7b15ebae757
+      FEX: 1a5f14aa06f4afc078faaf7ac24455f6da3680b3                    # MIT
+      TESTS_80386: 96d4dca7dca4111928391204e0bec7b15ebae757            # public domain
     steps:
       - uses: actions/checkout@v4
       - name: Dependencies
@@ -143,4 +143,3 @@ jobs:
           exit $status
       - name: Test
         run: ctest --test-dir build/linux-x64 -R '^nue_test_legacy_x86_suite_' --no-tests=error -V
-
