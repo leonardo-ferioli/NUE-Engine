@@ -3,6 +3,7 @@
 #pragma once
 
 #include "nue_legacy/sh/ops/integer.hpp"
+#include "nue_legacy/sh/ops/status.hpp"
 #include "nue_legacy/sh/ops/vector.hpp"
 #include "single_machine.hpp"
 
