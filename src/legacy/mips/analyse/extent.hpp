@@ -2,6 +2,7 @@
 // call) and stops where the function does; what is never reached is not looked at, so data between two parts of a function does no harm.
 #pragma once
 
+#include "analyse/analysis.hpp"
 #include "analyse/state.hpp"
 
 #include <functional>
