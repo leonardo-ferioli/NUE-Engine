@@ -105,7 +105,7 @@ int main(int argc, char** argv) {
     u.addiu(v0, zero, 4);
     u.word(0xEC000000);                                                  // coprocessor 3: there is none
     u.jr(ra);
-    u.addiu(v0, v0, 1);
+    u.addiu(v0, v0, 1);                                                  // nobody knows whether this is code: it is not translated
     code |= write_guest(argv[1], "pipeline_unresolved", u.program(Profile::r5900, "pipeline_unresolved"), "prefix = \"bad_\"\nchecked_returns = true\nallow_unresolved = true");
     return code;
 }

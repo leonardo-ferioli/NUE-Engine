@@ -18,7 +18,7 @@ TEST_CASE(branch_in_a_slot) {
 
 TEST_CASE(a_word_that_is_no_instruction) {
     Machine m(kGuest, bad_module);
-    CHECK_EQ(m.call("reaches_nonsense"), 5u);                            // the host of the test goes on; a console's stops
+    CHECK_EQ(m.call("reaches_nonsense"), 4u);                            // the host of the test goes on, and the function returns; a console's stops here
     CHECK_EQ(m.untranslated.size(), size_t(1));
     CHECK_STR(m.untranslated[0].c_str(), "a word that is no instruction");
 }

@@ -36,7 +36,7 @@ private:
     void copies();
     void run_on();                                                       // the end of the function, when control gets there
     void label(uint32_t at);
-    void want(uint32_t at);
+    void want(uint32_t at, bool jumps_there = false);
     Flow step(uint32_t at, unsigned late);                               // one instruction, or a jump with its delay slot
     void one(const Instruction& i);                                      // one ordinary instruction, with its hook and its comment
     void comment(size_t from, const Instruction& i);
@@ -83,7 +83,7 @@ private:
     const bool checked_, counts_;
     const uint32_t begin_, end_;
     std::vector<Instruction> code_;
-    std::set<uint32_t> labels_;                                          // what gets a label. Grows from pass to pass
+    std::set<uint32_t> labels_, entered_;                                // what gets a label, and which of them a jump of this function goes to. They grow from pass to pass
     bool grew_ = false;
 
     // of one pass

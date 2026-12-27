@@ -94,7 +94,7 @@ void FunctionWriter::go_on(const Flow& f) {
         return;
     }
     const uint32_t next = f.next < end_ ? f.next : end_;
-    want(next);
+    want(next);                                                          // reached from above or not: that does not change with the copy
     unit_->line("goto loc_%08X;", next);
 }
 

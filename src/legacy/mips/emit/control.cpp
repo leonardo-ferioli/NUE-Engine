@@ -44,7 +44,7 @@ std::string FunctionWriter::leave(uint32_t from, uint32_t target, const Instruct
             uses_late_ = true;
             go = "late_ = old_; goto " + late_label(target, loaded) + ";";
         } else {
-            want(target);
+            want(target, true);
             go = "goto " + label_name(target) + ";";
         }
         if (counts_ && target <= from) {
@@ -109,7 +109,7 @@ FunctionWriter::Flow FunctionWriter::branch(const Instruction& i, unsigned late)
         const Loop kind = loop(i);
         if (kind == Loop::idle && counts_) {
             goes_elsewhere_ = true;
-            want(target);
+            want(target, true);
             slot(at, target);
             u.line("MIPS_IDLE(%s) goto %s;", place(target).c_str(), label_name(target).c_str());
         } else if (loaded && inside(target) && reads_old(target, loaded)) {
@@ -307,7 +307,7 @@ FunctionWriter::Flow FunctionWriter::branch_in_slot(const Instruction& i, const 
     const Instruction* between = plain(i) && plain(second) && inside(first) ? &code(first) : nullptr;
     if (!between || !between->valid || between->transfers() || may_leave(*between)) {
         if (layout_.config.allow_unresolved) u.line("MIPS_UNIMPLEMENTED(%s, \"a branch in the delay slot of a branch\");", place(second.address).c_str());
-        u.line("return;");
+        u.line("MIPS_RETURN(lo32(ctx.r[31]))");
         reachable_ = false;
         return {at + 8, 0, true};
     }

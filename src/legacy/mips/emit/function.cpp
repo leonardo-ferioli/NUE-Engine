@@ -81,6 +81,7 @@ void FunctionWriter::body() {
     uint32_t at = begin_;
     unsigned late = 0;
     bool fresh = true;                                                   // a piece of code begins here: its cost is counted
+    bool entered = false;                                                // control is here because of a jump that this text makes, whatever the analysis says about the place
     while (at < end_) {
         if (labels_.count(at)) {
             if (reachable_ && late) {
@@ -92,15 +93,18 @@ void FunctionWriter::body() {
             label(at);
             constants_.forget();
             reachable_ = fresh = true;
+            entered = entered_.count(at) != 0;
             late = 0;
         }
-        if (reachable_ && nothing_at(at)) {
-            // The analysis knows that the call before does not come back, and what follows it need not be code.
-            unit_->line("MIPS_UNIMPLEMENTED(%s, \"what follows a call that does not return\");", place(at).c_str());
-            unit_->line("return;");
+        if (reachable_ && !entered && nothing_at(at)) {
+            // The analysis stopped here: the call before does not come back and what follows it need not be code, or this is a word that no processor of this kind has.
+            const Instruction& i = code(at);
+            if (!i.valid) unit_->problem(i, "not an instruction of this processor");
+            unit_->line("MIPS_UNIMPLEMENTED(%s, \"%s\");", place(at).c_str(), i.valid ? "what follows a call that does not return" : "a word that is no instruction");
+            unit_->line("MIPS_RETURN(lo32(ctx.r[31]))");
             reachable_ = false;
         }
-        if (!reachable_) { at += 4; continue; }                          // a table, a literal, padding: nothing goes there
+        if (!reachable_) { at += 4; entered = false; continue; }         // a table, a literal, padding: nothing goes there
         if (fresh) charge(piece(at));
         const Flow f = step(at, late);
         fresh = f.transfer;
@@ -146,8 +150,10 @@ bool FunctionWriter::nothing_at(uint32_t at) const {
 
 void FunctionWriter::label(uint32_t at) { text_ += "loc_" + hex(at) + ":\n"; }
 
-void FunctionWriter::want(uint32_t at) {
-    if ((inside(at) || at == end_) && labels_.insert(at).second) grew_ = true;
+void FunctionWriter::want(uint32_t at, bool jumps_there) {
+    if (!inside(at) && at != end_) return;
+    if (labels_.insert(at).second) grew_ = true;
+    if (jumps_there && entered_.insert(at).second) grew_ = true;
 }
 
 FunctionWriter::Flow FunctionWriter::step(uint32_t at, unsigned late) {
