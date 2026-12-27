@@ -1,5 +1,6 @@
 // The analysis of nue_mips_recomp: functions, labels and jump tables of programs that the tests assemble. The truth is the assembler's: where a function was begun, where a label was bound.
 #include "analyse_functions.hpp"
+#include "analyse_random.hpp"
 #include "analyse_report.hpp"
 #include "analyse_tables.hpp"
 
@@ -30,4 +31,5 @@ RUN(table_of_the_configuration);
 RUN(written_and_read_back);
 RUN(names_and_comments);
 RUN(overlays_read_back);
+RUN(random_programs);
 TEST_MAIN_END
