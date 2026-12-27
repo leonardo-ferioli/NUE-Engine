@@ -14,6 +14,7 @@ two interpreters by another author, and test images for the Game Boy Advance. Th
 
 In CI (`legacy-arm`), on Linux (x64 and arm64) and on Windows. The two images of gba-tests ran on all three while the build fetched them by itself (commits
 eb532e8 to 4697040): every test in both passes. Until the workflow fetches them their two tests are skipped.
+On the CI's Linux machine, with four processors, all of it compiles in about 25 seconds and runs in less than one.
 
 | ctest, `nue_test_legacy_arm_a32_...` | What | Result |
 |---|---|---|
@@ -98,6 +99,17 @@ do it. `own.hpp` has the tests of gba-tests that are hardest on that, translated
 ```
 cmake -DTO=<folder> -P tests/legacy/arm/a32/roms/fetch.cmake       # the two files at the pinned commit, with their checksums
 NUE_ARM_TEST_ROMS=<folder> cmake --preset ...                      # or -DNUE_ARM_TEST_ROMS=<folder>
+```
+
+As a step of a workflow, before the one that configures (Windows gives its folder with backslashes):
+
+```yaml
+- name: Test images for the 32-bit recompiler
+  shell: bash
+  run: |
+    to="${GITHUB_WORKSPACE//\\//}/build/gba-tests"
+    cmake "-DTO=$to" -P tests/legacy/arm/a32/roms/fetch.cmake
+    echo "NUE_ARM_TEST_ROMS=$to" >> "$GITHUB_ENV"
 ```
 
 ## Errors on purpose
