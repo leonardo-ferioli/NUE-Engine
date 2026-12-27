@@ -60,8 +60,8 @@ Logged once for each processor, as a warning under `m68k`: a word that is no ins
 ### The public suite
 
 [SingleStepTests/m68000](https://github.com/SingleStepTests/m68000) at `64b253116a3de04aaac4346c43680960dc9b67e5` (MIT), 127 files, is never stored here. `bash src/legacy/m68k/ci/single_steps.sh <folder>` fetches it into the folder unless
-it is there, builds this module alone and runs `single_steps` with `NUE_M68K_STEPS`; the folder may be the one that the job `suites` of `legacy-sh8.yml` keeps between runs. The author of the suite calls all files but TAS and TRAPV
-verified; both agree with this processor as well.
+it is there, builds this module alone and runs `single_steps` with `NUE_M68K_STEPS`; the folder may be the one that the job `suites` of `legacy-sh8.yml` keeps between runs. No job calls the script yet: what has run all 127 files is
+`chip_model.py`, and the processor is compared with that in every run of `steps`. The author of the suite calls all files but TAS and TRAPV verified; the model agrees with those two as well.
 
 ## Origin
 
