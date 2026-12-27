@@ -68,9 +68,13 @@ With any option:
 
 ## The tests
 
+All of them ran and passed in CI on Linux x64, Linux ARM64 and Windows x64 (`legacy-ppc`, run 52059928323); the two with `-mfma` are for x86-64 only. The model on numbers at random is a
+comparison with our reading of the architecture; what was seen on a console are the 367 results of `cell_results.hpp`, and nobody here ran anything on one. For Android nothing of this is
+compiled: the recompiler belongs to the development machine, and no module there includes `altivec.h` yet. How fast the code is was not measured.
+
 | Test | What |
 |---|---|
-| `nue_test_legacy_ppc_altivec_values` | one guest with every instruction that computes, with every number it can have, and with the result over each operand: some 600 functions. Compared with a model written from the architecture, element by element in the guest's order (`model*.hpp`; floats on integers with `../float/soft.hpp`): the edges of each size of element, floats of every kind, numbers at random, with and without NJ, in two modes of FPSCR; all registers, CR, VSCR and FPSCR. Then: the code of each instruction against the model of every other one, to see that these operands tell them apart; sums that two roundings would get wrong; 367 results of a real Cell (`cell_results.hpp`); vector and scalar code in turns, FPSCR and VSCR written in between, across calls |
+| `nue_test_legacy_ppc_altivec_values` | one guest with every instruction that computes, with every number it can have, and with the result over each operand: 142 instructions in 988 functions, more than half a million runs. Compared with a model written from the architecture, element by element in the guest's order (`model*.hpp`; floats on integers with `../float/soft.hpp`): the edges of each size of element, floats of every kind, numbers at random, with and without NJ, in two modes of FPSCR; all registers, CR, VSCR and FPSCR. Then: the code of each instruction against the model of every other one, to see that these operands tell them apart; sums that two roundings would get wrong; 367 results of a real Cell (`cell_results.hpp`); vector and scalar code in turns, FPSCR and VSCR written in between, across calls |
 | `..._exact` | the same with `exact_single`, where nothing is excused |
 | `..._fast` | with the options that give exactness up |
 | `..._fma`, `..._exact_fma` | x86-64: compiled with `-mfma` |
