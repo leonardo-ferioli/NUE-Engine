@@ -63,7 +63,7 @@ bool split(Discovery& d) {
         for (uint32_t a : s.landings) wanted(i, a);
     }
     bool any = false;
-    for (uint32_t i = 0; i < d.sections.size(); ++i) for (uint32_t a : begin[i]) any |= d.add(i, a, Found::tail);
+    for (uint32_t i = 0; i < d.sections.size(); ++i) for (uint32_t a : begin[i]) any |= d.add(i, a, Found::tail, d.in_sure_code(i, a));
     return any;
 }
 

@@ -17,6 +17,7 @@ struct Entry {
     std::string name;
     uint32_t size = 0;                                           // 0: nobody said it
     bool guess = false;                                          // it has to be without a flaw
+    bool sure = true;                                            // somebody named it, or code that is sure leads here. The others go without a word when they turn out not to be code; these are problems then
 };
 
 struct Section {
@@ -31,6 +32,7 @@ struct Section {
     std::set<uint32_t> dropped;                                  // was one, until something else was found
     std::map<uint32_t, unsigned> again;                          // how often a function was followed once more because of what its registers hold on entry
     std::set<uint32_t> fresh;                                    // functions that began since the last look at who runs into them
+    std::set<uint32_t> gone;                                     // and those that are none any more: who jumped to them has to be followed again too
 };
 
 class Discovery {
@@ -45,14 +47,16 @@ public:
     // An address that code of section `from` names: where it is. The same section, or the only resident one. False: outside of the program, or it cannot be told.
     bool locate(uint32_t from, uint32_t address, uint32_t* section, uint32_t* at) const;
     // A function begins there. False when that is known already.
-    bool add(uint32_t section, uint32_t address, Found found, const std::string& name = "", uint32_t size = 0);
+    bool add(uint32_t section, uint32_t address, Found found, bool sure, const std::string& name = "", uint32_t size = 0);
+    bool in_sure_code(uint32_t section, uint32_t address) const; // a function that is sure has this instruction
 
 private:
     void known();                                                // seeds.cpp
     void settle();
     Walk follow(uint32_t section, uint32_t address, const Kept& kept);
     void commit(Walk walk);
-    void goes_to(uint32_t from, uint32_t address, Found found);
+    void goes_to(uint32_t from, uint32_t address, Found found, bool sure);
+    void make_sure(uint32_t section, uint32_t address);
     bool follow_again();
     std::vector<std::map<uint32_t, Kept>> kept_on_entry() const;
     bool vectors();

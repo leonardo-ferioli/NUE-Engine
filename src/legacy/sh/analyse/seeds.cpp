@@ -30,16 +30,43 @@ bool Discovery::locate(uint32_t from, uint32_t address, uint32_t* section, uint3
     return found == 1;
 }
 
-bool Discovery::add(uint32_t section, uint32_t address, Found found, const std::string& name, uint32_t size) {
+bool Discovery::add(uint32_t section, uint32_t address, Found found, bool sure, const std::string& name, uint32_t size) {
     const auto [at, fresh] = sections[section].entries.try_emplace(address);
     Entry& e = at->second;
     if (e.name.empty()) e.name = name;
     if (!e.size) e.size = size;
-    if (!fresh) return false;
+    if (!fresh) {
+        if (sure && !e.sure) make_sure(section, address);
+        return false;
+    }
     e.found = found;
+    e.sure = sure;
     sections[section].fresh.insert(address);
     queue_.push_back({section, address});
     return true;
+}
+
+// A guess that code which is sure leads to is none. What it leads to is sure as well.
+void Discovery::make_sure(uint32_t section, uint32_t address) {
+    std::vector<std::pair<uint32_t, uint32_t>> todo = {{section, address}};
+    while (!todo.empty()) {
+        const auto [where, at] = todo.back();
+        todo.pop_back();
+        const auto e = sections[where].entries.find(at);
+        if (e == sections[where].entries.end() || e->second.sure) continue;
+        e->second.sure = true;
+        e->second.guess = false;
+        const auto w = sections[where].walks.find(at);
+        if (w == sections[where].walks.end()) continue;          // it will be followed, and says it then
+        uint32_t next = 0, there = 0;
+        for (const std::set<uint32_t>* part : {&w->second.calls, &w->second.tails}) for (uint32_t to : *part) if (locate(where, to, &next, &there)) todo.push_back({next, there});
+    }
+}
+
+bool Discovery::in_sure_code(uint32_t section, uint32_t address) const {
+    const Section& s = sections[section];
+    for (const auto& [at, w] : s.walks) if (w.starts.count(address) && s.entries.at(at).sure) return true;
+    return false;
 }
 
 void Discovery::known() {
@@ -51,12 +78,12 @@ void Discovery::known() {
             if (map.code() && map.inside(map.fold(program.entry)) && (where < 0 || (program.sections[i].resident && !program.sections[size_t(where)].resident))) where = i;
         }
         if (where < 0) problems_.add(program.entry, "the entry point is in no section that has code");
-        else add(uint32_t(where), sections[size_t(where)].map->fold(program.entry), Found::entry);
+        else add(uint32_t(where), sections[size_t(where)].map->fold(program.entry), Found::entry, true);
     }
     const auto named = [&](uint32_t section, uint32_t address, const std::string& name, uint32_t size) {
         const SectionMap& map = *sections[section].map;
         const uint32_t at = map.fold(address);
-        if (map.code() && map.inside(at)) add(section, at, Found::known, name, size);
+        if (map.code() && map.inside(at)) add(section, at, Found::known, true, name, size);
         else problems_.add(address, "the function " + (name.empty() ? std::string("named here") : name) + " is not in the code of section " + program.sections[section].name);
     };
     for (const ProgramFunction& f : program.functions) named(f.section, f.address, f.name, f.size);
@@ -81,10 +108,10 @@ Walk Discovery::follow(uint32_t section, uint32_t address, const Kept& kept) {
     return w;
 }
 
-void Discovery::goes_to(uint32_t from, uint32_t address, Found found) {
+void Discovery::goes_to(uint32_t from, uint32_t address, Found found, bool sure) {
     uint32_t section = 0, at = 0;
     if (locate(from, address, &section, &at)) {
-        if (!(sections[section].map->role(at) & kNotCode)) add(section, at, found);      // what the configuration calls no code is somebody else's: the call goes through the table when it runs
+        if (!(sections[section].map->role(at) & kNotCode)) add(section, at, found, sure);          // what the configuration calls no code is somebody else's: the call goes through the table when it runs
         return;
     }
     for (uint32_t i = 0; i < sections.size(); ++i) {             // programs that take each other's place: any of them, or none
@@ -96,10 +123,12 @@ void Discovery::goes_to(uint32_t from, uint32_t address, Found found) {
 void Discovery::commit(Walk w) {
     Section& s = sections[w.section];
     const uint32_t address = w.address;
-    if (s.entries.at(address).guess && !w.bad.empty()) {         // it was good, until something else was found
+    const bool sure = s.entries.at(address).sure;
+    if (!sure && !w.bad.empty()) {                               // it was good, until something else was found
         s.entries.erase(address);
         s.walks.erase(address);
         s.dropped.insert(address);
+        s.gone.insert(address);
         return;
     }
     SectionMap& map = *s.map;
@@ -108,10 +137,10 @@ void Discovery::commit(Walk w) {
     for (const auto& [a, l] : w.literals) map.mark(a, l.bytes, kLiteral);
     for (const auto* tables : {&w.tables, &w.handlers}) for (const auto& [jump, t] : *tables) for (const ProgramRange& r : t.spans) map.mark(r.address, r.size, kTable);
     for (const auto& [jump, t] : w.tables) if (!t.open) s.tables.try_emplace(jump, t);
-    for (uint32_t to : w.calls) goes_to(w.section, to, Found::call);
-    for (uint32_t to : w.tails) goes_to(w.section, to, Found::tail);
+    for (uint32_t to : w.calls) goes_to(w.section, to, Found::call, sure);
+    for (uint32_t to : w.tails) goes_to(w.section, to, Found::tail, sure);
     // A far `jmp` to a stack frame goes to another function, as the last thing that this one does. Any other place it goes to is part of this one, until something else says what it is.
-    for (const auto& [jump, to] : w.targets) if (!map.at(jump).is(isa::kCall) && opens_a_frame(map, map.fold(to))) goes_to(w.section, to, Found::tail);
+    for (const auto& [jump, to] : w.targets) if (!map.at(jump).is(isa::kCall) && opens_a_frame(map, map.fold(to))) goes_to(w.section, to, Found::tail, sure);
     s.walks.insert_or_assign(address, std::move(w));
 }
 
@@ -141,6 +170,7 @@ bool Discovery::follow_again() {
         for (const auto& [address, w] : s.walks) {
             bool through = false;                                // the beginning of another function
             if (!w.starts.empty()) for (auto f = s.fresh.lower_bound(*w.starts.begin()); f != s.fresh.end() && *f <= *w.starts.rbegin() && !through; ++f) through = *f != address && w.starts.count(*f);
+            for (auto t = s.gone.begin(); t != s.gone.end() && !through; ++t) through = w.tails.count(*t) != 0;
             const auto at = kept[i].find(address);
             const Kept now = at == kept[i].end() ? Kept{} : at->second;
             bool other = !(now == w.kept);
@@ -152,6 +182,7 @@ bool Discovery::follow_again() {
             if (through || other) todo.push_back({i, address, now});
         }
         s.fresh.clear();
+        s.gone.clear();
     }
     for (const Again& a : todo) if (sections[a.section].entries.count(a.address)) commit(follow(a.section, a.address, a.kept));
     return !todo.empty();
@@ -223,6 +254,7 @@ void Discovery::report_problems() {
                                           "this function, which a pointer names,", "this code"};
     for (const Section& s : sections) for (const auto& [address, w] : s.walks) {
         const Entry& e = s.entries.at(address);
+        if (!e.sure) continue;
         std::string who = e.name.empty() ? how[size_t(e.found)] : e.name;
         std::set<std::pair<uint32_t, std::string>> said;
         for (const Walk::Bad& b : w.bad) if (said.insert({b.at, b.why}).second) {

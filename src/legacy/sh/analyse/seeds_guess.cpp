@@ -109,13 +109,13 @@ bool Discovery::guess(uint32_t section, uint32_t address, Found found, size_t le
     Section& s = sections[section];
     if (!s.map->code() || !s.map->inside(address) || s.entries.count(address) || s.rejected.count(address) || s.dropped.count(address)) return false;
     const uint8_t role = s.map->role(address);
-    if (role & kStart) return add(section, address, found);      // known to be code: only that a function begins there is new
+    if (role & kStart) return add(section, address, found, in_sure_code(section, address));           // known to be code: only that a function begins there is new
     if (role) return false;
 
     std::vector<std::pair<uint32_t, uint32_t>> added;
     std::vector<Walk> walks;
     const auto begin = [&](uint32_t where, uint32_t at, Found how, bool strict) {
-        sections[where].entries[at] = {how, "", 0, strict};
+        sections[where].entries[at] = {how, "", 0, strict, false};
         added.push_back({where, at});
     };
     begin(section, address, found, true);
@@ -245,7 +245,7 @@ bool Discovery::taken() {
         Section& s = sections[place.first];
         const uint32_t a = place.second;
         if (!(s.map->role(a) & kStart) || s.entries.count(a) || jumped.count(place)) continue;
-        if (boundary(*s.map, a) || opens_a_frame(*s.map, a)) any |= add(place.first, a, Found::pointer);
+        if (boundary(*s.map, a) || opens_a_frame(*s.map, a)) any |= add(place.first, a, Found::pointer, in_sure_code(place.first, a));
         else any |= s.landings.insert(a).second;
     }
     return any;
