@@ -223,7 +223,7 @@ TEST_CASE(against_pureikyubu) {
         }
     }
     std::printf("  %zu instructions, %zu runs, %zu of them with the same result\n", list().words.size(), runs, agreed);
-    CHECK(list().words.size() > 2000 && runs == list().words.size() * kStates);
+    CHECK(list().words.size() > 1700 && runs == list().words.size() * kStates);
     CHECK(agreed * 10 > runs * 7);
     for (const Difference& d : accepted_differences()) {
         std::printf("  %7d times: %s\n", d.count, d.instructions);

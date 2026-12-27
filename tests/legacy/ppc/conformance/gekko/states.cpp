@@ -56,6 +56,10 @@ void States::floating(const tool::Insn& i, State& s) {
         f[0] = singles ? single_as_double() : number();
         f[1] = single_as_double();                                      // a second half never holds anything else
     }
+    if (!is_memory(i.op) && below(6) == 0) {                            // what has no result, and two NaNs: random numbers hardly ever meet like that
+        static constexpr uint32_t kSpecial[] = {0, 0x80000000, 0x7F800000, 0xFF800000, 0x7FC12340, 0xFFC56780, 0x3F800000};
+        for (const uint32_t n : {i.ra(), i.rb(), i.rc()}) for (uint64_t& half : s.f[n]) half = widened(kSpecial[below(7)]);
+    }
     uint32_t status = 0;
     if (works_on_status(i.op)) status = next();
     else if (is_quantized(i.op)) status = 0;                            // pureikyubu computes its powers of two in the host's mode

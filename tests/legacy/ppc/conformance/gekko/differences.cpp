@@ -115,9 +115,17 @@ Difference g_accepted[] = {
             if (s.i.record()) d.after.cr = (s.before.cr & 0x0FFFFFFFu) | (v ? 0x80000000u : 0x20000000u) | (s.before.xer >> 31) << 28;
             return true;
         }, 0},
-    {"sraw by 64 and its like", "the amount is the last 6 bits of rB, which are 0: nothing is shifted out and CA is 0. pureikyubu looks whether the whole register is 0", false,
-        [](const Seen& s) { return s.i.op == Op::sraw && b(s) != 0 && (b(s) & 63) == 0; },
-        [](const Seen& s, Definition& d) { d.after.xer = s.reference.xer & ~0x20000000u; return true; }, 0},
+    {"sraw at the ends", "the amount is the last 6 bits of rB. When they are 0 nothing is shifted out and CA is 0: pureikyubu looks at the whole register. From 32 on every bit is, and CA is "
+        "the sign: pureikyubu leaves the sign itself out, which shows for 0x80000000", false,
+        [](const Seen& s) { return s.i.op == Op::sraw && ((b(s) != 0 && (b(s) & 63) == 0) || ((b(s) & 32) && s.before.r[s.i.rd()] == 0x80000000u)); },
+        [](const Seen& s, Definition& d) { d.after.xer = (s.reference.xer & ~0x20000000u) | (b(s) & 32 ? 0x20000000u : 0); return true; }, 0},
+    {"crorc", "one bit is written. pureikyubu writes 1 into every bit before it as well when the second operand is 0", false,
+        [](const Seen& s) { return s.i.op == Op::crorc; },
+        [](const Seen& s, Definition& d) {
+            const uint32_t cr = s.before.cr, bit = 0x80000000u >> s.i.rd();
+            d.after.cr = (cr & ~bit) | (cr << s.i.ra() >> 31 || !(cr << s.i.rb() >> 31) ? bit : 0);
+            return true;
+        }, 0},
     {"mtspr to XER", "pureikyubu keeps bits that are reserved. Here XER is SO, OV, CA and the byte count", false,
         [](const Seen& s) { return s.i.op == Op::mtspr && s.i.spr() == 1; },
         [](const Seen& s, Definition& d) { d.after.xer = s.reference.xer & 0xE000007Fu; return true; }, 0},

@@ -155,7 +155,7 @@ public:
     void Tick() {}
     void Exception(Gekko::Exception code) { exception = true; raised = code; }
     void UpdateHtabRange() {}
-    uint32_t EffectiveToPhysical(uint32_t address, MmuAccess, int& WIMG) { WIMG = 0; return address; }
+    uint32_t EffectiveToPhysical(uint32_t address, MmuAccess, int& WIMG) { WIMG = 0; return address == BadAddress ? address - 1 : address; }        // there is no bad one
     void Fetch(uint32_t address, uint32_t* word) { ReadWord(address, word); }
 
     void ReadByte(uint32_t address, uint32_t* to) { *to = uint32_t(Read(address, 1)); }
