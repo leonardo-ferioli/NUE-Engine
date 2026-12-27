@@ -182,7 +182,7 @@ TEST_CASE(floating_point) {
     Bed& b = p.b;
     b.frame('a', Repair);
     p.code({0x9B});
-    x86::x87_fldcw(p.c, 0x0270);                                                             // nothing is masked
+    x86::x87_fldcw(p.c, 0x0240);                                                             // nothing is masked
     x86::x87_push(p.c, 1.0);
     x86::x87_flag(p.c, 0x0004 | 0x0010);                                                     // a division by zero and an underflow
     b.look = [&](ExceptionRecord& r, Context& c) {
@@ -193,6 +193,15 @@ TEST_CASE(floating_point) {
     CHECK_EQ(b.ends([&] { x86::x87_unmasked(p.c, Page::kCode); }), '.');
     CHECK(same(b.seen, {{'a', 0xC000008E, 0}, {'a', 0xC0000093, 0}}));
     CHECK((p.c.fsw & 0x80FF) == 0 && x86::x87_get(p.c, 0) == 1.0);
+
+    // Or when it masks it
+    b.seen.clear();
+    b.look = [](ExceptionRecord&, Context&) {};
+    b.repair = [](Context& c) { c.FloatSave.ControlWord |= 0x0010; };
+    x86::x87_flag(p.c, 0x0010);
+    CHECK_EQ(b.ends([&] { x86::x87_unmasked(p.c, Page::kCode); }), '.');
+    CHECK(same(b.seen, {{'a', 0xC0000093, 0}}));
+    CHECK((p.c.fsw & 0x80FF) == 0x0010 && p.c.fcw == 0x0250);
 }
 
 TEST_CASE(in_vain) {

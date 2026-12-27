@@ -57,6 +57,8 @@ Handling", 1997) and what nboxkrnl does differently for this console (GPL-2.0-or
 
 ## Tests
 
+All of them run in CI (`legacy-x86`) on Linux and Windows on x86-64 and on Linux on arm64.
+
 | Test | |
 |---|---|
 | `nue_test_legacy_xbox_system_seh` | handlers that are host functions: order, flags and arguments of the walk, each check, a context that a handler changes, exceptions and unwinds inside handlers, a DPC, the report |
