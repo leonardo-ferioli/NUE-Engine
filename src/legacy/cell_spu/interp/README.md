@@ -1,0 +1,58 @@
+# The SPU's instructions: table, operations, interpreter
+
+| Where | What |
+|---|---|
+| `decode/ops.inc`, `decode/spu_isa.hpp` | the 194 instructions as data: format, opcode, operands, what each reads and writes; `decode()`, `encode()`, `target()`, `text()` |
+| `include/nue_legacy/cell_spu/ops.h`, `ops/` | one function for each instruction that computes, on registers. The recompiled code, the interpreter and the tests call the same ones |
+| `include/nue_legacy/cell_spu/ops/control.h` | links, interrupts, and the channels that are the processor's own (13, 14, 15) |
+| `interp/` | `interpret()` of `runtime.hpp` |
+| `tests/legacy/cell_spu/spu_asm.hpp` | an assembler over the table, with labels, local store images and program files: for the tests of every module that needs an SPU program |
+
+## Implemented
+
+All instructions that the SPUs of a PlayStation 3 have. The five comparisons of doubles that only later processors have (`dfceq dfcmeq dfcgt dfcmgt dftsv`) are illegal, as every other word
+that is no instruction: `SPUHost::illegal` gets the address and the word, and `ctx.pc` stays there.
+
+**Single precision** is not IEEE on an SPU: an exponent of 255 is a number like the others, one of 0 is the number 0, and results are cut off. `fa fs fm fma fms fnms csflt cuflt cflts cfltu`
+have two forms. `fast::` uses the host's vector unit in the state of `ops/host_mode.h` (round toward zero, denormal numbers are 0), looks at the result, and does what reached the host's
+largest number again with `exact::`, which computes with integers. In that state both give the same for every operand; the tests compare them bit by bit. A file that defines
+`SPU_EXACT_FLOAT` before it includes `ops.h` gets the exact ones under the plain names, and needs no state of the host.
+
+**Double precision** is computed with integers: rounding by FPSCR for each half, denormal operands as zeros, one NaN, and the sticky flags of FPSCR for doubles.
+
+**Interrupts.** E and D of the branches to a register count when the branch is taken. An event that waits is taken after a taken branch and after `rdch` and `wrch`, when interrupts are allowed.
+The console may take one between any two instructions.
+
+**The interpreter** keeps each decoded word by its address, with the word, and compares it the next time. So nothing has to be dropped when `ctx.image_changed` moves, and code that is changed
+without `sync` runs as it is then. It puts the host into the SPU's state when its caller has not. It ends with the steps, where the given image has a function, or when `ctx.leave` is set;
+a `heq` and its like set `kHalted` when the host leaves `ctx.leave` alone.
+
+## Accepted and ignored
+
+- `hbr hbra hbrr` (hints), `nop lnop dsync`. `sync` counts `ctx.image_changed` and does nothing else.
+- `mtspr`; `mfspr` gives 0. No program of a game has a special register to use.
+- `stopd` stops with the code 0x3FFF and does not say which registers it names.
+
+## Missing
+
+- **The flags of single precision in FPSCR** (overflow, underflow, "not what IEEE says"). `fscrrd` gives what `fscrwr` wrote there. Setting them would cost each `fa` more than the `fa`.
+- **`cflts` and `cfltu` with a scale above 158 and an enormous operand.** ps3recomp measured results on a console that follow no rule anybody found. No assembler writes such an instruction, as
+  scales end at 127. The nearest integer is given, `spu_conversion_unknown()` tells such an operand, and the interpreter writes a line to the log.
+
+## Where a result is not known to be the console's
+
+- Doubles that become denormal: whether the underflow flag looks at the result before or after it is rounded. Here it is before, as on the PowerPC side of the Cell.
+- E and D set together have no meaning in the document. D counts.
+- Everything else of the arithmetic was compared with results that were recorded on a console, below.
+
+## Tests
+
+| Test | What |
+|---|---|
+| `nue_test_legacy_cell_spu_decode` | every opcode against a second list; all 2048 beginnings of a word, with the rest at random: to fields and back; text; operands that do not fit |
+| `..._ops` | each function against `reference.hpp`, which is written from the document without vectors and without floating point: edges with edges, every number an instruction can carry, 20,000 rows at random each; the exact forms; what needs no state of the host, without it; that the operands tell every instruction from every other; the precision of the estimates |
+| `..._ops_recorded` | 156 digests over 220,000 results, computed outside by a model that says the same as 352,000 lines recorded on a PlayStation 3 (ps3autotests) |
+| `..._ops_recorded_files` | these lines themselves, when `NUE_PS3AUTOTESTS` names a checkout; without one, only its reader is tested and the rest is skipped |
+| `..._ops_console` | the rows of `cflts` and `cfltu` that ps3recomp measured |
+| `..._interp` | programs: a loop on a channel, a function that calls itself, a jump table, addresses without their low bits and round the end of the local store, code that writes code; every instruction from its word; each branch, halt, stop, illegal word; steps and images |
+| `..._interp_interrupts` | E and D of every branch to a register, taken or not; the handler; SRR0 |
