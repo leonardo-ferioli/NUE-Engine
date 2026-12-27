@@ -2,6 +2,8 @@
 #pragma once
 #include "kernel/objects.hpp"
 
+#include <functional>
+
 namespace nue::legacy::nx {
 
 struct Parts {
@@ -10,7 +12,6 @@ struct Parts {
     const SystemConfig& config;
     const ProcessInfo& process;
     std::function<void(uint32_t)> notify_applet;                                            // set by add_application(): messages of the operating system (4 exit, 15 focus, 30 mode ...)
-    std::function<void()> vblank;                                                           // set by whoever has nn::vi's event
 };
 void add_core_services(Parts& parts);           // services/core/: sm:, lm, set, set:sys, apm, csrng, pl:u, fatal:u, and those that accept everything (prepo:u, pctl, friend:u, ...)
 void add_application(Parts& parts);             // services/application/: appletOE, nn::oe, nn::applet, acc:u0, nn::account, aoc:u, library applets

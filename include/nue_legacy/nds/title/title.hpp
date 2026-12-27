@@ -13,7 +13,7 @@ struct TitleConfig {
     std::vector<uint8_t> image;                 // the card
     std::string save_path;                      // of NUE's virtual file system; empty: nothing is kept
     d3d11x::Gpu* gpu = nullptr;                 // null: no picture is shown (tests read picture())
-    bool sound = true;
+    bool sound = true;                          // through nue_legacy/host_sound
     lcd::Layout layout;
     InputSource* input = nullptr;               // null: NUE's input, touches on the lower picture
     Air* air = nullptr;                         // null: nobody near

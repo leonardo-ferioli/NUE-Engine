@@ -50,6 +50,15 @@ public:
     void take(Thread&) override { --count; }
     int32_t count, most;
 };
+class Mutex : public Object {                   // recursive. When its owner ends it goes to the next who waits
+public:
+    const char* kind() const override { return "mutex"; }
+    bool waitable() const override { return true; }
+    bool ready(Thread& t) override { return owner == nullptr || owner == &t; }
+    void take(Thread& t) override { owner = &t; ++count; }
+    Thread* owner = nullptr;
+    uint32_t count = 0;
+};
 // A block that a service or the game shares. When the block belongs to the system, `bytes` holds it until the game maps it; then `address` says where it is, and whoever
 // writes it writes there (data()).
 class SharedMemory : public Object {
@@ -102,6 +111,7 @@ public:
     virtual void signal(Event& event) = 0;                                                  // wakes who waits, and the scheduler looks again at the next chance
     virtual void clear(Event& event) = 0;
     virtual void release(Semaphore& semaphore, int32_t count) = 0;
+    virtual void release(Mutex& mutex) = 0;                                                 // once, by its owner
     virtual Thread& current() = 0;
     // The calling thread sleeps until `done` is true or time is over: a service that has to wait for something of the host (typing, a socket).
     virtual bool wait_until(const std::function<bool()>& done, Tick timeout) = 0;

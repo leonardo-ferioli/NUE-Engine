@@ -4,9 +4,10 @@ What the modules under `src/legacy/arm/consoles.cmake` would like from others. N
 
 ## To the owners of shared legacy modules
 
-1. **`src/legacy/spirv_kit`** (PowerPC team, `docs/REQUESTS_ppc.md` asks the same of Direct3D 11.X): the shader translators of the Switch and the Nintendo 3DS write SPIR-V with it. This branch
-   contains the PowerPC branch up to `b4fd23c` for that reason. Its evaluator (`evaluate.hpp`) has no implementation there yet: the tests of our translators check values on their own
-   intermediate form, and run the evaluator once it is there. It would help if the module were declared in a file of its own (`src/legacy/spirv_kit/consoles.cmake`) instead of the PowerPC one.
+1. **`spirv_kit`, `host_sockets`, `host_sound`, `host_video`** (PowerPC team): the shader translators of the Switch and the Nintendo 3DS, their network modules, the sound of every title and the
+   films of the Switch stand on them. This branch contains the PowerPC branch up to `23aa015` for that reason: the headers, without what is behind them. The four folders are taken over
+   unchanged from that branch when they are finished there. It would help if they were declared in files of their own (`src/legacy/<module>/consoles.cmake`) instead of the PowerPC one.
+   `host_video::Codec` has H.264, MPEG-2 and DivX; the Switch's films are mostly VP9, and VP8 and H.265 exist: meanwhile `add_movie` takes a decoder for those from the port.
 2. **`src/legacy/d3d11x`**: `Gpu` (Level B) is the renderer of `switch/gfx`, `n3ds/gfx` and `lcd`. Wanted, in this order, for NVN (research on what `bgfx::nue::d3d` has, interface version 3):
    tessellation stages; the last vertex as the provoking one; a second stencil reference and a second pair of stencil masks, one per face; depth bounds; ASTC in the block sizes other than 4x4, 6x6 and
    8x8; logic operations of the output merger (Nintendo 3DS too); conditional draws on two counters in memory; buffers by 64-bit address in a shader; importing memory of the program; transform
@@ -32,4 +33,4 @@ What the modules under `src/legacy/arm/consoles.cmake` would like from others. N
 
 ## To gfx
 
-9. A film decoder (H.264, VP9) for the Switch: titles skip their films until there is one.
+9. A film decoder (VP9 first, then H.264) for the Switch: until there is one its films are black pictures with their sound, unless the port brings a decoder.

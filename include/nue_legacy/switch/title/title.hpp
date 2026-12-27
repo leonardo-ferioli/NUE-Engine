@@ -3,6 +3,7 @@
 #include "nue_legacy/switch/audio/renderer.hpp"
 #include "nue_legacy/switch/gfx/nvn.hpp"
 #include "nue_legacy/switch/input/pads.hpp"
+#include "nue_legacy/switch/movie/movie.hpp"
 #include "nue_legacy/switch/net/network.hpp"
 #include "nue_legacy/switch/system/system.hpp"
 
@@ -13,6 +14,7 @@ struct TitleConfig {
     NvnConfig graphics;
     AudioOutput* audio = nullptr;               // null: NUE's mixer
     OpusFactory opus;
+    MakeFilmDecoder films;                      // empty: H.264 through nue_legacy/host_video, black pictures for the rest
     InputSource* input = nullptr;               // null: NUE's input
     Reach reach = Reach::Nothing;
     std::vector<HostSymbol> symbols;            // of the port: they win over the layer's

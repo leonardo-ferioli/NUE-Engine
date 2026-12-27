@@ -1,4 +1,5 @@
-// The audio processor as the firmware of the console's sound library makes it behave: pipes, the shared structures, 24 voices, the mix.
+// The audio processor as the firmware of the console's sound library makes it behave: pipes, the shared structures, 24 voices, the mix. It makes samples and nothing else:
+// whoever runs the title takes them (take(), 32728.5 frames a second of guest time) and hands them to nue_legacy/host_sound/output.hpp.
 #pragma once
 #include "nue_legacy/n3ds/parts.hpp"
 
@@ -13,15 +14,5 @@ public:
     virtual bool decode(std::span<const uint8_t> adts, std::vector<int16_t>& left, std::vector<int16_t>& right, uint32_t& rate) = 0;
 };
 std::unique_ptr<DspDevice> create_dsp(AacDecoder* aac = nullptr);
-
-// Between the thread of the guest and NUE's mixer: 32728.5 frames a second of guest time. fill(): 0 to 1.
-class SoundOutput {
-public:
-    static std::unique_ptr<SoundOutput> create(uint32_t frames = 4096);
-    virtual ~SoundOutput() = default;
-    virtual size_t push(std::span<const int16_t> interleaved) = 0;
-    virtual size_t pull(std::span<int16_t> interleaved) = 0;
-    virtual float fill() const = 0;
-};
 
 }  // namespace nue::legacy::n3ds

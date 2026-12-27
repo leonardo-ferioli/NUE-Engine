@@ -17,7 +17,8 @@ get_filename_component(NUE_ARM_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.
 set(NUE_ARM_MODULES "")
 
 # nue_arm_module(<id> <folder below src/legacy> "<what it is>" [NEEDS <id>...]): the option NUE_WITH_LEGACY_<ID>, off by default. What a module needs is declared
-# before it, and is built with it, without its tests. Two needs are modules of others: d3d11x (its Gpu interface is the renderer of the graphics modules) and spirv_kit.
+# before it, and is built with it, without its tests. Some needs are modules of others: d3d11x (its Gpu interface is the renderer of the graphics modules), and what the
+# PowerPC consoles declare for everybody: spirv_kit, host_sockets, host_sound, host_video.
 macro(nue_arm_module id folder what)
     cmake_parse_arguments(_m "" "" "NEEDS" ${ARGN})
     string(TOUPPER "${id}" _upper)
@@ -49,13 +50,17 @@ macro(nue_arm_add_modules)
     if("d3d11x" IN_LIST _wanted AND NOT TARGET nue_legacy_d3d11x)
         nue_arm_add_d3d11x()
     endif()
-    # The SPIR-V writer is declared by the PowerPC consoles, whose file the root reads after this one: switching it on here is enough, and targets are linked by name.
-    if("spirv_kit" IN_LIST _wanted AND NOT TARGET nue_legacy_spirv_kit)
-        if(NOT EXISTS "${NUE_ARM_SOURCE_ROOT}/src/legacy/spirv_kit/CMakeLists.txt")
-            message(FATAL_ERROR "src/legacy/spirv_kit is missing: the shader translators of the ARM consoles write SPIR-V with it")
+    # What several families share of the host and of SPIR-V is declared by the PowerPC consoles, whose file the root reads after this one: switching it on here is enough,
+    # and targets are linked by name.
+    foreach(_id spirv_kit host_sockets host_sound host_video)
+        if("${_id}" IN_LIST _wanted AND NOT TARGET nue_legacy_${_id})
+            if(NOT EXISTS "${NUE_ARM_SOURCE_ROOT}/src/legacy/${_id}/CMakeLists.txt")
+                message(FATAL_ERROR "src/legacy/${_id} is missing: modules of the ARM consoles stand on it (src/legacy/arm/consoles.cmake)")
+            endif()
+            string(TOUPPER "${_id}" _upper)
+            set(NUE_WITH_LEGACY_${_upper} ON)
         endif()
-        set(NUE_WITH_LEGACY_SPIRV_KIT ON)
-    endif()
+    endforeach()
     foreach(_id IN LISTS NUE_ARM_MODULES)
         if(_id IN_LIST _wanted)
             string(TOUPPER "${_id}" _upper)

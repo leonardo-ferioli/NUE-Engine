@@ -40,6 +40,9 @@ public:
     // or 4 bytes. The geometry engine is in step with `now` when something of it is read.
     virtual void write(uint32_t address, uint32_t value, uint32_t bytes, Cycle now) = 0;
     virtual uint32_t read(uint32_t address, uint32_t bytes, Cycle now) = 0;
+    // Cycles that whoever wrote or read last has to wait, because the geometry queue was full. Asked after each access to 0x04000400 to 0x040005FF: the system module takes
+    // them from the processor (Machine::spend), or from the DMA that wrote.
+    virtual uint32_t take_stall() { return 0; }
     virtual void banks(const std::array<uint8_t, kBanks>& registers) = 0;                   // VRAMCNT_A to I changed
     virtual void wrote_bank(uint32_t bank, uint32_t offset, uint32_t bytes) = 0;            // the guest or a DMA wrote there: what was decoded from it is stale
     virtual void line(uint32_t y) = 0;                                                      // composes line y of both screens, 0 to 191, from everything as it is now

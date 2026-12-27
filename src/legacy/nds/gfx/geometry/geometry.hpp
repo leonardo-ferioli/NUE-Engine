@@ -12,6 +12,7 @@ public:
     // 0x04000060 (DISP3DCNT), 0x04000320 to 0x040006A3. Aligned, 1, 2 or 4 bytes.
     virtual void write(uint32_t address, uint32_t value, uint32_t bytes, Cycle now) = 0;
     virtual uint32_t read(uint32_t address, uint32_t bytes, Cycle now) = 0;
+    virtual uint32_t take_stall() = 0;          // as VideoUnit::take_stall()
     virtual bool interrupt(Cycle now) = 0;
     virtual bool wants_dma(Cycle now) = 0;
     virtual Cycle next(Cycle now) = 0;

@@ -49,7 +49,8 @@ struct ProcessInfo {                            // main.npdm
 std::optional<ProcessInfo> read_npdm(std::span<const uint8_t> file, std::string* error);
 
 // Writes the module into memory that holds memory_bytes, applies the relocations and gives the image its address. `resolve` answers for every symbol that a relocation
-// names and the module does not define itself, or defines weakly: its address, or 0.
+// names, also for those that the module defines itself: its address, or 0. So a host function can take the place of a module's own one (Host::link), as the vtable of the
+// SDK's film decoder needs.
 void place(const Module& module, uint8_t* memory, uint64_t address, const std::function<uint64_t(const Symbol&)>& resolve);
 
 arm::Program to_program(const Module& module, const std::string& prefix = "");              // named <prefix><name>, relocatable, with symbols, imports and the unwind index

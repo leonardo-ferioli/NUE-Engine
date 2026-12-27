@@ -47,6 +47,16 @@ public:
 };
 inline constexpr uint64_t kTicksPerSecond = 19200000;
 
+// What reaches a title from outside and concerns more than one part: the display's event and size (gfx/guest), the rings and styles of the controllers (input/guest), the
+// messages of the operating system (system). System::vblank(), set_docked() and set_focused() come through here.
+class Outside {
+public:
+    virtual ~Outside() = default;
+    virtual void vblank() {}                    // 60 times a second
+    virtual void docked(bool now) { (void)now; }
+    virtual void focused(bool now) { (void)now; }
+};
+
 class Host {
 public:
     static std::unique_ptr<Host> create();
@@ -74,9 +84,30 @@ public:
     virtual void add_service(const char* name, std::function<std::shared_ptr<Service>()> make) = 0;
     virtual std::shared_ptr<Service> connect(std::string_view name) = 0;                    // null: nobody has it
 
+    // Who listens is told on the thread that says it, in the order of listen(). The Host keeps them.
+    virtual void listen(std::shared_ptr<Outside> part) = 0;
+    virtual void vblank() = 0;
+    virtual void set_docked(bool docked) = 0;   // tells nobody when nothing changed
+    virtual void set_focused(bool focused) = 0;
+    virtual bool docked() const = 0;            // true at first
+    virtual bool focused() const = 0;           // true at first
+
+    // What a part keeps for its title: one object of each type, made by its add_*() and found again by its host functions, which get no more than the context (host_of).
+    // The Host destroys them when it goes, the last one first: a part with a thread ends it there.
+    template <class T> void keep(std::shared_ptr<T> state) { keep(static_cast<const void*>(&part_key<T>), std::move(state)); }
+    template <class T> T* kept() const { return static_cast<T*>(kept(static_cast<const void*>(&part_key<T>))); }                   // null: nobody kept one
+    virtual void keep(const void* key, std::shared_ptr<void> state) = 0;
+    virtual void* kept(const void* key) const = 0;
+
     // Frame pointers of the guest, innermost first: "sdk+0x1234 (nn::os::...)".
     virtual std::string backtrace(const arm::A64Context& c, uint32_t frames = 24) const = 0;
+private:
+    template <class T> static inline char part_key = 0;                                     // its address names the type
 };
+
+// The Host of the title that runs on this context: how a host function begins that a title reaches by symbol.
+//   Result GetPlayerCount(A64Context& c, int32_t* out) { *out = host_of(c).kept<Pads>()->players(); return 0; }
+Host& host_of(const arm::A64Context& c);
 
 // The thread that is running guest code, or null. Set by whoever starts guest threads.
 arm::A64Context* current();

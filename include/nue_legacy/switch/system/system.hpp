@@ -34,8 +34,8 @@ public:
     virtual bool wait(uint32_t milliseconds) = 0;                                           // true: the title ended
     virtual const std::vector<Module>& modules() const = 0;
 
-    // What happens to the title from outside.
-    virtual void vblank() = 0;                  // 60 times a second: nn::vi's event
+    // What happens to the title from outside. The first three go to everybody who listens to the Host (bridge/host.hpp, Outside).
+    virtual void vblank() = 0;                  // 60 times a second
     virtual void set_docked(bool docked) = 0;
     virtual void set_focused(bool focused) = 0;
     virtual void request_exit() = 0;

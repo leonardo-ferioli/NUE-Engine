@@ -36,6 +36,7 @@ struct UserProfile {
 struct SystemConfig {
     GpuDevice* gpu = nullptr;
     DspDevice* dsp = nullptr;
+    CsndDevice* csnd = nullptr;                 // null: csnd:SND answers and is silent
     HidSource* hid = nullptr;
     SocketProvider* sockets = nullptr;
     Storage* files = nullptr;                   // null: one in memory

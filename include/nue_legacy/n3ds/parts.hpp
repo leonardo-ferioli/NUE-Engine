@@ -67,6 +67,23 @@ public:
     virtual void frame() = 0;                                                               // one audio frame of guest time passed: 160 samples are made, the event is due
     virtual size_t take(std::span<int16_t> interleaved) = 0;                                // stereo frames made and not taken yet
 };
+// The sound channels beside the DSP, as the service csnd:SND drives them: by lists of commands in a block that the title shares with it.
+class CsndDevice {
+public:
+    virtual ~CsndDevice() = default;
+    virtual void attach(PhysicalMemory& memory) = 0;                                        // the samples of the channels
+    virtual void reset() = 0;
+    // Where in the shared block the service writes: the channels' semaphores, their 32 states of 12 bytes, the two captures of 8 bytes, one more that nobody is known to use.
+    virtual void initialize(const std::array<uint32_t, 4>& offsets) = 0;
+    virtual uint32_t acquire_channels() = 0;                                                // a mask: those that a title may use
+    virtual void release_channels() = 0;
+    virtual bool acquire_capture(uint32_t& unit) = 0;                                       // false: both are taken
+    virtual void release_capture(uint32_t unit) = 0;
+    // `block`: the shared block where it is now. The list begins at `offset`; every command is marked as done there.
+    virtual void execute(std::span<uint8_t> block, uint32_t offset) = 0;
+    virtual void frame(std::span<uint8_t> block) = 0;                                       // one audio frame passed, as DspDevice::frame(): 160 samples, the states in the block
+    virtual size_t take(std::span<int16_t> interleaved) = 0;                                // the same rate as the DSP's: the program adds both. 0 when every channel is off
+};
 
 // ---- input
 struct HidState {

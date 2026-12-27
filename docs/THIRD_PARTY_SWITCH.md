@@ -21,6 +21,7 @@ Nothing yet: the interfaces are NUE's own.
 | Writers of NSO, NRO, NPDM, RomFS (for tests) | loader | [switchbrew/switch-tools](https://github.com/switchbrew/switch-tools) `22756068dd0ed6ff9734c59cb4f99ebd3f62555b` | ISC |
 | Class and shader header of the GPU | maxwell, gfx | [NVIDIA/open-gpu-doc](https://github.com/NVIDIA/open-gpu-doc) `9fdf5c4062007929d9f4e6cbad9c9771fe61b880` | MIT |
 | Behaviour of the audio renderer by revision | audio | Ryujinx.Audio, through [KKiiya/Ryujinx-OpenPak](https://github.com/KKiiya/Ryujinx-OpenPak) `a7761955537f51d21a34aecdcbaf47de754e6e9a` | MIT text; see question 2 |
+| The decoder class `movie::Decoder` of the SDK: its functions, its queues, its events | movie | totk-pc-recomp `runtime/ov_movie.c`, nxnative `dm/host/hle_movie.c`, LASRecomp `runtime/hle/movie.c`, at the commits above | MIT. The libraries they call (libvpx, FFmpeg) do not come along |
 | LZ4 block decoder | loader | NUE's own: the format is a page long | |
 
 ## Studied and written anew
@@ -39,5 +40,6 @@ None of them stops the work.
 2. **Ryujinx**: the text is MIT, but the project's own repository is gone from GitHub and a mirror was taken down in 2025. What came through the three MIT projects above names both origins.
 3. **Fonts**: the console's six are firmware and are not here. The layer draws the button symbols itself and takes font files from the port's configuration; Noto Sans (SIL OFL 1.1) would be a
    default, not in the tree.
-4. **Video**: titles' films need H.264 and VP9 decoders, which NUE does not have. They are skipped.
+4. **Video**: titles' films need VP9 and H.264 decoders, which NUE does not have. libvpx is BSD-3-Clause and could be brought in; it is large. Until then the pictures are black, and a port
+   can plug in a decoder.
 5. Reading NSP or XCI files needs keys of a console: not done. The input is the two folders that the owner of a title dumps, `exefs/` and `romfs/`.

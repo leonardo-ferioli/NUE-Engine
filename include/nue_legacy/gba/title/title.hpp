@@ -19,7 +19,7 @@ struct TitleConfig {
     bool multiboot = false;
     std::string save_path;                      // of NUE's virtual file system; empty: nothing is kept
     d3d11x::Gpu* gpu = nullptr;                 // null: no picture is shown (tests read picture())
-    bool sound = true;                          // through NUE's mixer
+    bool sound = true;                          // through nue_legacy/host_sound
     lcd::Layout layout;
     Keys* keys = nullptr;                       // null: NUE's input
     CartridgeDevice* device = nullptr;          // null: a clock when the cartridge names its library
