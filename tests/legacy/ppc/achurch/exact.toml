@@ -1,0 +1,5 @@
+# The same with every floating-point result to the last bit.
+flat_functions = [0x01000000]
+allow_unresolved = true
+static_gqr = false
+exact_single = true

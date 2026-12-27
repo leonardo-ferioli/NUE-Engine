@@ -1,0 +1,3 @@
+# nue_test_legacy_ppc_conformance_gekko_exact: the same with every floating-point result to the last bit.
+static_gqr = false
+exact_single = true

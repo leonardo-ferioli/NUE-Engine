@@ -1,0 +1,2 @@
+# The options of nue_test_legacy_ppc_conformance_gekko: as they are, except that every GQR is read when it is used, because the test sets them from outside.
+static_gqr = false

@@ -1,0 +1,2 @@
+# The options of nue_test_legacy_ppc_conformance_decaf: every floating-point result to the last bit, as the console gave them.
+exact_single = true

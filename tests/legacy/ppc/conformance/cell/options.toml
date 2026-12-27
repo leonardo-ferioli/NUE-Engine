@@ -1,0 +1,2 @@
+# The options of nue_test_legacy_ppc_conformance_cell: floating-point results to the last bit, NaNs included.
+exact_single = true
