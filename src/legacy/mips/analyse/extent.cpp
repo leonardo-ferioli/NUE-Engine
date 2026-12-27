@@ -39,6 +39,7 @@ private:
     void home(const State& s);
     void take(uint32_t pc, uint32_t table, const std::vector<uint32_t>& entries, const State& s);
     bool goes_on(uint32_t after, const std::vector<uint32_t>& entries) const;
+    bool table_at(uint32_t address) const;
     bool comes_back(uint32_t site, State& s);
     bool decide();
     bool belongs(const Distant& d) const;
@@ -250,6 +251,12 @@ bool Walker::goes_on(uint32_t after, const std::vector<uint32_t>& entries) const
     return false;
 }
 
+// Two addresses of code in a row: a jump table, which decodes to instructions well enough. One alone can be an instruction (0x00108080 is sll s0, s0, 2 and an address of the PlayStation 2).
+bool Walker::table_at(uint32_t address) const {
+    for (uint32_t at : {address, address + 4}) if (at >= limit_ || image_.holders(code_.word(at)).empty()) return false;
+    return true;
+}
+
 // Whether the instructions at `site`, after a call, a syscall or a break, are what runs when it comes back. A compiler writes nothing there when it knows that it does not: another function follows, or
 // data, and it must not become part of this one.
 bool Walker::comes_back(uint32_t site, State& s) {
@@ -257,13 +264,14 @@ bool Walker::comes_back(uint32_t site, State& s) {
     uint32_t at = site;
     while (at < limit_ && code_.word(at) == 0 && !image_.excluded(at)) at += 4;
     if (at >= limit_) {
-        // Only padding up to the next function. It is taken along: should the call come back, control reaches that function.
-        if (limit_ < code_.end) for (uint32_t pad = site; pad < limit_; pad += 4) set(pad, kReached);
+        // Nothing but nops up to the next function. More than its alignment asks for were written on purpose, and are taken along: when the call comes back, control reaches that function through them.
+        const bool padding = (limit_ % 16 == 0 && limit_ - site < 16) || (limit_ % 8 == 0 && limit_ - site < 8);
+        if (limit_ < code_.end && !padding) for (uint32_t pad = site; pad < limit_; pad += 4) set(pad, kReached);
         sites_.push_back(site);
         w_.stops = true;
         return false;
     }
-    if (image_.excluded(at) || !code_.at(at).valid) { w_.stops = true; return false; }
+    if (image_.excluded(at) || !code_.at(at).valid || table_at(at)) { w_.stops = true; return false; }
     if (!extent_.sized && !(w_.mark(at) & kJoined) && (no_way_back_.count(site) || prologue(code_, at))) {
         w_.stops = true;
         ended_.push_back({site, at, s});

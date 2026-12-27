@@ -69,7 +69,7 @@ No binary: everything is assembled by the tests, and what they expect is what th
 | Test | What it checks |
 |---|---|
 | `nue_test_legacy_mips_elf` | files of both byte orders, with the section headers at either end: tables, symbols, relocations worked out by hand; no section table; cut at every length (always refused, with a message); every byte damaged |
-| `nue_test_legacy_mips_analyse` | 200 programs made at random and one written by hand: the same program with names, without them, and with its data apart gives the same functions, labels and tables, on all five processors, and what comes out is what was written; 25 forms of a switch; overlays; every kind of problem; `write_analysis` read back with `read_config` |
+| `nue_test_legacy_mips_analyse` | 600 programs made at random and one written by hand: the same program with names, without them, and with its data apart gives the same functions, labels and tables, on all five processors, and what comes out is what was written; 25 forms of a switch; overlays; every kind of problem; `write_analysis` read back with `read_config` |
 
 ## Origin
 

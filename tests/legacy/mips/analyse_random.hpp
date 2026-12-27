@@ -1,6 +1,7 @@
 // Programs made at random, some forty functions each, with what is hard to tell apart when the names are gone: loops whose condition is at the end, switches with their tables after the function or at the end
-// of the program, early returns, tail calls, data and padding between functions. Each function is called, or handed over by its address, or only in a table of data, or mentioned by nobody. Without names the
-// analysis has to give exactly the functions and tables that were written.
+// of the program, early returns, tail calls, returns through another register, functions that run on into the next one, calls that do not come back at the end of a function, data and padding between
+// functions. Each function is called, or handed over by its address, or only in a table of data, or mentioned by nobody. Without names the analysis has to give exactly the functions and tables that were
+// written.
 #pragma once
 
 #include "analyse_report.hpp"
@@ -16,12 +17,14 @@ public:
     RandomProgram(Profile profile, uint32_t seed) : a_(0x80010000, big_endian(profile)), state_(seed * 2654435761u + 1) {
         constexpr int kFunctions = 40;
         std::vector<Plan> plans(kFunctions);
-        for (int n = 0; n < kFunctions; ++n) labels_.push_back(a_.label());
+        for (int n = 0; n <= kFunctions; ++n) labels_.push_back(a_.label());             // the last one never comes back
+        fatal_ = labels_.back();
         std::vector<int> in_data;
         for (int n = 0; n < kFunctions; ++n) {
             Plan& p = plans[size_t(n)];
-            const unsigned found = n ? below(4) : 0;                       // called, taken, in data, not at all
-            p.data_before = n && below(6) == 0;
+            const bool entered = n && plans[size_t(n) - 1].runs_on;       // from the function before it, and by a call
+            const unsigned found = n && !entered ? below(4) : 0;           // called, taken, in data, not at all
+            p.data_before = n && !entered && below(6) == 0;
             p.framed = n == 0 || below(10) < 6 || (p.data_before && found != 0);          // after data only a frame tells that a function begins
             if (n && found < 2) {
                 int by = int(below(unsigned(n)));
@@ -29,14 +32,25 @@ public:
                 (found == 0 ? plans[size_t(by)].calls : plans[size_t(by)].takes).push_back(n);
             }
             if (found == 2) in_data.push_back(n);
+            p.runs_on = !p.framed && found == 0 && n + 1 < kFunctions && below(5) == 0;
+            p.by_another_way = !p.framed && !p.runs_on && below(6) == 0;
+            p.never_returns = n == 0 || (p.framed && below(6) == 0);
         }
         for (int n = 0; n < kFunctions; ++n) {
             Plan& p = plans[size_t(n)];
-            if (below(5)) continue;
+            // What follows a call that does not come back is recognised because it returns, or makes a frame.
+            const bool after_never = n && plans[size_t(n) - 1].never_returns;
+            if (after_never && !p.framed) p.runs_on = p.by_another_way = false;
+            if (p.runs_on || p.by_another_way || p.never_returns || (after_never && !p.framed) || below(5)) continue;
             const int to = int(below(kFunctions));
             if (to != n && (p.framed || to < n || plans[size_t(to)].framed)) p.tail = to;
         }
         for (int n = 0; n < kFunctions; ++n) function(n, plans[size_t(n)]);
+        a_.function("fatal");
+        a_.bind(fatal_);
+        a_.b(fatal_);
+        a_.nop();
+        a_.end_function();
         write_tables();
         for (int n : in_data) {
             a_.pointer(labels_[size_t(n)]);
@@ -57,7 +71,7 @@ public:
 
 private:
     static constexpr uint32_t kNoInstruction = 1;                          // no processor of the family has it, in either byte order
-    struct Plan { bool framed = false, data_before = false; std::vector<int> calls, takes; int tail = -1; };
+    struct Plan { bool framed = false, data_before = false, runs_on = false, by_another_way = false, never_returns = false; std::vector<int> calls, takes; int tail = -1; };
     struct Pending { uint32_t jump; Assembler::Label table; std::vector<Assembler::Label> entries; };
 
     uint32_t below(uint32_t n) {
@@ -80,7 +94,7 @@ private:
 
     void leave_function(const Plan& p, int tail) {
         if (p.framed) { a_.lw(ra, 28, sp); a_.nop(); }
-        if (tail >= 0) a_.j(labels_[size_t(tail)]); else a_.jr(ra);
+        if (tail >= 0) a_.j(labels_[size_t(tail)]); else a_.jr(p.by_another_way ? t3 : ra);
         if (p.framed) a_.addiu(sp, sp, 32); else slot();
     }
 
@@ -189,6 +203,7 @@ private:
         a_.function("f" + std::to_string(number));
         a_.bind(labels_[size_t(number)]);
         if (p.framed) { a_.addiu(sp, sp, -32); a_.sw(ra, 28, sp); }
+        if (p.by_another_way) a_.move(t3, ra);
         a_.addu(v0, a0, a1);
         a_.addiu(v1, zero, int32_t(1 + below(20)));
         for (uint32_t n = 1 + below(3); n; --n) statement(p, 0);
@@ -198,8 +213,9 @@ private:
             if (below(2)) statement(p, 1);
         }
         for (int taken : p.takes) { a_.la(a0, labels_[size_t(taken)]); a_.sw(a0, 16, sp); }
-        leave_function(p, p.tail);
+        if (p.never_returns) { a_.jal(fatal_); slot(); } else if (!p.runs_on) leave_function(p, p.tail);
         a_.end_function();
+        if (p.runs_on) return;                                             // nothing may come between the two
         if (below(3) == 0) write_tables();
         if (below(3) == 0) a_.align(16);
     }
@@ -216,6 +232,7 @@ private:
     Assembler a_;
     uint32_t state_;
     std::vector<Assembler::Label> labels_;
+    Assembler::Label fatal_;
     std::vector<Pending> pending_, written_;
 };
 
@@ -230,7 +247,7 @@ inline bool has_switches(const Result& r, const std::vector<RandomProgram::Switc
 
 TEST_CASE(random_programs) {
     size_t tables = 0;
-    for (const Profile profile : kProfiles) for (uint32_t seed = 1; seed <= 40; ++seed) {
+    for (const Profile profile : kProfiles) for (uint32_t seed = 1; seed <= 120; ++seed) {
         const RandomProgram random(profile, seed);
         const int before = nue_test::failures();
         const Result named = run_analysis(random.program), bare = run_analysis(stripped(random.program));
@@ -248,7 +265,7 @@ TEST_CASE(random_programs) {
         tables += random.switches.size();
         if (nue_test::failures() != before) std::printf("  ... seed %u for %s\n", unsigned(seed), profile_name(profile));
     }
-    CHECK(tables > 500);                                                   // the generator does what it is for
+    CHECK(tables > 5000);                                                  // the generator does what it is for
 }
 
 }  // namespace nue::legacy::mips::test
