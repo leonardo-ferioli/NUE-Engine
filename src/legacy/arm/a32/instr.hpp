@@ -56,6 +56,7 @@ struct Instr {
     int8_t vd = -1, vn = -1, vm = -1;   // 0 to 31 single, 0 to 15 double
     bool wide = false;                  // double. ldc, stc: the long form
     uint8_t count = 0;                  // vldm, vstm: registers
+    const char* why = nullptr;          // of Op::Undefined: which rule refused it (decode/rules.cpp), null when the processor has no such encoding at all
 
     // What the instructions of the ARMv6 and VFP leave open, as media.cpp and vfp.cpp fill it and format() writes it:
     //   sxtab, usada8, smlad, smlsd, smmla: rn is what is added, -1 when nothing is (sxtb, usad8, smuad, smusd, smmul)

@@ -1,7 +1,8 @@
 // The A32 instructions (32-bit ARM state).
 // From Dynarmic, https://github.com/azahar-emu/dynarmic, commit a46601580d5512d324104f985b5f0209dc980ddc, src/dynarmic/frontend/A32/decoder/arm.inc.
 // Copyright (C) 2017 merryhime, 0BSD: LICENSE.txt in this folder. Changed for NUE: the architecture that each instruction came with is the first
-// argument instead of a comment, and the three rows at the end, for the saved status register, are NUE's. The bit patterns are Dynarmic's, in its order.
+// argument instead of a comment, and the five rows at the end are NUE's: three for the saved status register, two for the transfers of the user mode's registers that move their
+// base as well, which the manual leaves open and the processors do. The bit patterns are Dynarmic's, in its order.
 INST(V7,   DMB,                 "DMB",                                             "1111010101111111111100000101oooo")
 INST(V7,   DSB,                 "DSB",                                             "1111010101111111111100000100oooo")
 INST(V7,   ISB,                 "ISB",                                             "1111010101111111111100000110oooo")
@@ -266,3 +267,5 @@ INST(V6,   SRS,                 "SRS",                                          
 INST(V4,   MRS_saved,           "MRS (saved)",                                     "cccc000101001111dddd000000000000")
 INST(V4,   MSR_imm_saved,       "MSR (imm, saved)",                                "cccc00110110mmmm1111rrrrvvvvvvvv")
 INST(V4,   MSR_reg_saved,       "MSR (reg, saved)",                                "cccc00010110mmmm111100000000nnnn")
+INST(V4,   LDM_usr,             "LDM (usr reg, base moves)",                       "----100--111----0---------------")
+INST(V4,   STM_usr,             "STM (usr reg, base moves)",                       "----100--110--------------------")

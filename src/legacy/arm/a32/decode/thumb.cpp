@@ -1,4 +1,5 @@
-// Thumb state. A bl whose two halves are together is one instruction of 4 bytes.
+// Thumb state, as the ARM instruction that does the same. A bl whose two halves are together is one instruction of 4 bytes; a half that stands alone is an instruction too:
+// the first is a constant for lr, the second a call relative to it.
 #include "a32/decode/tables.hpp"
 #include "a32/instr.hpp"
 
@@ -11,7 +12,7 @@ Instr decode_thumb(uint32_t pc, uint16_t h, uint16_t second, Isa isa) {
     i.size = 2;
     i.thumb = true;
     const Row* const row = thumb_table().find(h, isa == Isa::V4T ? Since::V4 : isa == Isa::V5TE ? Since::V5 : Since::V6);
-    if (!row) return i;
+    if (!row) return undefined(i);
     const auto low = [&](uint32_t at) { return int8_t(h >> at & 7); };
     const auto data = [&](Op op, bool s, int8_t rd, int8_t rn, int8_t rm) { i.op = op; i.s = s; i.rd = rd; i.rn = rn; i.rm = rm; };
     const auto with = [&](uint32_t v) { i.has_imm = true; i.imm = v; };
@@ -74,28 +75,32 @@ Instr decode_thumb(uint32_t pc, uint16_t h, uint16_t second, Isa isa) {
         case ThumbRow::STMIA: i.op = Op::Stm; i.rn = low(8); i.writeback = true; i.pre = false; i.list = uint16_t(h & 0xFF); break;
         case ThumbRow::LDMIA: i.op = Op::Ldm; i.rn = low(8); i.pre = false; i.list = uint16_t(h & 0xFF); i.writeback = !(i.list >> i.rn & 1); break;
         case ThumbRow::BX: i.op = Op::Bx; i.rm = int8_t(h >> 3 & 15); break;
-        case ThumbRow::BLX_reg: i.op = Op::Blx; i.rm = int8_t(h >> 3 & 15); break;
+        case ThumbRow::BLX_reg: i.op = Op::Blx; i.rd = 14; i.rm = int8_t(h >> 3 & 15); break;
         case ThumbRow::SVC: i.op = Op::Svc; i.imm = h & 0xFF; break;
         case ThumbRow::BKPT: i.op = Op::Bkpt; i.imm = h & 0xFF; break;
         case ThumbRow::B_t1: i.op = Op::B; i.cond = uint8_t(h >> 8 & 15); i.target = (pc + 4 + uint32_t(int32_t(int8_t(h)) * 2)) | 1; break;
         case ThumbRow::B_t2: i.op = Op::B; i.target = (pc + 4 + uint32_t(int32_t(uint32_t(h) << 21) >> 20)) | 1; break;
         case ThumbRow::BL_first: {
             const uint32_t high = uint32_t(int32_t(uint32_t(h) << 21) >> 9);
+            i.rd = 14;
             if (second >> 11 == 31 || (second >> 11 == 29 && !(second & 1) && isa != Isa::V4T)) {
                 const uint32_t to = pc + 4 + high + (uint32_t(second & 0x7FF) << 1);
                 i.size = 4;
                 i.raw |= uint32_t(second) << 16;
                 i.op = second >> 11 == 31 ? Op::Bl : Op::Blx;
                 i.target = i.op == Op::Bl ? to | 1 : to & ~3u;
-            } else { i.op = Op::BlFirst; i.rd = 14; with(pc + 4 + high); }
+            } else { i.op = Op::BlFirst; with(pc + 4 + high); }
             break;
         }
-        case ThumbRow::BL_second: i.op = Op::BlSecond; with(uint32_t(h & 0x7FF) << 1); break;
-        case ThumbRow::BLX_second: i.op = Op::BlxSecond; with(uint32_t(h & 0x7FF) << 1); break;
-        default: if (!decode_media(i, ThumbRow(row->op), h)) i.op = Op::Undefined; break;
+        case ThumbRow::BL_second: case ThumbRow::BLX_second:
+            i.op = ThumbRow(row->op) == ThumbRow::BL_second ? Op::BlSecond : Op::BlxSecond;
+            i.rd = i.rn = 14;
+            with(uint32_t(h & 0x7FF) << 1);
+            break;
+        default: if (!decode_media(i, ThumbRow(row->op), h)) return undefined(i, i.why); break;
     }
-    if ((i.op == Op::Ldm || i.op == Op::Stm) && !i.list) i.op = Op::Undefined;
-    return i;
+    const char* const why = refused(i, isa);
+    return why ? undefined(i, why) : i;
 }
 
 bool Instr::writes_pc() const {

@@ -21,9 +21,15 @@ const Table& arm_table();
 const Table& thumb_table();
 const Table& vfp_table();           // asked before arm_table() by the processors that have the unit
 
-// The groups that only the ARM11 has, in files of their own: they fill the record from the row and say so. pc, raw, size, thumb and cond are there already.
+// The groups in files of their own: they fill the record from the row and say so. pc, raw, size, thumb and cond are there already. The first came with the ARMv5TE, the
+// others only the ARM11 has.
+bool decode_dsp(Instr& i, ArmRow row, uint32_t word);           // dsp.cpp
 bool decode_media(Instr& i, ArmRow row, uint32_t word);         // media.cpp
 bool decode_media(Instr& i, ThumbRow row, uint32_t half);
 bool decode_vfp(Instr& i, VfpRow row, uint32_t word);           // vfp.cpp
+
+// What the tables take and the architecture does not define: the rule that a filled record breaks, or null. Not for what decode_media and decode_vfp fill.
+const char* refused(const Instr& i, Isa isa);                   // rules.cpp
+Instr undefined(const Instr& i, const char* why = nullptr);     // the same place and word, and nothing else
 
 }  // namespace nue::legacy::arm::tool::a32
