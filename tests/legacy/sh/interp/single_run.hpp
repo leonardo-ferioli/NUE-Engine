@@ -70,7 +70,8 @@ public:
             if (!mistake) { tried().rows.insert(c.op); tried().rows.insert(c.slot.op); }
             for (unsigned run = 0; run < kRuns; ++run) {
                 Context s = any_processor<P>(chance_);
-                for (unsigned r : {4u, 6u}) s.r[r] = run & 1 ? window_.middle(chance_) : outside<P>(chance_) & ~3u;
+                // In both banks: `rte` and `ldc ...,sr` may bring the other one for the slot. No number made by chance may point to a store queue: generated code only looks there where the tool saw it (README.md).
+                for (unsigned r : {4u, 6u}) for (uint32_t* to : {&s.r[r], &s.bank[r]}) *to = run & 1 ? window_.middle(chance_) : outside<P>(chance_) & ~3u;
                 s.r[15] = window_.middle(chance_);               // where `rte` of the SH-2 finds what it takes back
                 if (P == Profile::sh4 && run & 2) s.r[7] = 0xE0000000u | (chance_.bits() & 0x03FFFFE0u);
                 if (c.asks) s.r[1] = register_of(c);
