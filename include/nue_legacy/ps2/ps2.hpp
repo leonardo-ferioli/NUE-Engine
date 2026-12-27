@@ -61,6 +61,16 @@ public:
     virtual uint32_t dma_read(std::span<Quad> quads) { (void)quads; return 0; }          // device -> memory
 };
 
+// The device at the other end of an IOP DMA channel: 4 and 7 are the two cores of the sound chip, 11 and 12 the way to and from SIO2 (pads, cards). The IOP's kernel (`dmacman` in ps2/iop) starts the transfers of
+// the game's modules; the sound library may use its own port directly.
+class IopDmaPort {
+public:
+    virtual ~IopDmaPort() = default;
+    // How many words were taken or given: fewer when the device has no room or no data now. The rest is offered again a little later in guest time.
+    virtual uint32_t dma_write(std::span<const uint32_t> words) = 0;                       // IOP memory -> device
+    virtual uint32_t dma_read(std::span<uint32_t> words) = 0;                              // device -> IOP memory
+};
+
 // A service on the IOP that the layer answers itself, with no IOP code: the game's sceSifBindRpc and sceSifCallRpc end here. Registered by its 32-bit id (ps2/system owns the wire).
 struct RpcCall {
     uint32_t function = 0;

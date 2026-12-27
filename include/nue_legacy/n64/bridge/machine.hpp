@@ -33,6 +33,9 @@ public:
     mips::DeviceMap& devices() { return devices_; }
     void set_service(unsigned number, void* object) { services_[number] = object; }
     void prepare(Context& ctx) const;                                                       // a context for a new guest thread
+    // Memory for an object of the layer that programs get a pointer to (the cartridge's OSPiHandle, for one): zeroed, 16-byte aligned, in the page at kLayerMemory, as a cached address (0x8080xxxx). It is never
+    // given back. 0: the page is full.
+    uint32_t allocate(uint32_t bytes);
 
     void add_functions(std::span<const HostFunction> functions);
     mips::Function<Context>* find(std::string_view name) const;
@@ -75,6 +78,7 @@ private:
     std::vector<std::string> missing_;
     std::function<void(Context&)> scheduler_;
     uint32_t interrupts_ = 0;
+    uint32_t layer_used_ = 0;                                                               // bytes given by allocate()
 };
 
 }  // namespace nue::legacy::n64

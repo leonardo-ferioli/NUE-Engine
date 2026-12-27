@@ -43,12 +43,26 @@ public:
     virtual uint32_t get_reg(uint32_t reg) = 0;
 };
 
+// The EE as the I/O processor's side sees it (implemented by system/sif, given to ps2/iop): where `sifman` and `sifcmd` of the guest's modules end.
+class EeSide {
+public:
+    virtual ~EeSide() = default;
+    virtual void write(uint32_t ee_address, std::span<const uint8_t> bytes) = 0;       // sceSifSetDma: data into EE memory
+    // A command packet for the program on the EE (sceSifSendCmd, the replies of the guest's RPC servers): it waits its turn for the receive buffer and arrives as the interrupt of DMA channel 5.
+    virtual void packet(std::span<const uint8_t> command) = 0;
+    // The registers that both processors see, by the numbers of SifGetReg: 1 main address, 2 sub address, 3 MSFLG, 4 SMFLG. For the last two `write_register` sets the bits given and clears none.
+    virtual uint32_t read_register(uint32_t reg) = 0;
+    virtual void write_register(uint32_t reg, uint32_t value) = 0;
+    // A module registered an RPC server: programs whose bind was held because nobody had that number are answered now (IopSide::packet gets the bind again).
+    virtual void server_registered(uint32_t id) = 0;
+};
+
 // The I/O processor as SIF sees it when a game's own modules run there (ps2/iop implements it). Without one, SIF answers with the services of this module only.
 class IopSide {
 public:
     virtual ~IopSide() = default;
     virtual uint8_t* memory(uint32_t address, uint32_t bytes) = 0;
-    virtual bool packet(std::span<const uint8_t> command) = 0;             // a SIF command packet for the IOP; false: nobody there wants it
+    virtual bool packet(std::span<const uint8_t> command) = 0;             // a SIF command packet for the IOP (a bind or a call of a server that this layer does not have among them); false: nobody there wants it
     virtual uint32_t allocate(uint32_t bytes) = 0;
     virtual void release(uint32_t address) = 0;
     // LOADFILE: a module by its path. `result`: what its start function returned. Negative: an error of the IOP's.

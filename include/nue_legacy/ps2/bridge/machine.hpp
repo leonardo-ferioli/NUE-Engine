@@ -8,6 +8,7 @@
 #include "nue_legacy/mips/strand.hpp"
 #include "nue_legacy/ps2/ps2.hpp"
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -99,8 +100,12 @@ public:
     void set_kernel(KernelInterface<IopContext>* kernel) { kernel_ = kernel; }
     void set_service(unsigned number, void* object) { services_[number] = object; }
     void prepare(IopContext& ctx) const;
-    // A recompiled module (IRX), at the address it was relocated to for the recompiler.
-    void add_code(const mips::CodeModule<IopContext>& module);
+    // Finds the host function of an import by ImportStub::library and id (the ordinal). Null: the stub stops with library, ordinal and name when it is called. The IOP's kernel gives one that knows the layer's
+    // libraries and what the guest's modules registered.
+    using Resolver = std::function<mips::Function<IopContext>*(const mips::ImportStub& stub)>;
+    // A recompiled module (IRX), at the address it was relocated to for the recompiler; its bytes are in memory.
+    void add_code(const mips::CodeModule<IopContext>& module, const Resolver& resolve = {});
+    void remove_code(uint32_t address, uint32_t bytes) { functions_.remove(address, bytes); }
     template <class R = void, class... A> R call(IopContext& ctx, uint32_t address, A... arguments) { return mips::call_guest<IopEnv, R>(ctx, base(), address, arguments...); }
 
     void raise(unsigned line) override { status_ |= 1u << line; if (pending()) want_attention(); }
