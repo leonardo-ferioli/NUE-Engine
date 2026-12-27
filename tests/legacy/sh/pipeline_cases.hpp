@@ -21,7 +21,11 @@ struct Case {
 inline constexpr uint32_t kCaseBytes = 16;
 
 inline unsigned letters(const char* pattern, char letter) { unsigned n = 0; for (; *pattern; ++pattern) n += *pattern == letter || (letter == 'i' && *pattern == 'd'); return n; }
-inline uint32_t literal_of_case(uint32_t address) { return address * 0x9E3779B1u ^ 0xA5000000u; }
+// Two halves, one below zero and one above, that no processor of the family has as an instruction: a number that looks like the beginning of a function would be tried as one.
+inline uint32_t literal_of_case(uint32_t address) {
+    const uint32_t k = address / kCaseBytes, below = 0xF00F | (k & 0xFF) << 4, above = k & 0xF00;
+    return k & 1 ? below << 16 | above : above << 16 | below;
+}
 
 inline std::vector<Case> all_cases(Profile p, uint32_t begin) {
     static constexpr uint8_t registers[][2] = {{3, 6}, {4, 4}, {0, 5}, {7, 0}, {0, 0}, {15, 2}, {9, 15}};              // n, m
