@@ -66,6 +66,7 @@ struct Function {
     std::vector<uint32_t> code;                         // addresses of its instructions, ascending. Two functions may share some
     std::set<uint32_t> labels;                          // those that something jumps to
     std::set<uint32_t> resume;                          // places to resume at that belong to this one's activation (resume.hpp)
+    bool funclet = false;                               // of its places, those of tables lie in the frame it was called with: a catch block with a try inside
     bool frame_pointer = false;                         // ebp is set once from esp: [ebp + n] is the stack
 };
 
