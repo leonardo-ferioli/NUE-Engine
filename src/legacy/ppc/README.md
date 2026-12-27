@@ -117,12 +117,21 @@ change are left alone; code files of an earlier run with a larger `files` are re
 
 ## State
 
-Control flow, by tests: every form of `bc`, `bclr`, `bcctr` with and without link on both kinds of processor, jump tables from the configuration, tail calls, helpers
+By tests that ran in CI on Linux x64, Linux ARM64 and Windows x64; for Android ARM64 the run time compiles, and nothing ran there. Control flow: every form of `bc`, `bclr`, `bcctr` with and without link on both kinds of processor, jump tables from the configuration, tail calls, helpers
 entered in the middle, flat functions with entries, `setjmp` and `longjmp`, a thread switch over fibers, a module without addresses at two places in turn, waiting for
 another host thread, refusals and stops, the files written. From before: the decoder for the four processors, program folders, the function table, both calling
 conventions, the guest's printf, fibers, a first guest for both kinds of processor, and a guest of two programs.
 
 What the groups of instructions cover is said by the tests of each: `tests/legacy/ppc/<group>/`. A group that returns false for an instruction makes it a problem.
+
+Written, and not covered by a test:
+
+- the helpers for floating-point and vector registers (`savefpr_14`, `savevr_20` and their like): the same code as the one for general registers, which is tested;
+- a relocatable program for the Cell, and a conditional branch that only the game's linker completes (the function that reads its word is tested, the generated code is not);
+- a call of a `save_context` function inside a flat function;
+- the time and the memory the tool takes for a program of millions of instructions.
+
+The test of `ordered_memory` runs on ARM64, where it matters, but a missing barrier need not show in it: it proves that the wait ends, and makes a wrong order unlikely.
 
 Missing:
 
@@ -132,6 +141,8 @@ Missing:
 
 ## Differences from the console
 
+- `bcl`, `bclrl` and `bcctrl` write LR also when the branch is not taken. QEMU and RPCS3 do the same; Dolphin, decaf and pureikyubu write it only when the branch is
+  taken. Nobody here has measured it on a console. Compilers make no such call whose LR is read afterwards.
 - `blr` in a function that is not flat returns to the caller even when LR was changed. Name such a function in `flat_functions`.
 - A tail call to a function of `save_context` is refused, except from a function that does nothing else: the frame it would come back to is gone.
 - After `ppc_resume` the registers are those of the call that saved, also when the guest has changed its own copy of them in memory (`ppc_saved_context` is there for
