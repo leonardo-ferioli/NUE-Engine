@@ -15,6 +15,7 @@ on:
       - ".github/workflows/legacy-arm.yml"
       - "src/legacy/arm/**"
       - "src/legacy/arm_interp/**"
+      - "src/legacy/handheld/**"
       - "src/legacy/tile2d/**"
       - "src/legacy/lcd/**"
       - "src/legacy/switch/**"
@@ -31,6 +32,7 @@ on:
       - "include/nue_legacy/host_video/**"
       - "include/nue_legacy/arm/**"
       - "include/nue_legacy/arm_interp/**"
+      - "include/nue_legacy/handheld/**"
       - "include/nue_legacy/tile2d/**"
       - "include/nue_legacy/lcd/**"
       - "include/nue_legacy/switch/**"
@@ -39,6 +41,7 @@ on:
       - "include/nue_legacy/gba/**"
       - "tests/legacy/arm/**"
       - "tests/legacy/arm_interp/**"
+      - "tests/legacy/handheld/**"
       - "tests/legacy/tile2d/**"
       - "tests/legacy/lcd/**"
       - "tests/legacy/switch/**"
@@ -61,7 +64,7 @@ env:
   CCACHE_MAXSIZE: 1G
   SDL_VIDEODRIVER: dummy
   SDL_AUDIODRIVER: dummy
-  TESTS: "^nue_test_legacy_(arm|arm_interp|tile2d|lcd|switch|n3ds|nds|gba)_"
+  TESTS: "^nue_test_legacy_(arm|arm_interp|handheld|tile2d|lcd|switch|n3ds|nds|gba)_"
 
 jobs:
   together:

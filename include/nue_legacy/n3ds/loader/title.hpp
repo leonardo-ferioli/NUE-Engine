@@ -51,7 +51,7 @@ struct Title {
     bool homebrew = false;                      // 3DSX, ELF: relocated for 0x00100000
 };
 std::optional<Title> read_title(Reader file, uint64_t bytes, std::string* error);
-std::optional<std::vector<uint8_t>> decompress_blz(std::span<const uint8_t> bytes, std::string* error);
+std::optional<std::vector<uint8_t>> decompress_blz(std::span<const uint8_t> bytes, std::string* error);              // nue_legacy/handheld does it
 
 // A module that a title loads itself, or the description of the exports of its executable (static.crs).
 struct Cro {

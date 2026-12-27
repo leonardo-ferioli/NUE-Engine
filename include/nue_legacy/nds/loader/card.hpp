@@ -32,7 +32,7 @@ struct Card {
 std::optional<Card> read_card(std::span<const uint8_t> image, std::string* error);
 
 std::vector<std::vector<uint32_t>> overlay_groups(std::span<const Overlay> overlays);       // the numbers of those that share addresses
-std::optional<std::vector<uint8_t>> decompress_backward(std::span<const uint8_t> bytes, std::string* error);
+std::optional<std::vector<uint8_t>> decompress_backward(std::span<const uint8_t> bytes, std::string* error);         // nue_legacy/handheld does it
 uint16_t crc16(std::span<const uint8_t> bytes, uint16_t start = 0xFFFF);
 
 // The programs for the recompiler: "<name>_arm9", "<name>_arm7", "<name>_arm9_ov029" ... `map`: the folder of ds-decomp's symbols.txt files, or empty.

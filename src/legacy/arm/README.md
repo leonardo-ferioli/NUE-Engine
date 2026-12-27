@@ -71,6 +71,7 @@ more: `maxwell`, the translator of its shaders, and `movie`, the SDK's film deco
 Game Boy Advance, Nintendo DS and Nintendo 3DS know neither processor nor bridge: they implement interfaces of `include/nue_legacy/<console>/parts.hpp`, which the system module calls. Those
 of the Switch have a core without a guest and, in `guest/`, a second library that joins it to the bridge.
 
+`handheld` has the packed formats and the BIOS arithmetic that Game Boy Advance, Nintendo DS and Nintendo 3DS share, `tile2d` their 2D engine, `lcd` the way of their pictures to the screen.
 What every console needs of the host exists once, in modules that name no console: `host_sound` (from a console's sound to NUE's mixer), `host_sockets`, `host_video` (the place for a
 port's film decoder) and `spirv_kit` (SPIR-V writer and evaluator). They are declared by `src/legacy/ppc/consoles.cmake`; `consoles.cmake` here names them as needs.
 

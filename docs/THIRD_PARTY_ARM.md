@@ -1,4 +1,4 @@
-# Third-party code of the ARM family (`src/legacy/arm`, `arm_interp`, `tile2d`, `lcd`)
+# Third-party code of the ARM family (`src/legacy/arm`, `arm_interp`, `handheld`, `tile2d`, `lcd`)
 
 What the four consoles share. Each console has a register of its own: [Switch](THIRD_PARTY_SWITCH.md), [Nintendo 3DS](THIRD_PARTY_N3DS.md), [Nintendo DS](THIRD_PARTY_NDS.md),
 [Game Boy Advance](THIRD_PARTY_GBA.md). Commits are the ones that were read on 2026-12-26.
@@ -10,6 +10,7 @@ What the four consoles share. Each console has a register of its own: [Switch](T
 | Decode tables: bit patterns of A32, T32, VFP and A64 | `src/legacy/arm/third_party/dynarmic` | [azahar-emu/dynarmic](https://github.com/azahar-emu/dynarmic) `a466015`, of [merryhime's](https://github.com/merryhime/dynarmic) | 0BSD (`LICENSE.txt` there) | no (tool) |
 | Processor modes and banked registers | `run/a32/modes.cpp` follows `runtime/core.cpp` | [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) `3d7135b` | MIT, Copyright (c) 2026 Samuele Voltan (`src/legacy/arm/licenses/ndskit-MIT.txt`) | **yes** |
 | toml++, fmt (headers) | `src/legacy/x360/third_party`, used from there | see [THIRD_PARTY_X360.md](THIRD_PARTY_X360.md) | MIT | no (tool) |
+| Packed formats of the BIOSes and of programs | `src/legacy/handheld` | NUE: written from their descriptions (the notes of this work, after GBATEK) | NUE's own | yes |
 | Host fibers | `run/common/fiber.cpp` | NUE: the same as `src/legacy/xone/kernel/fiber_switch.cpp` | NUE's own | yes |
 
 ## To be brought in by the packages that need it
