@@ -55,10 +55,11 @@ A library has one owner, so that no two parts give a title two answers. A name o
 | `libSceFiber`, `libSceUlt`, `libSceJobManager` | `system/fiber/` |
 | `libSceLibcInternal` | `system/libc/` |
 | `libSceUserService`, `libSceSystemService`, `libSceSysUtil` | `system/service/` |
-| `libSceAppContent`, `libScePlayGo`, `libSceScreenShot`, `libSceVideoRecording`, `libSceGameLiveStreaming`, `libSceSharePlay`, `libSceRemoteplay`, `libSceContentExport`, `libSceContentSearch`, `libSceUsbd`, `libSceCamera`, `libSceHmd`, `libSceHmdSetupDialog`, `libSceVrTracker`, `libSceSystemGesture`, `libSceIduUtil`, `libScePerf`, `libSceRazorCpu` | `system/app/` |
+| `libSceAppContent`, `libScePlayGo`, `libSceScreenShot`, `libSceVideoRecording`, `libSceGameLiveStreaming`, `libSceSharePlay`, `libSceRemoteplay`, `libSceContentExport`, `libSceContentSearch`, `libSceUsbd`, `libSceCamera`, `libSceHmd`, `libSceHmdSetupDialog`, `libSceVrTracker`, `libSceSystemGesture`, `libSceIduUtil`, `libScePerf`, `libSceRazorCpu`, `libSceDiscMap`, `libSceCompanionHttpd`, `libSceCompanionUtil`, `libSceMusicPlayerService`, `libSceGameCustomDataDialog` | `system/app/` |
 | `libSceSaveData`, `libSceSaveDataDialog` | `system/save_data/` |
 | `libSceCommonDialog`, `libSceMsgDialog`, `libSceErrorDialog`, `libSceIme`, `libSceImeDialog`, `libSceWebBrowserDialog`, `libSceSigninDialog`, `libSceLoginDialog` | `system/dialogs/` |
-| `libSceAvPlayer`, `libSceVideodec`, `libSceVideodec2`, `libScePngDec`, `libScePngEnc`, `libSceJpegDec`, `libSceJpegEnc`, `libSceFont`, `libSceFontFt`, `libSceFreeTypeOt`, `libSceZlib` | `system/media/` |
+| `libSceAvPlayer`, `libSceVideodec`, `libSceVideodec2`, `libScePngDec`, `libScePngEnc`, `libSceJpegDec`, `libSceJpegEnc`, `libSceZlib` | `system/media/` |
+| `libSceFont`, `libSceFontFt`, `libSceFreeTypeOt` | `system/font/` |
 | `libSceVideoOut` | `gfx/video/` |
 | `libSceGnmDriver`, `libSceRazorGpu...` | `gfx/driver/` |
 | `libSceAudioOut`, `libSceAudioIn`, `libSceVoice`, `libSceVoiceQoS` | `audio/out/` |

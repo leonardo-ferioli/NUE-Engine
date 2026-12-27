@@ -3,7 +3,7 @@
 #   memory/    the window of address space a title lives in                            memory.hpp
 #   threads/   guest threads, their control block and thread-local storage             thread.hpp
 #   process/   images loaded, linked and started; the end of the title                 process.hpp
-#   services/  what the console's modules ask of each other                            services.hpp, errors.hpp, host_program.hpp
+#   services/  what the console's modules ask of each other                            services.hpp, sound_decoder.hpp, errors.hpp, host_program.hpp
 get_filename_component(NUE_PS4_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 file(GLOB_RECURSE NUE_PS4_BRIDGE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/*.cpp")
 add_library(nue_legacy_ps4_bridge STATIC ${NUE_PS4_BRIDGE_SOURCES})

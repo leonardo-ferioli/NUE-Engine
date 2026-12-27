@@ -5,6 +5,7 @@
 #ifndef NUE_LEGACY_X64_SIMD_H
 #define NUE_LEGACY_X64_SIMD_H
 
+#include <cmath>                      // before simde: its headers ask for std::isnan, and with Microsoft's library do not include what has it
 #include <x86/sse4.2.h>
 
 X64_INLINE simde__m128i x64_i(const V256& v) { return simde_mm_loadu_si128(reinterpret_cast<const simde__m128i*>(v.b)); }

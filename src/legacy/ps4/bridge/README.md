@@ -9,7 +9,7 @@ title's imports, and gives it memory, threads and a way to start and end.
 | `memory/` | `memory.hpp` | the window of address space, below 1 TiB, that everything of a title lives in |
 | `threads/` | `thread.hpp` | a guest thread: registers, stack, control block (`fs`), thread-local storage |
 | `process/` | `process.hpp` | images loaded, linked, started; the end of the title |
-| `services/` | `services.hpp`, `errors.hpp`, `host_program.hpp` | what the modules of the console ask of each other; error numbers; what the host program gives the generated code |
+| `services/` | `services.hpp`, `sound_decoder.hpp`, `errors.hpp`, `host_program.hpp` | what the modules of the console ask of each other; error numbers; what the host program gives the generated code |
 
 Rules for a host function that calls the guest: always `call_guest`; read the arguments before; keep locks in objects that release themselves, because an exception of the title and
 the end of a thread pass through as C++ exceptions.

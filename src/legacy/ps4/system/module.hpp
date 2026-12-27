@@ -26,6 +26,7 @@ void add_service(Services& s);       // service/    libSceSystemService, libSceU
 void add_save_data(Services& s);     // save_data/  libSceSaveData and its dialog
 void add_app(Services& s);           // app/        libSceAppContent, libScePlayGo, libSceGameLiveStreaming and what else answers "nothing to do"
 void add_dialogs(Services& s);       // dialogs/    libSceCommonDialog, libSceMsgDialog, libSceErrorDialog, libSceImeDialog, libSceIme
-void add_media(Services& s);         // media/      libSceAvPlayer, libSceVideodec, libScePngDec, libSceJpegDec, libSceFont, libSceZlib
+void add_media(Services& s);         // media/      libSceAvPlayer, libSceVideodec, libScePngDec, libSceJpegDec, libSceZlib
+void add_font(Services& s);          // font/       libSceFont, libSceFontFt, libSceFreeTypeOt
 
 }  // namespace nue::legacy::ps4::system

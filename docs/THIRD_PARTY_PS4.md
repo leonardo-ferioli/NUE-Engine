@@ -14,7 +14,7 @@ Each package that brings code adds its row, with the licence text next to the co
 
 | (planned) H.264 decoder for movies | `system/media/h264/third_party/libavc` | [ittiam-systems/libavc](https://github.com/ittiam-systems/libavc) `c8c4f6c1b7af9c92dcb7df5bd916b5bb4026e69f` (the decoder of Android), `common/` and `decoder/`, the C files without assembly | Apache-2.0 (`LICENSE`, `NOTICE`) | **yes** |
 | (planned) AAC-LC and HE-AAC decoder | `audio/third_party/pv_aacdec` | Android 4.0.4, [platform/frameworks/base](https://android.googlesource.com/platform/frameworks/base) tag `android-4.0.4_r2.1`, `media/libstagefright/codecs/aacdec` | Apache-2.0 (file headers, "Copyright (C) 1998-2009 PacketVideo") | **yes** |
-| (planned) TrueType reader for `libSceFont` | `system/media/third_party/stb` | [nothings/stb](https://github.com/nothings/stb) `21866938dc8288aec83f31bb02e655a0d3847cd7`, `stb_truetype.h`. PNG, JPEG and inflate: the copy of `stb_image.h` that `src/texture/third_party/stb` already has | MIT or public domain | **yes** |
+| (planned) TrueType reader for `libSceFont` | `system/font/third_party/stb` | [nothings/stb](https://github.com/nothings/stb) `21866938dc8288aec83f31bb02e655a0d3847cd7`, `stb_truetype.h`. PNG, JPEG and inflate: the copy of `stb_image.h` that `src/texture/third_party/stb` already has | MIT or public domain | **yes** |
 
 ## Read, and written again
 

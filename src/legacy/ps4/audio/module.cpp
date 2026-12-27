@@ -35,6 +35,7 @@ void add_audio(const AudioConfig& config) {
     audio::add_ajm();
     audio::add_ngs2();
     audio::add_audio3d();
+    audio::offer_movie_sound();
 }
 void stop_audio() { audio::stop_out(); audio::close_mixer(); }
 

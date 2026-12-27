@@ -13,7 +13,8 @@ shape: functions with their real names and the console's types, a table, `add_<f
 | `libc/` | libSceLibcInternal | missing |
 | `service/` | libSceSystemService, libSceUserService | the local user, and whether the title is in the background; the functions missing |
 | `save_data/` `app/` `dialogs/` | libSceSaveData, libSceAppContent, libScePlayGo, the dialogs | missing |
-| `media/` | libSceAvPlayer, libSceVideodec, libScePngDec, libSceJpegDec, libSceFont, libSceZlib | missing; a host program can already give its own video decoder (`nue_legacy/ps4/system/media.hpp`) |
+| `font/` | libSceFont, libSceFontFt, libSceFreeTypeOt | missing |
+| `media/` | libSceAvPlayer, libSceVideodec, libScePngDec, libSceJpegDec, libSceZlib | missing; a host program can already give its own video decoder (`nue_legacy/ps4/system/media.hpp`) |
 
 A function that is missing stops the title with its name when it is called.
 

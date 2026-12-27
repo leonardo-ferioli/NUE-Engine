@@ -20,5 +20,6 @@ void add_out();       void stop_out();    // out/exports.cpp
 void add_ajm();                           // ajm/exports.cpp
 void add_ngs2();                          // ngs2/exports.cpp
 void add_audio3d();                       // audio3d/exports.cpp
+void offer_movie_sound();                 // codecs/movie_sound.cpp: AAC for the movie player of the system layer, through the bridge
 
 }  // namespace nue::legacy::ps4::audio

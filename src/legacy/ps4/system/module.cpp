@@ -27,6 +27,7 @@ void add_system(const SystemConfig& value) {
     system::add_app(s);
     system::add_dialogs(s);
     system::add_media(s);
+    system::add_font(s);
     set_services(s);
 }
 
