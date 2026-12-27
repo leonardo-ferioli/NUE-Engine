@@ -137,20 +137,29 @@ TEST_CASE(jumps_ahead) {
     CHECK(g && g->labels == std::set<uint32_t>({a.address_of(body), a.address_of(condition)}));
 }
 
-// A call that does not come back is the last thing in its function. What follows belongs to somebody else: with a frame it is recognised at once, without one when an address of it turns up.
+// A call that does not come back is the last thing in its function. What follows belongs to somebody else: with a frame it is recognised at once, without one because it returns while the caller's frame is
+// there, or when its address turns up.
 TEST_CASE(after_a_call_that_does_not_return) {
     Assembler a(0x80010000);
-    const auto fatal = a.label(), framed = a.label(), leaf = a.label(), table = a.label();
+    const auto fatal = a.label(), framed = a.label(), leaf = a.label(), waits = a.label(), again = a.label(), table = a.label();
     a.function("main");
     a.addiu(sp, sp, -24); a.sw(ra, 16, sp); a.jal(fatal); a.nop();
     a.function("framed");
     a.bind(framed); a.addiu(sp, sp, -24); a.sw(ra, 16, sp); a.jal(fatal); a.addiu(a0, zero, 1);
     a.function("leaf");
     a.bind(leaf); a.addiu(v0, zero, 3); a.jr(ra); a.nop();
+    a.function("last");                                                     // nobody mentions this one or the next
+    a.addiu(sp, sp, -24); a.sw(ra, 16, sp); a.jal(leaf); a.nop(); a.jal(fatal); a.addiu(a0, zero, 2);
+    a.function("lonely");
+    a.addiu(v0, a0, 4); a.jr(ra); a.nop();
+    a.function("stops");
+    a.addiu(sp, sp, -24); a.sw(ra, 16, sp); a.jal(fatal); a.addiu(a0, zero, 3);
+    a.function("waits");                                                    // never returns: only its address tells
+    a.bind(waits); a.addiu(v0, zero, 1); a.bind(again); a.b(again); a.nop();
     a.function("fatal");
     a.bind(fatal); a.b(fatal); a.nop();
     a.end_function();
-    a.bind(table); a.pointer(framed); a.pointer(leaf); a.word(0xFFFFFFFF);
+    a.bind(table); a.pointer(framed); a.pointer(leaf); a.pointer(waits); a.word(0xFFFFFFFF);
     const Program p = a.program(Profile::r3000a, "fatal");
     CHECK(as_assembled(run_analysis(stripped(p)), p));
 }
@@ -178,10 +187,10 @@ TEST_CASE(linking_branches) {
 // The return address in another register, by itself and over a call; and a jump that nothing explains.
 TEST_CASE(jumps_through_registers) {
     Assembler a(0x80010000);
-    const auto leaf = a.label(), over_call = a.label(), strange = a.label(), known = a.label(), far_away = a.label();
+    const auto leaf = a.label(), over_call = a.label(), private_way = a.label(), strange = a.label(), known = a.label(), far_away = a.label();
     a.function("main");
     a.addiu(sp, sp, -24); a.sw(ra, 16, sp);
-    a.jal(leaf); a.nop(); a.jal(over_call); a.nop(); a.jal(strange); a.nop(); a.jal(known); a.nop();
+    a.jal(leaf); a.nop(); a.jal(over_call); a.nop(); a.jal(private_way); a.nop(); a.jal(strange); a.nop(); a.jal(known); a.nop();
     a.lw(ra, 16, sp); a.nop(); a.jr(ra); a.addiu(sp, sp, 24);
     a.function("leaf");
     a.bind(leaf); a.move(v1, ra); a.addiu(ra, zero, 5); a.addu(v0, ra, a0);
@@ -191,6 +200,10 @@ TEST_CASE(jumps_through_registers) {
     a.bind(over_call); a.addiu(sp, sp, -8); a.sw(s0, 0, sp); a.move(s0, ra); a.jal(leaf); a.nop(); a.move(ra, s0); a.move(t0, s0); a.lw(s0, 0, sp); a.nop();
     const uint32_t second = a.here();
     a.jr(t0); a.addiu(sp, sp, 8);
+    a.function("private_way");                                              // t3 over a call: it knows that `leaf` does not touch it
+    a.bind(private_way); a.move(t3, ra); a.jal(leaf); a.nop();
+    const uint32_t fifth = a.here();
+    a.jr(t3); a.nop();
     a.function("strange");
     a.bind(strange); a.lw(t0, 0, a0); a.nop();
     const uint32_t third = a.here();
@@ -208,6 +221,8 @@ TEST_CASE(jumps_through_registers) {
     CHECK(g && g->returns == std::set<uint32_t>{first} && !g->leaves_by_pointer);
     g = r.function(a.address_of(over_call));
     CHECK(g && g->returns == std::set<uint32_t>{second} && !g->leaves_by_pointer);
+    g = r.function(a.address_of(private_way));
+    CHECK(g && g->returns == std::set<uint32_t>{fifth} && !g->leaves_by_pointer);
     g = r.function(a.address_of(strange));
     CHECK(g && g->pointer_jumps == std::set<uint32_t>{third} && g->leaves_by_pointer && g->tables.empty() && g->returns.empty());
     g = r.function(a.address_of(known));

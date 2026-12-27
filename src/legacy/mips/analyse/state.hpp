@@ -40,6 +40,7 @@ struct State {
     std::vector<Bound> bounds;                           // the newest last
     bool framed = false;                                 // the function has made room on the stack, whether it is still there or not
     bool kept_ra = false;                                // the return address is on the stack or in another register
+    uint32_t site = 0;                                   // where the last call on this path comes back to, 0 before the first one
 
     void know(const Bound& b) {
         if (bounds.size() == 64) bounds.erase(bounds.begin());       // what guards a table is close to it

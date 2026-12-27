@@ -66,6 +66,7 @@ Analysis Analyser::finish() {
         g.name = name_of(c, address, g.size);
         g.labels = f.walk.labels;
         g.tables = f.walk.tables;
+        std::sort(g.tables.begin(), g.tables.end(), [](const JumpTable& x, const JumpTable& y) { return x.jump < y.jump; });
         g.pointer_jumps = f.walk.pointer_jumps;
         g.returns = f.walk.returns;
         g.leaves_by_pointer = !g.pointer_jumps.empty();

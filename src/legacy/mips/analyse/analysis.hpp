@@ -17,7 +17,7 @@ struct GuestFunction {
     uint32_t address = 0, size = 0;           // bytes, the last delay slot included
     std::string name;                         // "" when nobody named it: sub_XXXXXXXX
     std::set<uint32_t> labels;                // targets of branches and jump tables inside the function, and where control comes back to: after every call, syscall and break
-    std::vector<JumpTable> tables;
+    std::vector<JumpTable> tables;            // by the address of the jump
     bool leaves_by_pointer = false;           // has a `jr` that is neither a return nor a table that was found: a tail call through a pointer, or something to look at
     std::set<uint32_t> pointer_jumps;         // the addresses of those `jr`
     std::set<uint32_t> returns;               // `jr` through another register that holds the function's return address (move v1, ra ... jr v1): a return like `jr ra`

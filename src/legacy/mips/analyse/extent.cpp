@@ -17,8 +17,8 @@ bool stops_the_program(const Instruction& i) { return i.op() == 0 && (i.function
 
 class Walker {
 public:
-    Walker(const Image& image, const Code& code, const Extent& extent, const Starts& starts, const TableStarts& tables)
-        : image_(image), code_(code), extent_(extent), starts_(starts), tables_(tables), limit_(extent.limit), tracker_(image) {}
+    Walker(const Image& image, const Code& code, const Extent& extent, const Starts& starts, const TableStarts& tables, const std::set<uint32_t>& no_way_back)
+        : image_(image), code_(code), extent_(extent), starts_(starts), tables_(tables), no_way_back_(no_way_back), limit_(extent.limit), tracker_(image) {}
 
     Walk run();
 
@@ -39,7 +39,7 @@ private:
     void home(const State& s);
     void take(uint32_t pc, uint32_t table, const std::vector<uint32_t>& entries, const State& s);
     bool goes_on(uint32_t after, const std::vector<uint32_t>& entries) const;
-    bool comes_back(uint32_t site, const State& s);
+    bool comes_back(uint32_t site, State& s);
     bool decide();
     bool belongs(const Distant& d) const;
     bool rejoins(uint32_t target) const;
@@ -49,6 +49,7 @@ private:
     const Extent extent_;
     const Starts& starts_;
     const TableStarts& tables_;
+    const std::set<uint32_t>& no_way_back_;
     const uint32_t limit_;
     Tracker tracker_;
     Walk w_;
@@ -183,6 +184,7 @@ bool Walker::transfer(uint32_t* at, State* state, const Instruction& i) {
         if (always) return false;
     } else if (!always || extent_.sized || target <= pc || target < w_.end || (w_.mark(target) & kReached)) {
         join(pc, target, s);
+        if (always && target <= pc) w_.stops = true;
         if (always) return false;
     } else {
         distant_.push_back({target, pc, i.branch(), std::move(s)});
@@ -198,6 +200,7 @@ bool Walker::transfer(uint32_t* at, State* state, const Instruction& i) {
 void Walker::home(const State& s) {
     w_.comes_home = true;
     if (sp_moved(s)) w_.unbalanced = true;
+    if (sp_moved(s) < 0 && s.site && !extent_.sized) w_.no_way_back.insert(s.site);
 }
 
 // jr, and not a return: a jump table, or a pointer.
@@ -249,7 +252,8 @@ bool Walker::goes_on(uint32_t after, const std::vector<uint32_t>& entries) const
 
 // Whether the instructions at `site`, after a call, a syscall or a break, are what runs when it comes back. A compiler writes nothing there when it knows that it does not: another function follows, or
 // data, and it must not become part of this one.
-bool Walker::comes_back(uint32_t site, const State& s) {
+bool Walker::comes_back(uint32_t site, State& s) {
+    s.site = site;
     uint32_t at = site;
     while (at < limit_ && code_.word(at) == 0 && !image_.excluded(at)) at += 4;
     if (at >= limit_) {
@@ -260,7 +264,7 @@ bool Walker::comes_back(uint32_t site, const State& s) {
         return false;
     }
     if (image_.excluded(at) || !code_.at(at).valid) { w_.stops = true; return false; }
-    if (!extent_.sized && !(w_.mark(at) & kJoined) && prologue(code_, at)) {
+    if (!extent_.sized && !(w_.mark(at) & kJoined) && (no_way_back_.count(site) || prologue(code_, at))) {
         w_.stops = true;
         ended_.push_back({site, at, s});
         return false;
@@ -332,11 +336,14 @@ bool Walker::rejoins(uint32_t target) const {
 }  // namespace
 
 Walk walk(const Image& image, const Code& code, const Extent& extent, const Starts& starts) {
-    // Two tables of one function often lie one after the other. The first, when nothing says how long it is, runs into the second; once the second is known, the function is read again.
+    // What a walk learns at its end can change its beginning. Two tables of one function often lie one after the other: the first, when nothing says how long it is, runs into the second, until the second is
+    // known. And a function that would return without giving its frame back did not get there: its last call never comes back, and what follows it, without a frame of its own, is another function.
     TableStarts tables;
+    std::set<uint32_t> no_way_back;
     for (;;) {
-        Walk w = Walker(image, code, extent, starts, tables).run();
+        Walk w = Walker(image, code, extent, starts, tables, no_way_back).run();
         bool again = false;
+        for (uint32_t site : w.no_way_back) again = no_way_back.insert(site).second || again;
         for (const Table& t : w.read) if (tables.insert({t.section, t.address}).second)
             for (const Table& other : w.read) again = again || (!other.bounded && other.section == t.section && t.address > other.address && t.address < other.end());
         if (!again) return w;

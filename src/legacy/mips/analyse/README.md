@@ -32,7 +32,8 @@ None returns with a stack pointer that it did not get. A guess never cuts anothe
 is found. What a guess calls is certain, what it jumps to is a guess as well. When nothing more is found, the guesses that are left become certain, and the search goes on with what follows from that.
 
 A function ends after the last instruction that is reached. `j` and `b` ahead of everything that was reached stay in the function when its frame is still there or the code at the target comes back, and leave it
-when the frame was given back or a frame is made there. After a call, a syscall or a break the function goes on, unless what follows is padding, data, or the beginning of a function with a frame.
+when the frame was given back or a frame is made there. After a call, a syscall or a break the function goes on, unless what follows is padding, data, the beginning of a function with a frame, or code that returns
+while the frame of this function is still there: then the call was one that does not come back.
 
 ## Coverage
 
@@ -45,7 +46,8 @@ when the frame was given back or a frame is made there. After a call, a syscall 
 
 What it cannot know, and what the configuration is for:
 
-- A function without a frame that follows a call which does not return, when nothing has its address, becomes the end of the caller. Naming it (`functions`) separates them.
+- A function without a frame that follows a call which does not return, and that itself does not return or keeps the frame out of sight, becomes the end of the caller. Its address, wherever it turns up, or its name
+  (`functions`) separates them.
 - An array of functions without frames, read by a checked index right beside them, looks like a switch. They run correctly as parts of the function that jumps to them; if somebody else has the address of one, only
   code made with `checked_returns` finds it. Naming one ends that.
 - A function that is reached only through a computed address and whose code does not look like a compiler's is not found. The run stops there with its address (`Host::missing`).

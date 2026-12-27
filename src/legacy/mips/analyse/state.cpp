@@ -217,7 +217,12 @@ Tracker::Seen Tracker::step(State& s, const Instruction& i) {
 void Tracker::link(State& s, unsigned reg, uint32_t back) const { if (reg) s.r[reg] = number(back); }
 
 void Tracker::called(State& s) {
-    for (uint32_t left = kScratch; left; left &= left - 1) s.r[std::countr_zero(left)] = fresh();
+    for (uint32_t left = kScratch; left; left &= left - 1) {
+        const unsigned n = unsigned(std::countr_zero(left));
+        // Hand-written code keeps its way back in a scratch register when it knows that what it calls leaves it alone. Who uses such a register after a call knows.
+        if (n >= 4 && n != kRa && return_address(s.r[n])) continue;
+        s.r[n] = fresh();
+    }
     std::erase_if(s.stack, [](const auto& slot) { return !initial(slot.second); });       // the callee may have been given their addresses; registers that were saved stay what they are
 }
 

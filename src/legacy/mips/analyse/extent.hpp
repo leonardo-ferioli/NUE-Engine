@@ -54,8 +54,9 @@ struct Walk {
     unsigned odd_reads = 0;                              // uses of registers that a function does not get anything in
     bool comes_home = false;                             // returns somewhere
     bool goes_away = false;                              // jumps to another function or through a pointer
-    bool stops = false;                                  // ends with a call that does not come back
+    bool stops = false;                                  // ends with a call that does not come back, or in a loop
     bool falls = false;                                  // goes on into what is at `limit`
+    std::set<uint32_t> no_way_back;                      // places after calls from which it would return with its frame still there: what is there belongs to another function
     bool unbalanced = false;                             // returns or goes away with a stack pointer that is not the one it was entered with: it begins in the middle of a function
 };
 
