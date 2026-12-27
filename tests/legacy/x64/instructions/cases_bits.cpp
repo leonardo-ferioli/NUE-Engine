@@ -7,7 +7,7 @@
 namespace nue::x64test {
 namespace {
 
-constexpr uint32_t kCarry = 1u << 0, kParityFlag = 1u << 2, kAdjust = 1u << 4, kSignFlag = 1u << 7, kOverflowFlag = 1u << 11;
+constexpr uint32_t kParityFlag = 1u << 2, kAdjust = 1u << 4, kSignFlag = 1u << 7;
 
 const Operand cl = reg(ZYDIS_REGISTER_CL), ah = reg(ZYDIS_REGISTER_AH), ch = reg(ZYDIS_REGISTER_CH), dh = reg(ZYDIS_REGISTER_DH), bh = reg(ZYDIS_REGISTER_BH);
 
@@ -59,19 +59,22 @@ void shifts(Cases& c) {
 void double_shifts(Cases& c) {
     for (const ZydisMnemonic m : {ZYDIS_MNEMONIC_SHLD, ZYDIS_MNEMONIC_SHRD}) {
         for (const unsigned bits : {16u, 32u, 64u}) {
-            // 16-bit operands and a count above 16: the result is undefined, and yet all processors give the same one, but for CF.
-            const CaseOptions wide = ignoring(kCarry | kOverflowFlag | kAdjust), any = bits == 16 ? wide : CaseOptions{};
-            const auto options = [&](unsigned count) { return bits == 16 && masked(bits, count) > 16 ? wide : by_count(false, bits, count); };
-            for (const unsigned count : {0u, 1u, 5u, bits - 1, bits, bits + 1, 31u, 65u}) c.add(m, {gpr(bits, 0), gpr(bits, 2), imm(count)}, options(count));
-            c.add(m, {gpr(bits, 9), gpr(bits, 14), imm(1)}, options(1));
-            c.add(m, {gpr(bits, 2), gpr(bits, 2), imm(7)}, options(7));      // a rotate
-            c.add(m, {data(bits / 8), gpr(bits, 10), imm(1)}, options(1));
-            c.add(m, {data(bits / 8), gpr(bits, 10), imm(9)}, options(9));
-            c.add(m, {gpr(bits, 0), gpr(bits, 2), cl}, any);
-            c.add(m, {gpr(bits, 9), gpr(bits, 14), cl}, any);
-            c.add(m, {data(bits / 8), gpr(bits, 2), cl}, any);
-            c.add(m, {data_indexed(bits / 8, 4), gpr(bits, 11), cl}, any);
-            c.add(m, {gpr(bits, 0), gpr(bits, 1), cl}, any);                 // the count is part of what comes in
+            // 16-bit operands and a count above 16: processors differ. So none of that here, and cl, which can be anything, only for the other widths.
+            const auto immediate = [&](const Operand& to, const Operand& from, unsigned count) {
+                if (bits > 16 || masked(bits, count) <= 16) c.add(m, {to, from, imm(count)}, by_count(false, bits, count));
+            };
+            for (const unsigned count : {0u, 1u, 5u, bits - 1, bits, bits + 1, 31u, 65u, 96u}) immediate(gpr(bits, 0), gpr(bits, 2), count);
+            immediate(gpr(bits, 9), gpr(bits, 14), 1);
+            immediate(gpr(bits, 2), gpr(bits, 2), 7);  // a rotate
+            immediate(data(bits / 8), gpr(bits, 10), 1);
+            immediate(data(bits / 8), gpr(bits, 10), 9);
+            immediate(data_indexed(bits / 8, 4), gpr(bits, 11), 12);
+            if (bits == 16) continue;
+            c.add(m, {gpr(bits, 0), gpr(bits, 2), cl});
+            c.add(m, {gpr(bits, 9), gpr(bits, 14), cl});
+            c.add(m, {data(bits / 8), gpr(bits, 2), cl});
+            c.add(m, {data_indexed(bits / 8, 4), gpr(bits, 11), cl});
+            c.add(m, {gpr(bits, 0), gpr(bits, 1), cl});                      // the count is part of what comes in
         }
     }
 }

@@ -22,7 +22,7 @@ Elsewhere: `lock bts`, `lock btr`, `lock btc` are the atomic family's, `bswap` a
 |---|---|
 | OF of a shift or a rotate by more than 1 (undefined) | computed as for a count of 1, which is what AMD's processors do; Intel's take it from the operand before the shift |
 | AF of the shifts, CF PF AF SF OF of `bsf` and `bsr`, PF AF SF OF of `lzcnt` and `tzcnt`, AF and PF of BMI1, SF of `bextr` (undefined) | left as they were |
-| `shld` and `shrd` with 16-bit operands and a count above 16 (undefined) | the result that processors of both makers give: the destination once more behind the source. CF is 0, as AMD has it |
+| `shld` and `shrd` with 16-bit operands and a count above 16 (undefined) | the source comes in twice and CF is 0. CI's machines gave two answers in one run: this one from those that set AF, which AMD's do, and from the others the destination once more behind the source. OF is not followed there |
 | `bsf` and `bsr` of 0 | the destination keeps its 64 bits, also with 32-bit operands. AMD documents it; some old Intel processors clear the upper half |
 | Bit tests of memory through the stack pointer | an ordered access on ARM, where the other instructions use a plain one: correct, a little slower |
 
@@ -34,9 +34,10 @@ such an instruction does not end the life of the flags before it. `rcl` and `rcr
 | Test | |
 |---|---|
 | `nue_test_legacy_x64_bits` | every helper at every width against models that go one bit at a time: all 256 counts, each flag read alone and none read, bit offsets on both sides of the address, `crc32` by the table and by the host's instruction against the examples of RFC 3720 |
-| `nue_test_legacy_x64_instructions_bits` | every form above against the processor. Immediate counts of 0 and 1 compare the flags that the decoder calls undefined; `bt [m16], r16` takes any offset. Not compared: AF of the shifts, OF where the count is not known to be 0 or 1, and CF of the 16-bit `shld` and `shrd` where the count is or may be above 16, because processors differ |
+| `nue_test_legacy_x64_instructions_bits` | every form above against the processor. Immediate counts of 0 and 1 compare the flags that the decoder calls undefined; `bt [m16], r16` takes any offset. Not compared: AF of the shifts, and OF where the count is not known to be 0 or 1 |
 
-A bit offset in a 32 or 64-bit register that leaves the operand is covered by the first test only: a random one would leave the memory of the second.
+Covered by the first test only: a bit offset in a 32 or 64-bit register that leaves the operand, because a random one would leave the memory of the second; and the 16-bit `shld` and `shrd`
+by `cl`, because a random count is above 16 half of the time and processors differ there.
 
-The semantics are those of the AMD64 manual, volume 3. What processors do where it says nothing was read in box64 (`src/emu/x64primop.c`, `src/emu/x64emu.c`) and in the regression tests of
-FEX (`unittests/ASM/FEX_bugs`); no code was taken.
+The semantics are those of the AMD64 manual, volume 3. What processors do where it says nothing was read in box64 (`src/emu/x64primop.c`, `src/emu/x64emu.c`), in the regression tests of FEX
+(`unittests/ASM/FEX_bugs`) and in the answers of CI's machines; no code was taken.

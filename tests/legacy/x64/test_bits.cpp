@@ -112,7 +112,7 @@ TEST_CASE(shifts) {
     shifts_of<uint64_t>();
 }
 
-// Of 16-bit operands with a count above 16 this is what processors do and the manual does not promise: a follows b, and CF, as AMD has it, is 0.
+// Of 16-bit operands with a count above 16 the manual promises nothing. This is what an AMD processor made of them: b comes in once more, and CF is 0.
 template <class T> static Outcome<T> double_by_ones(bool left, T a, T b, unsigned count, uint32_t before) {
     constexpr unsigned n = kWidth<T>;
     const unsigned k = count & (n == 64 ? 63 : 31);
@@ -120,10 +120,9 @@ template <class T> static Outcome<T> double_by_ones(bool left, T a, T b, unsigne
     const T first = a;
     bool carry = false;
     for (unsigned i = 0; i < k; ++i) {
-        const T source = i < n ? b : first;
         carry = left ? top(a) : bit(a, 0);
-        if (left) a = T(T(a << 1) | T(bit(source, n - 1 - i % n)));
-        else a = T(T(a >> 1) | T(T(bit(source, i % n)) << (n - 1)));
+        if (left) a = T(T(a << 1) | T(bit(b, n - 1 - i % n)));
+        else a = T(T(a >> 1) | T(T(bit(b, i % n)) << (n - 1)));
     }
     if (k > n) carry = false;
     const uint32_t flags = (before & ~(CF | OF)) | (carry ? CF : 0) | (top(a) != top(first) ? OF : 0);

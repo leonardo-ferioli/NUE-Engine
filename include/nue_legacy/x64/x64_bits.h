@@ -100,13 +100,13 @@ template <class T> X64_INLINE T x64_rcr(X64Context& c, T a, uint8_t count, uint3
     return r;
 }
 
-// a moves and the bits of b follow it. 16-bit operands and a count above 16 are undefined: processors let a itself follow b, and AMD's clear CF.
+// a moves and the bits of b follow it. 16-bit operands and a count above 16 are undefined: an AMD processor lets b follow once more, and CF is 0.
 template <class T> X64_INLINE T x64_shld(X64Context& c, T a, T b, uint8_t count, uint32_t live) {
     constexpr unsigned n = sizeof(T) * 8;
     const unsigned k = x64_shift_count<T>(count);
     if (k == 0) return a;
     T r;
-    if constexpr (n == 16) r = T((uint64_t(a) << 32 | uint64_t(b) << 16 | uint64_t(a)) << k >> 32);
+    if constexpr (n == 16) r = T((uint64_t(a) << 32 | uint64_t(b) << 16 | uint64_t(b)) << k >> 32);
     else r = T(a << k | b >> (n - k));
     x64_left_flags<T>(c, r, x64_out_left<T>(a, k), live);
     x64_result_flags(c, r, live);
@@ -117,7 +117,7 @@ template <class T> X64_INLINE T x64_shrd(X64Context& c, T a, T b, uint8_t count,
     const unsigned k = x64_shift_count<T>(count);
     if (k == 0) return a;
     T r;
-    if constexpr (n == 16) r = T((uint64_t(a) << 32 | uint64_t(b) << 16 | uint64_t(a)) >> k);
+    if constexpr (n == 16) r = T((uint64_t(b) << 32 | uint64_t(b) << 16 | uint64_t(a)) >> k);
     else r = T(a >> k | b << (n - k));
     x64_right_flags<T>(c, r, x64_out_right<T>(a, k), live);
     x64_result_flags(c, r, live);
