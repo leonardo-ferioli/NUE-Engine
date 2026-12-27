@@ -59,7 +59,7 @@ private:
     Functions::iterator containing(unsigned c, uint32_t address);
 
     // pointers.cpp
-    bool land(unsigned c, Functions::iterator in, uint32_t address, Source source);      // consider(), inside a function whose size somebody gave
+    bool land(unsigned c, Functions::iterator in, uint32_t address, Source source);      // consider(), for a piece of a function
     bool exact();
     bool pairs();
     bool words();

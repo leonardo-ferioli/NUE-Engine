@@ -11,6 +11,14 @@ constexpr uint32_t kExceptionReturn = 0x42000018;
 // jr, j, b: nothing comes after them and their slot by itself
 bool ends(uint32_t w) { return (w & 0xFC1FFFFFu) == 0x08 || w >> 26 == 0x02 || w >> 16 == 0x1000; }
 bool is_break(uint32_t w) { return (w & 0xFC00003Fu) == 0x0D; }
+
+// Whether the code of `piece` runs into the function of `whole` or jumps into it.
+bool goes_back(const Walk& piece, const Walk& whole) {
+    constexpr uint8_t kCode = kReached | kSlot;
+    for (const Walk::Transfer& t : piece.leaves) if (whole.mark(t.target) & kCode) return true;
+    for (uint32_t at = piece.begin; at < piece.end; at += 4) if ((piece.mark(at) & kCode) && (whole.mark(at) & kCode)) return true;
+    return false;
+}
 }  // namespace
 
 bool Analyser::in_table(uint32_t section, uint32_t address) const {
@@ -76,7 +84,8 @@ bool Analyser::passes(unsigned c, const Walk& w, Source source) {
         && std::all_of(w.leaves.begin(), w.leaves.end(), [&](const Walk::Transfer& t) { return sound(c, w, t, source != Source::gap); });
 }
 
-// The size of a function came with its name, and it covers `address`, which nothing in it leads to. Whoever has the address can come there: through a jump that was not understood, or from outside.
+// `address` is in a function, which nothing in it leads to: somebody said how long the function is, or the code there goes on in the function. Whoever has the address can come there: through a jump that was
+// not understood, or from outside.
 bool Analyser::land(unsigned c, Functions::iterator in, uint32_t address, Source source) {
     const Code& code = image_.code[c];
     Found& f = in->second;
@@ -111,9 +120,11 @@ bool Analyser::consider(unsigned c, uint32_t address, Source source, uint32_t si
     }
     if (!code.at(address).valid) return false;
     if (source != Source::exact && (code.word(address) == 0 || touched_[c].count(address) || !begins(c, address))) return false;
-    if (!passes(c, look(c, extent(c, address, size)), source)) return false;
+    const Walk w = look(c, extent(c, address, size));
+    if (!passes(c, w, source)) return false;
     const size_t before = changes_;
-    if (inside) {                                                          // between two parts of a function
+    if (inside) {                                                          // between two parts of a function: another one, or a piece of it that nothing leads to
+        if (goes_back(w, in->second.walk)) return land(c, in, address, source);
         start(c, address, size);
     } else {
         Found& f = found_[c][address];
