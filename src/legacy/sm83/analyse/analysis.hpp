@@ -12,7 +12,8 @@ enum class Found : uint8_t { entry, configured, symbol, trace, jump, call, far_c
 
 struct Site { isa::Instruction instruction; Found found = Found::entry; };
 
-struct TableFound { Location where; unsigned entries = 0; };
+// plain: addresses of 16 bits one behind the other, low byte first, as [[jump_table]] describes them. target_bank: of the ones at 4000, or -1 when it is the table's own.
+struct TableFound { Location where; unsigned entries = 0; bool plain = true; int target_bank = -1; };
 struct Unresolved { Location where; std::string why; };            // a JP HL or a call into a bank that is not known: normal, listed in the report
 
 struct Analysis {
