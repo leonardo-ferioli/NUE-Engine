@@ -61,6 +61,8 @@ public:
     uint64_t read(uint32_t address, unsigned bytes) override;
     void write(uint32_t address, uint64_t value, unsigned bytes) override;
     uint8_t* memory(uint32_t address, uint32_t bytes) override;
+    void write_block(uint32_t address, const uint8_t* bytes, uint32_t count) override;          // memory, or DeviceMap::write_block
+    void read_block(uint32_t address, uint8_t* bytes, uint32_t count) override;
     void wrote_code(uint32_t address, uint32_t bytes) override;
 
     // ---- sh::Host
@@ -68,7 +70,7 @@ public:
     void missing(Context& ctx, uint8_t* base) override;               // a label inside a function, then a section that arrived; then it stops with the address
     void checkpoint(Context& ctx, uint8_t* base) override;
     void sleep(Context& ctx, uint8_t* base) override;
-    void trapa(Context& ctx, uint8_t* base, uint32_t pc, unsigned number) override;
+    void trapa(Context& ctx, uint8_t* base, uint32_t pc, unsigned number) override;            // the port's answer, or the guest's handler, with TRA and EXPEVT written through onchip() first
     uint64_t read(Context& ctx, uint32_t address, unsigned bytes) override;
     void write(Context& ctx, uint32_t address, uint64_t value, unsigned bytes) override;
     void prefetch(Context& ctx, uint8_t* base, uint32_t address) override;      // sends a store queue: Device::write_block of 32 bytes, or a copy to memory

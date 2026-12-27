@@ -2,10 +2,26 @@
 //
 // A program for this console is a driver of its hardware: Sega's libraries are linked into the game, are recompiled with it, and end in six vectors of the boot ROM and in device registers. So the boot ROM's
 // services are ours (dreamcast/system), and every device is a machine::Device in the bridge's map, which gets time, interrupts and memory from a machine::Bus. Its addresses are the physical ones, 29 bits.
+//
+// Who answers where (the program that puts the console together adds these ranges to the machine's map, and a range added later wins):
+//
+//   00000000  200000   boot ROM: the few words that programs read, and the font (system/bootrom)
+//   00200000  20000    flash memory (system/flash)
+//   005F6800  1500     system bus: interrupts, transfers, Maple (system/holly); inside of it 005F7000 100, the disc drive (system/gdrom), added after it
+//   005F8000  2000     PowerVR2: registers, fog table, palette (gfx/core)
+//   00600000  800      modem (net/modem), or the LAN adapter (net/adapter): one of the two is plugged in
+//   00700000  8000     sound chip (audio); 00710000 C, its clock (system/holly)
+//   00800000  800000   sound memory of 2 MiB, repeated (audio)
+//   01000000  1000000  broadband adapter (net/adapter)
+//   04000000  4000000  video memory: 04 and 06 in the order of textures, 05 and 07 in the order of the frame buffer, 8 MiB repeated in each (gfx/memory)
+//   0C000000  4000000  main memory, 16 MiB repeated (bridge)
+//   10000000  4000000  what the tile accelerator takes: polygons 10000000, pictures to convert 10800000, textures 11000000 and 13000000 (gfx/ta)
+//   FF000000  1000000  on the processor's chip (system/onchip): in Machine::onchip(), at these addresses
 #pragma once
 
 #include "nue_legacy/machine/bus.hpp"
 #include "nue_legacy/machine/device.hpp"
+#include "nue_legacy/machine/serial.hpp"
 
 #include <vector>
 
@@ -68,6 +84,11 @@ public:
     // Returns its length in words, 0 when nobody answers.
     virtual uint32_t exchange(unsigned port, const uint32_t* frame, uint32_t words, uint32_t reply[256]) = 0;
     virtual void light_gun(unsigned port, bool takes_the_bus) { (void)port; (void)takes_the_bus; }      // patterns 2 and 4 of a list
+};
+class BeamLatch {                                                  // gfx (SPG_TRIGGER_POS) <- the light gun of input, while it has the bus
+public:
+    virtual ~BeamLatch() = default;
+    virtual void latch(uint16_t x, uint16_t y) = 0;                // where the gun points: dot and line of the picture
 };
 
 // ---------------------------------------------------------------------------------------------------- the drive -> Holly's DMA for the G1 bus
