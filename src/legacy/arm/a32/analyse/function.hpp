@@ -25,7 +25,7 @@ private:
 
 enum class Way : uint8_t {
     Return,             // to the caller: bx lr, pop {.., pc}, mov pc, lr, and `pop {r3}; bx r3`
-    Call,               // through a register, or bl and blx to a constant that is no function of this program
+    Call,               // bl, blx, and what the ARMv4 does without them: mov lr, pc before a jump. The callee may be a function of this program, or nobody knows it
     Jump,               // elsewhere: a tail call through a register, or a place that the tool cannot name. At a Thumb bl: a far branch, whose return address nobody reads
     Switch,             // one of `targets`, which are in this function; anything else is a stop. At a bl or blx: the callee reads a table behind the call and comes back at
                         // one of them. They are landings then, so that a text that takes it for a call finds its way through the table of functions
