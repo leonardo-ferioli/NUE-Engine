@@ -435,6 +435,17 @@ inline void thumb_forms(Maker& m) {
         m.t_framed_cases();
         m.to(all);
     });
+    m.thumb("t_call_words", 0, four, Outside::Gives99, [&] {                    // words behind the filler, from where they begin. The helper leaves through its stack
+        a.t_push(0x10, true);
+        a.t_cmp(0, 3);
+        a.t_b(m.own("d"), HI);
+        m.jump();
+        a.t_bl("case_words");
+        a.align(4);
+        for (uint32_t k = 0; k < 4; ++k) a.word((16 + 4 * k) | 1);
+        m.t_framed_cases();
+        m.to(all);
+    });
     m.thumb("t_call_counted", 0, four, Outside::Gives99, [&] {                  // the count, a byte for each case and one for the rest stand behind the call: ARM's compiler
         a.t_push(0x10, true);
         a.t_add3i(3, 0, 0);
@@ -466,6 +477,18 @@ inline void thumb_forms(Maker& m) {
     a.t_mem(Mem::LDRSH, 1, 1, reg(0));
     a.t_add_any(14, 1);
     a.t_bx(14);
+    a.align(4);
+    a.label("case_words");
+    a.t_push(0x03, false);
+    a.t_mov_any(1, 14);
+    a.t_add(1, 2);
+    a.t_lsr(1, 1, 2);
+    a.t_lsl(1, 1, 2);
+    a.t_lsl(0, 0, 2);
+    a.t_mem(Mem::LDR, 0, 1, reg(0));
+    a.t_add3(0, 0, 1);
+    a.t_str_sp(0, 4);
+    a.t_pop(0x01, true);
     a.align(4);
     a.label("switch_counted");                                      // Thumb, and ARM code behind it
     a.t_bx(15);

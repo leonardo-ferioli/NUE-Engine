@@ -8,7 +8,7 @@ static void forms(Isa isa) {
     const switch_test::Switches s = switch_test::switches(isa);
     const Found f = analysed(s.program);
     CHECK(f.clean());
-    CHECK_EQ(s.forms.size(), size_t(27));
+    CHECK_EQ(s.forms.size(), size_t(28));
     for (const switch_test::Form& form : s.forms) {
         CHECK(form.jump >= (form.key & ~1u) && form.targets.size() >= 3);
         const int before = nue_test::failures();
@@ -39,7 +39,7 @@ TEST_CASE(helpers_come_back_at_landings) {
         if (call) { ++seen; expected = form.targets; std::sort(expected.begin(), expected.end()); }
         CHECK(f.landings(form.key) == expected);
     }
-    CHECK_EQ(seen, 3);
+    CHECK_EQ(seen, 4);
 }
 
 TEST_CASE(a_far_branch_is_part_of_the_function) {
