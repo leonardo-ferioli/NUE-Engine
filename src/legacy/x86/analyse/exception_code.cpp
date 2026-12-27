@@ -251,7 +251,7 @@ struct Scan {
         words.resize(4);
         frame(site, words[1], words[2], words[3]);
     }
-    // lea r, [ebp - n]; mov fs:[0], r, and before that a mov of a constant into each word of the record at ebp - n.
+    // lea r, [ebp - n]; mov fs:[0], r, and before that a mov of a constant into each word of the record at ebp - n, which the code reaches through ebp or through r.
     void installs_record(uint32_t site, ZydisRegister r) {
         std::vector<Insn> before;                                               // the last first
         for (uint32_t at = site; before.size() < 32; at = before.back().address) {
@@ -264,11 +264,14 @@ struct Scan {
         const ZydisRegister base = address->op[1].mem.base;
         const int64_t record = address->op[1].mem.disp.value;
         std::optional<uint32_t> words[4];
+        bool through = true;                                                    // r is the address of the record from the lea on
         for (const Insn& i : before) {
             if (base == ZYDIS_REGISTER_NONE || writes(i, base)) break;
+            if (&i == &*address) through = false;
             const ZydisDecodedOperand& to = i.op[0];
-            if (i.mnemonic() != ZYDIS_MNEMONIC_MOV || !is_memory(to) || to.size != 32 || to.mem.base != base || to.mem.index != ZYDIS_REGISTER_NONE || !is_immediate(i.op[1])) continue;
-            const int64_t n = to.mem.disp.value - record;
+            if (i.mnemonic() != ZYDIS_MNEMONIC_MOV || !is_memory(to) || to.size != 32 || to.mem.index != ZYDIS_REGISTER_NONE || !is_immediate(i.op[1])) continue;
+            if (to.mem.base != base && !(through && to.mem.base == r)) continue;
+            const int64_t n = to.mem.disp.value - (to.mem.base == base ? record : 0);
             if (n >= 0 && n < 16 && n % 4 == 0 && !words[n / 4]) words[n / 4] = constant(i.op[1]);
         }
         frame(site, words[1], words[2], words[3]);
