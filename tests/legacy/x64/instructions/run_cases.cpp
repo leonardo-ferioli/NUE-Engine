@@ -74,6 +74,7 @@ static bool is_mmx(const Case& k) {                    // an operand mm0..7, not
     return std::strncmp(k.text, "emms", 4) == 0;
 }
 static bool begins(const Case& k, const char* name) { return std::strncmp(k.text, name, std::strlen(name)) == 0; }
+static bool is_mxcsr(const Case& k) { return std::strstr(k.text, "mxcsr") != nullptr; }
 
 // The x87 unit before a case. Every family gets one, and has to leave it as it is; the unit's own get every rounding, precision and depth of the stack.
 static void random_x87(Random& random, const Case& k, X64Context& c) {
@@ -206,6 +207,10 @@ int main() {
                 if ((f >> 7 & 3) == 0) start.r[X64_RDI] = start.r[X64_RSI] + (f >> 9 & 7);
             }
             start.mxcsr = 0x1F80;
+            if (is_mxcsr(k)) {                         // any value in the register, and in memory only what the processor takes: the upper half 0
+                start.mxcsr = uint32_t(random.next() & 0xFFFF);
+                for (size_t i = 2; i < kMemory; i += 4) before[i] = before[i + 1] = 0;
+            }
             random_x87(random, k, start);
             if (begins(k, "fbld")) decimal_digits(before + 1024, 256);
             // what fnstenv and fnsave say about the last instruction and its operand is this program's own (the translation writes 0): four words after the first three
@@ -216,7 +221,7 @@ int main() {
             std::memcpy(memory, before, kMemory);
             bool trapped = false;
             // The function is `instruction; ret`, and the translated ret only moves rsp.
-            try { translated(ours); } catch (const Trap&) { trapped = true; }
+            try { const nue::legacy::x64::HostFloatMode keep; translated(ours); } catch (const Trap&) { trapped = true; }
             if (!judge.trapped(trapped)) { std::printf("  FAIL %s  (round %d): %s\n", k.text, round, trapped ? "a divide error that is not one" : "no divide error"); return 1; }
             if (trapped) { ++traps; continue; }        // a divide error: the processor would stop this program
             ours.r[X64_RSP] -= 8;                      // what `ret` took away
@@ -232,6 +237,7 @@ int main() {
                 if (std::memcmp(&ours.v[i], &theirs.v[i], 32) != 0 && !((k.estimate || k.float_bytes) && close_enough(k, ours.v[i], theirs.v[i]))) { what = "vector"; where = i; }
             const uint64_t mine = x64_flags_word(ours), real = x64_flags_word(theirs), compared = kFlags & ~k.ignored_flags;
             if (!what && ((mine ^ real) & compared)) what = "flags";
+            if (!what && is_mxcsr(k) && ours.mxcsr != theirs.mxcsr) what = "MXCSR";         // of the others the sticky flags would differ, which nobody keeps
             if (!what) what = x87_difference(k, ours, theirs, where);
             if (!what && hash_of(first, apart) != memory_after) what = "memory";
             if (!what) continue;
