@@ -69,11 +69,11 @@ In the decoder, with a reason that the message of the analysis repeats:
 
 ## Missing
 
-- Nothing of the instructions above. The costs of `safe_points = "blocks"` (`passes/time.cpp`) count each of them as one fetch, also the multiplications and the exclusive accesses.
+- Nothing of the instructions above. `A32_CPS` is no landing (see above): `places()` in `passes/plan.cpp` would have to name it beside `msr`. The costs of `safe_points = "blocks"` (`passes/time.cpp`) count each of them as one fetch, also the multiplications and the exclusive accesses.
 
 ## Tests
 
-`tests/legacy/arm/test_a32_media*.cpp` and the guest in `tests/legacy/arm/a32/media`. All of them run in CI (`legacy-arm`) on Linux and Windows.
+`tests/legacy/arm/test_a32_media*.cpp` and the guest in `tests/legacy/arm/a32/media`. All of them ran in CI (`legacy-arm`) on Linux (x64 and arm64) and on Windows; the Android compiler only builds `media.h`.
 
 | Test | What it holds against what |
 |---|---|
