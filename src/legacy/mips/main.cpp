@@ -34,6 +34,7 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
+    if (!suits(config, program, &error)) { std::fprintf(stderr, "ERROR: %s\n", error.c_str()); return 1; }
     program.imports.insert(program.imports.end(), config.host_functions.begin(), config.host_functions.end());
 
     Problems problems;

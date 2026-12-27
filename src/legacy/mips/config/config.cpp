@@ -69,4 +69,21 @@ bool read_config(const std::string& path, Config* out, std::string* error) {
     return true;
 }
 
+bool suits(const Config& config, const Program& program, std::string* error) {
+    if (program.profile == Profile::none || program.profile == Profile::rsp) {
+        *error = std::string("a program for the processor `") + profile_name(program.profile) + "` is not translated by this tool";
+        return false;
+    }
+    for (const char c : config.prefix) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') || (config.prefix[0] >= '0' && config.prefix[0] <= '9')) {
+        *error = "`prefix` is put before every name: letters, digits and _, and no digit first";
+        return false;
+    }
+    // Code with checked_returns looks for ctx.pc among the addresses of its labels, which are constants.
+    if (config.checked_returns) for (const ProgramSection& s : program.sections) if (s.relocatable && s.code) {
+        *error = "the section " + s.name + " can be loaded anywhere, and `checked_returns` is for code at a fixed address: turn it off, or give the program an address";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace nue::legacy::mips::recomp

@@ -7,10 +7,10 @@
 //   prefix = ""                           put before every symbol. Two modules in one program (an overlay, the PlayStation 2's two processors) need different ones
 //   runtime_header = "nue_legacy/ps1/bridge/recomp.h"      the console's; without it guest memory is flat (FlatMemory)
 //   files = 1                             how many .cpp files the functions are spread over, by address
-//   checked_returns = true                context.hpp: needed where the guest can leave a function other than by returning (PlayStation, PlayStation 2)
+//   checked_returns = true                context.hpp: needed where the guest can leave a function other than by returning (PlayStation, PlayStation 2). Not for a program with code that can be loaded anywhere
 //   checkpoints = true                    guest time is counted and interrupts can arrive inside loops (MIPS_CHECKPOINT)
 //   allow_unresolved = false              true: what cannot be translated becomes a call that stops the program there; false: the tool fails and lists it
-//   analysis = "analysis.toml"            optional: writes the functions and jump tables it found, in the form that this file takes
+//   analysis = "analysis.toml"            optional: writes the functions and jump tables it found, in the form that this file takes, and as a comment what is worth a look (loads before an unknown target)
 //
 //   functions = [ { address = 0x80010000, size = 0x40, name = "main" }, ... ]      known functions. size 0 or absent: found by the analysis
 //   not_code = [ { address = 0x80020000, size = 0x800 } ]                           data inside code sections
@@ -50,6 +50,8 @@ struct Config {
 
 // False with a message (file, line and what is wrong).
 bool read_config(const std::string& path, Config* out, std::string* error);
+// Whether the configuration can be applied to this program: a processor that the tool translates, and nothing asked that the output cannot do. False with a message.
+bool suits(const Config& config, const Program& program, std::string* error);
 
 // What goes wrong while a program is translated. Each has the guest address it is about; the tool prints them all, then fails unless allow_unresolved.
 struct Problem { uint32_t address = 0; std::string text; };
