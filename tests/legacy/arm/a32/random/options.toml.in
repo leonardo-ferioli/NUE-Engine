@@ -1,0 +1,5 @@
+# The random guests: every function is given, and the code is cut so that no file has more than some hundred of them.
+program = "@program@"
+out = "code"
+files = @files@
+memory = "pages"

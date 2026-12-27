@@ -1,0 +1,2 @@
+# The decoder refuses, in proven code, the words that rom.hpp names: each is a stop at run time, and run.cpp does what the processor does.
+allow_problems = true
