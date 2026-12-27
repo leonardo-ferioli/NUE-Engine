@@ -114,7 +114,8 @@ std::map<std::string, int> left_out;
 bool make(const Recorded& t, const std::string& file, Made& made) {
     const auto no = [&](const char* why) { ++left_out[why]; return false; };
     if (t.exception) return no("an exception");
-    const Bytes code = for_32_bits(t.bytes);
+    if (t.bytes.size() < 2 || t.bytes.back() != 0xF4) return no("no hlt behind the instruction");
+    const Bytes code = for_32_bits(Bytes(t.bytes.begin(), t.bytes.end() - 1));
     const Insn i = decode(code);
     if (!i.valid) return no("not one instruction in 32-bit mode");
     const Suite suite = suite_of(i);
@@ -133,8 +134,8 @@ bool make(const Recorded& t, const std::string& file, Made& made) {
     to.fs = (t.in[FS] & 0xFFFF) << 4;
     to.gs = (t.in[GS] & 0xFFFF) << 4;
     for (int n = 0; n < 8; ++n) { to.in[n] = t.in[kOrder[n]]; to.out[n] = t.out[kOrder[n]]; to.masks[n] = t.masks[kOrder[n]]; }
-    to.flags_in = t.in[EFLAGS];
-    to.flags_out = t.out[EFLAGS];
+    to.flags_in = t.in[EFLAGS] & 0xFFFF;                                // the upper half is that of a register the 386 does not have: ones
+    to.flags_out = t.out[EFLAGS] & 0xFFFF;
     uint32_t open = 0;                                                  // as compare.cpp has it, for the count that this test has
     const uint32_t count = (how.count == kInCl ? to.in[1] & 0xFF : how.count) & 31;
     if (how.shift != Shift::None && count) {
@@ -194,7 +195,11 @@ int main(int argc, char** argv) {
         }
         used += taken != 0;
     }
-    if (all.empty()) fail("no tests in " + source.string());
+    const auto tell = [&] {
+        std::printf("moo: %zu tests from %zu of %zu files\n", all.size(), used, paths.size());
+        for (const auto& [why, count] : left_out) std::printf("  left out: %d with %s\n", count, why.c_str());
+    };
+    if (all.empty()) { tell(); fail("no tests in " + source.string()); }
 
     tool::Unit unit;
     Bytes code;
@@ -231,7 +236,6 @@ int main(int argc, char** argv) {
     }
     out.close();
     if (!out) fail("cannot write the tests");
-    std::printf("moo: %zu tests from %zu of %zu files\n", all.size(), used, paths.size());
-    for (const auto& [why, count] : left_out) std::printf("  left out: %d with %s\n", count, why.c_str());
+    tell();
     return 0;
 }

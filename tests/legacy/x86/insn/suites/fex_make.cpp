@@ -37,9 +37,9 @@ void write_file(const std::filesystem::path& path, const std::string& text) {
 // As much of JSON as the suite has: objects, lists, strings. A number may stand without quotes.
 struct Json {
     std::string text;
-    std::vector<Json> items;
-    std::vector<std::pair<std::string, Json>> members;
-    const Json* find(const std::string& name) const { for (const auto& [key, value] : members) if (key == name) return &value; return nullptr; }
+    std::vector<Json> items;                                            // of a list or of an object
+    std::vector<std::string> names;                                     // of an object: one for each item
+    const Json* find(const std::string& name) const { for (size_t n = 0; n < names.size(); ++n) if (names[n] == name) return &items[n]; return nullptr; }
 };
 class Reader {
 public:
@@ -50,9 +50,9 @@ public:
         case '{':
             ++at_;
             while (peek() != '}') {
-                const std::string key = string();
+                j.names.push_back(string());
                 expect(':');
-                j.members.emplace_back(key, value());
+                j.items.push_back(value());
                 if (peek() == ',') ++at_;
             }
             ++at_;
@@ -108,7 +108,9 @@ std::string values_of(const Json& config, int& count) {
     std::string s;
     count = 0;
     if (!registers) return s;
-    for (const auto& [key, value] : registers->members) {
+    for (size_t at = 0; at < registers->names.size(); ++at) {
+        const std::string& key = registers->names[at];
+        const Json& value = registers->items[at];
         char kind = 0;
         int n = -1;
         for (int k = 0; k < 8; ++k) if (key == kNames[k]) { kind = 'r'; n = k; }
@@ -127,11 +129,11 @@ std::string memory_of(const Json& config, int& count) {
     std::string s;
     count = 0;
     if (const Json* const regions = config.find("MemoryRegions"))
-        for (const auto& [address, size] : regions->members) { s += fmt::format("{{0x{:X}u, {}u, false, 0}}, ", std::strtoul(address.c_str(), nullptr, 0), std::strtoul(size.text.c_str(), nullptr, 0)); ++count; }
+        for (size_t n = 0; n < regions->names.size(); ++n, ++count) s += fmt::format("{{0x{:X}u, {}u, false, 0}}, ", std::strtoul(regions->names[n].c_str(), nullptr, 0), std::strtoul(regions->items[n].text.c_str(), nullptr, 0));
     if (const Json* const data = config.find("MemoryData"))
-        for (const auto& [address, value] : data->members) {
-            s += fmt::format("{{0x{:X}u, {}u, true, 0x{:X}ull}}, ", std::strtoul(address.c_str(), nullptr, 0), (value.text.size() - 1) / 2, std::strtoull(value.text.c_str(), nullptr, 0));
-            ++count;
+        for (size_t n = 0; n < data->names.size(); ++n, ++count) {
+            const std::string& digits = data->items[n].text;
+            s += fmt::format("{{0x{:X}u, {}u, true, 0x{:X}ull}}, ", std::strtoul(data->names[n].c_str(), nullptr, 0), (digits.size() - 1) / 2, std::strtoull(digits.c_str(), nullptr, 0));
         }
     return s;
 }

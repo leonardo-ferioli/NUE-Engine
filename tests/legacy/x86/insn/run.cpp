@@ -216,6 +216,11 @@ int main(int argc, char** argv) {
         if (runner.almost * 100 > runner.runs) { std::printf("    too many results that are only nearly right\n"); good = false; }
         good = good && runner.wrong == 0;
     }
+    if (name != "sequences") {
+        std::string line = "   ";
+        for (const std::string& n : names) { if (line.size() + n.size() > 180) { std::printf("%s\n", line.c_str()); line = "   "; } line += " " + n; }
+        std::printf("%s\n", line.c_str());
+    }
     if (!good) return 1;
     if (have) return 0;
 #if defined(__x86_64__) || defined(_M_X64)

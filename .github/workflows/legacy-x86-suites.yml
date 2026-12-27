@@ -139,8 +139,7 @@ jobs:
           status=0
           time cmake --build build/linux-x64 --target nue_test_legacy_x86_suite_fex nue_test_legacy_x86_suite_moo -- -k 0 > build.log 2>&1 || status=$?
           grep -E "error:|warning:|undefined|FAILED:|^fex|^moo|left out" build.log | grep -v "/src/texture/" | sort -u | head -150 || true
-          [ $status = 0 ] || tail -60 build.log
+          [ $status = 0 ] || tail -30 build.log
           exit $status
       - name: Test
-        if: ${{ !cancelled() }}
         run: ctest --test-dir build/linux-x64 -R '^nue_test_legacy_x86_suite_' --no-tests=error -V
