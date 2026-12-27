@@ -93,10 +93,11 @@ TEST_CASE(what_nothing_leads_to) {
     std::filesystem::remove_all(g_folder, ignored);
 }
 TEST_CASE(the_report) {
-    CHECK_STR(kind_of("80003100: cannot translate fmadds f1, f2, f3, f4").c_str(), "cannot translate fmadds");
-    CHECK_STR(kind_of("80003100: no instruction of gekko: ld r3, 8(r4)").c_str(), "no instruction of gekko: ld");
-    CHECK_STR(kind_of("80003100: no instruction: 0x00000001").c_str(), "no instruction: 0x...");
-    CHECK_STR(kind_of("80003100: a call to 80007000, where no function starts").c_str(), "a call to ..., where no function starts");
+    const auto kind_is = [](const char* problem, const char* kind) { const std::string is = kind_of(problem); CHECK_STR(is.c_str(), kind); };
+    kind_is("80003100: cannot translate fmadds f1, f2, f3, f4", "cannot translate fmadds");
+    kind_is("80003100: no instruction of gekko: ld r3, 8(r4)", "no instruction of gekko: ld");
+    kind_is("80003100: no instruction: 0x00000001", "no instruction: 0x...");
+    kind_is("80003100: a call to 80007000, where no function starts", "a call to ..., where no function starts");
     const std::string text = report({"80003100: a call to 80007000, where no function starts", "80003104: cannot translate sync", "80003108: cannot translate sync", "8000310C: cannot translate sync"}, 2);
     CHECK_STR(text.c_str(), "3 x cannot translate sync\n    80003104: cannot translate sync\n    80003108: cannot translate sync\n    ... and 1 more\n"
         "1 x a call to ..., where no function starts\n    80003100: a call to 80007000, where no function starts\n");

@@ -14,11 +14,11 @@ inline int write_flow_guest(int argc, char** argv, nue::legacy::ppc::Cpu cpu) {
     Code c(cpu, 0x80003100);
 
     // _restgpr_14_x and _savegpr_14: one instruction per register, entered at the first that is needed. r11: the caller's stack pointer.
-    std::vector<Word> restore, save;
-    for (int r = 14; r <= 31; ++r) { restore.push_back(i(Op::lwz, r, (r - 32) * 4, 11)); save.push_back(i(Op::stw, r, (r - 32) * 4, 11)); }
-    for (const Word& w : {i(Op::lwz, 0, 4, 11), mtlr(0), mr(1, 11), blr()}) restore.push_back(w);
-    save.push_back(blr());
-    const uint32_t restgpr = c.function("restgpr_14", restore), savegpr = c.function("savegpr_14", save);
+    std::vector<Word> restoring, saving;
+    for (int r = 14; r <= 31; ++r) { restoring.push_back(i(Op::lwz, r, (r - 32) * 4, 11)); saving.push_back(i(Op::stw, r, (r - 32) * 4, 11)); }
+    for (const Word& w : {i(Op::lwz, 0, 4, 11), mtlr(0), mr(1, 11), blr()}) restoring.push_back(w);
+    saving.push_back(blr());
+    const uint32_t restgpr = c.function("restgpr_14", restoring), savegpr = c.function("savegpr_14", saving);
 
     // u32 choose(k): 11, 22, or what answer says      u32 choose_address(place): the address itself is the index
     c.skip_to(0x80003200);
