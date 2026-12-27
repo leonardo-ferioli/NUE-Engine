@@ -16,6 +16,8 @@ The commit "x86: the outside code its modules start from, untouched" is the unto
 | What | From | Licence |
 |---|---|---|
 | structures in `include/nue_legacy/xbox/kernel_types.hpp` | nxdk `lib/xboxkrnl/xboxkrnl.h` | CC0-1.0 |
+| the kernel's records in `system/{ex,hal,xe}`: settings and their numbers, read-write lock, shutdown registration, launch data page, hardware and kernel version | nxdk `lib/xboxkrnl/xboxkrnl.h`, same commit | CC0-1.0 |
+| sizes and rates of the display's timings in `system/av/modes.cpp`, from the list of modes; no code | nxdk `lib/hal/video.c`, same commit; the text is in `src/legacy/xbox/licenses/nxdk-hal-MIT.txt` | MIT |
 | exception and context records in `system/seh/records.hpp` | nxdk `lib/xboxkrnl/xboxdef.h`, same commit | CC0-1.0 |
 | most numbers in `gfx/kelvin/methods.hpp`, under names of ours | [envytools](https://github.com/envytools/envytools) `f102b82381f3f11cee113d16374c87091db039d9`, `rnndb/graph/*.xml` | MIT |
 | the XBE format in `loader/{parse,tls,extras}.cpp` | [pyxbe](https://github.com/XboxDev/pyxbe) `d0351587aad929d6a1576b1c0094b362e95b1533` as the description | MIT |
