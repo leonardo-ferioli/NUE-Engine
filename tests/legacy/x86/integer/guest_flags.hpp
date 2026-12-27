@@ -85,7 +85,7 @@ inline void add_flags(Guest& a) {
     a.argument(edx, 0);
     a.zero(eax);
     a.test(dl, dl);
-    a.jcc(9, "sign_of_byte.end");
+    a.jcc(8, "sign_of_byte.end");
     a.mov(eax, imm(1));
     a.label("sign_of_byte.end");
     a.ret();

@@ -83,6 +83,7 @@ struct Run {
 inline constexpr uint32_t kData = 0x20000;
 
 void run_flags(Run& r);
+void run_conditions(Run& r);
 void run_partial(Run& r);
 void run_muldiv(Run& r);
 void run_shifts(Run& r);

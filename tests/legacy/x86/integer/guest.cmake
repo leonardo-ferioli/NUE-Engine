@@ -13,4 +13,4 @@ nue_x86_guest_test(nue_test_legacy_x86_integer
     GUEST "${NUE_X86_GUEST_FOLDER}/make_guest.cpp"
     OPTIONS "${NUE_X86_GUEST_FOLDER}/guest.toml"
     TEST ${runs}
-    CASES flags partial muldiv shifts bits strings stack_games switch atomic system)
+    CASES flags conditions partial muldiv shifts bits strings stack_games switch atomic system)

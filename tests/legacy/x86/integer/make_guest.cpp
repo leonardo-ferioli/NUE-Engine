@@ -1,6 +1,7 @@
 // The guest of nue_test_legacy_x86_integer: make_guest <folder>. guest_<case>.hpp has the code, guest.toml what the tool is told.
 #include "guest_atomic.hpp"
 #include "guest_bits.hpp"
+#include "guest_conditions.hpp"
 #include "guest_flags.hpp"
 #include "guest_forms.hpp"
 #include "guest_muldiv.hpp"
@@ -21,6 +22,7 @@ int main(int argc, char** argv) {
     add_switch(tables);
     Guest a(0x11000);
     add_flags(a);
+    add_conditions(a);
     add_partial(a);
     add_muldiv(a);
     add_shifts(a);

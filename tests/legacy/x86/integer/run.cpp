@@ -7,7 +7,7 @@ using namespace integer_test;
 int main(int argc, char** argv) {
     if (argc != 3) return 2;
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    static constexpr struct { const char* name; void (*run)(Run&); } kCases[] = {{"flags", run_flags}, {"partial", run_partial}, {"muldiv", run_muldiv}, {"shifts", run_shifts}, {"bits", run_bits},
+    static constexpr struct { const char* name; void (*run)(Run&); } kCases[] = {{"flags", run_flags}, {"conditions", run_conditions}, {"partial", run_partial}, {"muldiv", run_muldiv}, {"shifts", run_shifts}, {"bits", run_bits},
         {"strings", run_strings}, {"stack_games", run_stack_games}, {"switch", run_switch}, {"atomic", run_atomic}, {"system", run_system}};
     for (const auto& one : kCases) {
         if (std::strcmp(argv[2], one.name) != 0) continue;
