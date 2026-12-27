@@ -1,0 +1,13 @@
+comments = true
+poll_loops = true
+enter_hook = true
+ordered_memory = true
+restgpr_14 = 0x80003100
+savegpr_14 = 0x80003158
+[[switch]]
+at = 0x80003204
+reg = 3
+labels = [0x80003208, 0x80003210, 0x80003300]
+[[switch]]
+at = 0x80003244
+labels = [0x80003248, 0x80003250]

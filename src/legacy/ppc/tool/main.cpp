@@ -1,6 +1,8 @@
 // nue_ppc_recomp <config.toml>: a program folder (nue_legacy/ppc/program.hpp) -> C++. README.md has the options.
 #include "recomp/unit.hpp"
+#include "tool/report.hpp"
 
+#include <algorithm>
 #include <cstdio>
 
 int main(int argc, char** argv) {
@@ -11,10 +13,9 @@ int main(int argc, char** argv) {
     if (!read_options(argv[1], unit.options, &error) || !open_program(unit, &error)) return std::fprintf(stderr, "ERROR: %s\n", error.c_str()), 1;
     find_functions(unit);
     if (!write_files(unit, &error)) return std::fprintf(stderr, "ERROR: %s\n", error.c_str()), 1;
-    constexpr size_t kShown = 50;
-    for (size_t i = 0; i < unit.problems.size() && i < kShown; ++i) std::fprintf(stderr, "%s\n", unit.problems[i].c_str());
-    if (unit.problems.size() > kShown) std::fprintf(stderr, "... and %zu more\n", unit.problems.size() - kShown);
-    std::printf("%s: %zu functions, %zu problems\n", unit.program.name.c_str(), unit.functions.size(), unit.problems.size());
+    std::fputs(report(unit.problems).c_str(), stderr);
+    const auto flat = std::count_if(unit.functions.begin(), unit.functions.end(), [](const auto& f) { return f.second.flat; });
+    std::printf("%s: %zu functions, %zu of them flat, %zu problems\n", unit.program.name.c_str(), unit.functions.size(), size_t(flat), unit.problems.size());
     if (unit.functions.empty()) return std::fprintf(stderr, "ERROR: no code in %s\n", unit.options.program.string().c_str()), 1;
     if (!unit.problems.empty() && !unit.options.allow_unresolved) return std::fprintf(stderr, "ERROR: failing because of the problems above (allow_unresolved = true makes them stops at run time)\n"), 1;
     return 0;

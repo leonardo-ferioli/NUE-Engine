@@ -23,7 +23,7 @@ namespace nue::legacy::ppc {
 // Goes back to the last save under that address, on the running stack: the call returns there once more, now with `result` (1, or what longjmp was given). Every
 // register, the floating-point ones and the GQRs too, is what it was at the call, or what the bridge wrote into ppc_saved_context(). What belongs to the machine
 // and not to the thread (functions, hooks, host, downcount, attention, the gather pipe) stays as it is now, and a reservation is lost. Stops the program with a
-// text when there is no such save, or when it was made on another stack. No host function in between may need its destructors to run.
+// text when there is no such save. The caller must be on the stack that made it, and no host function in between may need its destructors to run.
 [[noreturn]] void ppc_resume(PPCContext750& ctx, uint32_t guest_context_address, uint32_t result = 1);
 [[noreturn]] void ppc_resume(PPCContextCell& ctx, uint32_t guest_context_address, uint32_t result = 1);
 
@@ -35,10 +35,12 @@ inline bool ppc_can_resume(const PPCContext750&, uint32_t guest_context_address)
 // The registers ppc_resume will bring back; null without a save. For a bridge whose guest may write to its own OSContext between the save and the load.
 PPCContext750* ppc_saved_context(uint32_t guest_context_address);
 PPCContextCell* ppc_saved_context(const PPCContextCell& ctx, uint32_t guest_context_address);
+inline PPCContext750* ppc_saved_context(const PPCContext750&, uint32_t guest_context_address) { return ppc_saved_context(guest_context_address); }
 
 // The stack of that save is gone (its fiber was destroyed): nothing goes back there any more.
 void ppc_forget(uint32_t guest_context_address);
 void ppc_forget(const PPCContextCell& ctx, uint32_t guest_context_address);
+inline void ppc_forget(const PPCContext750&, uint32_t guest_context_address) { ppc_forget(guest_context_address); }
 
 // ---- for the generated code, through the macros of code.h
 std::jmp_buf& ppc_save(PPCContext750& ctx, const void* frame);                          // copies the context, under ctx.r3

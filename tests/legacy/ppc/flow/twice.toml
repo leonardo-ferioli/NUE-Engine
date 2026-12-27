@@ -1,0 +1,4 @@
+# setjmp and longjmp are the guest's own code; OSSaveContext and OSLoadContext are the host's.
+save_context = [0x80003100, 0x80003110]
+restore_context = [0x80003108, 0x80003118]
+host_functions = [0x80003110, 0x80003118]

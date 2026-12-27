@@ -19,7 +19,10 @@ inline Word i(Op op, std::initializer_list<int32_t> operands, uint32_t modifiers
 template <class... A> inline Word i(Op op, A... operands) { return {tool::encode(op, {int32_t(operands)...}), ""}; }
 inline Word raw(uint32_t word) { return {word, ""}; }
 inline Word blr() { return raw(0x4E800020); }
+inline Word bctr() { return raw(0x4E800420); }
 inline Word bctrl() { return raw(0x4E800421); }
+inline Word blrl() { return raw(0x4E800021); }
+inline Word nop() { return raw(0x60000000); }
 inline Word li(int r, int v) { return i(Op::addi, r, 0, v); }
 inline Word lis(int r, int v) { return i(Op::addis, r, 0, v); }
 inline Word mr(int to, int from) { return i(Op::or_, to, from, from); }
@@ -27,6 +30,9 @@ inline Word mflr(int r) { return i(Op::mfspr, r, 8); }
 inline Word mtlr(int r) { return i(Op::mtspr, 8, r); }
 inline Word mtctr(int r) { return i(Op::mtspr, 9, r); }
 inline Word bl(const std::string& function) { return {0x48000001, function}; }
+inline Word b(const std::string& function) { return {0x48000000, function}; }
+inline Word bc(int bo, int bi, const std::string& function, bool link = false) { return {0x40000000 | uint32_t(bo) << 21 | uint32_t(bi) << 16 | uint32_t(link), function}; }
+inline Word bl_words(int words) { return raw(0x48000001 | (uint32_t(words * 4) & 0x03FFFFFC)); }              // to a place inside the function
 inline Word bl_to(uint32_t at, uint32_t to) { return raw(0x48000001 | ((to - at) & 0x03FFFFFC)); }
 inline Word b_to(int words) { return raw(0x48000000 | (uint32_t(words * 4) & 0x03FFFFFC)); }                    // `words` instructions further
 inline Word bc_to(int bo, int bi, int words) { return raw(0x40000000 | uint32_t(bo) << 21 | uint32_t(bi) << 16 | (uint32_t(words * 4) & 0xFFFC)); }
@@ -44,6 +50,18 @@ public:
         words_.insert(words_.end(), code.begin(), code.end());
         return at;
     }
+    // The next function starts there: for guests whose configuration names addresses.
+    void skip_to(uint32_t address) { while (here() < address) words_.push_back(nop()); }
+    const std::vector<FunctionSeed>& functions() const { return starts_; }
+    std::vector<uint8_t> bytes() const {
+        std::vector<uint8_t> all;
+        for (size_t k = 0; k < words_.size(); ++k) {
+            uint32_t w = words_[k].word;
+            if (!words_[k].call.empty()) w |= (address(words_[k].call) - (base_ + uint32_t(k) * 4)) & (w >> 26 == 16 ? 0xFFFCu : 0x03FFFFFCu);
+            put(all, w);
+        }
+        return all;
+    }
     uint32_t address(const std::string& name) const {
         for (const FunctionSeed& f : starts_) if (f.name == name) return f.address;
         return 0;
@@ -55,13 +73,7 @@ public:
         p.cpu = cpu_;
         p.entry = entry;
         p.functions = starts_;
-        Section text{".text", base_, uint32_t(words_.size()) * 4, true, false, {}};
-        for (size_t k = 0; k < words_.size(); ++k) {
-            uint32_t w = words_[k].word;
-            if (!words_[k].call.empty()) w |= (address(words_[k].call) - (base_ + uint32_t(k) * 4)) & 0x03FFFFFC;
-            put(text.bytes, w);
-        }
-        p.sections.push_back(std::move(text));
+        p.sections.push_back({".text", base_, uint32_t(words_.size()) * 4, true, false, bytes()});
         if (data_address) {
             Section d{".data", data_address, uint32_t(data.size()) * 4, false, true, {}};
             for (const uint32_t w : data) put(d.bytes, w);

@@ -11,6 +11,7 @@
 #endif
 #include "nue_legacy/ppc/memory.h"
 #include "nue_legacy/ppc/module.h"
+#include "nue_legacy/ppc/resume.h"
 
 namespace nue::legacy::ppc {
 #if defined(PPC_PROFILE_CELL)
@@ -35,7 +36,23 @@ using PPCFunc = PPCFunctionOf<PPCContext>;
 // ---- calls
 #define PPC_CALL_FUNC(name) name(ctx, base)                                                  // a function of this image or of one recompiled with it
 #define PPC_CALL_INDIRECT_FUNC(address) ::nue::legacy::ppc::ppc_call(ctx, base, uint32_t(address))   // through the table: pointers, imports, host_functions
-#define PPC_TAIL_CALL_FUNC(name) [[clang::musttail]] return name(ctx, base)
+#define PPC_TAIL_CALL_FUNC(name) [[clang::musttail]] return name(ctx, base)                  // a jump to another function: the host's stack does not grow
+#define PPC_TAIL_CALL_INDIRECT_FUNC(address)                                                                                                                          \
+    do {                                                                                                                                                              \
+        ctx.target = uint32_t(address);                                                                                                                               \
+        [[clang::musttail]] return reinterpret_cast<::nue::legacy::ppc::PPCFunc*>(ctx.functions->find(ctx.target))(ctx, base);                                        \
+    } while (0)
+#define PPC_LINKED_TARGET(at) ::nue::legacy::ppc::ppc_linked_target(base, at)                // where the branch at `at` goes, read in guest memory: the game linked it
+
+// ---- calls that return twice (save_context, restore_context: nue_legacy/ppc/resume.h). In a function with PPC_SAVE_CALL every register is in the context, and
+// PPC_LEAVE_SAVES() comes before it returns or goes on in another function.
+#define PPC_SAVE_CALL(call)                                                                                                                                           \
+    do {                                                                                                                                                              \
+        if (PPC_SETJMP(::nue::legacy::ppc::ppc_save(ctx, __builtin_frame_address(0))) == 0) { call; }                                                                 \
+        else ::nue::legacy::ppc::ppc_resumed(ctx);                                                                                                                    \
+    } while (0)
+#define PPC_LEAVE_SAVES() ::nue::legacy::ppc::ppc_leave(ctx, __builtin_frame_address(0))
+#define PPC_RESUME() ::nue::legacy::ppc::ppc_resume(ctx, ctx.r3.u32, ctx.r4.u32 ? ctx.r4.u32 : 1u)       // the whole of a restore_context function: longjmp(r3, r4)
 
 // ---- what leaves the guest
 #define PPC_SYSCALL() ctx.hooks->syscall(ctx, base)

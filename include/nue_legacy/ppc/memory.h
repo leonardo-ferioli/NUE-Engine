@@ -34,6 +34,13 @@ template <class T, uint32_t Slow, bool Ordered, class C> __attribute__((always_i
 template <class T> inline T ppc_load_frame(const uint8_t* base, uint32_t address) { T v; std::memcpy(&v, base + address, sizeof v); return ppc_word_of<sizeof(T)>::swap(v); }
 template <class T> inline void ppc_store_frame(uint8_t* base, uint32_t address, T value) { value = ppc_word_of<sizeof(T)>::swap(value); std::memcpy(base + address, &value, sizeof value); }
 
+// Where the b or bc at `at` goes, by the word in memory: for branches that the game's own linker completed.
+inline uint32_t ppc_linked_target(const uint8_t* base, uint32_t at) {
+    const uint32_t w = ppc_load_frame<uint32_t>(base, at);
+    const int32_t distance = w >> 26 == 18 ? (int32_t(w << 6) >> 6) & ~3 : int32_t(int16_t(w & 0xFFFCu));
+    return (w & 2u ? 0u : at) + uint32_t(distance);
+}
+
 // Zeroes the block an address is in: dcbz and dcbz_l. 32 bytes on the 750 family, 128 on the Cell.
 template <uint32_t Bytes, uint32_t Slow, class C> inline void ppc_zero_block(C& ctx, uint8_t* base, uint32_t address) {
     address &= ~(Bytes - 1);

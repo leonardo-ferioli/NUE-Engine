@@ -4,6 +4,7 @@
 #include "nue_legacy/ppc/abi_cell.hpp"
 #include "nue_legacy/ppc/fiber.hpp"
 #include "nue_legacy/ppc/guest.hpp"
+#include "nue_legacy/ppc/memory.h"
 #include "nue_test.h"
 
 #include <stdexcept>
@@ -133,6 +134,15 @@ TEST_CASE(program_folder) {
     std::filesystem::remove_all(folder, code);
     CHECK(!load(folder, q, &error));
 }
+// Where a branch goes by the word in memory, for the ones a game's own linker completes.
+TEST_CASE(linked_branches) {
+    const auto goes = [](uint32_t at, uint32_t word) { to_be<uint32_t>(base + at, word); return ppc_linked_target(base, at); };
+    CHECK_EQ(goes(0x3000, 0x48000101), 0x3100u);                       // bl
+    CHECK_EQ(goes(0x3000, 0x4BFFFFF0), 0x2FF0u);                       // b, backwards
+    CHECK_EQ(goes(0x3000, 0x48000102), 0x100u);                        // ba
+    CHECK_EQ(goes(0x3000, 0x4182FFF0), 0x2FF0u);                       // beq, backwards
+    CHECK_EQ(goes(0x3000, 0x41820010), 0x3010u);
+}
 HostFiber *g_main, *g_other;
 int g_steps;
 TEST_CASE(fibers) {
@@ -153,5 +163,6 @@ RUN(convention_750);
 RUN(convention_cell);
 RUN(va_list_750);
 RUN(program_folder);
+RUN(linked_branches);
 RUN(fibers);
 TEST_MAIN_END

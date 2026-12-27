@@ -1,0 +1,6 @@
+poll_loops = true
+flat_functions = [0x80003100, 0x80003200, 0x80003300, 0x80003500, 0x80003600]
+# `loopback` (0x80003700) is not here: the branch into its middle makes it one.
+[[function]]
+address = 0x80003400
+entries = [0x80003404]
