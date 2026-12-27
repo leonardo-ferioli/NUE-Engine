@@ -61,16 +61,22 @@ TEST_CASE(every_instruction) {
     CHECK_EQ(decode(encode(Op::ps_add, {3, 4, 5}), kAt, *cell.cpu).op == Op::ps_add, false);                 // there primary opcode 4 is the vector unit
 }
 
+void writes(Unit& u, uint32_t word, const std::string& expected) {
+    const std::string found = write(u, word);
+    CHECK(found == expected);
+    if (found != expected) std::printf("  %s: \"%s\", not \"%s\"\n", text(decode(word, kAt, *u.cpu)).c_str(), found.c_str(), expected.c_str());
+}
+
 TEST_CASE(halves) {
     Unit u;
     u.cpu = &profile(Cpu::Gekko);
-    CHECK_STR(write(u, encode(Op::ps_madds1, {3, 4, 5, 6})).c_str(), "\tctx.f3 = ppc_ps_madd(ctx.f4, ppc_ps_both1(ctx.f5), ctx.f6);\n");
-    CHECK_STR(write(u, encode(Op::ps_nmsub, {3, 4, 5, 6})).c_str(), "\tctx.f3 = ppc_ps_negate(ppc_ps_msub(ctx.f4, ctx.f5, ctx.f6));\n");
-    CHECK_STR(write(u, encode(Op::ps_merge10, {3, 4, 5})).c_str(), "\tctx.f3 = ppc_ps_merge<1, 0>(ctx.f4, ctx.f5);\n");
-    CHECK_STR(write(u, encode(Op::ps_cmpo1, {2, 4, 5})).c_str(), "\tctx.cr2.compare(ctx.f4.ps1, ctx.f5.ps1);\n");
-    CHECK_STR(write(u, encode(Op::ps_mr, {3, 4})).c_str(), "\tctx.f3 = ctx.f4;\n");
-    CHECK_STR(write(u, encode(Op::ps_mr, {3, 3})).c_str(), "");
-    CHECK_STR(write(u, encode(Op::dcbz_l, {0, 5})).c_str(), "\tPPC_ZERO_BLOCK(32, ctx.r5.u32);\n");
+    writes(u, encode(Op::ps_madds1, {3, 4, 5, 6}), "\tctx.f3 = ppc_ps_madd(ctx.f4, ppc_ps_both1(ctx.f5), ctx.f6);\n");
+    writes(u, encode(Op::ps_nmsub, {3, 4, 5, 6}), "\tctx.f3 = ppc_ps_negate(ppc_ps_msub(ctx.f4, ctx.f5, ctx.f6));\n");
+    writes(u, encode(Op::ps_merge10, {3, 4, 5}), "\tctx.f3 = ppc_ps_merge<1, 0>(ctx.f4, ctx.f5);\n");
+    writes(u, encode(Op::ps_cmpo1, {2, 4, 5}), "\tctx.cr2.compare(ctx.f4.ps1, ctx.f5.ps1);\n");
+    writes(u, encode(Op::ps_mr, {3, 4}), "\tctx.f3 = ctx.f4;\n");
+    writes(u, encode(Op::ps_mr, {3, 3}), "");
+    writes(u, encode(Op::dcbz_l, {0, 5}), "\tPPC_ZERO_BLOCK(32, ctx.r5.u32);\n");
 }
 
 TEST_CASE(formats) {
@@ -82,25 +88,25 @@ TEST_CASE(formats) {
     u.options.gqr[4] = 0x00010002;                                      // invalid types
     const uint32_t load2 = encode(Op::psq_l, {3, -8, 4, 0, 2}), store2 = encode(Op::psq_stx, {3, 0, 5, 1, 2});
     // Nobody has proved anything: the register is read each time.
-    CHECK_STR(write(u, load2).c_str(), "\tctx.f3 = PPC_PSQ_LOAD(0, ctx.gqr[2], ctx.r4.u32 + -8);\n");
-    CHECK_STR(write(u, store2).c_str(), "\tPPC_PSQ_STORE(1, ctx.gqr[2], 0xCC008000u, ctx.r5.u32, ctx.f3);\n");
-    CHECK_STR(write(u, encode(Op::psq_l, {3, 0, 0, 1, 0})).c_str(), "\tctx.f3 = PPC_PSQ_LOAD_FLOAT(1, ctx.gqr[0], 0x0u);\n");
-    CHECK_STR(write(u, encode(Op::psq_stu, {3, 16, 4, 0, 0})).c_str(),
+    writes(u, load2, "\tctx.f3 = PPC_PSQ_LOAD(0, ctx.gqr[2], ctx.r4.u32 + -8);\n");
+    writes(u, store2, "\tPPC_PSQ_STORE(1, ctx.gqr[2], 0xCC008000u, ctx.r5.u32, ctx.f3);\n");
+    writes(u, encode(Op::psq_l, {3, 0, 0, 1, 0}), "\tctx.f3 = PPC_PSQ_LOAD_FLOAT(1, ctx.gqr[0], 0x0u);\n");
+    writes(u, encode(Op::psq_stu, {3, 16, 4, 0, 0}),
               "\t{ const uint32_t ea = ctx.r4.u32 + 16;\n\tPPC_PSQ_STORE_FLOAT(0, ctx.gqr[0], 0xCC008000u, ea, ctx.f3);\n\tctx.r4.u64 = ea; }\n");
     u.pipe_stores.insert(kAt);
-    CHECK_STR(write(u, store2).c_str(), "\tPPC_PSQ_PIPE(1, ctx.gqr[2], ctx.f3);\n");
+    writes(u, store2, "\tPPC_PSQ_PIPE(1, ctx.gqr[2], ctx.f3);\n");
     // Proved.
     std::fill(std::begin(u.gqr_known), std::end(u.gqr_known), true);
-    CHECK_STR(write(u, store2).c_str(), "\tPPC_PIPE_U8(PPC_PSQ_VALUE(int8_t, 8, 1, ctx.f3));\n");
-    CHECK_STR(write(u, encode(Op::psq_st, {3, 0, 4, 0, 3})).c_str(), "\tPPC_PIPE_U32(PPC_PSQ_VALUE(uint16_t, 4, 0, ctx.f3));\n");
-    CHECK_STR(write(u, encode(Op::psq_st, {3, 0, 4, 0, 0})).c_str(), "\tPPC_PIPE_U64(PPC_PSQ_VALUE(float, 0, 0, ctx.f3));\n");
+    writes(u, store2, "\tPPC_PIPE_U8(PPC_PSQ_VALUE(int8_t, 8, 1, ctx.f3));\n");
+    writes(u, encode(Op::psq_st, {3, 0, 4, 0, 3}), "\tPPC_PIPE_U32(PPC_PSQ_VALUE(uint16_t, 4, 0, ctx.f3));\n");
+    writes(u, encode(Op::psq_st, {3, 0, 4, 0, 0}), "\tPPC_PIPE_U64(PPC_PSQ_VALUE(float, 0, 0, ctx.f3));\n");
     u.pipe_stores.clear();
-    CHECK_STR(write(u, load2).c_str(), "\tctx.f3 = PPC_PSQ_LOAD_AS(uint8_t, -3, 0, ctx.r4.u32 + -8);\n");
-    CHECK_STR(write(u, store2).c_str(), "\tPPC_PSQ_STORE_AS(int8_t, 8, 1, 0xCC008000u, ctx.r5.u32, ctx.f3);\n");
-    CHECK_STR(write(u, encode(Op::psq_lux, {3, 4, 5, 0, 3})).c_str(), "\t{ const uint32_t ea = ctx.r4.u32 + ctx.r5.u32;\n\tctx.f3 = PPC_PSQ_LOAD_AS(int16_t, 4, 0, ea);\n\tctx.r4.u64 = ea; }\n");
-    CHECK_STR(write(u, encode(Op::psq_lx, {3, 4, 5, 1, 4})).c_str(), "\tctx.f3 = PPC_PSQ_LOAD_AS(float, 0, 1, ctx.r4.u32 + ctx.r5.u32);\n");
+    writes(u, load2, "\tctx.f3 = PPC_PSQ_LOAD_AS(uint8_t, -3, 0, ctx.r4.u32 + -8);\n");
+    writes(u, store2, "\tPPC_PSQ_STORE_AS(int8_t, 8, 1, 0xCC008000u, ctx.r5.u32, ctx.f3);\n");
+    writes(u, encode(Op::psq_lux, {3, 4, 5, 0, 3}), "\t{ const uint32_t ea = ctx.r4.u32 + ctx.r5.u32;\n\tctx.f3 = PPC_PSQ_LOAD_AS(int16_t, 4, 0, ea);\n\tctx.r4.u64 = ea; }\n");
+    writes(u, encode(Op::psq_lx, {3, 4, 5, 1, 4}), "\tctx.f3 = PPC_PSQ_LOAD_AS(float, 0, 1, ctx.r4.u32 + ctx.r5.u32);\n");
     u.options.static_gqr = false;
-    CHECK_STR(write(u, load2).c_str(), "\tctx.f3 = PPC_PSQ_LOAD(0, ctx.gqr[2], ctx.r4.u32 + -8);\n");
+    writes(u, load2, "\tctx.f3 = PPC_PSQ_LOAD(0, ctx.gqr[2], ctx.r4.u32 + -8);\n");
 }
 }  // namespace
 

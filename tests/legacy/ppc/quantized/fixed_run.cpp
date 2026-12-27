@@ -27,7 +27,7 @@ struct Side {
 
     explicit Side(const PPCModule& module) {
         ppc_add_module(table, module);
-        hooks.load = [](PPCContext& c, uint8_t*, uint32_t a, uint32_t n) {
+        hooks.load = [](PPCContext& c, uint8_t*, uint32_t a, uint32_t n) -> uint64_t {
             static_cast<Side*>(c.host)->asked.insert(static_cast<Side*>(c.host)->asked.end(), {a, n});
             return 0x0123456789ABCDEFull * (a | 1) >> (64 - 8 * n);
         };

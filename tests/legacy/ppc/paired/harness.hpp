@@ -101,6 +101,7 @@ inline void report(const tool::Insn& i, const Floats& before, const Floats& expe
 inline uint64_t noise() { static uint64_t s = 0x9E3779B97F4A7C15ull; s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s; }
 
 void arithmetic_against_the_model();                                    // arithmetic.cpp
+void every_instruction_is_told_apart();
 void known_results();                                                   // known.cpp
 void the_second_half();
 void matrix_product();

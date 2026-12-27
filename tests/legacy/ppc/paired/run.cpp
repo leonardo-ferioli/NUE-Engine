@@ -15,6 +15,7 @@ int main(int argc, char** argv) {
 #endif
     if (!guest().open(argc, argv)) return 1;
     RUN(arithmetic_against_the_model);
+    RUN(every_instruction_is_told_apart);
     RUN(known_results);
     RUN(the_second_half);
     RUN(matrix_product);

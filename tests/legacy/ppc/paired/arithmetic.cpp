@@ -145,4 +145,34 @@ void arithmetic_against_the_model() {
     CHECK(wrong_twice > 1000);
 }
 
+// The code of each instruction against the model of every other one, which has to notice: operands that do not tell two instructions apart would prove nothing.
+void every_instruction_is_told_apart() {
+    PairedGuest& g = guest();
+    std::vector<tool::Insn> all;                                        // the first of each, whose result lies apart from its operands
+    for (size_t n = 0; n < g.words.size(); ++n)
+        if (const tool::Insn i = g.insn(n); std::none_of(all.begin(), all.end(), [&](const tool::Insn& o) { return o.op == i.op; })) all.push_back(i);
+    CHECK_EQ(all.size(), size_t(29));
+    const auto twin = [](tool::Op a, tool::Op b) {                      // these differ in the exceptions they report
+        using tool::Op;
+        return (a == Op::ps_cmpu0 && b == Op::ps_cmpo0) || (a == Op::ps_cmpu1 && b == Op::ps_cmpo1);
+    };
+    for (const tool::Insn& code : all)
+        for (const tool::Insn& model : all) {
+            if (code.op == model.op || twin(code.op, model.op) || twin(model.op, code.op)) continue;
+            bool noticed = false;
+            for (int k = 0; k < 60 && !noticed; ++k) {
+                Floats before;
+                for (auto& f : before.f) for (uint64_t& half : f) half = random_single();
+                Floats expected = before;
+                PairModel m(expected, kExact, kFast);
+                m.run(model);
+                put(g.ctx, before);
+                g.call(code.address);
+                noticed = !same(expected, get(g.ctx), model.rd(), m.match);
+            }
+            CHECK(noticed);
+            if (!noticed) std::printf("  the code of %s passes for %s\n", text(code).c_str(), text(model).c_str());
+        }
+}
+
 }  // namespace nue::legacy::ppc::test
