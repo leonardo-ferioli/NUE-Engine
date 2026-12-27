@@ -83,6 +83,7 @@ void translate(const std::filesystem::path& folder, const char* name, const Byte
     unit.options.functions = functions;
     unit.options.pointers = unit.options.gaps = false;
     unit.options.comments = true;
+    // The comparison reads the flags behind the last instruction, as a caller would that nobody sees. An option that lets them die at a ret has to be off here.
     unit.options.live_flags = live;
     unit.decoder = std::make_unique<tool::Decoder>(unit.program);
     std::string error;
