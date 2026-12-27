@@ -92,6 +92,7 @@ TEST_CASE(every_vector_operation) {
     reference::Random random;
     const std::vector<VectorOperation> operations = vector_operations();
     CHECK_EQ(operations.size(), size_t(5 * 7 + 1 + 2 * 6 + 5 * 7 + 1));
+    unsigned looked = 0;
     for (const VectorOperation& o : operations) {
         const bool cross = o.symbol == 'o';
         for (unsigned round = 0; round < 150; ++round) {
@@ -143,8 +144,10 @@ TEST_CASE(every_vector_operation) {
                 expect(m.ctx.vu_status, (between & 0xFF0) | 0x041, o.name + "_unseen, status");
             }
             if (nue_test::failures() != failures) break;
+            ++looked;
         }
     }
+    CHECK_EQ(looked, 84u * 150);
 }
 
 TEST_CASE(lane_by_lane) {

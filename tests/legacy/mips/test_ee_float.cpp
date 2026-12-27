@@ -148,6 +148,7 @@ static uint32_t flags_after(uint32_t before, const reference::Outcome& r, bool d
 TEST_CASE(every_operation) {
     Machine m(kGuest, eef_module);
     reference::Random random;
+    unsigned looked = 0;
     for (const FloatOperation& o : kFloatOperations) {
         const std::string name = o.name;
         for (unsigned k = 0; k < 1500; ++k) {
@@ -194,8 +195,10 @@ TEST_CASE(every_operation) {
             expect(after.fcr31, fcr31, name + operands + ": fcr31");
             if (k % 8 == 0) check_other_registers(m, o, v, after);
             if (nue_test::failures() != failures) break;             // one wrong pair of an operation is enough to see
+            ++looked;
         }
     }
+    CHECK_EQ(looked, 24u * 1500);
 }
 
 // tests/cpu/ee_fpu/transfer.expected

@@ -136,14 +136,13 @@ TEST_CASE(names) {
         Bench b(append);
         const Instruction i = b.at(0);
         CHECK(i.valid);
-        std::string name = i.text();
-        name.resize(name.find(' ') == std::string::npos ? name.size() : name.find(' '));
-        if (i.op() == 0x12) name.resize(name.find('.') == std::string::npos ? name.size() : name.find('.'));                      // .xyzw, .ni
+        std::string name = RabbitizerInstrId_getOpcodeName(i.id);                 // its text is a number for some: what an assembler that it knows would not write the same way
+        if (i.op() == 0x12) name.resize(name.find('.') == std::string::npos ? name.size() : name.find('.'));                      // .ni, .x
         for (char& c : name) if (c == '.') c = '_';
         CHECK_STR(name.c_str(), wanted.c_str());
     };
     for (const FloatOperation& o : kFloatOperations) {
-        if (o.form == FloatForm::root) continue;                                 // its table calls sqrt.s "c1 <number>"
+        if (o.form == FloatForm::root) continue;                                 // its table calls sqrt.s "c1"
         std::string name = o.name;
         named([&](Assembler& a) { o.append(a, 4, 5, 6); }, name);
     }
@@ -243,8 +242,9 @@ TEST_CASE(texts_of_coprocessor_2) {
     expect([](Assembler& a) { vu0::lqc2(a, 0, 0, a0); }, "    (void)(MIPS_LOAD_U128(lo32(ctx.r[4])));\n");
     expect([](Assembler& a) { vu0::sqc2(a, 5, 0, a0); }, "    MIPS_STORE_U128(lo32(ctx.r[4]), ops::vu0::to_general(ctx.vf[5]));\n");
     Bench b;
-    CHECK_STR(b.condition(0x49000004).c_str(), "(MIPS_VU0_READ_CONTROL(0x00100000u, 29) & 0x100u) == 0");                                          // bc2f
-    CHECK_STR(b.condition(0x49010004).c_str(), "(MIPS_VU0_READ_CONTROL(0x00100000u, 29) & 0x100u) != 0");                                          // bc2t
+    const std::string bc2f = b.condition(0x49000004), bc2t = b.condition(0x49010004);
+    CHECK_STR(bc2f.c_str(), "(MIPS_VU0_READ_CONTROL(0x00100000u, 29) & 0x100u) == 0");
+    CHECK_STR(bc2t.c_str(), "(MIPS_VU0_READ_CONTROL(0x00100000u, 29) & 0x100u) != 0");
 }
 
 // ---------------------------------------------------------------------------------------------------- who reads the flags
