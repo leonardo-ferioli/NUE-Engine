@@ -96,15 +96,16 @@ std::string program_text(const Output& o, const RamFile& ram) {
     out += "\nnamespace {\n";
     for (const auto& [place, pages] : views) {
         const std::string name = print("w%u_b%03u", place.first, place.second);
+        const auto page_name = [&, high = place.first * 64](unsigned page) { return "page_" + name + print("_%02X", high + page); };          // by the high byte of the address
         std::array<bool, 64> there{};
         for (const auto& [page, numbers] : pages) {
             there[page] = true;
-            out += print("\nconst uint16_t page_%s_%02X[256] = {", name.c_str(), page);
+            out += "\nconst uint16_t " + page_name(page) + "[256] = {";
             for (size_t n = 0; n < numbers.size(); ++n) out += row(print("%u", numbers[n]), n, 32);
             out += "\n};\n";
         }
         out += "\nconst uint16_t* const view_" + name + "[64] = {";
-        for (size_t n = 0; n < there.size(); ++n) out += row(there[n] ? print("page_%s_%02X", name.c_str(), unsigned(n)) : std::string("nullptr"), n, 8);
+        for (size_t n = 0; n < there.size(); ++n) out += row(there[n] ? page_name(unsigned(n)) : std::string("nullptr"), n, 8);
         out += "\n};\n";
     }
     out += "\nconst uint16_t* const* const views[2 * kBanks] = {";
