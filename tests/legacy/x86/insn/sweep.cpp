@@ -16,7 +16,7 @@ const Shape kShapeList[] = {
     {0, 4, 0x33, 0}, {0, 4, 0x88, 0}, {1, 4, 0xFA, 0x18}, {2, 4, 0x45, 0x40}, {1, 4, 0xAB, 0xFFFFFFF8},                 // [ebx + esi] [eax + ecx * 4] [edx + edi * 8 + 24] [ebp + eax * 2 + 64] [ebx + ebp * 4 - 8]
     {0, 4, 0x5E, 0}, {1, 4, 0x0D, 0x20}, {2, 4, 0x97, 0xFFFFFF00}, {0, 4, 0x0C, 0},                                  // [esi + ebx * 2] [ebp + ecx + 32] [edi + edx * 4 - 256] [esp + ecx]
     {0, 4, 0xB5, kRoom + 0x100}, {0, 4, 0xFD, kRoom + 0x200},                                                         // [esi * 4 + address] [edi * 8 + address]
-    {0, 4, 0x21, 0}, {0, 4, 0x25, kRoom + 0x80},                                                                      // [ecx] and [address], written longer than they need
+    {0, 4, 0x21, 0}, {0, 4, 0x25, kRoom + 0x80}, {1, 4, 0xA3, 0x10},                                                  // [ecx] and [address], written longer than they need; [ebx + 16] with a scale and no index
 };
 const int kShapes = int(sizeof(kShapeList) / sizeof(kShapeList[0]));
 

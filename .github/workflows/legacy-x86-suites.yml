@@ -122,7 +122,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build clang lld nasm > /dev/null
           { echo "CC=clang"; echo "CXX=clang++"; } >> "$GITHUB_ENV"
-          clang++ --version | head -1
+          clang++ --version | head -1; nasm --version
       - name: The suites, at the commits that were read
         run: |
           fetch() {   # repository, commit, folder of it, where to

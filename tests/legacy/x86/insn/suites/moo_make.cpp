@@ -118,6 +118,8 @@ bool make(const Recorded& t, const std::string& file, Made& made) {
     const Bytes code = for_32_bits(Bytes(t.bytes.begin(), t.bytes.end() - 1));
     const Insn i = decode(code);
     if (!i.valid) return no("not one instruction in 32-bit mode");
+    // Without an index the scale means nothing, to every processor but this one: it scaled the base.
+    if (i.d.raw.sib.offset && i.d.raw.sib.index == 4 && code[i.d.raw.sib.offset] >> 6) return no("a scale and no index");
     const Suite suite = suite_of(i);
     if (suite != Suite::Integer && suite != Suite::String) return no("jumps, selectors, ports, what belongs to ring 0");
     Case how;
