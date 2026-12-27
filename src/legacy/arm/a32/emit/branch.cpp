@@ -1,4 +1,5 @@
-// Everything that goes somewhere, as the analysis says it does (Site).
+// Everything that goes somewhere, as the analysis says it does (Site; passes/flow.cpp puts it together with what the instruction says itself). A place in this function is a
+// goto, the start of another one a C++ call or a tail call, and what only the running guest knows goes through the table of functions.
 #include "a32/emit/writer.hpp"
 
 namespace nue::legacy::arm::tool::a32 {
@@ -10,78 +11,100 @@ std::string to_key(const Writer& w, const Instr& i, const std::string& value) {
     if (exchanges) return fmt::format("a32_key({})", value);
     return i.thumb ? fmt::format("({}) | 1u", value) : fmt::format("({}) & ~3u", value);
 }
-void go(Writer& w, const Instr& i, const Site& s, const std::string& value) {
-    const CodeFunction* const known = s.target == kUnknown ? nullptr : w.analysis.find(s.target);
-    const std::string key = s.target != kUnknown ? w.key(s.target) : value;
-    switch (s.way) {
-        case Way::Return: w.line("A32_RETURN({});", value); break;
-        case Way::ExceptionReturn: w.line("A32_EXCEPTION_RETURN({});", value); break;
-        case Way::Call:
-            if (known) w.line("A32_CALL({}, 0x{:X}u, 0x{:X}u);", known->name, s.target, s.back);
-            else w.line("A32_CALL_KEY({}, 0x{:X}u);", key, s.back);
-            break;
-        case Way::Jump:
-            if (known) w.line("A32_TAIL({});", known->name);
-            else w.line("A32_JUMP({});", key);
-            break;
-        case Way::Switch:
-            w.line("const uint32_t to = {};", value);
-            w.line("switch (to) {{");
-            for (const uint32_t t : std::set<uint32_t>(s.targets.begin(), s.targets.end())) w.line("    case 0x{:X}u: goto {};", t, w.label(t & ~1u));
-            w.line("}}");
-            w.line("A32_SWITCH_MISS(0x{:X}u, to);", i.pc);
-            break;
+
+// What the instruction writes into pc, after the statements that it takes to get there. The other registers that it changes are written.
+std::string value_of(Writer& w, const Instr& i) {
+    switch (i.op) {
+        case Op::Bx: case Op::Blx: return w.reg(i, i.rm);
+        case Op::BlSecond: case Op::BlxSecond: return fmt::format("c.r[14] + 0x{:X}u", i.imm);
+        case Op::Ldm: emit_block(w, i); return "v15";
+        case Op::Ldr:
+            if (const std::string value = w.literal(i); !value.empty()) return value;
+            if (!i.writeback) return fmt::format("A32_LDR({})", w.address(i));
+            w.line("const uint32_t a = {};", i.pre ? w.address(i) : w.base_register(i));
+            w.line("const uint32_t next = {};", i.pre ? "a" : w.address(i));
+            w.line("const uint32_t loaded = A32_LDR(a);");
+            w.line("c.r[{}] = next;", i.rn);
+            return "loaded";
+        default: return data_value(w, i);
     }
+}
+std::string key_of(Writer& w, const Instr& i) {
+    const std::string value = value_of(w, i);
+    if (i.op == Op::BlSecond) return fmt::format("({}) | 1u", value);
+    if (i.op == Op::BlxSecond) return fmt::format("({}) & ~3u", value);
+    return to_key(w, i, value);
+}
+
+// The guest is back from a call, but not at the instruction after it: the program had put another address into lr.
+void go_on(Writer& w, const Instr& i, const Transfer& t) { if ((t.back & ~1u) != i.end()) emit_jump(w, i.pc, t.back); }
+
+void call(Writer& w, const Instr& i, const Transfer& t) {
+    const CodeFunction* const known = t.target == kUnknown ? nullptr : w.analysis.find(t.target);
+    if (t.certain) {
+        if (known) w.line("A32_CALL({}, {}, {});", known->name, w.place(t.target), w.place(t.back));
+        else w.line("A32_CALL_KEY({}, {});", w.place(t.target), w.place(t.back));
+    } else if (known) {
+        w.line("const uint32_t to = {};", key_of(w, i));
+        w.line("if (to == {0}) A32_CALL({1}, {0}, {2});", w.place(t.target), known->name, w.place(t.back));
+        w.line("else A32_CALL_KEY(to, {});", w.place(t.back));
+    } else w.line("A32_CALL_KEY({}, {});", key_of(w, i), w.place(t.back));
+    go_on(w, i, t);
+}
+void jump(Writer& w, const Instr& i, const Transfer& t) {
+    if (t.certain) {
+        if (t.links) w.line("c.r[14] = {};", w.place(t.back));
+        emit_jump(w, i.pc, t.target);
+        return;
+    }
+    const bool expected = t.target != kUnknown && reach(w.function, w.analysis, t.target) != Reach::Elsewhere;
+    if (!expected && !t.links) { w.line("A32_JUMP({});", key_of(w, i)); return; }
+    w.line("const uint32_t to = {};", key_of(w, i));
+    if (t.links) w.line("c.r[14] = {};", w.place(t.back));
+    if (expected) {
+        w.line("if (to == {}) {{", w.place(t.target));
+        emit_jump(w, i.pc, t.target);
+        w.line("}}");
+    }
+    w.line("A32_JUMP(to);");
+}
+void switch_over(Writer& w, const Instr& i, const Transfer& t) {
+    w.line("const uint32_t to = {};", key_of(w, i));
+    if (w.unit.program.relocatable) w.line("switch (to - {}_base) {{", w.unit.program.name);        // a case is a number
+    else w.line("switch (to) {{");
+    for (const uint32_t key : std::set<uint32_t>(t.targets->begin(), t.targets->end())) {
+        w.line("case 0x{:X}u:", key);
+        emit_jump(w, i.pc, key);
+    }
+    w.line("}}");
+    w.line("A32_SWITCH_MISS(0x{:X}u, to);", i.pc);
 }
 
 }  // namespace
 
+void emit_jump(Writer& w, uint32_t from, uint32_t key) {
+    const Reach where = reach(w.function, w.analysis, key);
+    // safe_points = "loops": time passes where the guest goes back. With `blocks` it has passed before this instruction.
+    if (where != Reach::Elsewhere && (key & ~1u) <= from && w.unit.options.safe_points == SafePoints::Loops) w.line("A32_POLL(1, {});", w.place(key));
+    switch (where) {
+        case Reach::Here: w.line("goto {};", w.label(key & ~1u)); break;
+        case Reach::Function: w.line("A32_TAIL_KEY({}, {});", w.analysis.find(key)->name, w.place(key)); break;
+        case Reach::Elsewhere: w.line("A32_JUMP({});", w.place(key)); break;
+    }
+}
+
 bool emit_branch(Writer& w, const Instr& i) {
-    if (i.op == Op::BlFirst) { w.line("c.r[14] = 0x{:X}u;", i.imm); return true; }
-    if (i.op == Op::BlSecond || i.op == Op::BlxSecond) {
-        w.line("A32_CALL_KEY({}, 0x{:X}u);", i.op == Op::BlSecond ? fmt::format("(c.r[14] + 0x{:X}u) | 1u", i.imm) : fmt::format("(c.r[14] + 0x{:X}u) & ~3u", i.imm), i.end() | 1);
-        return true;
+    if (i.op == Op::BlFirst) { w.line("c.r[14] = {};", w.place(i.imm)); return true; }
+    if (i.op == Op::Undefined || i.op == Op::Bkpt || i.op == Op::Rfe) return false;                 // function.cpp, system.cpp, media.cpp
+    const Transfer t = transfer(w.function, i, w.image);
+    switch (t.kind) {
+        case Transfer::None: case Transfer::Stop: return false;
+        case Transfer::Call: call(w, i, t); break;
+        case Transfer::Jump: jump(w, i, t); break;
+        case Transfer::Switch: switch_over(w, i, t); break;
+        case Transfer::Return: { const std::string key = key_of(w, i); w.line("A32_RETURN({});", key); break; }
+        case Transfer::ExceptionReturn: { const std::string to = value_of(w, i); w.line("A32_EXCEPTION_RETURN({});", to); break; }
     }
-    const auto it = w.function.sites.find(i.pc);
-    const Site* const site = it == w.function.sites.end() ? nullptr : &it->second;
-    if (i.op == Op::B && !site) {
-        const uint32_t to = i.target & ~1u;
-        if (!w.function.code.count(to)) { w.line("A32_JUMP(0x{:X}u);", i.target); return true; }
-        if (to <= i.pc && w.unit.options.safe_points != SafePoints::None) w.line("A32_POLL(1, 0x{:X}u);", i.target);
-        w.line("goto {};", w.label(to));
-        return true;
-    }
-    if (!site) return false;
-    if (i.target != kUnknown) { go(w, i, *site, w.key(i.target)); return true; }
-    if (i.op == Op::Bx || i.op == Op::Blx) { go(w, i, *site, to_key(w, i, w.reg(i, i.rm))); return true; }
-    if (i.op == Op::Ldm) {
-        emit_block(w, i);
-        go(w, i, *site, site->way == Way::ExceptionReturn ? "v15" : to_key(w, i, "v15"));
-        return true;
-    }
-    if (i.loads()) {
-        w.line("const uint32_t a = {};", i.pre ? w.address(i) : w.base_register(i));
-        if (i.writeback) w.line("c.r[{}] = {};", i.rn, i.pre ? "a" : w.address(i));
-        w.line("const uint32_t loaded = A32_LDR(a);");
-        go(w, i, *site, to_key(w, i, "loaded"));
-        return true;
-    }
-    // mov pc, lr; add pc, pc, r0, lsl #2; subs pc, lr, #4: the value without its flags
-    Instr value = i;
-    value.s = false;
-    std::string carry, before;
-    const std::string b = w.operand(value, false, carry, before), a = i.rn < 0 ? "" : w.base_register(i);
-    std::string text;
-    switch (i.op) {
-        case Op::Mov: text = b; break;
-        case Op::Add: text = a + " + " + b; break;
-        case Op::Sub: text = a + " - " + b; break;
-        case Op::Bic: text = a + " & ~" + b; break;
-        case Op::And: text = a + " & " + b; break;
-        case Op::Orr: text = a + " | " + b; break;
-        default: w.unimplemented(i); return true;
-    }
-    go(w, i, *site, site->way == Way::ExceptionReturn ? text : to_key(w, i, text));
     return true;
 }
 

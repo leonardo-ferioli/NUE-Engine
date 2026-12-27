@@ -60,6 +60,17 @@ constexpr uint32_t a32_qsub(uint32_t m, uint32_t n, uint32_t& q) { return a32_sa
 constexpr uint32_t a32_qdadd(uint32_t m, uint32_t n, uint32_t& q) { return a32_qadd(m, a32_saturate(2 * int64_t(int32_t(n)), q), q); }
 constexpr uint32_t a32_qdsub(uint32_t m, uint32_t n, uint32_t& q) { return a32_qsub(m, a32_saturate(2 * int64_t(int32_t(n)), q), q); }
 
+// ---- multiplication of halves (v5te). The products of two halves and the upper 32 of 48 bits always fit; only the addition behind them can overflow, and then the
+// result is what is left of it and the sticky flag remembers
+constexpr int32_t a32_low(uint32_t v) { return int16_t(uint16_t(v)); }
+constexpr int32_t a32_high(uint32_t v) { return int32_t(v) >> 16; }
+constexpr int32_t a32_mulw(uint32_t m, int32_t half) { return int32_t((int64_t(int32_t(m)) * half) >> 16); }
+constexpr uint32_t a32_accumulate(int32_t product, uint32_t n, uint32_t& q) {
+    const int64_t sum = int64_t(product) + int32_t(n);
+    if (sum != int32_t(sum)) q = 1;
+    return uint32_t(sum);
+}
+
 constexpr uint32_t a32_clz(uint32_t v) { return v ? uint32_t(__builtin_clz(v)) : 32; }
 
 }  // namespace nue::legacy::arm

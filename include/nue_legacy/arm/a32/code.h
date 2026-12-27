@@ -5,6 +5,9 @@
 //   media.h, vfp.h                   ARMv6 and floating point (Nintendo 3DS)
 //
 // Every macro can be defined before, by a port that wants something else. Compile with clang and -fno-strict-aliasing -ffp-contract=off.
+//
+// Whoever enters a function has written into c.r[15] the key at which the guest arrives: the function's own, or one of its landings, the places in its middle that are
+// rows of the table too. A function with landings begins with a switch over them. A32_CALL and A32_TAIL_KEY write it, and a call through the table has it there already.
 #pragma once
 #if !defined(A32_ARCH) || !defined(A32_MODEL)
 #error "the generated <program>_config.h comes before nue_legacy/arm/a32/code.h"
@@ -24,6 +27,13 @@ constexpr uint32_t a32_key(uint32_t address) { return address & 1 ? address : ad
 inline A32Function a32_find(A32Context& c, uint32_t key) {
     const A32CacheLine& line = c.cache[a32_cache_line(key)];
     return line.key == key ? line.function : a32_find_slow(c, key);
+}
+// The four flags from the upper bits of a word, and nothing else of it: mrc and vmrs into r15.
+inline void a32_set_nzcv(A32Context& c, uint32_t v) {
+    c.n = v >> 31;
+    c.z = v >> 30 & 1;
+    c.c = v >> 29 & 1;
+    c.v = v >> 28 & 1;
 }
 // Goes to c.r[15]. Comes back wherever the guest went from there.
 inline void a32_dispatch(A32Context& c, uint8_t* base) {
@@ -74,12 +84,13 @@ inline bool a32_back(A32Context& c, uint8_t* base, uint32_t back) {
 
 // ---- calls. `key`: of the callee; `back`: of the instruction after the call. The lines after them run when the guest came back
 #ifndef A32_CALL
-#define A32_CALL(function, key, back) do { if (!A32_NS::a32_enter(c, key, back)) return; function(c, base); if (!A32_NS::a32_back(c, base, back)) return; } while (0)
-#define A32_CALL_KEY(key, back) do { const uint32_t to = (key); if (!A32_NS::a32_enter(c, to, back)) return; c.r[15] = to; A32_NS::a32_dispatch(c, base); \
+#define A32_CALL(function, key, back) do { if (!A32_NS::a32_enter(c, key, back)) return; c.r[15] = (key); function(c, base); if (!A32_NS::a32_back(c, base, back)) return; } while (0)
+#define A32_CALL_KEY(key, back) do { const uint32_t a32_to = (key); if (!A32_NS::a32_enter(c, a32_to, back)) return; c.r[15] = a32_to; A32_NS::a32_dispatch(c, base); \
                                      if (!A32_NS::a32_back(c, base, back)) return; } while (0)
 #endif
 // ---- ways out
-#define A32_TAIL(function) [[clang::musttail]] return function(c, base)      // a branch to the start of another function
+#define A32_TAIL(function) [[clang::musttail]] return function(c, base)      // a branch to the start of another function, whose key is in c.r[15]
+#define A32_TAIL_KEY(function, key) do { c.r[15] = (key); [[clang::musttail]] return function(c, base); } while (0)
 #define A32_RETURN(key) do { c.r[15] = (key); return; } while (0)            // bx lr, pop {.., pc}
 #define A32_JUMP(key) do { c.r[15] = (key); return; } while (0)              // to somewhere the tool does not know: the caller's check finds it
 #define A32_EXCEPTION_RETURN(target) do { A32_NS::a32_exception_return(c, base, target); return; } while (0)
@@ -89,6 +100,8 @@ inline bool a32_back(A32Context& c, uint8_t* base, uint32_t back) {
 #ifndef A32_POLL
 #define A32_POLL(cost, here) do { if ((c.budget -= (cost)) <= 0) [[unlikely]] { c.r[15] = (here); c.host->poll(c, base); if (c.r[15] != (here) || c.leaving) return; } } while (0)
 #endif
+// Time that passes and that somebody looks at later: at the next A32_POLL.
+#define A32_SPEND(cost) (void)(c.budget -= int32_t(cost))
 #define A32_MRC(cp, op1, crn, crm, op2) c.host->coprocessor_read(c, cp, op1, crn, crm, op2)
 #define A32_MCR(cp, op1, crn, crm, op2, v) c.host->coprocessor_write(c, cp, op1, crn, crm, op2, v)
 #define A32_UNIMPLEMENTED(address, word) do { c.host->stop(c, A32_NS::A32Stop::Unimplemented, address, word); return; } while (0)

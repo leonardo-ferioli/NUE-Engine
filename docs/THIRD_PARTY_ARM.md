@@ -9,6 +9,7 @@ What the four consoles share. Each console has a register of its own: [Switch](T
 |---|---|---|---|---|
 | Decode tables: bit patterns of A32, T32, VFP and A64 | `src/legacy/arm/third_party/dynarmic` | [azahar-emu/dynarmic](https://github.com/azahar-emu/dynarmic) `a466015`, of [merryhime's](https://github.com/merryhime/dynarmic) | 0BSD (`LICENSE.txt` there) | no (tool) |
 | Processor modes and banked registers | `run/a32/modes.cpp` follows `runtime/core.cpp` | [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) `3d7135b` | MIT, Copyright (c) 2026 Samuele Voltan (`src/legacy/arm/licenses/ndskit-MIT.txt`) | **yes** |
+| The 32-bit emitter: the shape of its output, liveness of flags, block transfers | `src/legacy/arm/a32/emit`, `a32/passes/flags.cpp` follow `recomp/emit.py` (Python, translated and changed) | the same | MIT (the same file) | what it writes is |
 | toml++, fmt (headers) | `src/legacy/x360/third_party`, used from there | see [THIRD_PARTY_X360.md](THIRD_PARTY_X360.md) | MIT | no (tool) |
 | Packed formats of the BIOSes and of programs | `src/legacy/handheld` | NUE: written from their descriptions (the notes of this work, after GBATEK) | NUE's own | yes |
 | Host fibers | `run/common/fiber.cpp` | NUE: the same as `src/legacy/xone/kernel/fiber_switch.cpp` | NUE's own | yes |
@@ -17,7 +18,7 @@ What the four consoles share. Each console has a register of its own: [Switch](T
 
 | Component | For | Origin | Licence |
 |---|---|---|---|
-| Emitter, discovery, interpreter, instruction test (Python and C++) | 32-bit front end, `arm_interp`, tests | [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) `3d7135b4730f3fa1e815d9f4756d5dffc4612ab4` | MIT |
+| Discovery, interpreter, instruction test (Python and C++) | 32-bit front end, `arm_interp`, tests | [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) `3d7135b4730f3fa1e815d9f4756d5dffc4612ab4` | MIT |
 | NEON and floating point of A64 in portable C: `simd.h`, `simd_fp.h`, `fma.c`; its emitter `simd_c.py` | 64-bit front end | [valentderah/totk-pc-recomp](https://github.com/valentderah/totk-pc-recomp) `b0bafd03e489b5e09f150e7b684aa77ed0342a3e`, after [peiikai/LASRecomp](https://github.com/peiikai/LASRecomp) `da35b83`; `fma.c` after musl | MIT (three copyright lines: Dzerakh, Peiikai, Felker) |
 | Jump-table and flag analysis of A64 | 64-bit front end | the same; [BluetufieBugado/SuperMarioWonderRecomp](https://github.com/BluetufieBugado/SuperMarioWonderRecomp) `9ecad0c` | MIT |
 | ARMv6 and VFP semantics (Rust, translated) | 32-bit front end | [fearkov/zakuro](https://github.com/fearkov/zakuro) `14e5786904727f8438600741e6b74b65be5e9f42` | MIT |
@@ -37,6 +38,7 @@ Nothing of these is copied. What NUE does the same way was written from the desc
 |---|---|---|
 | [fearkov/3dsrecomp](https://github.com/fearkov/3dsrecomp) `d143f2c` | none | every return point an entry; registers in locals |
 | [mohammed-hajwani/any3ds](https://github.com/mohammed-hajwani/any3ds) `6d22a13` | GPL-2.0 | traps of compiler-made ARM11 code |
+| [hoanglt1223/anygba](https://github.com/hoanglt1223/anygba) `6c9f1e6` | MIT | the cycles of a block summed while translating (`a32/passes/time.cpp` counts them anew, from the ARM7TDMI's table) |
 | [mstan/gbarecomp](https://github.com/mstan/gbarecomp) `b86cc17`, [RetroPortingToolKit/ndsrecomp](https://github.com/RetroPortingToolKit/ndsrecomp) `cc687bb` | PolyForm Noncommercial 1.0.0 | finding functions, overlays |
 | [To-Recomp/nxrecomp](https://github.com/To-Recomp/nxrecomp) `5eef506`, [drakolordx7/nxrecomp](https://github.com/drakolordx7/nxrecomp) `0a9fe46`, [scarletnx/ScarletNX](https://github.com/scarletnx/ScarletNX) `e1ceb81` | GPL-3.0 | landing pads through a host exception; what an A57 does that others do not |
 
