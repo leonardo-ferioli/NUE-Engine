@@ -130,6 +130,10 @@ jobs:
             if [ -n "$step" ]; then failed="$failed $name($step)"; echo "::error title=$name::$step failed, see its group"; else echo "$name: builds and passes alone"; fi
           done
           if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
+      # ctest is silent about what passes, and AMD's and Intel's processors differ: how many cases ran, how many this machine cannot run, and which processor answered.
+      - name: What the instruction tests were compared with
+        if: ${{ !cancelled() && matrix.preset != 'android-arm64' }}
+        run: grep -hE "Compared with|this host cannot run" build/*/Testing/Temporary/LastTest.log || echo "no instruction test ran"
       - name: What the compiler cache did
         if: always()
         run: ccache --show-stats || true
@@ -158,6 +162,7 @@ jobs:
           cmake --build build/record --target src/legacy/x64/tests/instructions/all -- -k 0 || echo "::warning::some families did not build (see the job linux-x64-together); the others are recorded"
           mkdir -p recorded
           NUE_X64_RECORD="$PWD/recorded" ctest --test-dir build/record -R '^nue_test_legacy_x64_instructions_' -j 4 --no-tests=error --output-on-failure || true
+          grep -h "Compared with" build/record/Testing/Temporary/LastTest.log || true      # whose answers the ARM64 job gets
           ls -l recorded; test -n "$(ls recorded)"
       - uses: actions/upload-artifact@v4
         with:
