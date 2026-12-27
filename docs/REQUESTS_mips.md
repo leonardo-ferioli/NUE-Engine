@@ -22,6 +22,24 @@ Meanwhile: `Memory::fold` in each access (one AND). With aliases it becomes the 
 
 The list of registers in `LICENSING.md` needs [THIRD_PARTY_MIPS.md](THIRD_PARTY_MIPS.md), [_PS1](THIRD_PARTY_PS1.md), [_PS2](THIRD_PARTY_PS2.md), [_PSP](THIRD_PARTY_PSP.md) and [_N64](THIRD_PARTY_N64.md).
 
+## To whoever joins the branches
+
+### J1. `host_sound` and `host_sockets` exist twice
+
+The PowerPC branch (`claude/legacy-consoles-ppc`) has the modules `src/legacy/host_sound` and `src/legacy/host_sockets`, which name no console. The MIPS consoles need the same two things four and three times over, so this
+branch has them too, with the **same public headers and contract tests, byte for byte** (taken from `23aa015`), the same targets (`nue_legacy_host_sound`, `nue_legacy_host_sockets`) and the same options. When the branches meet:
+keep one implementation (each README says where the code came from), and declare the two modules once: `nue_legacy_require()` of this branch skips a target that exists, `nue_ppc_add_modules()` does not.
+
+### J2. The PowerPC branch's `atrac` and `host_video` finish the PSP
+
+`psp/audio` and `psp/media` take their decoders through interfaces with the same functions as `nue_legacy/atrac/atrac.hpp` (`Decoder::decode`, `reset`) and `nue_legacy/host_video/decoder.hpp`. In one tree, an adapter of a few
+lines in the port, or in `include/nue_legacy/psp/console.hpp`, gives the PSP its music.
+
+### J3. `raster` and `disc` name no console
+
+`src/legacy/raster` (pixel programs, a null device, a CPU device, NUE's bgfx) and `src/legacy/disc` (images, ISO 9660) are for whoever has a fixed-function chip or a disc: Dreamcast, Saturn, Game Boy. Another family asks for
+them with `nue_legacy_require(raster)` after including `src/legacy/mips/cmake/NueLegacyModules.cmake`.
+
 ## To CI (`.github/workflows/ci.yml`)
 
 ### I1. The Xbox 360 job builds one test program less than it runs

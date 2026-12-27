@@ -1,6 +1,6 @@
 # The consoles with a MIPS processor (owner: legacy-mips): PlayStation, PlayStation 2, PSP, Nintendo 64, and the modules they share. No game data, no SDL, no graphics card: guests are assembled by the
 # tests, recompiled by nue_mips_recomp and run. A file of its own; ci.yml does not build these modules.
-#   together   every module at once: the first job to look at. All compile errors are listed, not only the first
+#   together   every module at once: the first job to look at. All compile errors are listed, not only the first. Linux on x64 and ARM64, Windows, and compiled for Android
 #   alone      each module with its own option and nothing else, in a build folder of its own (src/legacy/mips/ci/alone.sh)
 #   bgfx       the output of the shared renderer, against NUE's bgfx
 name: legacy-mips
@@ -16,6 +16,8 @@ on:
       - "include/nue_legacy/raster/**"
       - "include/nue_legacy/spu/**"
       - "include/nue_legacy/disc/**"
+      - "include/nue_legacy/host_sound/**"
+      - "include/nue_legacy/host_sockets/**"
       - "include/nue_legacy/ps1/**"
       - "include/nue_legacy/ps2/**"
       - "include/nue_legacy/psp/**"
@@ -24,6 +26,8 @@ on:
       - "src/legacy/raster/**"
       - "src/legacy/spu/**"
       - "src/legacy/disc/**"
+      - "src/legacy/host_sound/**"
+      - "src/legacy/host_sockets/**"
       - "src/legacy/ps1/**"
       - "src/legacy/ps2/**"
       - "src/legacy/psp/**"
@@ -32,6 +36,8 @@ on:
       - "tests/legacy/raster/**"
       - "tests/legacy/spu/**"
       - "tests/legacy/disc/**"
+      - "tests/legacy/host_sound/**"
+      - "tests/legacy/host_sockets/**"
       - "tests/legacy/ps1/**"
       - "tests/legacy/ps2/**"
       - "tests/legacy/psp/**"
@@ -43,25 +49,27 @@ on:
 permissions:
   contents: read
 
+# One run at a time, and the newest push waits: many people push here, and a run that every push cancels never tells anything.
 concurrency:
   group: legacy-mips-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   OPTIONS: -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF -DNUE_INSTALL=OFF
 
 jobs:
   together:
-    name: ${{ matrix.preset }}-mips
+    name: ${{ matrix.name }}-mips
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest,  preset: linux-x64 }
-          - { os: windows-latest, preset: windows-x64 }
-          - { os: ubuntu-latest,  preset: android-arm64 }
+          - { name: linux-x64,     os: ubuntu-latest,    preset: linux-x64 }
+          - { name: windows-x64,   os: windows-latest,   preset: windows-x64 }
+          - { name: linux-arm64,   os: ubuntu-24.04-arm, preset: linux-x64 }          # the preset names no processor; here the tests run on ARM64 (strands, rounding, floating point)
+          - { name: android-arm64, os: ubuntu-latest,    preset: android-arm64 }
     defaults:
       run:
         shell: bash
@@ -94,9 +102,9 @@ jobs:
             grep -aE '(error:|error LNK|undefined (reference|symbol)|CMake Error|^ERROR|FAILED:)' build.log | sort -u | head -400
           fi
           exit "$code"
-      - name: Test
-        if: matrix.preset != 'android-arm64'
-        run: ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_(mips|raster|spu|disc|ps1|ps2|psp|n64)' --no-tests=error --output-on-failure
+      - name: Test, also after a build that failed
+        if: ${{ !cancelled() && matrix.preset != 'android-arm64' }}
+        run: ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_(mips|raster|spu|disc|host_sound|host_sockets|ps1|ps2|psp|n64)' --no-tests=error --output-on-failure -j 4
 
   alone:
     name: ${{ matrix.preset }}-mips-alone
