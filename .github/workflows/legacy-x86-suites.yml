@@ -55,3 +55,13 @@ jobs:
       - name: Test
         if: ${{ !cancelled() }}
         run: ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_x86_(insn|c)_' --no-tests=error -V -j 2
+      - name: Generated code of the C programs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: c-programs-${{ matrix.name }}
+          path: |
+            build/${{ matrix.preset }}/src/legacy/x86/c/*/guest.map
+            build/${{ matrix.preset }}/src/legacy/x86/c/*/guest.exe
+            build/${{ matrix.preset }}/src/legacy/x86/c/*/code/*.cpp
+            build/${{ matrix.preset }}/src/legacy/x86/c/*/found.toml

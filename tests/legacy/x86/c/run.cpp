@@ -74,13 +74,26 @@ int run(const std::string& folder, int which) {
     return good ? 0 : 1;
 }
 
+// Whether anything calls the function at `address` or has its address as a word. What is left is reached by jumps alone, as part of the function that jumps, or not at all.
+bool is_named(const Program& p, uint32_t address) {
+    for (const Section& s : p.sections)
+        for (size_t at = 0; at + 4 <= s.bytes.size(); ++at) {
+            const uint32_t v = uint32_t(s.bytes[at]) | uint32_t(s.bytes[at + 1]) << 8 | uint32_t(s.bytes[at + 2]) << 16 | uint32_t(s.bytes[at + 3]) << 24;
+            if (v == address || (s.execute && at && s.bytes[at - 1] == 0xE8 && s.address + uint32_t(at) + 4 + v == address)) return true;
+        }
+    return false;
+}
+
 // Lines of the map: " 0001:00000120       _name       0000000000011120     output.obj".
 int functions(const std::string& folder) {
     std::ifstream map(folder + "/guest.map");
+    Program program;
+    std::string error;
+    if (!load(folder + "/program", program, &error)) { std::printf("  %s\n", error.c_str()); return 1; }
     std::set<uint32_t> found;
     for (uint32_t n = 0; n < guest_module.function_count; ++n) found.insert(guest_module.functions[n].guest);
     std::set<uint32_t> known;
-    int missing = 0;
+    int missing = 0, unnamed = 0;
     for (std::string line; std::getline(map, line);) {
         std::istringstream words(line);
         std::string place, name, address;
@@ -88,13 +101,19 @@ int functions(const std::string& folder) {
         if (name.rfind("$ehgcr", 0) == 0 || name == ".text") continue;   // where an __except block begins, and the section itself
         const uint32_t at = uint32_t(std::strtoull(address.c_str(), nullptr, 16));
         if (!known.insert(at).second || found.contains(at)) continue;
-        std::printf("  missing: %08x %s\n", unsigned(at), name.c_str());
-        ++missing;
+        const bool named = is_named(program, at);
+        std::printf("  %s: %08x %s\n", named ? "MISSING" : "nothing calls or names", unsigned(at), name.c_str());
+        ++(named ? missing : unnamed);
     }
-    int more = 0;
-    for (const uint32_t f : found) if (!known.contains(f)) { ++more; std::printf("  not in the map: %08x\n", unsigned(f)); }
-    std::printf("functions: %zu in the linker's map, %d of them not found; %d more places have a function\n", known.size(), missing, more);
-    return missing || known.size() < 60 ? 1 : 0;
+    // Places to resume at are none of the linker's functions. Anything else is a guess that was wrong.
+    int places = 0, wrong = 0;
+    for (uint32_t n = 0; n < guest_module.function_count; ++n) {
+        const X86FunctionEntry& f = guest_module.functions[n];
+        if (f.kind == kFunctionResume) ++places;
+        else if (!known.contains(f.guest)) { ++wrong; std::printf("  no function: %08x\n", unsigned(f.guest)); }
+    }
+    std::printf("functions: %zu in the linker's map; %d that something calls or names not found, %d that nothing does; %d found that are none; %d places to resume at\n", known.size(), missing, unnamed, wrong, places);
+    return missing || wrong || known.size() < 60 ? 1 : 0;
 }
 
 }  // namespace
