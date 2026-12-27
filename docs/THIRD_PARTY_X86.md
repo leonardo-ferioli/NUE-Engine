@@ -9,6 +9,7 @@ What the recompiler of 32-bit x86 and its run time take from other projects. The
 | Zydis (decoder, encoder, formatter) | `src/legacy/x64/third_party/zydis`, one copy for the two x86 families | [zydis](https://github.com/zyantific/zydis) `a2278f1d254e492f6a6b39f6cb5d1f5d515659dc` (v4.1.1), untouched | MIT | no (tool and tests) |
 | Zycore | `src/legacy/x64/third_party/zycore` | [zycore-c](https://github.com/zyantific/zycore-c) `0b2432ced0884fd152b471d97ecf0258ff4d859f`, untouched | MIT | no (tool and tests) |
 | What the x87 functions answer to zeros, infinities, NaNs and arguments out of range, and the partial step of `fprem` | `src/legacy/x86/runtime/x87_{atan,log,exp,remainder}.cpp`, adapted | `src/runtime/x87.cpp` of [x86recomp](https://github.com/Awis13/x86recomp) `1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e` | MIT, `src/legacy/x86/licenses/x86recomp-MIT.txt` | yes |
+| Which places can begin a function, the walk that a bad byte refuses, the shapes and bounds of jump tables, the order of the searches | `src/legacy/x86/analyse/{guess,seeds,jump_tables,discovery,functions}.cpp`, adapted | `tools/recomp/analysis.cpp` of [XboxXBERecomp](https://github.com/TGP482/XboxXBERecomp) `5698638aed5cdd76975d1d3071adb2d395d1a8e5` | MIT, `src/legacy/x86/licenses/XboxXBERecomp-MIT.txt` | no (tool) |
 
 Used from the Xbox 360 module's folder, one copy in the tree ([THIRD_PARTY_X360.md](THIRD_PARTY_X360.md)): fmt and toml++ (tool). simde stands on the include path of
 `nue_legacy_x86` and nothing uses it: MMX and SSE are NUE's own, on clang's vectors (`mmx.h` says why).
@@ -25,7 +26,7 @@ from them; whoever joins the packages removes a text that nothing uses.
 
 | Repository | Commit | Licence | For |
 |---|---|---|---|
-| [XboxXBERecomp](https://github.com/TGP482/XboxXBERecomp) | `5698638aed5cdd76975d1d3071adb2d395d1a8e5` | MIT | jump tables, functions only pointers name, `FuncInfo` (`tools/recomp/analysis.cpp`) |
+| [XboxXBERecomp](https://github.com/TGP482/XboxXBERecomp) | `5698638aed5cdd76975d1d3071adb2d395d1a8e5` | MIT | `FuncInfo` (`tools/recomp/analysis.cpp`) |
 | [x86recomp](https://github.com/Awis13/x86recomp) | `1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e` | MIT | flag helpers, the method of comparing instructions with the processor |
 | [XboxRecomp2](https://github.com/Sewer56/XboxRecomp2) | `79656dba7b2dc69dae8f3dd288dc1b5ea926ace9` | MIT in each crate | speed passes (Rust: the ideas) |
 | [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) | `e71693bb389e604cefd2f39dc35cc18b1a8ff5c2` | MIT, except files listed in its `NOTICE` | nothing so far: the rounding to 24 bits is NUE's own (`x87.h`), on the bits of the double |

@@ -17,13 +17,20 @@ namespace nue::legacy::x86::tool {
 
 struct JumpTable {
     uint32_t at = 0;                                    // the jmp
-    std::vector<uint32_t> targets;                      // each one once
+    std::vector<uint32_t> targets;                      // each one once, in the order of the table
+    std::vector<std::pair<uint32_t, uint32_t>> bytes;   // [begin, end): what was read, the addresses and the bytes that choose among them. In a code section this is no code
+    bool bounded = true;                                // false: nothing before the jump says how long the table is, and its end is a guess
 };
 
-// Who says that a function begins somewhere. The first four cut the functions that run into it (a jump there is a tail call). The others were found by looking: they
-// get a function for calls through pointers, and code that runs through them stays whole.
-enum class Start : uint8_t { Entry, Configured, Called, Resume, Pointer, Gap };
+// Who says that a function begins somewhere. The first three cut the functions that run into it (a jump there is a tail call). The others get a function for calls
+// through pointers, and code that runs through them stays whole: a loop that is cut at one of its turns would call itself at each.
+//   Called   a direct call; or a jump to what stands behind int3 as functions do      Tail     where a function whose size was given leaves to, and what `push; ret` names
+//   Resume   exceptions.cpp                                                            Pointer  data, or an immediate
+//   Seen     a run of the game went there and the table did not have it                Gap      code that nothing names, behind padding
+enum class Start : uint8_t { Entry, Configured, Called, Resume, Seen, Tail, Pointer, Gap };
 inline bool is_strong(Start s) { return s <= Start::Called; }
+const char* start_name(Start s);                        // "called": in reports, and `found` of [[function]]
+bool start_from(const std::string& name, Start& start);
 
 struct Options {
     std::filesystem::path program, out;                 // folders
@@ -35,7 +42,8 @@ struct Options {
     uint32_t alias = 0, alias_size = 0, alias_to = 0;   // a second view of memory: [alias, alias + size) is [alias_to, ...)
     std::vector<std::pair<uint32_t, uint32_t>> no_hardware;     // [begin, end): code whose accesses through registers never are hardware
     // what the analysis must take as given
-    std::map<uint32_t, uint32_t> functions;             // address -> size, 0: as found
+    std::map<uint32_t, uint32_t> functions;             // address -> size, 0: as found. With a size the function is what it reaches of [address, address + size), and nothing cuts it
+    std::map<uint32_t, Start> found;                    // of those: why a run found them, when a report is given back. Not here: Start::Configured
     std::map<uint32_t, JumpTable> jump_tables;
     std::vector<std::pair<uint32_t, uint32_t>> data;    // [begin, end) inside code sections
     std::set<uint32_t> host_functions;                  // replaced by the port: always called through the table, never translated
@@ -69,17 +77,21 @@ struct Unit {
     std::map<uint32_t, JumpTable> jump_tables;          // by the address of the jmp
     std::map<uint32_t, uint32_t> resume;                // place to resume at -> function that owns it
     std::unordered_map<uint32_t, const ImportSlot*> imports;    // by the address of the slot
+    std::set<uint32_t> no_return;                       // functions that do not come back: the configuration's, and those whose every path says so
+    std::set<uint32_t> breakpoints;                     // int3 with more of the function behind it
+    std::unordered_map<const Section*, std::vector<uint8_t>> cover;     // what each byte of a code section turned out to be: Discovery::Cover
     std::vector<std::string> problems;                  // what cannot be translated faithfully: the tool fails unless allow_unresolved
 
     void problem(std::string text) { problems.push_back(std::move(text)); }
     const Function* function_at(uint32_t address) const { const auto f = functions.find(address); return f == functions.end() ? nullptr : &f->second; }
-    bool is_data(uint32_t address) const;
-    // The instruction's flow with what the configuration and the analysis know: jump tables, callees that do not return.
+    bool is_data(uint32_t address) const;               // in a code section: said so by the configuration, or read as a table
+    // The instruction's flow with what the configuration and the analysis know: callees that do not return, int3 that do.
     Flow flow(const Insn& i) const;
 };
 
 bool open_program(Unit& unit, std::string* error);      // reads options.program and fills decoder, imports
 void find_functions(Unit& unit);                        // analyse/functions.cpp
+std::string summary(const Unit& unit);                  // one line: functions by the reason they were found, bytes of the code sections by what they are
 bool write_files(Unit& unit, std::string* error);       // translates everything into options.out. Files that would not change are left alone
 
 }  // namespace nue::legacy::x86::tool

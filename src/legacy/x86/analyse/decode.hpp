@@ -13,7 +13,7 @@ struct Insn {
     uint32_t address = 0;
     ZydisDecodedInstruction d{};
     ZydisDecodedOperand op[ZYDIS_MAX_OPERAND_COUNT]{};
-    bool valid = false;                                             // false: no instruction here, or bytes that the file does not have
+    bool valid = false;                                             // false: no instruction here, no code section, or bytes that the file does not have
 
     uint32_t end() const { return address + d.length; }
     ZydisMnemonic mnemonic() const { return d.mnemonic; }

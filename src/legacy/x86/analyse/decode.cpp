@@ -11,7 +11,7 @@ Insn Decoder::at(uint32_t address) const {
     Insn i;
     i.address = address;
     const Section* s = program_.find(address);
-    if (!s) return i;
+    if (!s || !s->execute) return i;
     // The last bytes of an instruction may lie past the bytes of the file, where memory is zero.
     uint8_t bytes[ZYDIS_MAX_INSTRUCTION_LENGTH] = {};
     const uint32_t offset = address - s->address;

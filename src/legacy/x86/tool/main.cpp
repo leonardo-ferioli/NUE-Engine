@@ -15,6 +15,7 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < unit.problems.size() && i < kShown; ++i) std::fprintf(stderr, "%s\n", unit.problems[i].c_str());
     if (unit.problems.size() > kShown) std::fprintf(stderr, "... and %zu more\n", unit.problems.size() - kShown);
     std::printf("%s: %zu functions, %zu problems\n", unit.program.name.c_str(), unit.functions.size(), unit.problems.size());
+    std::printf("%s\n", summary(unit).c_str());
     if (unit.functions.empty()) return std::fprintf(stderr, "ERROR: no code in %s\n", unit.options.program.string().c_str()), 1;
     if (!unit.problems.empty() && !unit.options.allow_unresolved) return std::fprintf(stderr, "ERROR: failing because of the problems above (allow_unresolved = true makes them stops at run time)\n"), 1;
     return 0;

@@ -28,10 +28,11 @@ nue_x86_recomp recomp.toml
 [main]
 program = "program"         # folders, relative to this file
 out = "code"
+include = ["found.toml"]    # files read before this one: lists grow, single values and entries for the same address are this file's
 files = 16                  # the code is cut by address into so many files
 comments = true             # the guest's instruction above each statement
 allow_unresolved = false    # true: what cannot be translated stops the game when it gets there, instead of the tool
-report = "found.toml"       # what the analysis found, to be frozen or corrected
+report = "found.toml"       # what the analysis found, to be frozen with include, or corrected
 seen = "seen.txt"           # addresses that a run called and nobody knew (BridgeConfig::seen)
 
 [memory]                    # of the console: its bridge has the values
@@ -53,16 +54,34 @@ registers_as_locals = false
 
 [[function]]
 address = 0x12340
+size = 0x80                 # may be left out. With it the function is what it reaches of these bytes, and what it leaves to is called
+found = "pointer"           # in reports: why. Without it the function cuts those that run into it, as one that is called does
 [[jump_table]]
-at = 0x12380
+at = 0x12380                # the jmp
 targets = [0x12390, 0x123A0]
+bytes = [[0x123C0, 0x123C8]]    # the table itself, which is no code
 [[x87]]                     # takes or leaves values on the x87 stack
 address = 0x70000
 entry = 1
 exit = 0
 ```
 
-The tool ends with an error when an instruction or a jump could not be translated, and lists each one.
+The tool ends with an error when an instruction or a jump could not be translated, and lists each one. Its last line counts the functions by the reason they were found, and
+the bytes of the code sections by what they turned out to be: what was not reached is where a missing function is.
+
+## How functions are found
+
+1. From the entry point, the program's own list, `[[function]]` and `seen`, along every branch, call and jump table (`analyse/discovery.cpp`). What was reached is known for
+   certain, and later guesses never contradict it.
+2. Functions whose every path ends in a call or jump that does not come back (`no_return.cpp`). When there are new ones everything begins again: what the compiler put behind
+   a call of them is not code.
+3. Immediates of `push` and `mov`, arrays that instructions use, rows of addresses in data sections, single words (`seeds.cpp`); then code behind padding that nothing names;
+   then addresses that point where nothing looks like a beginning. A guess has to read as code of this processor to its last path (`guess.cpp`).
+4. A function's body is what it reaches without entering another that is called (`functions.cpp`). A function found by a guess gets a copy of its code and cuts nothing.
+
+A jump table ends where the comparison before the jump says (`trace.cpp` follows the index back through copies, sums, masks, `neg` and variables); when nothing says it, or
+something jumps past the comparison, where its words stop being addresses of code or the next table begins. The generated `switch` is over the address, so an entry that is
+missing goes through the function table, and an address nobody knows lands in `seen`.
 
 ## How it works
 
@@ -81,8 +100,10 @@ The tool ends with an error when an instruction or a jump could not be translate
 |---|---|
 | `mov movzx movsx lea xchg(registers) cbw cwde cwd cdq bswap nop`, `add adc sub sbb cmp inc dec neg`, `and or xor not test`, `call jmp jcc ret setcc cmovcc`, `push pop leave` | implemented |
 | Everything else | missing: the tool names it and fails |
-| Functions from the entry point, direct calls, the configuration | implemented |
-| Jump tables, functions only pointers name, exception tables, live flags, the report | missing |
+| Functions from the entry point, direct calls, the configuration, `seen`, the report | implemented |
+| Jump tables of `switch`: direct, two levels through bytes, a negative index, a displacement beside the first entry, `mov` and `jmp r`; a computed jump into a run of one-byte instructions | implemented |
+| Functions that only data, an immediate, an array among the code or nothing names; functions that do not come back | implemented |
+| Exception tables, live flags | missing |
 
 ## Differences from the processor
 
@@ -93,4 +114,6 @@ The tool ends with an error when an instruction or a jump could not be translate
 ## Tests
 
 `ctest -R nue_test_legacy_x86`. `runtime`: function table, conventions, resuming, fibers, program folder. `tool`: bodies of functions, what is refused.
+`analysis_*`: programs assembled by the test with the exact lists of their functions, bodies and tables; the report given back; four megabytes of code against the time; and
+`analysis_guest`, recompiled and run.
 `first`: a guest assembled by the test, recompiled, compiled and run.
