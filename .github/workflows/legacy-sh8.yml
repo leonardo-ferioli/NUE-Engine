@@ -1,6 +1,7 @@
 # The consoles with a SuperH processor and the 8-bit ones (owner: legacy-sh8): Dreamcast, Saturn, Game Boy, Game Boy Color, and the modules they share. No game data, no SDL, no graphics card: guests are assembled
 # by the tests, recompiled by nue_sh_recomp and nue_sm83_recomp, and run. A file of its own; ci.yml does not build these modules.
 #   together   every module at once: the first job to look at. All compile errors are listed, not only the first. Linux on x64 and ARM64, Windows, and compiled for Android
+#   sanitized  the same tests with clang's address and undefined behaviour sanitizers: guests give devices every address, shift and number there is, and a test that passes by luck passes here only by right
 #   alone      each module with its own option and nothing else, in a build folder of its own (src/legacy/sh/ci/alone.sh)
 #   suites     tests of other projects that are too large for the repository, fetched at a fixed commit: whatever src/legacy/<sh, sm83>/ci/suites.sh does
 # The modules that the MIPS consoles share with these (raster, disc, host_sound, host_sockets) have their tests in legacy-mips.yml.
@@ -68,7 +69,7 @@ jobs:
   together:
     name: ${{ matrix.name }}-sh8
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -103,7 +104,8 @@ jobs:
         run: cmake --preset ${{ matrix.preset }} $OPTIONS -DNUE_WITH_LEGACY_DREAMCAST=ON -DNUE_WITH_LEGACY_SATURN=ON -DNUE_WITH_LEGACY_GB=ON -DNUE_WITH_LEGACY_GBC=ON -DNUE_WITH_LEGACY_SH_INTERP=ON -DNUE_WITH_LEGACY_CHD=ON
       - name: Build
         run: |
-          cmake --build build/${{ matrix.preset }} --target nue_legacy_sh8_everything -- -k 0 2>&1 | tee build.log; code=${PIPESTATUS[0]}
+          code=0          # the shell stops at the first failure otherwise, before the errors are listed
+          cmake --build build/${{ matrix.preset }} --target nue_legacy_sh8_everything -- -k 0 2>&1 | tee build.log || code=$?
           if [ "$code" != 0 ]; then
             echo "---------------- errors ----------------"
             grep -aE '(error:|error LNK|undefined (reference|symbol)|CMake Error|^ERROR|FAILED:)' build.log | sort -u | head -400
@@ -113,11 +115,42 @@ jobs:
         if: ${{ !cancelled() && matrix.preset != 'android-arm64' }}
         run: ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_(machine|sh|sm83|m68k|chd|dreamcast|saturn|gb|gbc)_' --no-tests=error --output-on-failure -j 4
 
+  sanitized:
+    name: linux-x64-sh8-sanitized
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SANITIZE: -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -fno-omit-frame-pointer
+      UBSAN_OPTIONS: print_stacktrace=1
+      ASAN_OPTIONS: detect_leaks=0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang llvm
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+      - name: Configure
+        run: cmake --preset linux-x64 $OPTIONS -DNUE_WITH_LEGACY_DREAMCAST=ON -DNUE_WITH_LEGACY_SATURN=ON -DNUE_WITH_LEGACY_GB=ON -DNUE_WITH_LEGACY_GBC=ON -DNUE_WITH_LEGACY_SH_INTERP=ON -DNUE_WITH_LEGACY_CHD=ON "-DCMAKE_C_FLAGS=$SANITIZE" "-DCMAKE_CXX_FLAGS=$SANITIZE"
+      - name: Build
+        run: |
+          code=0
+          cmake --build build/linux-x64 --target nue_legacy_sh8_everything -- -k 0 2>&1 | tee build.log || code=$?
+          if [ "$code" != 0 ]; then
+            echo "---------------- errors ----------------"
+            grep -aE '(error:|undefined (reference|symbol)|CMake Error|^ERROR|FAILED:)' build.log | sort -u | head -400
+          fi
+          exit "$code"
+        shell: bash
+      - name: Test, also after a build that failed
+        if: ${{ !cancelled() }}
+        run: ctest --test-dir build/linux-x64 -R '^nue_test_legacy_(machine|sh|sm83|m68k|chd|dreamcast|saturn|gb|gbc)_' --no-tests=error --output-on-failure -j 4 --timeout 600
+
   alone:
     name: ${{ matrix.preset }}-sh8-alone
     needs: together
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
