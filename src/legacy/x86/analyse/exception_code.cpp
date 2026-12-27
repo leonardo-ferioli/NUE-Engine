@@ -1,11 +1,12 @@
-// How a program uses its exception tables, and setjmp. Nothing here goes by name or by exact bytes: a frame is what `mov fs:[0], esp` closes, a helper that builds one
-// for its caller is a function that installs a frame and comes back, and setjmp is the function that writes the registers a caller expects to keep, the stack pointer
+// How a program uses its exception tables, and setjmp. Nothing here goes by name or by exact bytes: a frame is what `mov fs:[0], esp` closes, or a record whose address
+// goes there after `mov` filled it, as other compilers do it; a helper that builds one for its caller is a function that installs a frame and comes back, and setjmp is the function that writes the registers a caller expects to keep, the stack pointer
 // and its own return address to where its first argument points.
 #include "analyse/exceptions.hpp"
 #include "analyse/passes.hpp"
 
 #include <algorithm>
 #include <iterator>
+#include <optional>
 
 namespace nue::legacy::x86::tool {
 namespace {
@@ -245,16 +246,43 @@ struct Scan {
             if (i.mnemonic() == ZYDIS_MNEMONIC_PUSH) pushed.push_back(i.op[0]);
             else if (writes(i, ZYDIS_REGISTER_ESP)) break;
         }
-        if (pushed.size() < 2 || !is_immediate(pushed[1]) || !is_code(unit, constant(pushed[1]))) return;
-        const uint32_t handler = constant(pushed[1]);
-        out.handlers.insert(handler);
-        if (const uint32_t table = table_of(unit, handler)) {
-            out.frames[site] = table;
+        std::vector<std::optional<uint32_t>> words;
+        for (const ZydisDecodedOperand& o : pushed) words.push_back(is_immediate(o) ? std::optional(constant(o)) : std::nullopt);
+        words.resize(4);
+        frame(site, words[1], words[2], words[3]);
+    }
+    // lea r, [ebp - n]; mov fs:[0], r, and before that a mov of a constant into each word of the record at ebp - n.
+    void installs_record(uint32_t site, ZydisRegister r) {
+        std::vector<Insn> before;                                               // the last first
+        for (uint32_t at = site; before.size() < 32; at = before.back().address) {
+            const Insn i = previous(unit, at);
+            if (!i.valid || unit.flow(i).kind != Flow::Next) break;
+            before.push_back(i);
+        }
+        const auto address = std::find_if(before.begin(), before.end(), [&](const Insn& i) { return writes(i, r); });
+        if (address == before.end() || address->mnemonic() != ZYDIS_MNEMONIC_LEA || address->op[1].mem.index != ZYDIS_REGISTER_NONE) return;
+        const ZydisRegister base = address->op[1].mem.base;
+        const int64_t record = address->op[1].mem.disp.value;
+        std::optional<uint32_t> words[4];
+        for (const Insn& i : before) {
+            if (base == ZYDIS_REGISTER_NONE || writes(i, base)) break;
+            const ZydisDecodedOperand& to = i.op[0];
+            if (i.mnemonic() != ZYDIS_MNEMONIC_MOV || !is_memory(to) || to.size != 32 || to.mem.base != base || to.mem.index != ZYDIS_REGISTER_NONE || !is_immediate(i.op[1])) continue;
+            const int64_t n = to.mem.disp.value - record;
+            if (n >= 0 && n < 16 && n % 4 == 0 && !words[n / 4]) words[n / 4] = constant(i.op[1]);
+        }
+        frame(site, words[1], words[2], words[3]);
+    }
+    // What a frame says: the handler, and for one with a scope table that table and the level outside of every __try.
+    void frame(uint32_t site, std::optional<uint32_t> handler, std::optional<uint32_t> table, std::optional<uint32_t> level) {
+        if (!handler || !is_code(unit, *handler)) return;
+        out.handlers.insert(*handler);
+        if (const uint32_t states = table_of(unit, *handler)) {
+            out.frames[site] = states;
             return;
         }
-        if (pushed.size() < 4 || !is_immediate(pushed[2]) || !is_immediate(pushed[3]) || constant(pushed[3]) != 0xFFFFFFFF) return;
         ScopeTable t;
-        if (read_scope_table(unit, constant(pushed[2]), {}, t)) out.scopes[site] = constant(pushed[2]);
+        if (table && level == 0xFFFFFFFFu && read_scope_table(unit, *table, {}, t)) out.scopes[site] = *table;
     }
 };
 }  // namespace
@@ -279,7 +307,11 @@ ExceptionCode find_exception_code(const Unit& unit) {
             else if (b[at] == 0x68 || (b[at] & 0xF8) == 0xB8) {                 // push n; mov r, n
                 if (read_throw_table(unit, operand, thrown)) scan.out.throw_tables.insert(operand);
                 if (b[at] == 0xB8 && is_frame_table(unit.program, operand)) scan.out.frame_tables.insert(operand);
-            } else if (b[at] == 0x64 && at + sizeof(kInstall) <= b.size() && std::equal(std::begin(kInstall), std::end(kInstall), b.begin() + ptrdiff_t(at))) scan.installs(address);
+            } else if (b[at] == 0x64 && at + sizeof(kInstall) <= b.size()) {     // mov fs:[0], r
+                if (std::equal(std::begin(kInstall), std::end(kInstall), b.begin() + ptrdiff_t(at))) scan.installs(address);
+                else if (b[at + 1] == 0xA3 && word(&b[at + 2]) == 0) scan.installs_record(address, ZYDIS_REGISTER_EAX);
+                else if (b[at + 1] == 0x89 && (b[at + 2] & 0xC7) == 0x05 && word(&b[at + 3]) == 0) scan.installs_record(address, ZydisRegister(ZYDIS_REGISTER_EAX + (b[at + 2] >> 3)));
+            }
         }
     }
     return std::move(scan.out);
