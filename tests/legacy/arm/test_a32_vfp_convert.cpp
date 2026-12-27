@@ -58,8 +58,8 @@ template <class F> void from_integers() {
         const Mode host(g_core.c, mode);
         for (const uint32_t v : all) {
             Vfp a(mode), b(mode);
-            compare(bad, mode, v, word<F>(a32_vcvt_from_s32<F>(v)), mode, a.from_integer(Kind<F>::format, v, true), a);
-            compare(bad, mode, v, word<F>(a32_vcvt_from_u32<F>(v)), mode, b.from_integer(Kind<F>::format, v, false), b);
+            compare(bad, mode, v, word<F>(a32_vcvt_from_s32<F>(v, mode)), mode, a.from_integer(Kind<F>::format, v, true), a);
+            compare(bad, mode, v, word<F>(a32_vcvt_from_u32<F>(v, mode)), mode, b.from_integer(Kind<F>::format, v, false), b);
         }
     }
     CHECK_EQ(bad.count, 0);

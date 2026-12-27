@@ -4,6 +4,8 @@
 #include "nue_legacy/arm/a32/vfp.h"
 #include "nue_test.h"
 
+#include <initializer_list>
+
 using namespace nue::legacy::arm;
 using namespace vfp_test;
 
@@ -168,7 +170,7 @@ TEST_CASE(by_hand) {
 [[gnu::noinline]] uint32_t constant_third(uint32_t& fpscr) { return uint32_t(word<float>(a32_vdiv(1.0f, 3.0f, fpscr))); }
 [[gnu::noinline]] uint32_t times_one(float v, uint32_t& fpscr) { return uint32_t(word<float>(a32_vmul(v, 1.0f, fpscr))); }
 [[gnu::noinline]] uint32_t minus_nothing(float v, uint32_t& fpscr) { return uint32_t(word<float>(a32_vsub(v, 0.0f, fpscr))); }
-[[gnu::noinline]] uint32_t constant_from_integer() { return uint32_t(word<float>(a32_vcvt_from_s32<float>(0x01000001))); }
+[[gnu::noinline]] uint32_t constant_from_integer(uint32_t& fpscr) { return uint32_t(word<float>(a32_vcvt_from_s32<float>(0x01000001, fpscr))); }
 TEST_CASE(constants) {
     uint32_t fpscr = 0, quotient, product, difference, integer;
     {
@@ -177,15 +179,33 @@ TEST_CASE(constants) {
         quotient = constant_third(fpscr);
         product = times_one(number<float>(0x80000001), fpscr);
         difference = minus_nothing(number<float>(0x80400000), fpscr);
-        integer = constant_from_integer();
+        integer = constant_from_integer(fpscr);
     }
     CHECK_EQ(quotient, 0x3EAAAAAAu);
     CHECK_EQ(product, 0u);
     CHECK_EQ(difference, 0u);
     CHECK_EQ(integer, 0x4B800000u);
-    { const Mode host(g_core.c, kUp); fpscr = kUp; quotient = constant_third(fpscr); integer = constant_from_integer(); }
+    { const Mode host(g_core.c, kUp); fpscr = kUp; quotient = constant_third(fpscr); integer = constant_from_integer(fpscr); }
     CHECK_EQ(quotient, 0x3EAAAAABu);
     CHECK_EQ(integer, 0x4B800001u);
+}
+// The same operation on the same constants in one function, with a change of mode between them, as a program does that saves and restores FPSCR: two results.
+[[gnu::noinline]] void thirds(A32Context& c, uint32_t (&out)[4]) {
+    uint32_t n = 0;
+    for (const uint32_t rounding : {kUp, kDown}) {
+        a32_set_fpscr(c, kFlush | kDefaultNan | rounding);
+        out[n++] = uint32_t(word<float>(a32_vdiv(1.0f, 3.0f, c.fpscr)));
+        out[n++] = uint32_t(word<float>(a32_vcvt_from_s32<float>(0x01000001, c.fpscr)));
+    }
+    a32_set_fpscr(c, 0);
+}
+TEST_CASE(constants_in_two_modes) {
+    uint32_t got[4];
+    thirds(g_core.c, got);
+    CHECK_EQ(got[0], 0x3EAAAAABu);
+    CHECK_EQ(got[1], 0x4B800001u);
+    CHECK_EQ(got[2], 0x3EAAAAAAu);
+    CHECK_EQ(got[3], 0x4B800000u);
 }
 TEST_CASE(status_register) {
     A32Context& c = g_core.c;
@@ -202,5 +222,6 @@ RUN(square_roots);
 RUN(sign_bits);
 RUN(by_hand);
 RUN(constants);
+RUN(constants_in_two_modes);
 RUN(status_register);
 TEST_MAIN_END

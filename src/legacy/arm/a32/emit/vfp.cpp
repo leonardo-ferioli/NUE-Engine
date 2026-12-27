@@ -60,7 +60,7 @@ bool conversion(Writer& w, const Instr& i) {
             w.line("a32_{}({}, {}, c.fpscr);", i.op == Op::Vcmp ? "vcmp" : "vcmpe", value(i.vd, i.wide), i.vm >= 0 ? value(i.vm, i.wide) : i.wide ? "0.0" : "0.0f");
             return true;
         case Op::VcvtFloat: w.line("{} = a32_{}({}, c.fpscr);", value(i.vd, !i.wide), i.wide ? "vcvt_f32" : "vcvt_f64", value(i.vm, i.wide)); return true;
-        case Op::VcvtFromInt: w.line("{} = a32_vcvt_from_{}<{}>({});", value(i.vd, i.wide), i.x ? "s32" : "u32", i.wide ? "double" : "float", word(i.vm)); return true;
+        case Op::VcvtFromInt: w.line("{} = a32_vcvt_from_{}<{}>({}, c.fpscr);", value(i.vd, i.wide), i.x ? "s32" : "u32", i.wide ? "double" : "float", word(i.vm)); return true;
         case Op::VcvtToInt: w.line("{} = a32_{}_{}({}, c.fpscr);", word(i.vd), i.round ? "vcvtr" : "vcvt", i.x ? "s32" : "u32", value(i.vm, i.wide)); return true;
         default: return false;
     }

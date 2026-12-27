@@ -91,7 +91,7 @@ TEST_CASE(short_vectors) {
     CHECK(same(emitted(0xEEB08A62), "if (A32_VFP_LEN) a32_vfp_vector<A32Vfp::Mov>(c.s, 16, 16, 5, c.fpscr); else c.sw[16] = c.sw[5];"));
     // never one, whatever LEN says
     CHECK(same(emitted(0xEEB4AA64), "a32_vcmp(c.s[20], c.s[9], c.fpscr);"));
-    CHECK(same(emitted(0xEEF89ACE), "c.s[19] = a32_vcvt_from_s32<float>(c.sw[28]);"));
+    CHECK(same(emitted(0xEEF89ACE), "c.s[19] = a32_vcvt_from_s32<float>(c.sw[28], c.fpscr);"));
     CHECK(same(emitted(0xEE092A90), "c.sw[19] = c.r[2];"));
 }
 TEST_CASE(conversions) {
@@ -99,7 +99,7 @@ TEST_CASE(conversions) {
     CHECK(same(emitted(0xEEB51B40), "a32_vcmp(c.d[1], 0.0, c.fpscr);"));
     CHECK(same(emitted(0xEEB7CAE4), "c.d[12] = a32_vcvt_f64(c.s[9], c.fpscr);"));
     CHECK(same(emitted(0xEEF7ABCC), "c.s[21] = a32_vcvt_f32(c.d[12], c.fpscr);"));
-    CHECK(same(emitted(0xEEB89B4B), "c.d[9] = a32_vcvt_from_u32<double>(c.sw[22]);"));
+    CHECK(same(emitted(0xEEB89B4B), "c.d[9] = a32_vcvt_from_u32<double>(c.sw[22], c.fpscr);"));
     CHECK(same(emitted(0xEEFD9A4E), "c.sw[19] = a32_vcvtr_s32(c.s[28], c.fpscr);"));
     CHECK(same(emitted(0xEEBC0BC2), "c.sw[0] = a32_vcvt_u32(c.d[2], c.fpscr);"));
 }

@@ -49,15 +49,17 @@ template <class F> struct A32Float : A32Format<F> {
 template <class F> struct A32FloatAnswer { F value; uint32_t flags; };
 template <class F> inline F a32_take(const A32FloatAnswer<F>& a, uint32_t& fpscr) { fpscr |= a.flags; return a.value; }
 
-// The compiler calculates with constants by itself, rounds to the nearest when it does, and takes x * 1 for x. It must not see that an operand is one.
-template <class T> inline T a32_unknown(T v) {
+// The compiler calculates with constants by itself, rounds to the nearest when it does, takes x * 1 for x, and an operation for the same as an equal one before it, although
+// the guest changed its mode in between. It must not see that an operand is a constant, nor that it is the constant of before: no instruction comes of this, and as it
+// reads FPSCR, a change of that lies between the two. Operands that are none come out of the context anew after a change.
+template <class T> inline T a32_unknown(T v, const uint32_t& fpscr) {
     if (__builtin_constant_p(v)) {
 #if defined(__x86_64__)
-        if constexpr (std::is_floating_point_v<T>) __asm__("" : "+x"(v));
+        if constexpr (std::is_floating_point_v<T>) __asm__("" : "+x"(v) : "m"(fpscr));
 #else
-        if constexpr (std::is_floating_point_v<T>) __asm__("" : "+w"(v));
+        if constexpr (std::is_floating_point_v<T>) __asm__("" : "+w"(v) : "m"(fpscr));
 #endif
-        else __asm__("" : "+r"(v));
+        else __asm__("" : "+r"(v) : "m"(fpscr));
     }
     return v;
 }
@@ -199,8 +201,8 @@ A32_EXACTLY inline A32FloatAnswer<float> a32_narrower_exactly(double a, float r,
 
 // ---- arithmetic, single and double. The accumulator is the first argument, then n and m
 template <bool kSubtract, bool kZeroIsPlain, class F> inline F a32_sum(F a, F b, uint32_t& fpscr) {
-    a = a32_unknown(a);
-    b = a32_unknown(b);
+    a = a32_unknown(a, fpscr);
+    b = a32_unknown(b, fpscr);
     const F r = kSubtract ? a - b : a + b;
     if (kZeroIsPlain ? a32_plain_sum(r) : a32_plain_difference(r)) [[likely]] return r;
     return a32_take(a32_sum_exactly<kSubtract>(a, b, r, fpscr), fpscr);
@@ -208,22 +210,22 @@ template <bool kSubtract, bool kZeroIsPlain, class F> inline F a32_sum(F a, F b,
 template <class F> inline F a32_vadd(F n, F m, uint32_t& fpscr) { return a32_sum<false, true>(n, m, fpscr); }
 template <class F> inline F a32_vsub(F n, F m, uint32_t& fpscr) { return a32_sum<true, false>(n, m, fpscr); }
 template <class F> inline F a32_vmul(F n, F m, uint32_t& fpscr) {
-    n = a32_unknown(n);
-    m = a32_unknown(m);
+    n = a32_unknown(n, fpscr);
+    m = a32_unknown(m, fpscr);
     const F r = n * m;
     if (a32_plain(r)) [[likely]] return r;
     return a32_take(a32_product_exactly<false>(n, m, r, fpscr), fpscr);
 }
 template <class F> inline F a32_vnmul(F n, F m, uint32_t& fpscr) {              // rounded first, then turned round: that is not the same when the guest rounds up or down
-    n = a32_unknown(n);
-    m = a32_unknown(m);
+    n = a32_unknown(n, fpscr);
+    m = a32_unknown(m, fpscr);
     const F r = n * m;
     if (a32_plain(r)) [[likely]] return -r;
     return a32_take(a32_product_exactly<true>(n, m, -r, fpscr), fpscr);
 }
 template <class F> inline F a32_vdiv(F n, F m, uint32_t& fpscr) {
-    n = a32_unknown(n);
-    m = a32_unknown(m);
+    n = a32_unknown(n, fpscr);
+    m = a32_unknown(m, fpscr);
     const F r = n / m;
     if (a32_plain(r)) [[likely]] return r;
     return a32_take(a32_quotient_exactly(n, m, r, fpscr), fpscr);
@@ -236,7 +238,7 @@ template <class F> inline F a32_vnmls(F d, F n, F m, uint32_t& fpscr) { return a
 template <class F> inline F a32_vnmla(F d, F n, F m, uint32_t& fpscr) { return a32_sum<true, false>(a32_vnmul(n, m, fpscr), d, fpscr); }        // -(n * m) - d
 
 template <class F> inline F a32_vsqrt(F m, uint32_t& fpscr) {
-    m = a32_unknown(m);
+    m = a32_unknown(m, fpscr);
     F r;
 #if defined(__x86_64__)
     if constexpr (sizeof(F) == 4) r = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(m)));
@@ -254,19 +256,19 @@ template <class F> constexpr F a32_vneg(F m) { return A32Float<F>::value(A32Floa
 
 // ---- conversions
 inline double a32_vcvt_f64(float m, uint32_t& fpscr) {
-    m = a32_unknown(m);
+    m = a32_unknown(m, fpscr);
     const double r = m;
     if (a32_plain_sum(r)) [[likely]] return r;
     return a32_take(a32_wider_exactly(m, r, fpscr), fpscr);
 }
 inline float a32_vcvt_f32(double m, uint32_t& fpscr) {
-    m = a32_unknown(m);
+    m = a32_unknown(m, fpscr);
     const float r = float(m);
     if (a32_plain(r)) [[likely]] return r;
     return a32_take(a32_narrower_exactly(m, r, fpscr), fpscr);
 }
-template <class F> inline F a32_vcvt_from_s32(uint32_t v) { return F(int32_t(a32_unknown(v))); }                                               // rounded as the guest says
-template <class F> inline F a32_vcvt_from_u32(uint32_t v) { return F(a32_unknown(v)); }
+template <class F> inline F a32_vcvt_from_s32(uint32_t v, const uint32_t& fpscr) { return F(int32_t(a32_unknown(v, fpscr))); }                  // rounded as the guest says
+template <class F> inline F a32_vcvt_from_u32(uint32_t v, const uint32_t& fpscr) { return F(a32_unknown(v, fpscr)); }
 
 // To an integer I. What does not fit becomes the nearest one that does, and NaN 0: an invalid operation, both.
 struct A32IntegerAnswer { uint32_t value, flags; };
@@ -291,14 +293,14 @@ template <class I> A32_EXACTLY A32IntegerAnswer a32_integer_exactly(double v, bo
 inline uint32_t a32_take(const A32IntegerAnswer& a, uint32_t& fpscr) { fpscr |= a.flags; return a.value; }
 
 template <class I, class F> inline uint32_t a32_towards_zero(F m, uint32_t& fpscr) {
-    m = a32_unknown(m);
+    m = a32_unknown(m, fpscr);
     if constexpr (std::is_signed_v<I>) {
         if (a32_vabs(m) < F(0x1p31)) [[likely]] return uint32_t(int32_t(m));
     } else if (m > F(-1) && m < F(0x1p32)) [[likely]] return uint32_t(m);
     return a32_take(a32_integer_exactly<I>(double(m), false, fpscr), fpscr);
 }
 template <class I, class F> inline uint32_t a32_by_mode(F m, uint32_t& fpscr) {
-    const double v = a32_unknown(m);
+    const double v = a32_unknown(m, fpscr);
     if (std::is_signed_v<I> ? a32_vabs(v) <= 2147483647.0 : v >= 0 && v <= 4294967295.0) [[likely]] {
 #if defined(__x86_64__)
         return uint32_t(_mm_cvtsd_si64(_mm_set_sd(v)));
@@ -317,8 +319,8 @@ template <class F> inline uint32_t a32_vcvtr_u32(F m, uint32_t& fpscr) { return 
 
 // ---- comparison: N, Z, C and V of FPSCR. Less 1000, equal 0110, greater 0010, unordered 0011. vcmpe takes every NaN for an invalid operation, vcmp those that signal
 template <bool kAnyNan, class F> inline void a32_compare(F d, F m, uint32_t& fpscr) {
-    d = a32_unknown(d);
-    m = a32_unknown(m);
+    d = a32_unknown(d, fpscr);
+    m = a32_unknown(m, fpscr);
     const bool less = d < m, unordered = __builtin_isunordered(d, m);
     fpscr = (fpscr & 0x0FFFFFFF) | uint32_t(less) << 31 | uint32_t(d == m) << 30 | uint32_t(!less) << 29 | uint32_t(unordered) << 28;
     if (unordered) [[unlikely]] {

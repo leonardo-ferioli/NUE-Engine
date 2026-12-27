@@ -40,6 +40,19 @@ static Program arm11vfp() {
     a.bx(14);
     a.word(0x3F800000);
     a.word(0x40400000);
+    // two_thirds(r0): the same division twice, the second time with that FPSCR
+    begin("two_thirds");
+    a.word(0xED9F0A07);                             // vldr s0, [pc, #28]
+    a.word(0xEDDF0A07);                             // vldr s1, [pc, #28]
+    a.word(0xEE801A20);                             // vdiv.f32 s2, s0, s1
+    a.word(0xEEE10A10);                             // vmsr fpscr, r0
+    a.word(0xED9F0A03);                             // vldr s0, [pc, #12]
+    a.word(0xEDDF0A03);                             // vldr s1, [pc, #12]
+    a.word(0xEEC01A20);                             // vdiv.f32 s3, s0, s1
+    a.word(0xEC510A11);                             // vmov r0, r1, s2, s3
+    a.bx(14);
+    a.word(0x3F800000);
+    a.word(0x40400000);
     begin("third_double");
     a.word(0xED9F0B03);                             // vldr d0, [pc, #12]
     a.word(0xED9F1B04);                             // vldr d1, [pc, #16]

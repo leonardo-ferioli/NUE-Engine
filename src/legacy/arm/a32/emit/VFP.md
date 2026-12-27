@@ -28,7 +28,7 @@ test of FPSCR in front of an operation, nothing is assumed about what a title wr
 A sum lets +0 through as well, because the two never disagree about it; a difference and a product cannot (`vfp.h` says when). A product with a zero in it therefore takes the longer way.
 
 Three things the compiler must not do, and what keeps it from them: join a product and a sum (`-ffp-contract=off`); calculate with constants, which it does to the nearest and without flushing
-(`a32_unknown`); move an operation over a change of FPSCR (operands and results are in the context, and the change is a call that may write it).
+(`a32_unknown`); move an operation over a change of FPSCR, or take an equal one from before the change for it (operands and results are in the context, and the change is a call that may write it; for constants `a32_unknown` again).
 
 ## What the console does that a host does not
 

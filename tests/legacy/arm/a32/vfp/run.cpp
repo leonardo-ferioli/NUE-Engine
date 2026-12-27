@@ -152,6 +152,8 @@ void functions(Machine& m) {
     m.call("mode", {kFast | kUp});
     CHECK_EQ(m.call("third_double"), 0x55555556u);
     CHECK(host_rounds_to_the_nearest());
+    CHECK_EQ(m.call("two_thirds", {kFast | kDown}), 0x3EAAAAABu);               // up, and then down in the same function
+    CHECK_EQ(c.r[1], 0x3EAAAAAAu);
     m.call("mode", {kFast});
 
     // ---- matrices, one number after the other and with short vectors, against the same sums on the host
