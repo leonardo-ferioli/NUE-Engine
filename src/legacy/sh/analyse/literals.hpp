@@ -5,7 +5,7 @@
 
 namespace nue::legacy::sh::recomp::discovery {
 
-// Fills Analysis::changing_literals: what the configuration names, and every literal that a store with a known address reaches.
+// Fills Analysis::changing_literals: what the configuration names, every literal that a store with a known address reaches, and the same words where the program copies their code to.
 void find_changing_literals(const Discovery& d, Analysis* out);
 
 // The value of this literal is in the generated code (emit/unit.cpp decides the same way).

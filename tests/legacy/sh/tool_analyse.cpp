@@ -243,6 +243,30 @@ TEST_CASE(literals_that_the_program_writes) {
     }
 }
 
+TEST_CASE(a_stub_that_is_patched_and_copied) {
+    for (Profile p : kBoth) {
+        // How programs put their handlers in place: the address of the real one goes in the literal of a stub, then the stub goes to where the processor enters it.
+        const uint32_t b = base_of(p), to = b + 0x2000;
+        Assembler a(b, p);
+        a.function("install");                                   // 00
+        a.literal(b + 0x14, r1); a.store(32, r4, r1); a.rts(); a.nop();
+        a.pool();                                                // 08
+        a.function("stub");                                      // 0C
+        a.literal(0u, r0); a.jmp(r0); a.nop();
+        a.pool();                                                // 14
+        Program program = a.program("boot");
+        const std::vector<uint8_t>& bytes = program.sections[0].bytes;
+        program.sections.push_back({"handler", to, std::vector<uint8_t>(bytes.begin() + 0x0C, bytes.end()), true, false, {}});
+        program.functions.push_back({"", 1, to, 0});
+        Config config;
+        config.copies.push_back({"handler", b + 0x0C, to, 0x0C});
+        const Looked l = look(program, config);
+        CHECK_CLEAN(l);
+        CHECK(l.analysis.changing_literals == (std::set<std::pair<uint32_t, uint32_t>>{{0, b + 0x14}, {1, to + 0x08}}));
+        CHECK_LIST(ranges(l.analysis.used[1]), from(to, {0x00, 0x06}));
+    }
+}
+
 TEST_CASE(bytes_that_do_not_count) {
     for (Profile p : kBoth) {
         const uint32_t b = base_of(p);
@@ -374,6 +398,7 @@ TEST_MAIN_BEGIN
     RUN(a_function_that_ends_with_another);
     RUN(a_large_program);
     RUN(literals_that_the_program_writes);
+    RUN(a_stub_that_is_patched_and_copied);
     RUN(bytes_that_do_not_count);
     RUN(programs_that_share_addresses);
     RUN(calls_that_do_not_come_back);

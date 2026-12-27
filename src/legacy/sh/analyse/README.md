@@ -55,7 +55,7 @@ Nothing in an image says where a function begins, and data lies between the code
 
 | Test | Checks |
 |---|---|
-| `tool_analyse` | the family's first guest function by function, coverage and used bytes against a list; a program of 2000 functions; calls kept in r13, `bsrf`, far jumps and other views; literals that are written; two programs at one address; calls that do not come back; every kind of problem |
+| `tool_analyse` | the family's first guest function by function, coverage and used bytes against a list; a program of 2000 functions; calls kept in r13, `bsrf`, far jumps and other views; literals that are written, also in a stub before it is copied; two programs at one address; calls that do not come back; every kind of problem |
 | `tool_analyse_tables` | one case for each shape of a table, with who makes it; a table that ends at its first target; two switches with one jump; jumps that stay open; the configuration's tables |
 | `tool_analyse_seeds` | functions reached only by addresses; texts and tables that decode and must not become functions; handlers of both processors; position-independent code; landings; a guess whose callee is none |
 | `tool_analyse_labels` | tails that two functions share, on both sides of a third; what stops a processor; loops that wait and loops that do not; store queues and cache as memory; 120 programs of random bytes, whose results have to hold together |
