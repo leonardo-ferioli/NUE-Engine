@@ -1,0 +1,4 @@
+# The options of nue_test_legacy_ppc_altivec_fast: a product is rounded before the sum, estimates are divisions, the host stays in the mode it is in.
+fused_madd = false
+exact_estimates = false
+skip_flush_mode = true

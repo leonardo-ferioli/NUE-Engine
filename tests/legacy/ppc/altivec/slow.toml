@@ -1,0 +1,3 @@
+# The options of nue_test_legacy_ppc_altivec_memory_slow: addresses from here on are a device behind the hooks of the bridge, and every access is ordered.
+slow_above = 0xE0000000
+ordered_memory = true

@@ -3,6 +3,9 @@
 The table of the Cell's `fres` in `include/nue_legacy/ppc/float.h` (`include/rex/ppc/fpu.h`) and known results in
 `tests/legacy/ppc/float/known.cpp` (`tests/unit/ppc/estimate_cases.h`), from https://github.com/rexglue/rexglue-sdk at 62ca06c.
 
+From the same files: the lines and the rounding of the vector estimates in `include/nue_legacy/ppc/altivec/estimates.h`, and the recorded
+results in `tests/legacy/ppc/altivec/recorded_estimates.hpp` (with `tests/unit/ppc/estimate_nj0_cases.h`).
+
 Copyright (c) 2026, Tom Clay <tomc@tctechstuff.com>
 
 Portions of this software are derived from the Xenia project:

@@ -1,0 +1,2 @@
+# The options of nue_test_legacy_ppc_altivec_exact*: every result to the last bit, the NaNs too.
+exact_single = true
