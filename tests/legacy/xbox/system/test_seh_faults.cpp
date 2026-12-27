@@ -1,6 +1,8 @@
 // Faults of the processor: the bridge names the instruction, which lies in guest memory here as it does in a title, and a handler decides how it goes on.
 #include "test_seh.hpp"
 
+#include "nue_legacy/x86/resume.hpp"
+
 #include <iterator>
 
 using namespace seh_test;
