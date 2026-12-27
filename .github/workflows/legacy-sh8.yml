@@ -1,0 +1,169 @@
+# The consoles with a SuperH processor and the 8-bit ones (owner: legacy-sh8): Dreamcast, Saturn, Game Boy, Game Boy Color, and the modules they share. No game data, no SDL, no graphics card: guests are assembled
+# by the tests, recompiled by nue_sh_recomp and nue_sm83_recomp, and run. A file of its own; ci.yml does not build these modules.
+#   together   every module at once: the first job to look at. All compile errors are listed, not only the first. Linux on x64 and ARM64, Windows, and compiled for Android
+#   alone      each module with its own option and nothing else, in a build folder of its own (src/legacy/sh/ci/alone.sh)
+#   suites     tests of other projects that are too large for the repository, fetched at a fixed commit: whatever src/legacy/<sh, sm83>/ci/suites.sh does
+# The modules that the MIPS consoles share with these (raster, disc, host_sound, host_sockets) have their tests in legacy-mips.yml.
+name: legacy-sh8
+
+on:
+  push:
+    branches: ["**"]
+    paths: &paths
+      - ".github/workflows/legacy-sh8.yml"
+      - "include/nue/**"
+      - "include/nue_legacy/guest_memory.hpp"
+      - "include/nue_legacy/machine/**"
+      - "include/nue_legacy/sh/**"
+      - "include/nue_legacy/sm83/**"
+      - "include/nue_legacy/m68k/**"
+      - "include/nue_legacy/chd/**"
+      - "include/nue_legacy/raster/**"
+      - "include/nue_legacy/disc/**"
+      - "include/nue_legacy/host_sound/**"
+      - "include/nue_legacy/host_sockets/**"
+      - "include/nue_legacy/dreamcast/**"
+      - "include/nue_legacy/saturn/**"
+      - "include/nue_legacy/gb/**"
+      - "include/nue_legacy/gbc/**"
+      - "src/legacy/machine/**"
+      - "src/legacy/sh/**"
+      - "src/legacy/sm83/**"
+      - "src/legacy/m68k/**"
+      - "src/legacy/chd/**"
+      - "src/legacy/raster/**"
+      - "src/legacy/disc/**"
+      - "src/legacy/host_sound/**"
+      - "src/legacy/host_sockets/**"
+      - "src/legacy/dreamcast/**"
+      - "src/legacy/saturn/**"
+      - "src/legacy/gb/**"
+      - "src/legacy/gbc/**"
+      - "src/legacy/mips/cmake/**"
+      - "tests/legacy/machine/**"
+      - "tests/legacy/sh/**"
+      - "tests/legacy/sm83/**"
+      - "tests/legacy/m68k/**"
+      - "tests/legacy/chd/**"
+      - "tests/legacy/dreamcast/**"
+      - "tests/legacy/saturn/**"
+      - "tests/legacy/gb/**"
+      - "tests/legacy/gbc/**"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time, and the newest push waits: many people push here, and a run that every push cancels never tells anything.
+concurrency:
+  group: legacy-sh8-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  OPTIONS: -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF -DNUE_INSTALL=OFF
+
+jobs:
+  together:
+    name: ${{ matrix.name }}-sh8
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64,     os: ubuntu-latest,    preset: linux-x64 }
+          - { name: windows-x64,   os: windows-latest,   preset: windows-x64 }
+          - { name: linux-arm64,   os: ubuntu-24.04-arm, preset: linux-x64 }          # the preset names no processor; here the tests run on ARM64 (rounding, floating point)
+          - { name: android-arm64, os: ubuntu-latest,    preset: android-arm64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the clang of Visual Studio (see the desktop job in ci.yml)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: &clang |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
+          if (-not $vs) { throw "No Visual Studio with the VC.Llvm.Clang component on this runner" }
+          $bin = Join-Path $vs 'VC\Tools\Llvm\x64\bin'
+          if (-not (Test-Path (Join-Path $bin 'clang++.exe'))) { throw "No clang++.exe in $bin" }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          & (Join-Path $bin 'clang++.exe') --version
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}" >> "$GITHUB_ENV"
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} $OPTIONS -DNUE_WITH_LEGACY_DREAMCAST=ON -DNUE_WITH_LEGACY_SATURN=ON -DNUE_WITH_LEGACY_GB=ON -DNUE_WITH_LEGACY_GBC=ON -DNUE_WITH_LEGACY_SH_INTERP=ON -DNUE_WITH_LEGACY_CHD=ON
+      - name: Build
+        run: |
+          cmake --build build/${{ matrix.preset }} --target nue_legacy_sh8_everything -- -k 0 2>&1 | tee build.log; code=${PIPESTATUS[0]}
+          if [ "$code" != 0 ]; then
+            echo "---------------- errors ----------------"
+            grep -aE '(error:|error LNK|undefined (reference|symbol)|CMake Error|^ERROR|FAILED:)' build.log | sort -u | head -400
+          fi
+          exit "$code"
+      - name: Test, also after a build that failed
+        if: ${{ !cancelled() && matrix.preset != 'android-arm64' }}
+        run: ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_(machine|sh|sm83|m68k|chd|dreamcast|saturn|gb|gbc)_' --no-tests=error --output-on-failure -j 4
+
+  alone:
+    name: ${{ matrix.preset }}-sh8-alone
+    needs: together
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,  preset: linux-x64 }
+          - { os: windows-latest, preset: windows-x64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the clang of Visual Studio (see the desktop job in ci.yml)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: *clang
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang ccache
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+      - name: ccache (the engine under the modules is the same in every build)
+        if: runner.os == 'Windows'
+        run: choco install ccache --no-progress -y
+      - name: Each module by itself
+        run: tr -d '\r' < src/legacy/sh/ci/alone.sh | bash -s -- ${{ matrix.preset }}          # git gives Windows the script with CR LF
+
+  suites:
+    name: linux-x64-sh8-suites
+    needs: together
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: What the scripts fetched the last time
+        uses: actions/cache@v4
+        with:
+          path: suites
+          key: sh8-suites-${{ hashFiles('src/legacy/*/ci/suites.sh') }}
+      - name: Linux dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build clang
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
+      - name: SuperH
+        run: if [ -f src/legacy/sh/ci/suites.sh ]; then bash src/legacy/sh/ci/suites.sh "$PWD/suites"; else echo "no suites yet"; fi
+      - name: Game Boy
+        if: ${{ !cancelled() }}
+        run: if [ -f src/legacy/sm83/ci/suites.sh ]; then bash src/legacy/sm83/ci/suites.sh "$PWD/suites"; else echo "no suites yet"; fi
