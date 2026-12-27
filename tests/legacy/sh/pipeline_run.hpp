@@ -67,6 +67,17 @@ TEST_CASE(an_interrupt_in_a_loop) {
     CHECK_EQ(g.host.taken, 4u);
 }
 
+TEST_CASE(the_slot_of_rte) {
+    Guest g;
+    numbers(g, 200);
+    Event line([&](uint64_t) { g.host.lines.push_back(interrupt(g, 8, "late")); });
+    g.host.clock.at(line, g.ctx.cycles + 50);
+    g.ctx.r[2] = 0x5550;
+    CHECK_EQ(g.call("sum", kRam + kNumbers, 200), 19900u);         // the loop goes on where it was, whatever the slot did to the place that the address came from
+    CHECK_EQ(g.host.taken, 1u);
+    if (kProfile == Profile::sh4) CHECK_EQ(g.ctx.spc, 0x5550u);    // and the slot had the program's r2
+}
+
 TEST_CASE(an_interrupt_in_a_handler) {
     Guest g;
     numbers(g, 200);
@@ -247,6 +258,7 @@ TEST_MAIN_BEGIN
 RUN_FIRST_TESTS
 RUN(time_is_exact);
 RUN(an_interrupt_in_a_loop);
+RUN(the_slot_of_rte);
 RUN(an_interrupt_in_a_handler);
 RUN(a_handler_that_goes_somewhere_else);
 RUN(the_status_register_lets_them_in);

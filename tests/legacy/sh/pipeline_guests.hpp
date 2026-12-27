@@ -176,6 +176,9 @@ inline void interrupts_guest(Assembler& a, Profile p, uint32_t ram) {
     a.literal(ram + kCounter, r2); a.load(32, r2, r1); a.add(1, r1); a.store(32, r1, r2);
     a.pop(r2); a.pop(r1); a.rte(); a.op(Op::stc_sr, r3);
     a.pool();
+    a.function("late");                                            // a handler that does nothing, and changes in the slot what `rte` has read: SPC, or the stack pointer
+    a.rte();
+    if (p == Profile::sh4) a.op(Op::ldc_spc, 0, r2); else a.add(-8, r15);
 
     const auto passes = a.label();
     a.function("patient");                                         // a handler that lets more urgent ones in while it works; seen = the counter then

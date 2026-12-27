@@ -77,7 +77,7 @@ Headers in `include/nue_legacy/sh/`, in the order to read them:
 | Folder | What | State |
 |---|---|---|
 | `isa/` | the instruction table (209 rows), its decoder, its text; used by the tool, the interpreter and the assembler of the tests | written; `nue_test_legacy_sh_isa` |
-| `config/` | the TOML file, the program it means; `config_copies.cpp`: what is known about code holds where the game copies it to | written; `nue_test_legacy_sh_emit_text`, `_pipeline_programs_*` |
+| `config/` | the TOML file, the program it means; `config_copies.cpp`: what is known about code holds where the game copies it to | written; `nue_test_legacy_sh_emit_config`, `_pipeline_programs_*` |
 | `analyse/` | functions, blocks, literals, jump tables ([README](analyse/README.md)); `modes.hpp`: which form of a floating point instruction runs, a package of its own | written; `nue_test_legacy_sh_analyse*` |
 | `emit/` | the C++: below | written for all that is not floating point; `nue_test_legacy_sh_emit_text`, `_pipeline_*` |
 | `runtime/` | the library `nue_legacy_sh` | written; `nue_test_legacy_sh_contract_sh2`, `_contract_sh4`, `_ops` |
@@ -134,6 +134,7 @@ with `tests/legacy/machine/support/test_bus.hpp`. CI: `.github/workflows/legacy-
 | `contract_sh2`, `contract_sh4` | the words of generated code, on functions written by hand | worked out by hand |
 | `analyse*` | [analyse/README.md](analyse/README.md) | addresses counted by hand |
 | `emit_text` | the text of the emitter on analyses written by hand: time, idle loops, refused slots, where blocks go on, names, hooks; files that did not change; copies in the configuration | the text itself |
+| `emit_config` | sections from files, seeds, hashes, copies, and every way in which a configuration can be wrong | worked out by hand |
 | `pipeline_sh2`, `_sh4` | translated functions that run: every delayed jump with a slot that changes what the jump read, a slot that is a target, literals in slots (SH-2), `setjmp` and `longjmp`, a return that skips a level, returns by hand, two tasks on two stacks, interrupts in loops, in handlers and with an `rte` to elsewhere, `ldc ...,sr` also in a slot, `trapa`, `sleep`, loops that wait for memory and for a device, the exact time, code past the cache, store queues, the cache as memory, hooks, a function that the test replaces, divisions; code that could not be translated stops at its address | the listing of the first guest, assembled and run by hand in another model (research); C++ |
 | `pipeline_plain_*` | the same without a clock, in flat memory, literals read from memory | the same |
 | `pipeline_cases_*` | every row of integer, memory and system, with different registers, twice the same, r0 and r15, alone and in the slot of `rts`, from 16 states each: registers, memory, accesses to devices in their order, time | a second model of the instructions, `pipeline_model.hpp`, which shares nothing with `ops/` |
