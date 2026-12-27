@@ -8,6 +8,7 @@ What the recompiler of 32-bit x86 and its run time take from other projects. The
 |---|---|---|---|---|
 | Zydis (decoder, encoder, formatter) | `src/legacy/x64/third_party/zydis`, one copy for the two x86 families | [zydis](https://github.com/zyantific/zydis) `a2278f1d254e492f6a6b39f6cb5d1f5d515659dc` (v4.1.1), untouched | MIT | no (tool and tests) |
 | Zycore | `src/legacy/x64/third_party/zycore` | [zycore-c](https://github.com/zyantific/zycore-c) `0b2432ced0884fd152b471d97ecf0258ff4d859f`, untouched | MIT | no (tool and tests) |
+| What the x87 functions answer to zeros, infinities, NaNs and arguments out of range, and the partial step of `fprem` | `src/legacy/x86/runtime/x87_{atan,log,exp,remainder}.cpp`, adapted | `src/runtime/x87.cpp` of [x86recomp](https://github.com/Awis13/x86recomp) `1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e` | MIT, `src/legacy/x86/licenses/x86recomp-MIT.txt` | yes |
 
 Used from the Xbox 360 module's folder, one copy in the tree ([THIRD_PARTY_X360.md](THIRD_PARTY_X360.md)): fmt and toml++ (tool), simde (MIT, **in a game** once SSE and
 MMX use it).
@@ -27,7 +28,7 @@ from them; whoever joins the packages removes a text that nothing uses.
 | [XboxXBERecomp](https://github.com/TGP482/XboxXBERecomp) | `5698638aed5cdd76975d1d3071adb2d395d1a8e5` | MIT | jump tables, functions only pointers name, `FuncInfo` (`tools/recomp/analysis.cpp`) |
 | [x86recomp](https://github.com/Awis13/x86recomp) | `1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e` | MIT | flag helpers, the method of comparing instructions with the processor |
 | [XboxRecomp2](https://github.com/Sewer56/XboxRecomp2) | `79656dba7b2dc69dae8f3dd288dc1b5ea926ace9` | MIT in each crate | speed passes (Rust: the ideas) |
-| [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) | `e71693bb389e604cefd2f39dc35cc18b1a8ff5c2` | MIT, except files listed in its `NOTICE` | rounding to 24 bits |
+| [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) | `e71693bb389e604cefd2f39dc35cc18b1a8ff5c2` | MIT, except files listed in its `NOTICE` | nothing so far: the rounding to 24 bits is NUE's own (`x87.h`), on the bits of the double |
 | [XboxRecomp](https://github.com/FoxWorkshop/XboxRecomp) | `d9a80ed8add0adf38300226ffb00cf0bb8a521d7` | MIT (hedge-dev and contributors) | the XenonRecomp of this processor, in one file of 244 KB, for x86 hosts and with x87 in `long double`: a second opinion on single instructions |
 | [FEX](https://github.com/FEX-Emu/FEX) | `1a5f14aa06f4afc078faaf7ac24455f6da3680b3` | MIT | 260 tests in 32-bit assembly, read from a checkout |
 | [80386](https://github.com/SingleStepTests/80386), [moo](https://github.com/dbalsom/moo) | `96d4dca7dca4111928391204e0bec7b15ebae757`, `c10d0ec4bdced76b23907dd295ec4c79680df31c` | data public domain, software MIT | recorded instruction tests, downloaded by a job |
@@ -41,7 +42,7 @@ Cxbx-Reloaded (GPL-2.0), xemu and QEMU (GPL-2.0), Bochs (LGPL-2.1), SSX3-recomp 
 | Component | Doubt |
 |---|---|
 | XboxRecomp2 | the licence file at the root is the MIT text with year and name not filled in; the files of the crates are complete |
-| CORE-MATH (if a package brings it for `sin`, `cos` and the like) | MIT according to a project that uses it; its own licence file was not read |
+| CORE-MATH | not brought: its functions reduce with the exact pi and the x87 with one of 66 bits, so the kernels are NUE's own (`runtime/x87_trig.cpp` and its neighbours). MIT according to a project that uses it; its server answered with a waiting page and its licence file was not read |
 | Recomp-Framework | a sentence after the MIT text asks not to redistribute code made from a game. Nothing of it is used |
 
 ## Pending for the owner
