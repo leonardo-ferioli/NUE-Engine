@@ -32,7 +32,7 @@ gives r3, r4, f1 (f2 on the Cell), v2. This is widened by what the program itsel
 pointer passes it; when some code reads r5 after such a call, those functions leave it there. A function that takes r31 from its caller cannot be served that way: the tool names those whose
 address is taken.
 
-Four things that no compiler does would come out differently:
+What comes out differently. The first two are things that no compiler counts on:
 
 - `mfcr` shows of CR0, CR1 and CR5-CR7 what the function itself has put there, and not what a function it called left. Every save of CR2-CR4 reads all eight fields, and the
   numbers of all callers would have to be carried around for it.
@@ -49,7 +49,7 @@ The bridges rely on this. "Finds" is what is right in the context when the hook 
 | Hook, or macro | It finds | It may change |
 |---|---|---|
 | every one | r1, r2, r13, LR as the last call left it, FPSCR, MSR, the reservation, GQRs, VSCR and the other fields that are no registers of this table | those |
-| `syscall` (`PPC_SYSCALL`) | r0, r3-r12, whoever set them; of f0-f13, v0-v19, CR0, CR1, CR5-CR7, XER and CTR what the function that holds the `sc` has set | all of these: the code reads them again. Not r14-r31, f14-f31, v20-v31, CR2-CR4: they are the caller's, may be anywhere, and what a hook writes to them is lost |
+| `syscall` (`PPC_SYSCALL`) | r0, r3-r12, whoever set them; of f0-f13, v0-v19, CR0, CR1, CR5-CR7, XER and CTR what the function that holds the `sc` has set | all of these: the code reads them again. Not r14-r31, f14-f31, v20-v31, CR2-CR4: they are the caller's and may be anywhere, so a hook that reads or writes them gets and changes an older number |
 | a host function in the table | the arguments: r3-r11, f1-f8 or f1-f13, v2-v13, CR1, and the stack | every scratch register; it gives r3, r4, f1, v2 |
 | `trap` | r0, r3-r12, f0-f13, v0-v19, CR0, CR1, CR5-CR7, XER, CTR as far as this function has set them and still needs them | nothing |
 | `poll` (`PPC_LOOP`), `enter` (`PPC_ENTER`), `msr_changed` (`PPC_MSR_CHANGED`) | nothing of the registers | `downcount`, `attention`. A bridge that runs guest code in there, an interrupt handler, puts back r0, r3-r12, f0-f13, v0-v19, CR, XER, CTR and LR in the context as it found them. It has to do so without the passes too, when the registers are nowhere else. The locals of the interrupted function are out of its reach |
@@ -88,7 +88,11 @@ their text and believes the convention for r14-r31, and its register sets are th
 
 ## State
 
-Written; what ran in CI, and where, is in [tests/legacy/ppc/passes/README.md](../../../../tests/legacy/ppc/passes/README.md).
+By tests that ran in CI on Linux x64, Linux ARM64 and Windows x64 (`legacy-ppc`, run 52060139263), for the 750 family and for the Cell: all six options together, and three of them without the
+other three, on every instruction that the recompiler translates, on functions made at random and on hand-written ones, against the same functions without the passes. What each test does is in
+[tests/legacy/ppc/passes/README.md](../../../../tests/legacy/ppc/passes/README.md). This is a tool of the development machine: on Android nothing of it runs, and its output was not compiled there.
 
-Not measured: how much faster a game becomes, and the time and memory for a program of millions of instructions. Not there: the pass of the Xbox 360 that joins `lvlx` and `lvrx` (it belongs to the
-AltiVec instructions).
+Not covered by a test: each option entirely alone; a relocatable program for the Cell; a program of real size. So nobody has measured how much faster a game becomes, nor the time and the memory that
+the passes take for millions of instructions.
+
+Not there: the pass of the Xbox 360 that joins `lvlx` and `lvrx`; here the AltiVec instructions do that themselves (`recomp/vector_pairs.cpp`).
