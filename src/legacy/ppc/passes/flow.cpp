@@ -124,7 +124,7 @@ private:
     Live across(const Body& b, const Node& n, Live a) const {
         const Regs& results = f_.abi.results;
         switch (n.does) {
-            case Does::Nothing: case Does::Mode: case Does::Trap: break;
+            case Does::Nothing: case Does::Mode: case Does::Unit: case Does::Trap: break;
             case Does::Call: {
                 const Body& g = b_[size_t(n.callee)];
                 a.hard = (a.hard - g.clobbers) | g.hard_in | link();
@@ -201,7 +201,7 @@ Copies copies_at(const std::vector<Body>& bodies, const Flow& f, const Body& b, 
     const Regs scratch = f.local & f.abi.scratch(), read = n.hard_after | (n.soft_after & f.abi.results);
     const Body* const g = n.callee >= 0 ? &bodies[size_t(n.callee)] : nullptr;
     switch (n.does) {
-        case Does::Nothing: case Does::Mode: case Does::Stop: break;
+        case Does::Nothing: case Does::Mode: case Does::Unit: case Does::Stop: break;
         case Does::Call:
             c.out = g->hard_in | g->soft_in;
             c.in = g->clobbers & read;

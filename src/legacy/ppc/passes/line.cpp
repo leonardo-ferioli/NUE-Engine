@@ -59,7 +59,8 @@ bool starts_statement(std::string_view s, size_t at) {
 // Helpers whose register arguments are values or const references.
 bool takes_values(std::string_view function) {
     static constexpr std::string_view kFunctions[] = {"compare", "ppc_negate", "ppc_single", "ppc_sqrt", "ppc_round"};
-    return is_one_of(function, kFunctions) || function.starts_with("ppc_ps_") || function.starts_with("ppc_exact_") || function.starts_with("PPC_PSQ_") || function.starts_with("ppc_v");
+    return is_one_of(function, kFunctions) || function.starts_with("ppc_ps_") || function.starts_with("ppc_exact_") || function.starts_with("PPC_PSQ_") ||
+        function.starts_with("ppc_v") || function.starts_with("PPC_GUEST_V");
 }
 }  // namespace
 
@@ -239,7 +240,9 @@ Line Reader::read(std::string_view s, bool maybe) const {
         else if (t.kind == Kind::Context) helper(s, t, line);
         else if (t.kind == Kind::Strange) line.strange = std::string(s.substr(t.at, t.end - t.at));
         fields += t.kind == Kind::Cr && t.field == "get";
+        if (t.kind == Kind::Field && t.field.find("FlushMode") != std::string_view::npos) line.does = Does::Unit;
     }
+    if (s.starts_with("ppc_vectorFlushMode(")) line.does = Does::Unit;
     macros(s, conditional, line);
     // The whole condition register in one number: what others left in the fields that no function gives back is nothing that a program can want.
     if (fields == 8) line.use = line.use - (range(kCr, kCr + 7) - abi_.kept);

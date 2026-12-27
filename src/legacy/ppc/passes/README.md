@@ -76,9 +76,9 @@ on are what they were or something else.
 | `rewrite.cpp` | the new text |
 
 Two things in the new text are there for the C++ compiler. General registers are read as `uint32_t(r3.u64)`, because clang keeps a union that is read by halves as two variables, and
-the store of two halves makes the callee's load wait. And before and after a change of the rounding mode, or a call of a function that makes one, the floating-point numbers that are read later go through an
-empty `asm`, since to the compiler a division has nothing to do with the mode. The Cell's switches between its two units for denormal numbers (`disableFlushMode()`) are not held that way:
-they stand in every loop. Without the passes nothing holds them either.
+the store of two halves makes the callee's load wait. And to the compiler a division has nothing to do with the mode of the host, so before and after a change of the rounding mode, or a call
+of a function that makes one, the floating-point numbers that are read later go through an empty `asm`: what was computed before is computed before, and nothing begins early. The same is done
+where the Cell's two units take turns (`disableFlushMode()`, `ppc_vectorFlushMode()`), there only in the case that the host really changes, because those lines stand in every loop.
 
 ## Where it comes from
 

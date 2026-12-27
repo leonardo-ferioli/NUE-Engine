@@ -5,6 +5,8 @@
 // would notice: each of them is left out in turn.
 #include "passes/both.hpp"
 
+#include <map>
+
 using namespace nue::legacy::ppc::test;
 
 namespace {
@@ -64,6 +66,7 @@ Seen run(Machine& m, uint32_t address, const Asked& a) {
     mark_scratch(m.ctx);
     m.ctx.f1.f64 = a.f1;
     set_second_half(m.ctx.f1, std::bit_cast<uint64_t>(a.f1));
+    m.ctx.xer.so = a.r[2] & 1;
     Seen s;
     try { m.run(address, a.r[0], a.r[1], a.r[2], a.r[3]); } catch (const Stopped&) { s.stopped = true; }
     s.system = g_system;
@@ -132,7 +135,8 @@ std::vector<std::pair<uint32_t, std::string>> callable() {
 #if defined(NUE_PASSES_LOST)
 int g_lost = -1;                                                        // the copy that is left out
 namespace {
-// Some copies are made in vain: a function that a pointer names might read r9, and none does; the loop that would read CR6 does not come round. But most have to be missed.
+// A copy at a call by name is there because the other side reads the register: nearly every one has to be missed. The others are made for whoever might be there, by the calling
+// convention or in a hook, and most of those do not look: they are counted only.
 TEST_CASE(a_copy_less) {
     Both& b = *g_both;
     const auto all = callable();
@@ -141,23 +145,24 @@ TEST_CASE(a_copy_less) {
         g_lost = copy;
         Noise noise;
         b.each([&](Machine& m) { std::memcpy(m.base + kData, data.data(), data.size()); m.ctx.downcount = 1; m.ctx.attention = 1; });
-        for (int round = 0; round < 4; ++round) for (const auto& [address, name] : all) if (!same_after(address, name.c_str(), noise, false)) return true;
+        for (int round = 0; round < 6; ++round) for (const auto& [address, name] : all) if (!same_after(address, name.c_str(), noise, false)) return true;
         return false;
     };
     CHECK(!differs(-1));
-    int missed[2] = {}, copies[2] = {};
-    std::string in_vain;
+    std::map<std::string, std::pair<int, int>> kinds;                   // of place -> missed, all
+    std::string not_missed;
     for (int k = 0; k < kCopies; ++k) {
-        const bool out = std::strncmp(kCopyNames[k], "ctx.", 4) == 0;
-        ++copies[out];
-        if (differs(k)) ++missed[out];
-        else if (in_vain.size() < 3000) in_vain += std::string(kCopyNames[k]) + "; ";
+        const bool missed = differs(k);
+        auto& [seen, count] = kinds[kCopyPlaces[k]];
+        ++count;
+        seen += missed;
+        if (!missed && std::strstr(kCopyPlaces[k], "by name") && not_missed.size() < 2000) not_missed += std::string(kCopyNames[k]) + ";  ";
     }
     g_lost = -1;
     CHECK(!differs(-1));
-    std::printf("  %d of %d copies into the context are missed, %d of %d out of it\n  not missed: %s\n", missed[1], copies[1], missed[0], copies[0], in_vain.c_str());
-    CHECK(missed[1] * 3 > copies[1]);
-    CHECK(missed[0] * 3 > copies[0]);
+    for (const auto& [place, n] : kinds) std::printf("  %-28s %4d of %4d are missed\n", place.c_str(), n.first, n.second);
+    std::printf("  by name, and not missed: %s\n", not_missed.c_str());
+    for (const char* place : {"before a call by name", "after a call by name", "at the start"}) CHECK(kinds[place].second > 50 && kinds[place].first * 10 > kinds[place].second * 7);
 }
 }  // namespace
 #endif

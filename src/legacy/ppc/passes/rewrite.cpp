@@ -111,6 +111,7 @@ void Rewriter::leaving(Job& job, const Node& n) const {
     const Copies c = copies_at(bodies, flow, job.b, n);
     const Body* const g = n.callee >= 0 ? &bodies[size_t(n.callee)] : nullptr;
     const bool mode = n.does == Does::Mode || (n.does == Does::Call && g->changes_mode);
+    if (n.does == Does::Unit) return unit_turns(job, n);
     const std::string hold = mode ? held(cpu, live_after(n) & (job.b.named | c.lent) & flow.local & kFloats) : std::string();
     const auto put = [&](const std::string& statements) { if (!statements.empty()) job.out += "\t" + statements + "\n"; };
     std::string text = line(job, job.b.line(n.first));
@@ -136,6 +137,18 @@ void Rewriter::leaving(Job& job, const Node& n) const {
     if (c.lent.any()) put(copies(cpu, c.lent & g->clobbers, "", "ctx.") + copies(cpu, c.lent, "ctx.", "his_") + "}");
     put(copies(cpu, c.in, "", "ctx."));
     put(hold);
+}
+
+// The numbers are held only where the host really changes, which is seldom: these lines stand in every loop. The condition is that of the functions that are called.
+void Rewriter::unit_turns(Job& job, const Node& n) const {
+    const std::string text = line(job, job.b.line(n.first)), hold = held(*unit.cpu, live_after(n) & job.b.named & flow.local & kFloats);
+    if (hold.empty()) { job.out += text; return; }
+    const std::string_view s = stripped(text);
+    if (s.find("Unconditional") != std::string_view::npos) { job.out += "\t" + hold + "\n" + text + "\t" + hold + "\n"; return; }
+    const bool scalar = s.starts_with("ctx.fpscr.disableFlushMode");
+    job.out += scalar ? "\t{ const bool turns = (ctx.fpscr.csr & PPCFPSCRRegister::kFlushMask) != 0;\n"
+                      : "\t{ const bool turns = (ctx.fpscr.csr & (PPCFPSCRRegister::kFlushMask | PPCFPSCRRegister::kRoundMask)) != PPCFPSCRRegister::kFlushMask || !(ctx.vscr & 0x10000u);\n";
+    job.out += "\tif (turns) [[unlikely]] { " + hold + "}\n" + text + "\tif (turns) [[unlikely]] { " + hold + "} }\n";
 }
 
 std::string Rewriter::function(const Body& b) const {

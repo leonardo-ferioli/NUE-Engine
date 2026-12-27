@@ -231,6 +231,13 @@ TEST_CASE(around_a_change_of_mode) {
     CHECK(before < change && after != std::string::npos);
     CHECK(has(text, "__asm__ __volatile__(\"\" : \"+m\"(f1)); __asm__ __volatile__(\"\" : \"+m\"(f2)); __asm__ __volatile__(\"\" : \"+m\"(f3)); \n\tppc_write_fpscr"));
 }
+TEST_CASE(where_two_units_take_turns) {
+    Code c(Cpu::Cell, kBase);
+    c.function("two", {i(Op::fadd, 3, 1, 2), i(Op::cmpi, 0, 0, 3, 0), beq(2), i(Op::fadd, 3, 3, 1), i(Op::fadd, 1, 3, 1), blr()});
+    const std::string text = recompile(c).of("two");
+    CHECK(has(text, "const bool turns = (ctx.fpscr.csr & PPCFPSCRRegister::kFlushMask) != 0;\n\tif (turns) [[unlikely]] { __asm__ __volatile__(\"\" : \"+m\"(f1)); "));
+    CHECK(read(Cpu::Cell, "\tppc_vectorFlushMode(ctx.fpscr, ctx.vscr);").does == passes::Does::Unit && read(Cpu::Cell, "\tppc_vectorFlushMode(ctx.fpscr, ctx.vscr);").strange.empty());
+}
 TEST_CASE(a_trap_sees_the_registers) {
     Code c(Cpu::Gekko, kBase);
     c.function("checks", {li(5, 3), i(Op::twi, 4, 3, 0), i(Op::add, 3, 3, 5), blr()});
@@ -288,6 +295,7 @@ RUN(who_reads_lr);
 RUN(registers_lent);
 RUN(left_alone);
 RUN(around_a_change_of_mode);
+RUN(where_two_units_take_turns);
 RUN(a_trap_sees_the_registers);
 RUN(given_back);
 TEST_MAIN_END

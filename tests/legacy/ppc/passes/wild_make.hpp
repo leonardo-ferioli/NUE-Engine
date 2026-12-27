@@ -39,7 +39,7 @@ private:
         tool::passes::Regs loses;       // everything that another function sees changed
         bool unknown = false;           // calls something without a name: every scratch register is lost
     };
-    static constexpr int kFrame = 256, kSlots = 0x60, kFloatSaves = 0xA0;            // slots: 8 of 8 bytes
+    static constexpr int kFrame = 256, kOwn = 0x28, kSlots = 0x60, kFloatSaves = 0xA0;                    // slots: 8 of 8 bytes
     static constexpr uint32_t kScratch = 0x1FF9;    // r0, r3-r12
 
     uint32_t random() { state_ ^= state_ << 13; state_ ^= state_ >> 7; state_ ^= state_ << 17; return uint32_t(state_ >> 11); }
@@ -72,6 +72,7 @@ private:
     void call_pointer();
     void system_call();
     void reservation();
+    void leave_traces();
 
     Made function(uint32_t level, uint32_t index, bool by_convention);
     std::vector<Word> prologue(int style) const;
@@ -102,7 +103,7 @@ inline void Wild::integer() {
     const int a = from(), b = from(), d = to();
     const uint32_t record = chance(15) ? uint32_t(tool::kRc) : 0u;
     switch (below(wide_ ? 10 : 8)) {
-        case 0: put(i(kThree[below(7)], {d, a, b}, record)); break;
+        case 0: put(i(kThree[below(7)], {d, a, b}, record | (chance(5) ? uint32_t(tool::kOe) : 0u))); break;                         // SO stays, and every comparison takes it along
         case 1: put(i(kLogic[below(10)], {d, a, b}, record)); break;
         case 2: put(i(kOne[below(3)], {d, a}, record)); break;
         case 3: put(i(Op::rlwinm, {d, a, below(32), below(32), below(32)}, record)); break;
@@ -400,6 +401,33 @@ inline std::vector<Word> Wild::epilogue(int style) const {
     return w;
 }
 
+// At its end a function adds every number it may still count on to one in memory, so that a register which is not what it should be shows, also when the results do not
+// depend on it.
+inline void Wild::leave_traces() {
+    const auto add = [&](int r, int place) { op(Op::lwz, 0, place, 13); op(Op::add, 0, 0, r); op(Op::stw, 0, place, 13); };
+    const uint32_t both = 1u << 0 | 1u << 12, aside = ready_.r & both;                                  // these two are needed
+    for (const int r : {0, 12}) if (aside >> r & 1) op(Op::stw, r, kOwn + r, 1);
+    for (uint32_t rest = ready_.r & ~both; rest; rest &= rest - 1) { const int r = std::countr_zero(rest); add(r, 0x980 + 4 * r); }
+    for (const int r : {0, 12}) if (aside >> r & 1) { op(Op::lwz, 12, kOwn + r, 1); add(12, 0x980 + 4 * r); }
+    for (uint32_t rest = ready_.f; rest; rest &= rest - 1) {
+        const int f = std::countr_zero(rest);
+        op(Op::stfs, f, kOwn + 16, 1);
+        op(Op::lwz, 12, kOwn + 16, 1);
+        add(12, 0x900 + 4 * f);
+    }
+    for (uint32_t rest = ready_.cr; rest; rest &= rest - 1) {
+        const int field = std::countr_zero(rest);
+        for (const int bit : {below(2), 2 + below(2)}) {                // by a branch: mfcr is only asked for fields of its own
+            put(li(12, 0));
+            put(bc_to(4, field * 4 + bit, 2));
+            put(li(12, 1 + bit));
+            add(12, 0xA40 + 4 * field);
+        }
+    }
+    ready_.r &= ~both;
+    ready_.own &= ~both;
+}
+
 inline Wild::Made Wild::function(uint32_t level, uint32_t index, bool by_convention) {
     using namespace tool::passes;
     Made m;
@@ -435,9 +463,9 @@ inline Wild::Made Wild::function(uint32_t level, uint32_t index, bool by_convent
     for (int n = 6 + below(14); n > 0; --n) statement(0);
     if (level < kLevels - 1) for (int n = 1 + below(2); n > 0; --n) { if (chance(70)) call(); else call_pointer(); statement(0); }
 
-    // The results: one number out of several, and all it has left into memory, where the test sees them.
+    leave_traces();
+    // The results: one number out of several.
     if (!ready_.r) { put(li(3, 1)); wrote(3); }
-    for (int n = 0; n < 3; ++n) put(i(Op::stw, from(), 0x980 + below(32) * 4, 13));
     if (ready_.cr_own) { const int bit = pick(ready_.cr_own) * 4 + below(4); op(Op::mfcr, 0); op(Op::rlwinm, 0, 0, (bit + 1) & 31, 31, 31); wrote(0); }
     if (ready_.carry) { op(Op::addze, 0, from()); wrote(0); }
     const int a = from(), b = from(), c = from();

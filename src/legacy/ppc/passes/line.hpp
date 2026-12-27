@@ -17,6 +17,7 @@ enum class Does : uint8_t {
     Return, Stop,
     Syscall, Trap,
     Mode,               // changes the rounding mode of the host
+    Unit,               // gives the host to the scalar or to the vector unit of the Cell, when it is not there already: denormal numbers
     Helper,             // a function of the headers that takes registers from the context, or leaves them there: `needs`, `gives`
 };
 

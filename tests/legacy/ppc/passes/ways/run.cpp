@@ -1,6 +1,8 @@
 // What the functions of make.hpp have to give, without the passes and with them, and what the hooks and the host find in the context.
 #include "passes/both.hpp"
 
+#include <algorithm>
+
 using namespace nue::legacy::ppc::test;
 
 namespace {
@@ -109,11 +111,27 @@ TEST_CASE(conditions) {
     expect("atomic_add", 42, kNumbers, 2);
     CHECK(from_be<uint32_t>(g_both->plain.base + kNumbers) == 42 && from_be<uint32_t>(g_both->fast.base + kNumbers) == 42);
 }
+template <class C> void not_java(C& c) { if constexpr (requires { c.vscr; }) c.vscr = 0x10000; }          // NJ, as every thread of the console has it
 TEST_CASE(numbers) {
     g_both->each([](Machine& m) { uint32_t at = kNumbers; for (const float v : {1.5f, 2.25f, -0.75f, 10.0f}) { to_be<uint32_t>(m.base + at, std::bit_cast<uint32_t>(v)); at += 4; } });
     expect("halves", 26, kNumbers, 4);
     const uint32_t variadic = g_both->plain.at("variadic");
     expect("calls_variadic", 1164, variadic);
+    // Denormal numbers in both units of the Cell, once the recompiler has its vector instructions.
+    if (const auto& all = g_both->plain.program.functions; std::any_of(all.begin(), all.end(), [](const FunctionSeed& f) { return f.name == "units"; })) {
+        g_both->each([](Machine& m) {
+            not_java(m.ctx);
+            for (uint32_t k = 0; k < 64; k += 8) to_be<uint64_t>(m.base + kNumbers + k, 0x3333333333333333);
+            to_be<uint64_t>(m.base + kNumbers, 5);                      // 5 times the smallest double
+            for (uint32_t k = 0; k < 16; k += 4) to_be<uint32_t>(m.base + kNumbers + 0x100 + k, 0x00000007 + k);
+        });
+        expect("units", 77, kNumbers, kNumbers + 0x100);
+        g_both->each([](Machine& m) {
+            CHECK_EQ(from_be<uint64_t>(m.base + kNumbers + 32), uint64_t(10));
+            CHECK_EQ(from_be<uint64_t>(m.base + kNumbers + 40), uint64_t(15));
+            for (uint32_t k = 0; k < 16; k += 4) CHECK(from_be<uint32_t>(m.base + kNumbers + 16 + k) == 0 && from_be<uint32_t>(m.base + kNumbers + 48 + k) == 0);
+        });
+    }
     // The compiler must not make one division of six: each has its rounding mode.
     g_both->run(g_both->plain.at("thirds"), kNumbers);
     CHECK(g_both->same_kept("thirds"));

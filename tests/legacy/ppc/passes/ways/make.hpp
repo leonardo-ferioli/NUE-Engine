@@ -1,5 +1,6 @@
 // Functions that call each other in every way that compilers and people have: what each has to give back is in run.cpp, worked out by hand.
 #pragma once
+#include "passes/translated.hpp"
 #include "passes/two_programs.hpp"
 
 inline constexpr uint32_t kHostApply = 0xC0000008, kHostWastes = 0xC000000C;
@@ -175,6 +176,12 @@ inline void Ways::numbers() {
     function("rounds_down_for", {i(Op::mtfsfi, 7, 3), blr()});
     function("rounds_down", framed(32, {bl("rounds_down_for")}));
     function("thirds", saves_floats(code));
+    // The Cell: sums of denormal numbers, which its scalar unit computes and its vector unit takes for 0, in turns and round a loop
+    if (wide_ && translated(Cpu::Cell, tool::encode(Op::vaddfp, {3, 1, 2})) && translated(Cpu::Cell, tool::encode(Op::lvx, {1, 0, 3}))) {
+        function("units", {i(Op::lfd, 1, 0, 3), i(Op::lvx, 1, 0, 4), li(5, 16), li(6, 3), mtctr(6),
+            i(Op::vaddfp, 3, 1, 1), i(Op::fadd, 3, 1, 1), i(Op::vaddfp, 4, 1, 3), i(Op::fadd, 4, 1, 3), i(Op::stvx, 3, 3, 5), i(Op::stfd, 3, 32, 3), i(Op::addi, 5, 5, 32), i(Op::stvx, 4, 3, 5), i(Op::stfd, 4, 40, 3),
+            i(Op::addi, 5, 5, -32), bdnz(-10), li(3, 77), blr()});
+    }
     // f(count, ...): the sum of `count` integers, and f1 when CR1 says that there is one
     function("variadic", {mflr(0), push(), store(0, kFrame + link(), 1), bc_to(4, 6, 2), i(Op::stfd, 1, 0x60, 1),
         store(4, 0x20, 1), store(5, 0x28, 1), store(6, 0x30, 1), store(7, 0x38, 1), store(8, 0x40, 1), store(9, 0x48, 1), store(10, 0x50, 1),
