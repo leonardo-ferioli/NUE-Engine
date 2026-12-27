@@ -17,7 +17,7 @@ Analysis, emission and messages work on the record and never look at the word.
 
 - A register that the text does not name is there as well: `rd` 14 of every call, `rn` 13 of `push` and `pop`, `rn` 15 of a literal load.
 - `target` is a key (bit 0: Thumb) for a branch and an address for anything relative to pc. `ldr pc, [pc, #-4]` has the address of the word that holds the destination, not the
-  destination.
+  destination: whoever translates it reads the word, or loads it.
 - `mrc` into r15 writes the four flags: `rd` 15 with `s`, and `writes_pc()` is false.
 - What is refused is `Op::Undefined` with nothing else in the record but the place, the word and, when a rule of `rules.cpp` said so, `why`. `format()` writes the reason too.
 
@@ -67,7 +67,8 @@ All of this is UNPREDICTABLE in ARM's manual. The processors agree about it, and
 ## Tests
 
 `tests/legacy/arm/test_a32_decode*.cpp`. The texts come from a second decoder, `tests/legacy/arm/a32/decode/reference.py`, written from the encoding tables of the architecture as a
-tree over the bits; it shares nothing with this folder.
+tree over the bits; it shares nothing with this folder. All five programs run in CI (`legacy-arm`) on Linux and Windows. Not run anywhere: the words of the ARM11 in `test_a32_decode_format.cpp` while
+`media.cpp` and `vfp.cpp` refuse them; the test says how many it left out.
 
 | Test | What it holds against what |
 |---|---|
