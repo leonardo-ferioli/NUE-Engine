@@ -1,0 +1,5 @@
+# Loads that acquire and stores that release, which matters on ARM64: pairs lie at addresses where its ordered instructions fault.
+static_gqr = false
+slow_above = 0xC0000000
+gather_pipe = 0xCC008000
+ordered_memory = true

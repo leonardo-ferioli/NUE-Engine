@@ -1,0 +1,4 @@
+# As a game of GameCube or Wii is recompiled. static_gqr is off because the tests set the registers from outside, which the analysis of the guest cannot see.
+static_gqr = false
+slow_above = 0xC0000000
+gather_pipe = 0xCC008000

@@ -1,0 +1,2 @@
+# The options of nue_test_legacy_ppc_paired_exact_*: every result to the last bit, whatever the first half of a register holds.
+exact_single = true

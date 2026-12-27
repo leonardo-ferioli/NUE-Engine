@@ -1,0 +1,5 @@
+# fixed.hpp has the same numbers.
+static_gqr = true
+slow_above = 0xC0000000
+gather_pipe = 0xCC008000
+gqr = [0, 0, 0x00040004, 0x3D050806, 0x04060007, 0x0A070A07, 0, 0x05020103]
