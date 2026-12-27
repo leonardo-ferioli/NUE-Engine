@@ -27,12 +27,19 @@ from them; whoever joins the packages removes a text that nothing uses.
 
 | Repository | Commit | Licence | For |
 |---|---|---|---|
-| [x86recomp](https://github.com/Awis13/x86recomp) | `1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e` | MIT | flag helpers, the method of comparing instructions with the processor |
+| [x86recomp](https://github.com/Awis13/x86recomp) | `1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e` | MIT | flag helpers. Comparing instructions with the processor became a 32-bit program of NUE's own (`tests/legacy/x86/insn/oracle`) |
 | [XboxRecomp2](https://github.com/Sewer56/XboxRecomp2) | `79656dba7b2dc69dae8f3dd288dc1b5ea926ace9` | MIT in each crate | speed passes (Rust: the ideas) |
 | [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) | `e71693bb389e604cefd2f39dc35cc18b1a8ff5c2` | MIT, except files listed in its `NOTICE` | nothing so far: the rounding to 24 bits is NUE's own (`x87.h`), on the bits of the double |
 | [XboxRecomp](https://github.com/FoxWorkshop/XboxRecomp) | `d9a80ed8add0adf38300226ffb00cf0bb8a521d7` | MIT (hedge-dev and contributors) | the XenonRecomp of this processor, in one file of 244 KB, for x86 hosts and with x87 in `long double`: a second opinion on single instructions |
-| [FEX](https://github.com/FEX-Emu/FEX) | `1a5f14aa06f4afc078faaf7ac24455f6da3680b3` | MIT | 260 tests in 32-bit assembly, read from a checkout |
-| [80386](https://github.com/SingleStepTests/80386), [moo](https://github.com/dbalsom/moo) | `96d4dca7dca4111928391204e0bec7b15ebae757`, `c10d0ec4bdced76b23907dd295ec4c79680df31c` | data public domain, software MIT | recorded instruction tests, downloaded by a job |
+
+## Read from a checkout by a job, not in the tree
+
+`.github/workflows/legacy-x86-suites.yml` fetches these at the commits given, for tests; nothing of them is in NUE or in what a game is built from.
+
+| Repository | Commit | Licence | For |
+|---|---|---|---|
+| [FEX](https://github.com/FEX-Emu/FEX), `unittests/32Bit_ASM` | `1a5f14aa06f4afc078faaf7ac24455f6da3680b3` | MIT | 228 programs in 32-bit assembly with the registers they end with; `tests/legacy/x86/insn/suites/fex_make.cpp` reads them |
+| [80386](https://github.com/SingleStepTests/80386), `v1_ex_real_mode` | `96d4dca7dca4111928391204e0bec7b15ebae757` | data public domain, software MIT | instructions recorded from an Intel 386EX; `moo_make.cpp` beside it reads the files, written from the description of the format in [moo](https://github.com/dbalsom/moo) `c10d0ec4bdced76b23907dd295ec4c79680df31c` (MIT), without its code |
 
 ## Read, not copied
 
