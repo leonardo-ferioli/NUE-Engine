@@ -78,7 +78,7 @@ Headers in `include/nue_legacy/sh/`, in the order to read them:
 |---|---|---|
 | `isa/` | the instruction table (209 rows), its decoder, its text; used by the tool, the interpreter and the assembler of the tests | written; `nue_test_legacy_sh_isa` |
 | `config/` | the TOML file, the program it means | written |
-| `analyse/` | functions, blocks, literals, jump tables | the contract; not written yet |
+| `analyse/` | functions, blocks, literals, jump tables; `modes.hpp`: which form of a floating point instruction runs | the contract; not written yet |
 | `emit/` | `unit.hpp`: rules and tools of a group of instructions; `groups.hpp`: the groups; one file for each | the contract; the groups are not written yet |
 | `runtime/` | the library `nue_legacy_sh` | written; `nue_test_legacy_sh_contract_sh2`, `_contract_sh4`, `_ops` |
 

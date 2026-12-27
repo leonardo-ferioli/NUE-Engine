@@ -19,10 +19,14 @@
 //   loc_8C01001A:
 //       ...
 //       { const uint32_t target = ctx.pr; SH_RETURN(target) }                    // 8C010020: rts ; nop      (the slot between the two)
-//       SH_RESUME_BEGIN SH_RESUME_CASE(8C01001A) ... SH_RESUME_END               every label that can be entered: after calls, checkpoints, sleep, trapa, writes of SR; heads of loops
+//       SH_RESUME_BEGIN SH_RESUME_CASE(8C01001A) ... SH_RESUME_END               every label that can be entered: after calls, checkpoints, sleep, trapa, writes of SR and, on the SH-4, pref; heads of loops
 //   }
 //
-// The order of a delayed jump: what decides it is read into a local (T, the register, PR), a call writes PR, the slot runs, then the jump uses the local.
+// The order of a delayed jump: what decides it is read into a local (T, the register, PR), a call writes PR, the slot runs, then the jump uses the local. An instruction in a slot has no checkpoint behind it (the
+// address after it is not where the program goes on): SH_SR_WRITTEN_SLOT, SH_PREF_SLOT.
+//
+// The table names sub_X, the function that a port may replace, for its labels too. A replacement that does not do all of the work itself passes on what is entered in the middle:
+//   void sub_8C010012(Context& ctx, uint8_t* base) { if (ctx.pc != 0x8C010012) return sub_8C010012_original(ctx, base); ... }
 #pragma once
 
 #ifndef SH_PROFILE
@@ -86,6 +90,8 @@ using namespace nue::legacy::sh;            // generated files contain nothing b
 // After `ldc Rm,SR`, `ldc.l @Rm+,SR`: an interrupt that was waiting may be taken here.
 #ifndef SH_SR_WRITTEN
 #define SH_SR_WRITTEN(at) { ctx.pc = uint32_t(at); SH_HOST(ctx.host->checkpoint(ctx, base)) SH_EXPECT(at) }
+// In a delay slot (`rts ; ldc r0,sr` is how a program ends its critical sections): the next checkpoint looks, wherever that is.
+#define SH_SR_WRITTEN_SLOT() (ctx.yield_at = 0);
 #endif
 
 // ---- memory: any address; an address known to be plain memory; a function that uses the store queues or the cache as memory
@@ -126,9 +132,11 @@ using namespace nue::legacy::sh;            // generated files contain nothing b
 #define SH_TRAPA(at, number, next) { ctx.pc = uint32_t(next); SH_HOST(ctx.host->trapa(ctx, base, uint32_t(at), (number))) \
     if (ctx.pc != uint32_t(next)) SH_LOOKUP(ctx.pc)(ctx, base); SH_EXPECT(next) }                                                                              // the guest's handler, when the host entered it
 #define SH_SLEEP(next) { ctx.pc = uint32_t(next); SH_HOST(ctx.host->sleep(ctx, base)) SH_EXPECT(next) }
+// `pref` sends a store queue when the address is in theirs. What was sent can raise an interrupt at once (it ended a list), and programs depend on its handler running before the next transfer: so there is a
+// checkpoint behind it.
 #ifndef SH_PREF
-#define SH_PREF(address, next) { const uint32_t to_ = (address); if ((to_ & 0xFC000000u) == 0xE0000000u) [[unlikely]] { \
-    ctx.pc = uint32_t(next); SH_HOST(ctx.host->prefetch(ctx, base, to_)) SH_EXPECT(next) } }
+#define SH_PREF(address, next) { const uint32_t to_ = (address); if ((to_ & 0xFC000000u) == 0xE0000000u) [[unlikely]] { SH_HOST(ctx.host->prefetch(ctx, base, to_)) SH_CHECKPOINT(next, 0) } }
+#define SH_PREF_SLOT(address) { const uint32_t to_ = (address); if ((to_ & 0xFC000000u) == 0xE0000000u) [[unlikely]] SH_HOST(ctx.host->prefetch(ctx, base, to_)) }
 #endif
 #ifndef SH_CACHE
 #define SH_CACHE(address, op) (ctx.host->cache(ctx, (address), ::nue::legacy::sh::CacheOp::op))

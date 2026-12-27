@@ -15,6 +15,10 @@ struct JumpTable {
 
 struct Block { uint32_t address = 0, end = 0; };         // instructions one after the other: [address, end), the last delay slot included
 
+// What is known of two bits of FPSCR where an instruction begins that depends on them (analyse/modes.hpp).
+enum class Mode : uint8_t { unknown, clear, set };
+struct FpuModes { Mode pr = Mode::unknown, sz = Mode::unknown; };
+
 struct GuestFunction {
     uint32_t section = 0;                     // index in Program::sections
     uint32_t address = 0;                     // of its first instruction. Blocks may lie before it
@@ -22,11 +26,15 @@ struct GuestFunction {
     enum class Found : uint8_t { entry, known, call, tail, vector, pointer, scan } found = Found::known;      // how. The last two are guesses: dropped when they turn out not to be code
     // By address. Functions may share a tail, which is written in each. An instruction can be a delay slot in one block and the start of another: it is then written twice, and decoding goes on after it.
     std::vector<Block> blocks;
-    std::set<uint32_t> labels;                // targets of jumps inside the function, and every address where it can be entered: after each call, checkpoint, `sleep`, `trapa` and write of SR
+    // Targets of jumps inside the function, and every address where it can be entered: after each call, checkpoint, `sleep`, `trapa`, write of SR and, on the SH-4, `pref`.
+    // A processor that was parked, or a task that waited, comes back with nothing but the address. FunctionTable::containing takes the last function that begins at or before it: so whatever function that is must
+    // have the label. A block that lies before its function or behind the start of another one, and that this other one does not have as well, is a function of its own; jumps to it are tail calls.
+    std::set<uint32_t> labels;
     std::vector<JumpTable> tables;
     std::map<uint32_t, uint32_t> targets;     // jumps and calls through a register whose value is known: by the address of the jump. Checked again when it runs (SH_CALL_EXPECTED)
     std::set<uint32_t> idle;                  // backward jumps of loops that only look at memory again (SH_IDLE)
     bool inner = false;                       // uses a store queue or the cache as memory: SH_INNER_LOAD, SH_INNER_STORE
+    std::map<uint32_t, FpuModes> modes;       // SH-4: by the address of the instruction, where something is known. Absent: the code asks FPSCR when it runs
 };
 
 struct Analysis {

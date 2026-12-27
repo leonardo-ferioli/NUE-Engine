@@ -294,6 +294,14 @@ TEST_CASE(interrupts) {
     CHECK_EQ(g.word(0x3004), 3u);
     CHECK_EQ(g.ctx.r[15], 0x8000u);
     CHECK_EQ(ops::status::read_sr(g.ctx) & ~kSrT, 0u);             // mask, bank and blocking are back
+    // An `rte` that the program does by itself opens the mask as well: the next checkpoint comes at once, whatever the clock had said.
+    g.ctx.yield_at = ~uint64_t(0);
+    g.ctx.spc = 0x1234;
+    g.word(0x8000, 0x1234);
+    g.word(0x8004, 0);
+    CHECK_EQ((leave_exception<SH_PROFILE, SH_MEMORY>(g.ctx, g.base())), 0x1234u);
+    CHECK_EQ(g.ctx.yield_at, uint64_t(0));
+    g.ctx.r[15] = 0x8000;
     // Masked: it waits.
     g.host.waiting = {8, 64, 0};
     g.ctx.sr = 8u << 4;

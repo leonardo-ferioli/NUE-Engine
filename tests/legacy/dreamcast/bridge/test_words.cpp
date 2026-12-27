@@ -13,13 +13,14 @@ namespace {
 class Recorder final : public Host {
 public:
     std::vector<uint64_t> accesses;                                // address, then the value written or 0
-    uint32_t sent = 0;
+    std::vector<uint32_t> sent;                                    // store queues
+    std::vector<uint32_t> checkpoints;                             // the address the code goes on from
     void run(Context&, uint8_t*, uint32_t) override {}
-    void checkpoint(Context&, uint8_t*) override {}
+    void checkpoint(Context& ctx, uint8_t*) override { checkpoints.push_back(ctx.pc); }
     void sleep(Context&, uint8_t*) override {}
     uint64_t read(Context&, uint32_t address, unsigned bytes) override { accesses.push_back(address); return 0x1122334455667788ull >> (64 - 8 * bytes); }
     void write(Context&, uint32_t address, uint64_t value, unsigned) override { accesses.push_back(uint64_t(address) << 32 | uint32_t(value)); }
-    void prefetch(Context&, uint8_t*, uint32_t address) override { sent = address; }
+    void prefetch(Context&, uint8_t*, uint32_t address) override { sent.push_back(address); }
 };
 }  // namespace
 
@@ -43,7 +44,9 @@ loc_8C010014:
 loc_8C010016:
     SH_WRITE_FPSCR(0x00040001u);
     SH_WRITE_FPSCR(0u);
-    { const uint32_t target = ctx.pr; SH_RETURN(target) }
+    SH_PREF(kRam, 0x8C01001A)                                      // a hint: nothing happens
+    ctx.yield_at = ~uint64_t(0);
+    { const uint32_t target = ctx.pr; SH_WRITE_SR(SH_READ_SR()); SH_SR_WRITTEN_SLOT() SH_PREF_SLOT(0xE0000000u) SH_RETURN(target) }
     SH_RESUME_BEGIN SH_RESUME_CASE(8C010014) SH_RESUME_CASE(8C010016) SH_RESUME_END
 }
 
@@ -73,7 +76,13 @@ TEST_CASE(where_accesses_go) {
     CHECK_EQ(host.accesses.size(), size_t(2));
     CHECK_EQ(host.accesses[0], uint64_t(0xA05F6900));
     CHECK_EQ(host.accesses[1], uint64_t(0xAC000000) << 32 | 5);
-    CHECK_EQ(host.sent, 0xE0000020u);
+    CHECK_EQ(host.sent.size(), size_t(2));
+    CHECK_EQ(host.sent[0], 0xE0000020u);
+    CHECK_EQ(host.sent[1], 0xE0000000u);
+    CHECK_EQ(host.checkpoints.size(), size_t(2));                  // after the queue that was sent and after the write of SR; none in the delay slot
+    CHECK_EQ(host.checkpoints[0], 0x8C010014u);
+    CHECK_EQ(host.checkpoints[1], 0x8C010016u);
+    CHECK_EQ(ctx.yield_at, uint64_t(0));
     CHECK_EQ(ops::status::read_sr(ctx), 1u);
 }
 

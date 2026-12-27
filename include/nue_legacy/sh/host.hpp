@@ -1,7 +1,9 @@
 // The way out of the guest: everything recompiled code cannot do by itself, as one interface that the console's bridge implements.
 //
-// Every function runs on the host thread of the guest, with the guest's registers in `ctx`, and may change them. `pc` is the address of the instruction. When a function is called the generated code has already
-// put the address of what comes next in ctx.pc; a function that sends the processor somewhere else (an interrupt, a trap, a task switch) stores that address there, and the generated code goes where it says.
+// Every function runs on the host thread of the guest, with the guest's registers in `ctx`, and may change them. `pc` is the address of the instruction. When a function of the group "control", or trapa, is called
+// the generated code has already put the address of what comes next in ctx.pc; a function that sends the processor somewhere else (an interrupt, a trap, a task switch) stores that address there, and the generated
+// code goes where it says. During the others (memory, prefetch, cache) ctx.pc is an old value and nobody looks at it afterwards: what they make urgent asks for attention (machine::Clock) and is taken at the next
+// checkpoint, which after a store queue was sent is the next thing that happens.
 //
 // `read` and `write` are called with the guest's floating point mode (rounding.hpp) and, as everything here, see ctx.cycles up to date to the last checkpoint. The others run in the host's usual mode.
 #pragma once
@@ -39,7 +41,7 @@ public:
     // registers: the first register in the high half, whatever the byte order)
     virtual uint64_t read(Context& ctx, uint32_t address, unsigned bytes) = 0;
     virtual void write(Context& ctx, uint32_t address, uint64_t value, unsigned bytes) = 0;
-    // `pref`: on the Dreamcast it sends a store queue when the address is in 0xE0000000-0xE3FFFFFF; otherwise it is only a hint.
+    // `pref` with an address in 0xE0000000-0xE3FFFFFF: the Dreamcast sends a store queue. Any other `pref` is only a hint and does not come here.
     virtual void prefetch(Context& ctx, uint8_t* base, uint32_t address) { (void)ctx; (void)base; (void)address; }
     // Cache instructions change no data here. They are one of the few signs that a program has just written code.
     virtual void cache(Context& ctx, uint32_t address, CacheOp op) { (void)ctx; (void)address; (void)op; }

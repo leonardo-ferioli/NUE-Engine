@@ -10,6 +10,8 @@
 //       enter_guest(ctx);  functions.once(ctx, base);  leave_guest(ctx);
 //       if (ctx.pc != back) break;                                 an `rte` to another task, or the processor was parked: the frames below find out by themselves
 //   }
+//
+// What waits behind the mask is looked at again after every `rte`: leave_exception makes the next checkpoint come at once.
 #pragma once
 
 #include "nue_legacy/sh/interrupts.hpp"
@@ -58,6 +60,7 @@ template <Profile P, class M> inline void enter_trap(Context& ctx, [[maybe_unuse
 
 // `rte`: takes back what the entry saved and returns the address to go to. The instruction in its delay slot already sees the restored status register.
 template <Profile P, class M> inline uint32_t leave_exception(Context& ctx, [[maybe_unused]] uint8_t* base) {
+    ctx.yield_at = 0;
     if constexpr (P == Profile::sh4) {
         const uint32_t to = ctx.spc;
         ops::status::write_sr<P>(ctx, ctx.ssr);

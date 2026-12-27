@@ -1,4 +1,5 @@
 // nue_sh_recomp <config.toml>: a program of the Dreamcast or the Saturn -> C++. See config/config.hpp for the file, include/nue_legacy/sh/recomp.h for what comes out.
+#include "analyse/modes.hpp"
 #include "emit/groups.hpp"
 
 #include <cstdio>
@@ -19,7 +20,8 @@ int main(int argc, char** argv) {
     if (!read_program(config, &program, &error)) { std::fprintf(stderr, "ERROR: unable to load the program: %s\n", error.c_str()); return 1; }
 
     Problems problems;
-    const Analysis analysis = analyse(program, config, problems);
+    Analysis analysis = analyse(program, config, problems);
+    if (program.profile == Profile::sh4) follow_modes(program, config, analysis);
     if (!config.analysis.empty() && !write_analysis(config.analysis, program, analysis)) { std::fprintf(stderr, "ERROR: cannot write %s\n", config.analysis.c_str()); return 1; }
     if (!write_output(program, config, analysis, problems)) { std::fprintf(stderr, "ERROR: cannot write the output in %s\n", config.output.c_str()); return 1; }
 

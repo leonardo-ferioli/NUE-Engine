@@ -42,6 +42,9 @@ public:
     // mov.w and mov.l @(disp,PC): the value as an expression: a constant, or a read of memory when the program changes the pool. `slot_pc`: 0, or for a slot of the SH-2 the destination - 2 of its branch.
     std::string literal(const Instruction& i, uint32_t slot_pc) const;
 
+    // What is known of FPSCR.PR and SZ where this instruction runs; unknown: write a test. In a delay slot too, by the address of the slot.
+    FpuModes modes(const Instruction& i) const { const auto at = function.modes.find(i.address); return at == function.modes.end() ? FpuModes{} : at->second; }
+
     // Set by the driver: the address after this instruction (after the branch, when it sits in a delay slot), and the slot's program counter as `literal` wants it.
     uint32_t next = 0;
     uint32_t slot_pc = 0;
