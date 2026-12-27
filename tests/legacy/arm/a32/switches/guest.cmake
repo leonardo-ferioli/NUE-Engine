@@ -1,7 +1,7 @@
 # Every form of a switch, found without help, recompiled and run, on the ARMv4T and on the ARMv5TE.
 nue_arm_guest_test(nue_test_legacy_arm_a32_switches GUEST "${NUE_ARM_GUEST}/guest.cpp" TEST "${NUE_ARM_GUEST}/run.cpp" PROGRAMS switches4 switches5)
 
-# A program in C++ as clang compiles it for both processors, in both states, for speed and for size. The compiler of the build does it when it can make ARM code and lld is there;
+# A program in C++ as clang compiles it for the three processors, in both states, for speed and for size. The compiler of the build does it when it can make ARM code and lld is there;
 # otherwise there is no such test, and the message says so.
 if(NOT DEFINED NUE_ARM_COMPILED_GUESTS)
     set(probe "${CMAKE_CURRENT_BINARY_DIR}/compiled_probe")
@@ -25,7 +25,7 @@ if(NUE_ARM_COMPILED_GUESTS AND TARGET nue_arm_recomp)
     set(quoted "")
     set(each "")
     set(headers "")
-    foreach(processor v4t v5te)
+    foreach(processor v4t v5te v6k)
         foreach(state arm thumb)
             foreach(goal O2 Os)
                 set(program "${processor}_${state}_${goal}")

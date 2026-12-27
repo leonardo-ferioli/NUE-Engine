@@ -12,7 +12,7 @@ int main(int argc, char** argv) {
         compiled_test::Compiled c;
         if (!compiled_test::read_elf(std::string(COMPILED_FOLDER "/") + name + ".elf", c, &error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
         c.program.name = name;
-        c.program.isa = std::string(name).find("v4t") != std::string::npos ? nue::legacy::arm::Isa::V4T : nue::legacy::arm::Isa::V5TE;
+        c.program.isa = compiled_test::isa_of(name);
         if (!save(c.program, folder / name, &error)) return std::fprintf(stderr, "%s\n", error.c_str()), 1;
     }
     return 0;

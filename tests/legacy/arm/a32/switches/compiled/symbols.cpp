@@ -78,7 +78,7 @@ int main() {
         CHECK(read);
         if (!read) { std::printf("  %s\n", error.c_str()); continue; }
         c.program.name = name;
-        c.program.isa = std::string(name).find("v4t") != std::string::npos ? nue::legacy::arm::Isa::V4T : nue::legacy::arm::Isa::V5TE;
+        c.program.isa = compiled_test::isa_of(name);
         against_the_symbols(c);
     }
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());

@@ -110,6 +110,11 @@ instruction before it, and the option. `unit.notes` begins with a summary. `<nam
 `a32/pointers` have the same code recompiled and run on the ARMv4T and the ARMv5TE: every form of a switch with each number, without a case and beyond the table, `setjmp` from both states over
 300 frames, a coroutine, popped frames, functions with two entries, and eleven functions of which the recompiler is told two.
 
+`a32/switches/compiled` is a compiler's own work: a C++ program (switches, tables of functions, virtual methods, callbacks, tasks, a function that never returns, `alloca`, variable
+arguments) that the clang of the build compiles for the three processors, in ARM and in Thumb state, `-O2` and `-Os`. The analysis gets the address of one function. What it finds is held against the
+symbols that the compiler left: every function, every instruction, nothing that is data. Then the program is recompiled and runs beside the same source compiled for the host. Where the compiler cannot
+make ARM code the test does not exist, and CMake says so. `test_a32_analysis_large.cpp` has 20,000 functions and a limit of time (0.7 s on the CI's Linux machine).
+
 ## Origins
 
 - [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) `3d7135b`, MIT: `recomp/discover.py`. The rules about pointers in data are translated from it (`pointers.cpp`); following constants, far

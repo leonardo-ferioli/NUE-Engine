@@ -21,6 +21,11 @@ struct Truth {
 };
 struct Compiled { nue::legacy::arm::Program program; Truth truth; };
 
+inline nue::legacy::arm::Isa isa_of(const std::string& name) {              // guest.cmake begins the names with the processor
+    using nue::legacy::arm::Isa;
+    return name.rfind("v4t", 0) == 0 ? Isa::V4T : name.rfind("v5te", 0) == 0 ? Isa::V5TE : Isa::V6K;
+}
+
 inline bool read_elf(const std::string& path, Compiled& to, std::string* error) {
     std::ifstream in(path, std::ios::binary);
     const std::vector<uint8_t> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
