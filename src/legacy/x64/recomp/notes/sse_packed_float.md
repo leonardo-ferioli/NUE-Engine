@@ -68,7 +68,7 @@ destination as its own source; all sixteen registers for `addps` and `mulpd`; al
 `insertps`. All 256 bits of all registers are compared: to the bit, except that any NaN stands for any NaN in sums, products, quotients and roots, and that `rcpps` and `rsqrtps` are compared to 11 bits.
 
 Not tested here, because the cases always run with MXCSR at `1F80`: other rounding modes and flushing. Nor numbers that the random states hardly make: infinities as operands, and doubles from 2147483647 up
-to 2147483648, where `cvtpd2dq` and `cvttpd2dq` part. Not run by CI: the branches for a processor that is neither x86-64 with SSE4.1 nor ARM64.
+to 2147483648, where `cvtpd2dq` and `cvttpd2dq` part. Only the VEX forms use the predicates 8 to 31 of `x64_vcmpps` and `x64_vcmppd`, so the cases of the AVX family are their test. Not run by CI: the branches for a processor that is neither x86-64 with SSE4.1 nor ARM64.
 
 ## simde
 
