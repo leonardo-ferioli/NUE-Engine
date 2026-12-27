@@ -19,7 +19,9 @@ What the modules under `src/legacy/arm/consoles.cmake` would like from others. N
    titles do not say what they changed. Meanwhile: checksums of what a draw uses, as Direct3D 11.X does.
 4. **One page at two addresses** (`nue/vm.h`; the Xbox 360 page lists the same). Meanwhile: page tables in the bridges of Game Boy Advance and Nintendo DS; `svcControlMemory` MAP of the
    Nintendo 3DS fails with a line in the log.
-5. **Host fibers** as a service: `src/legacy/xone/kernel/fiber_switch`, `src/legacy/ppc/runtime/fiber` and `src/legacy/arm/run/common/fiber` are the same file.
+5. **Host fibers** as a service: `src/legacy/xone/kernel/fiber_switch`, `src/legacy/ppc/runtime/fiber` and `src/legacy/arm/run/common/fiber` began as the same file. The last one is the one to
+   take: outside Windows it also keeps for each fiber which C++ exceptions it is handling (without that, two fibers that switch inside a `catch` take each other's), it tells the address and thread
+   sanitizers about each switch, and its tests run under both.
 
 ## To audio
 

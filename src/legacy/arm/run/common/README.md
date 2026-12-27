@@ -29,6 +29,6 @@ Each runs in CI on Linux (x64 and arm64) and on Windows; the Android compiler bu
 
 | Test | What it checks |
 |---|---|
-| `test_program.cpp` | everything of a program there and back, names of every kind, 24 damaged files with the line of each, `code_hash` against a value from elsewhere, 100,000 functions and 200,000 pointers in less than a second |
+| `test_program.cpp` | everything of a program there and back, names of every kind, 22 damaged texts with the line of each, `code_hash` against a value from elsewhere, 100,000 functions and 200,000 pointers in less than a second |
 | `test_program_fibers.cpp` | a hundred fibers that pass on to each other a thousand times each (15 ns for a switch on the arm64 machine) with values in registers and a rounding mode each; exceptions that are handled across switches; a fiber on twenty threads in turn; the page below the stack; 2,000 fibers one after the other |
 | the same with `-fsanitize=address` and `-fsanitize=thread` | on Linux, where the compiler has them (`tests/legacy/arm/a32/interrupt/guest.cmake`) |
