@@ -19,6 +19,10 @@ static void take_interrupt(Context& c) {
     c.pc = uint16_t(0x40 + 8 * n);
 }
 
+static void tell(const Context& c, Spent what, uint64_t since) {
+    if (c.observer && c.observer->spent) c.observer->spent(c.observer->user, c, what, c.now - since);
+}
+
 void run(Context& c, uint64_t until) {
     for (;;) {
         if (c.now >= c.deadline) {                                 // the hardware, and everybody who asked for attention
@@ -35,19 +39,28 @@ void run(Context& c, uint64_t until) {
             }
         }
         if (c.locked || c.stopped || (c.halted && !pending)) {     // asleep: to the next event, in whole machine cycles
+            const uint64_t since = c.now;
             if (c.deadline > c.now) c.now += (c.deadline - c.now + c.mcycle - 1) / c.mcycle * c.mcycle;
+            tell(c, Spent::asleep, since);
             continue;
         }
         c.halted = 0;
         const bool take = c.ime && pending;                        // before the delay of EI is over
         const bool after_ei = c.ei_delay != 0;
         if (after_ei) { c.ime = 1; c.ei_delay = 0; }
-        if (take) { take_interrupt(c); continue; }
+        if (take) {
+            const uint64_t since = c.now;
+            take_interrupt(c);
+            tell(c, Spent::interrupt, since);
+            continue;
+        }
         if (after_ei) c.deadline = 0;                              // exactly one instruction, then look again
         Function* f = c.halt_bug ? nullptr : lookup(c);
         if (f) { f(c); continue; }
-        if (c.observer) c.observer->interpreting(c.observer->user, c);
+        if (c.observer && c.observer->interpreting) c.observer->interpreting(c.observer->user, c);
+        const uint64_t since = c.now;
         step(c);
+        tell(c, Spent::interpreting, since);
     }
 }
 

@@ -29,10 +29,14 @@ struct Bus {
     void* user = nullptr;                                                         // the machine
 };
 
-// Told before each instruction that the interpreter runs because there is no translation of it (trace.hpp).
+// What the loop spends time on by itself. All other time is translated code's.
+enum class Spent : uint8_t { interpreting, asleep, interrupt };
+
+// Told before each instruction that the interpreter runs because there is no translation of it, and, if it wants to know, of the time that the loop has spent (trace.hpp).
 struct Observer {
     void (*interpreting)(void* user, const Context& c) = nullptr;
     void* user = nullptr;
+    void (*spent)(void* user, const Context& c, Spent what, uint64_t ticks) = nullptr;          // afterwards: c.now is the end of it
 };
 
 struct Context {
