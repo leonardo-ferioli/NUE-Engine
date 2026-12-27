@@ -60,7 +60,8 @@ TOML; every address is relative to the start of the image. An unknown key is an 
 |---|---|
 | Integer arithmetic, moves, conditions, calls, jumps, stack | written; every form against the processor (`instructions_integer`) and in whole functions (`pipeline`) |
 | `cpuid`, `rdtsc`, `syscall`, `pause`, traps, hints | written; `pipeline` |
-| Shifts, rotates, bits; string instructions; `lock`; SSE, AVX; x87, MMX; AES, SSE4A, `mxcsr` | missing: a line in the list of problems for each |
+| Packed vectors (SSE) | the beginning: fifteen instructions, one or two of each shape (`recomp/lane_ops.h`), register and memory; against the processor (`instructions_sse_packed_float`, `instructions_sse_packed_integer`) |
+| Shifts, rotates, bits; string instructions; `lock`; scalar SSE, the rest of packed SSE, AVX; x87, MMX; AES, SSE4A, `mxcsr` | missing: a line in the list of problems for each |
 | Images | raw pieces of code. PE and ELF: missing |
 | Functions | from the image's tables and the configuration, and what direct calls and jumps reach. Unwind data: missing |
 | Jump tables | those of the configuration. Search in the code: missing |
@@ -71,6 +72,7 @@ TOML; every address is relative to the start of the image. An unknown key is an 
 
 - An instruction the Jaguar does not have (AVX2, FMA, BMI2) is a problem, not silently something else.
 - Undefined flags keep the value they had.
+- Which NaN an operation gives when both operands are NaNs, and the sign of a new one on ARM, may differ (`CaseOptions::float_bytes` in the tests).
 - `movaps` and the like do not fault on addresses that are not aligned.
 - The time an instruction takes is not kept.
 
@@ -84,6 +86,8 @@ TOML; every address is relative to the start of the image. An unknown key is an 
 | `pipeline` | a guest assembled by the test, recompiled, compiled and run: arithmetic, recursion, calls through pointers, a `switch`, `fs`, `syscall`, traps |
 | `bad_code`, `missing_file`, `bad_config` | the tool refuses, and says why |
 | `instructions_<family>` | each form of each instruction, from 400 random states, translated and on this machine's own processor: registers, flags, vectors and memory must agree. On ARM64 CI compares with what an x64 machine wrote down (`NUE_X64_RECORD`, `NUE_X64_RECORDED`: a folder); without that it is skipped there |
+
+A vector instruction that does one thing per lane is a line in a table: `register_lane_ops` (`recomp/lane_ops.h`) writes its legacy form, and the AVX family its VEX form, from the same helper.
 
 A new family of instructions: `recomp/emit_<family>.cpp`, `include/nue_legacy/x64/x64_<family>.h`, `tests/legacy/x64/instructions/cases_<family>.cpp`. `emit_integer.cpp` is the example.
 
