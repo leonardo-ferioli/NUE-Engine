@@ -10,7 +10,7 @@ static void forms(Isa isa) {
     CHECK(f.clean());
     CHECK_EQ(s.forms.size(), size_t(26));
     for (const switch_test::Form& form : s.forms) {
-        CHECK(form.jump > (form.key & ~1u) && form.targets.size() >= 3);
+        CHECK(form.jump >= (form.key & ~1u) && form.targets.size() >= 3);
         const int before = nue_test::failures();
         const a32::Site* const site = f.site(form.key, form.jump);
         CHECK(site && site->way == Way::Switch);

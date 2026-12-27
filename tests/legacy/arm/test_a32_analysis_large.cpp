@@ -20,6 +20,7 @@ static void arm_function(A32Asm& a, uint32_t n) {
     a.add(6, 6, reg(1));
     a.subs(4, 4, imm(1));
     a.b(f + ".loop", NE);
+    a.cmp(6, imm(7));                                                   // behind the loop it is known that NE does not hold: a call with that condition would be dead
     for (const uint32_t child : {2 * n + 1, 2 * n + 2}) if (child < kFunctions && child % 50 != 49) {
         if (in_thumb(child)) a.blx(name(child));
         else a.bl(name(child), child % 7 == 0 ? NE : AL);
