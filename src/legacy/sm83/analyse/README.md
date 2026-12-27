@@ -84,6 +84,7 @@ their targets are entries.
 | `tool_analyse_tables` | fifteen ways to choose an entry, tables in a bank and for one, nine ends of a table, rows of `JP`, a pointer that only looks like a table |
 | `tool_analyse_guesses` | addresses in memory, a `JP` in memory, what goes and what stays at a missing opcode, interrupts, entries, symbols, data, tables and code in memory of the configuration with their problems; the graph by itself |
 | `tool_analyse_values` | 498 instructions with numbers in the registers against the interpreter; sums with an index; joining; a summary in the words of a caller |
+| `tool_analyse_large` | a program made by chance, 1,500 routines in 24 banks with calls in five forms, tables and data between them: every one of its some 22,000 instructions and no other; 60 ROMs of noise, whose results have to hold together |
 | `tool_analyse_report` | the written analysis, read by `read_config` and analysed again, gives the same code |
 
 The guests are translated with this analysis for `nue_test_legacy_sm83_guests`, `_single` and `_random` as well.

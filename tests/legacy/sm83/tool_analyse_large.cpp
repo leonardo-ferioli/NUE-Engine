@@ -61,7 +61,7 @@ private:
         for (unsigned n : calls) {
             body();
             const Location& to = places_[n];
-            if (direct(to) && random_(3) == 0) behind.push_back(n);
+            if (direct(to) && random_(3)) behind.push_back(n);
             else call(to);
         }
         body();
@@ -211,7 +211,7 @@ TEST_CASE(noise) {
             }
         }
         config.rom[0x147] = types[seed % sizeof types];
-        for (unsigned n = 0; n < 20; ++n) config.entries.push_back({at(uint16_t(random(uint32_t(config.rom.size() / 0x4000))), uint16_t(random(0x8000))), "", n % 2 ? EntryFrom::symbol : EntryFrom::trace});
+        for (unsigned n = 0; n < 200; ++n) config.entries.push_back({at(uint16_t(random(uint32_t(config.rom.size() / 0x4000))), uint16_t(random(0x8000))), "", n % 2 ? EntryFrom::symbol : EntryFrom::trace});
         Problems problems, again;
         const auto start = std::chrono::steady_clock::now();
         const Analysis a = analyse(config, problems);
