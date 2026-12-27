@@ -2,6 +2,6 @@
 #include <cstdio>
 
 int main() {
-    std::printf("skipped: CMake found no GNU assembler for PowerPC (Debian and Ubuntu: binutils-powerpc-linux-gnu and binutils-powerpc64-linux-gnu)\n");
+    std::printf("skipped: CMake found no GNU assembler for PowerPC (Debian and Ubuntu: binutils-powerpc-linux-gnu)\n");
     return 77;
 }
