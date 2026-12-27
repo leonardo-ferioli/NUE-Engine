@@ -89,8 +89,8 @@ struct Unit {
     Flow flow(const Insn& i) const;
 };
 
-bool open_program(Unit& unit, std::string* error);      // reads options.program and fills decoder, imports
-void find_functions(Unit& unit);                        // analyse/functions.cpp
+bool open_program(Unit& unit, std::string* error);      // reads options.program and makes the decoder
+void find_functions(Unit& unit);                        // analyse/functions.cpp: everything of Unit below `decoder`, from the program and the options
 std::string summary(const Unit& unit);                  // one line: functions by the reason they were found, bytes of the code sections by what they are
 bool write_files(Unit& unit, std::string* error);       // translates everything into options.out. Files that would not change are left alone
 

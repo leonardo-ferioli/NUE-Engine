@@ -164,7 +164,8 @@ TEST_CASE(counts) {
     words(a, "table", {"c0", "c1"});                                            // 8
     a.raw({0xCC, 0x90, 0x06, 0x07});                                            // 2 of padding, 2 that nobody knows
     m.analyse();
-    CHECK_STR(summary(m.unit).c_str(), "functions: 1 entry 1 called; 0 do not return; 1 jump tables, 0 of them with a guessed end; code sections: 34 bytes of instructions, 8 of data, "
+    const std::string line = summary(m.unit);
+    CHECK_STR(line.c_str(), "functions: 1 entry 1 called; 0 do not return; 1 jump tables, 0 of them with a guessed end; code sections: 34 bytes of instructions, 8 of data, "
         "12 of padding, 2 not reached");
 }
 

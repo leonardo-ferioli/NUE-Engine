@@ -228,6 +228,30 @@ TEST_CASE(tail_calls) {
     CHECK(m.translates());
 }
 
+// A branch into the middle of an instruction: xor eax, eax; inc eax; ret are the last four bytes of a mov. Both ways are translated.
+TEST_CASE(overlapping) {
+    Made m;
+    Asm& a = m.code;
+    main_of(a, {"odd"});
+    a.label("odd");
+    a.op(ZYDIS_MNEMONIC_TEST, {eax, eax});
+    a.jcc(kZero, "odd.inside");
+    a.label("odd.mov");
+    a.raw({0xB8, 0x31, 0xC0, 0x40, 0xC3});
+    a.label("odd.end");
+    a.ret();
+    a.labels["odd.inside"] = a.at("odd.mov") + 1;
+    a.labels["odd.inc"] = a.at("odd.mov") + 3;
+    a.labels["odd.ret"] = a.at("odd.mov") + 4;
+    a.labels["odd.jz"] = a.at("odd") + 2;
+    m.analyse();
+    CHECK(m.functions({{"main", Start::Entry}, {"odd", Start::Called}}));
+    const Function& f = m.unit.functions.at(m.at("odd"));
+    CHECK(m.same("odd", f.code, m.all({"odd", "odd.jz", "odd.mov", "odd.inside", "odd.inc", "odd.ret", "odd.end"})));
+    CHECK(f.labels.contains(m.at("odd.inside")) && f.labels.contains(m.at("odd.end")));
+    CHECK(m.translates());
+}
+
 // With a size a function is what it reaches of its bytes: a function that something calls in the middle does not cut it, and what it leaves to is called.
 TEST_CASE(sizes) {
     for (const bool given : {false, true}) {
@@ -290,7 +314,7 @@ TEST_CASE(seen) {
     std::filesystem::remove(file, code);
     CHECK(m.functions({{"main", Start::Entry}, {"loop", Start::Called}, {"turn", Start::Seen}, {"secret", Start::Seen}}));
     CHECK(m.body("loop", {{"loop", "loop.end"}}));
-    CHECK(m.body("turn", {{"loop", "loop.end"}}));
+    CHECK(m.body("turn", {{"turn", "loop.end"}}));                              // and goes back to the loop by a tail call
     CHECK(m.translates());
 }
 
@@ -326,6 +350,7 @@ TEST_MAIN_BEGIN
     RUN(handlers);
     RUN(breakpoints);
     RUN(tail_calls);
+    RUN(overlapping);
     RUN(sizes);
     RUN(seen);
     RUN(replaced);

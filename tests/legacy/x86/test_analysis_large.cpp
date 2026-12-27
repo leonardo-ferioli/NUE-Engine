@@ -1,4 +1,4 @@
-// Four megabytes of code: how long the analysis takes, and that nothing of a large program is lost. The numbers of functions, tables and places are those that the generator
+// Four megabytes of code: how long the tool takes for them, and that nothing of a large program is lost. The numbers of functions, tables and places are those that the generator
 // counted.
 #include "analysis/program.hpp"
 
@@ -121,9 +121,12 @@ TEST_CASE(four_megabytes) {
     unit.decoder = std::make_unique<Decoder>(unit.program);
     const auto begin = std::chrono::steady_clock::now();
     find_functions(unit);
-    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
-    std::printf("  %u bytes of code in %.2f seconds\n  %s\n", unsigned(g.out.size()), seconds, summary(unit).c_str());
-    CHECK(seconds < 60);
+    const auto found = std::chrono::steady_clock::now();
+    size_t text = 0;
+    for (const auto& [address, f] : unit.functions) text += translate(unit, f).size();
+    const std::chrono::duration<double> analysis = found - begin, translation = std::chrono::steady_clock::now() - found;
+    std::printf("  %u bytes of code: %.2f seconds to find the functions, %.2f to write %zu bytes of C++\n  %s\n", unsigned(g.out.size()), analysis.count(), translation.count(), text, summary(unit).c_str());
+    CHECK((analysis + translation).count() < 60);
 
     size_t missing = 0, wrong = 0;
     const auto is = [&](uint32_t address, Start start) {
