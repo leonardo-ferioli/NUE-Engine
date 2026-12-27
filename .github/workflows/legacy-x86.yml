@@ -1,5 +1,5 @@
 # legacy-x86: the x86 family (src/legacy/x86/consoles.cmake): the recompiler, and the modules of the Xbox. A file of its own: ci.yml builds none of it.
-#   together   every module at once, with all their tests and the whole titles, on Linux and Windows. This is the job to read for compile errors: it says what does
+#   together   every module at once, with all their tests and the whole titles, on Linux and Windows on x86-64, and on Linux on arm64. This is the job to read for compile errors: it says what does
 #              not build and goes on with the rest
 #   alone      each module by itself, with only what it needs, on Linux: a module that leans on a neighbour it does not name fails here
 # clang, as the recompiled code needs it. No SDL and no submodules: the adapter over NUE's bgfx is built by legacy-d3d11x.yml.
@@ -35,15 +35,16 @@ env:
 
 jobs:
   together:
-    name: ${{ matrix.preset }}-x86
+    name: ${{ matrix.name }}-x86
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest,  preset: linux-x64 }
-          - { os: windows-latest, preset: windows-x64 }
+          - { name: linux-x64,   os: ubuntu-latest,    preset: linux-x64 }
+          - { name: windows-x64, os: windows-latest,   preset: windows-x64 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, preset: linux-x64 }         # the preset only says Linux and Ninja
     defaults:
       run:
         shell: bash
@@ -69,8 +70,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ccache
-          key: legacy-x86-together-${{ github.run_id }}
-          restore-keys: legacy-x86-together-
+          key: legacy-x86-together-${{ matrix.name }}-${{ github.run_id }}
+          restore-keys: legacy-x86-together-${{ matrix.name }}-
       - name: Configure with every module
         run: |
           options="$(sed -n 's/^nue_x86_module(\([a-z0-9_]*\) .*/\1/p' src/legacy/x86/consoles.cmake | tr 'a-z' 'A-Z' | sed 's/.*/-DNUE_WITH_LEGACY_&=ON/')"
