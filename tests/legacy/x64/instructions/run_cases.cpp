@@ -114,8 +114,10 @@ static bool close_enough(const X64St& a, const X64St& b) {
 // What of the unit differs: null when nothing does.
 static const char* x87_difference(const Case& k, const X64Context& ours, const X64Context& theirs, int& where) {
     if (ours.fcw != theirs.fcw) return "x87 control word";
-    if (ours.ftop != theirs.ftop) return "x87 top";
-    if (ours.ftag != theirs.ftag) return "x87 tags";
+    // cvtpi2ps from memory leaves the unit alone on AMD's processors, the console's too; Intel's manual says that it changes to the state of MMX all the same.
+    const bool intel = begins(k, "cvtpi2ps") && !is_mmx(k) && theirs.ftop == 0 && theirs.ftag == 0xFF;
+    if (ours.ftop != theirs.ftop && !intel) return "x87 top";
+    if (ours.ftag != theirs.ftag && !intel) return "x87 tags";
     // C1 is how a result was rounded, which an estimate cannot know; fcomi and its kin leave it on AMD's processors, the console's too, and clear it on Intel's.
     const uint16_t c1 = k.estimate || std::strstr(k.text, "comi") ? 0x0200 : 0;
     if ((ours.fsw ^ theirs.fsw) & uint16_t(~c1)) return "x87 status word";
