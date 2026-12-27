@@ -18,6 +18,8 @@ namespace {
 const CaseOptions kBits{}, kFloats{.float_bytes = 4}, kDoubles{.float_bytes = 8}, kEstimates{.estimate = true, .float_bytes = 4};
 
 Operand vec(bool whole, unsigned i) { return whole ? ymm(i) : xmm(i); }
+// A fourth register sits in the immediate byte, and Zydis's encoder wants to be told.
+Operand mask(bool whole, unsigned i) { Operand o = vec(whole, i); o.z.reg.is4 = ZYAN_TRUE; return o; }
 unsigned bytes_of(bool whole) { return whole ? 32 : 16; }
 
 // op d, a, b/m. `bytes` of memory: all of them, or what a scalar one reads.
@@ -212,12 +214,12 @@ void only_avx(Cases& c) {
 
         for (const ZydisMnemonic m : {ZYDIS_MNEMONIC_VBLENDVPS, ZYDIS_MNEMONIC_VBLENDVPD, ZYDIS_MNEMONIC_VPBLENDVB}) {
             if (m == ZYDIS_MNEMONIC_VPBLENDVB && whole) continue;             // AVX2
-            c.add(m, {v(0), v(1), v(2), v(3)});
-            c.add(m, {v(4), v(4), v(5), v(6)});
-            c.add(m, {v(11), v(9), v(11), v(10)});
-            c.add(m, {v(13), v(14), v(15), v(13)});    // the destination is the mask
-            c.add(m, {v(7), v(8), data(bytes), v(12)});
-            c.add(m, {v(12), v(8), data(bytes, 0x43), v(12)});
+            c.add(m, {v(0), v(1), v(2), mask(whole, 3)});
+            c.add(m, {v(4), v(4), v(5), mask(whole, 6)});
+            c.add(m, {v(11), v(9), v(11), mask(whole, 10)});
+            c.add(m, {v(13), v(14), v(15), mask(whole, 13)});     // the destination is the mask
+            c.add(m, {v(7), v(8), data(bytes), mask(whole, 12)});
+            c.add(m, {v(12), v(8), data(bytes, 0x43), mask(whole, 12)});
         }
         // Loads clear what the mask leaves out. A store leaves it alone, which the memory shows; that a load does not even read it, no case can show.
         for (const ZydisMnemonic m : {ZYDIS_MNEMONIC_VMASKMOVPS, ZYDIS_MNEMONIC_VMASKMOVPD}) {
