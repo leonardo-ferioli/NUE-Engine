@@ -210,7 +210,7 @@ TEST_CASE(calls) {
     CHECK_EQ((g.call<int>(0x1012, 7)), 14);
     CHECK_EQ(g.ctx.r[15], 0x8000u);
     CHECK_EQ((g.call<int>(0x1100, 20, 0x1012u)), 41);
-    CHECK_EQ((g.call<int>(0x1100, 20, 0x5550u)), 21);              // through a pointer to nowhere: the host is asked, r0 is what it was
+    CHECK_EQ((g.call<int>(0x1100, 20, 0x5550u)), 42);              // through a pointer to nowhere: the host is asked, and r0 is still what the call before left there
     CHECK_EQ(g.host.calls_to_nowhere, 1u);
 }
 

@@ -59,7 +59,8 @@ TEST_CASE(known_words) {
     for (const Known& k : kKnown) {
         const Instruction i = decode(0x8C010000, k.word, Profile::sh4);
         CHECK(i.op == k.op);
-        CHECK_STR(i.text().c_str(), k.text);
+        const std::string text = i.text();
+        CHECK_STR(text.c_str(), k.text);
     }
     CHECK(!decode(0, 0xF5FD, Profile::sh2).valid());               // no floating point there
     CHECK(!decode(0, 0x412C, Profile::sh2).valid());               // shad

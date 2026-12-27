@@ -2,6 +2,7 @@
 // record of what the bus did in every machine cycle.
 #pragma once
 
+#include "nue_legacy/sm83/ops.hpp"
 #include "nue_legacy/sm83/run.hpp"
 
 #include <cstring>

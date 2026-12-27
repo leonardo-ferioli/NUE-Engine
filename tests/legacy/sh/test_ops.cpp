@@ -147,8 +147,8 @@ TEST_CASE(floating_point_status) {
     CHECK_EQ(ctx.fr[2], 102u);
     CHECK_EQ(ctx.xf[2], 2u);
     status::write_fpscr(ctx, 0x00040000);                          // small numbers are zero, as operand and as result
-    volatile float tiny = 1e-40f, small = 1e-30f;
-    volatile float zero = tiny * 1.0f, product = small * small;
+    volatile float tiny = 1e-40f, small = 1e-30f, large = 1e10f;
+    volatile float zero = tiny * large, product = small * small;
     status::write_fpscr(ctx, 0);
     CHECK(zero == 0.0f);
     CHECK(product == 0.0f);
