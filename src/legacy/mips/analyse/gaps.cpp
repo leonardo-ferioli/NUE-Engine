@@ -34,11 +34,8 @@ std::string Analyser::name_of(unsigned c, uint32_t address, uint32_t size) {
     if (best && (!shared || !best->size || best->size == size)) return std::exchange(best->name, std::string());
 
     const uint32_t section = image_.code[c].section, offset = address - program_.sections[section].address;
-    const ProgramSymbol* symbol = nullptr;
-    for (const ProgramSymbol& s : program_.symbols) if (s.section == section && s.offset == offset && s.kind != SymbolKind::data && !s.name.empty()) {
-        if (!symbol || (s.kind == SymbolKind::function && symbol->kind != SymbolKind::function)) symbol = &s;
-    }
-    return symbol ? symbol->name : std::string();
+    const auto symbol = symbols_.find({section, offset});
+    return symbol != symbols_.end() ? symbol->second->name : std::string();
 }
 
 Analysis Analyser::finish() {

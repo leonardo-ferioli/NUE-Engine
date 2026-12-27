@@ -62,6 +62,7 @@ TEST_CASE(names_and_comments) {
     CHECK_EQ(config.functions.size(), 1u);
     if (config.functions.size() == 1) CHECK_STR(config.functions[0].name.c_str(), "say \"hello\"\\\n\x01 caf\xC3\xA9");
     CHECK(text_of("analyse_report_files/analysis.toml").find("0x00100004") != std::string::npos);
+    CHECK(!write_analysis("analyse_report_files/game.toml/no/folder.toml", p, r.analysis));             // game.toml is a file
 }
 
 // Two overlays at one address: the lists cannot say whose an entry is, and it still comes out right.

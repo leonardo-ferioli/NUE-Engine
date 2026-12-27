@@ -17,6 +17,11 @@ void Analyser::seed() {
         else for (unsigned c : homes) exact_.push_back({c, k.address, 0});            // overlays: the list does not say which of them it means, so each has to agree
     }
     for (const ProgramSymbol& s : program_.symbols) {
+        if (s.kind == SymbolKind::data || s.name.empty()) continue;
+        const ProgramSymbol*& named = symbols_[{s.section, s.offset}];
+        if (!named || (s.kind == SymbolKind::function && named->kind != SymbolKind::function)) named = &s;
+    }
+    for (const ProgramSymbol& s : program_.symbols) {
         const int c = image_.code_of(s.section);
         if (c < 0) continue;
         const uint32_t address = program_.sections[s.section].address + s.offset;

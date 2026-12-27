@@ -18,6 +18,7 @@ RUN(jumps_through_registers);
 RUN(landings);
 RUN(overlays);
 RUN(pointer_with_a_relocation);
+RUN(names_without_a_type);
 RUN(problems);
 RUN(not_code);
 RUN(imports);

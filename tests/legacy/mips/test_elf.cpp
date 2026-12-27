@@ -191,6 +191,47 @@ TEST_CASE(gp_without_a_symbol) {
     }
 }
 
+// Relocations with addends (the words of a linked file have them already), a low half without a high one, a symbol that is only a number, and a program of the vector units that Sony's assembler left.
+TEST_CASE(other_tables) {
+    ElfBuilder e(false);
+    const uint32_t text = e.section(".text", kProgbits, kAlloc | kExec, kText, e.words({0x3C048002, 0x24848008, 0x8C858010, 0x0C004000}));
+    const uint32_t data = e.section(".data", kProgbits, kAlloc | kWrite, 0x80018000, e.words({1, 2, 3, 4, 5}));
+    e.section(".DVP.overlay..0x0.1", kProgbits, kAlloc | kExec, 0, e.words({0x000002FF}));
+    const uint32_t numbers = e.symbol("numbers", 0x80018000, 20, kObject, uint16_t(data));
+    const uint32_t number = e.symbol("somewhere", kText, 0, 0x10, 0xFFF1);
+    e.table(".rela.text", 4, text, 12, e.words({kText, numbers << 8 | 5, 8, kText + 4, numbers << 8 | 6, 8, kText + 12, number << 8 | 4, 0, kText + 2, numbers << 8 | 2, 0, kText + 0x100, numbers << 8 | 2, 0}));
+    const uint32_t alone = e.symbol("alone", 0x80018010, 4, kObject, uint16_t(data));
+    e.relocation(text, kText + 8, 6, alone);
+    const std::vector<uint8_t> file = e.finish();
+    ElfFile elf;
+    Program p;
+    std::string error;
+    CHECK(ElfFile::parse(file.data(), file.size(), &elf, &error));
+    CHECK(program_from_elf(elf, Profile::r5900, &p, &error));
+    CHECK_EQ(p.sections.size(), 3u);
+    CHECK(p.sections.size() == 3 && p.sections[0].code && !p.sections[2].code);
+    CHECK_EQ(p.relocations.size(), 4u);                                                                // the last two of the table are not at a word of the section
+    CHECK(holds(p, 0, 0, RelocationType::high16, 1, 8));                                               // 0x80020000 - 0x7FF8
+    CHECK(holds(p, 0, 4, RelocationType::low16, 1, 8));
+    CHECK(holds(p, 0, 8, RelocationType::low16, 1, 0x10));                                             // lw a1, -0x7FF0(a0): the address nearest to the symbol that ends like that
+    CHECK(holds(p, 0, 12, RelocationType::jump26, 0, 0));                                              // the only section that has this address
+}
+
+TEST_CASE(more_sections_than_fit) {
+    ElfBuilder e(true);
+    e.counts_in_first = true;
+    e.section(".text", kProgbits, kAlloc | kExec, kText, e.words({0x03E00008, 0}));
+    while (e.section("", kProgbits, 0, 0, {}) < 0xFF10) {}
+    const uint32_t last = e.section(".data", kProgbits, kAlloc | kWrite, kData, e.words({7}));
+    const std::vector<uint8_t> file = e.finish();
+    ElfFile elf;
+    std::string error;
+    CHECK(ElfFile::parse(file.data(), file.size(), &elf, &error));
+    CHECK_EQ(elf.sections.size(), size_t(last) + 2);                                                   // and the names
+    const ElfSection* data = elf.find(".data");
+    CHECK(data && data->addr == kData && elf.u32(data->offset) == 7);
+}
+
 TEST_CASE(not_this_kind_of_file) {
     ElfFile elf;
     Program p;
@@ -280,6 +321,8 @@ RUN(tables);
 RUN(program);
 RUN(without_sections);
 RUN(gp_without_a_symbol);
+RUN(other_tables);
+RUN(more_sections_than_fit);
 RUN(not_this_kind_of_file);
 RUN(cut_short);
 RUN(damaged);

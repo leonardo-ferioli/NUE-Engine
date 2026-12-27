@@ -2,6 +2,7 @@
 #include "nue_legacy/mips/endian.hpp"
 
 #include <algorithm>
+#include <iterator>
 
 namespace nue::legacy::mips::recomp::analyser {
 
@@ -37,6 +38,14 @@ Image::Image(const Program& p, const Config& c) : program(p), config(c), numbers
         code.emplace_back(p, n);
     }
     for (const ProgramImport& i : p.imports) if (i.address) imports_.insert(i.address);
+    std::vector<Range> ranges = c.not_code;
+    std::sort(ranges.begin(), ranges.end(), [](const Range& a, const Range& b) { return a.address < b.address; });
+    for (const Range& r : ranges) {
+        const uint64_t last = uint64_t(r.address) + r.size;
+        if (!r.size) continue;
+        if (!excluded_.empty() && std::prev(excluded_.end())->second >= r.address) { uint64_t& end_of = std::prev(excluded_.end())->second; end_of = std::max(end_of, last); }
+        else excluded_[r.address] = last;
+    }
     for (const ProgramRelocation& r : p.relocations) if (r.section < p.sections.size() && r.target_section < p.sections.size()) relocations_[r.section].push_back(r);
     for (auto& list : relocations_) std::stable_sort(list.begin(), list.end(), [](const ProgramRelocation& a, const ProgramRelocation& b) { return a.offset < b.offset; });
 }
@@ -48,8 +57,8 @@ std::vector<unsigned> Image::holders(uint32_t address) const {
 }
 
 bool Image::excluded(uint32_t address) const {
-    for (const Range& r : config.not_code) if (address - r.address < r.size) return true;
-    return false;
+    const auto after = excluded_.upper_bound(address);
+    return after != excluded_.begin() && address < std::prev(after)->second;
 }
 
 bool Image::word(uint32_t section, uint32_t address, uint32_t* out) const {

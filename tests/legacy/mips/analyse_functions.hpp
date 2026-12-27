@@ -320,6 +320,33 @@ TEST_CASE(pointer_with_a_relocation) {
     CHECK(bare.problems.empty());
 }
 
+// Names without a type, as hand-written code has them, say that something is there and not what: a function outside the others, a label inside one. And an exception handler, which ends with eret.
+TEST_CASE(names_without_a_type) {
+    Assembler a(0x80010000, true);
+    a.function("main");
+    a.jr(ra); a.nop();
+    a.end_function();
+    a.word(0x12345678); a.word(0xFFFFFFF0); a.word(1);                     // data, so that nothing but the name tells
+    const uint32_t handler = a.here();
+    a.addu(k0, a0, a1); a.sw(k0, 0x100, zero);
+    const uint32_t inside = a.here();
+    a.lw(k0, 0x100, zero); a.word(0x42000018);
+    const uint32_t size = a.here() - handler;
+    a.word(1);
+    Program p = a.program(Profile::vr4300, "handler");
+    const Result without = run_analysis(p);
+    CHECK_EQ(without.analysis.functions.size(), 1u);
+    p.symbols.push_back({"handler", 0, handler - 0x80010000, 0, SymbolKind::unknown});
+    p.symbols.push_back({"handler_reads", 0, inside - 0x80010000, 0, SymbolKind::unknown});
+    p.symbols.push_back({"numbers", 0, 8, 12, SymbolKind::data});
+    const Result r = run_analysis(p);
+    CHECK_EQ(r.analysis.functions.size(), 2u);
+    CHECK_EQ(r.size(handler), size);
+    const GuestFunction* g = r.function(handler);
+    CHECK(g && g->name == "handler");
+    CHECK(r.problems.empty());
+}
+
 // ---- what is reported
 TEST_CASE(problems) {
     {

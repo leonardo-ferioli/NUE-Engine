@@ -5,7 +5,9 @@
 #include "config/config.hpp"
 #include "decode/instruction.hpp"
 
+#include <map>
 #include <memory>
+#include <set>
 #include <vector>
 
 namespace nue::legacy::mips::recomp::analyser {
@@ -47,6 +49,7 @@ public:
 private:
     std::vector<int> numbers_;
     std::set<uint32_t> imports_;
+    std::map<uint32_t, uint64_t> excluded_;                      // begin -> end of the not_code ranges; they do not touch
     std::vector<std::vector<ProgramRelocation>> relocations_;    // by section, then by offset
 };
 

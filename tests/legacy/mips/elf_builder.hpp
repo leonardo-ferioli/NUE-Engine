@@ -16,6 +16,7 @@ public:
     uint32_t entry = 0;
     bool headers_first = false;            // the section headers before what they describe
     bool section_table = true;
+    bool counts_in_first = false;          // as a file with more than 0xFF00 sections has them: the numbers that do not fit are in the first section header
 
     // Numbers of sections and symbols are those of the file: 0 is the empty one.
     uint32_t section(const std::string& name, uint32_t kind, uint32_t flags, uint32_t address, std::vector<uint8_t> bytes, uint32_t size = 0) {
@@ -23,6 +24,14 @@ public:
         s.name = name; s.type = kind; s.flags = flags; s.address = address; s.size = size ? size : uint32_t(bytes.size()); s.bytes = std::move(bytes);
         sections_.push_back(std::move(s));
         return uint32_t(sections_.size()) - 1;
+    }
+    // A table that belongs to another section and uses the symbols: relocations with addends, or a console's own.
+    uint32_t table(const std::string& name, uint32_t kind, uint32_t of_section, uint32_t entry_size, std::vector<uint8_t> bytes) {
+        const uint32_t number = section(name, kind, 0, 0, std::move(bytes));
+        sections_[number].link = kSymbolTable;
+        sections_[number].info = of_section;
+        sections_[number].entry_size = entry_size;
+        return number;
     }
     uint32_t symbol(const std::string& name, uint32_t value, uint32_t size, uint8_t info, uint16_t section_number) {
         symbols_.push_back({name, value, size, info, section_number});
@@ -43,6 +52,7 @@ public:
     std::vector<uint8_t> finish() {
         std::vector<Section> all = sections_;
         const uint32_t symtab = uint32_t(all.size());
+        for (Section& s : all) if (s.link == kSymbolTable) s.link = symtab;
         if (symbols_.size() > 1) {
             Section names, table;
             names.name = ".strtab"; names.type = 3; names.bytes.push_back(0);
@@ -69,6 +79,7 @@ public:
         std::vector<uint32_t> title;
         for (Section& s : all) title.push_back(add_name(all.back().bytes, s.name));
         all.back().size = uint32_t(all.back().bytes.size());
+        if (counts_in_first) { all[0].size = uint32_t(all.size()); all[0].link = uint32_t(all.size()) - 1; }
 
         uint32_t at = 52 + uint32_t(segments_.size()) * 32;
         const uint32_t header_bytes = uint32_t(all.size()) * 40;
@@ -87,7 +98,9 @@ public:
         put(file, type, 2); put(file, machine, 2); put(file, 1, 4); put(file, entry, 4);
         put(file, segments_.empty() ? 0 : 52, 4); put(file, section_table ? headers_at_ : 0, 4); put(file, 0, 4);
         put(file, 52, 2); put(file, 32, 2); put(file, uint32_t(segments_.size()), 2);
-        put(file, 40, 2); put(file, section_table ? uint32_t(all.size()) : 0, 2); put(file, section_table ? uint32_t(all.size()) - 1 : 0, 2);
+        put(file, 40, 2);
+        put(file, section_table && !counts_in_first ? uint32_t(all.size()) : 0, 2);
+        put(file, !section_table ? 0 : counts_in_first ? 0xFFFF : uint32_t(all.size()) - 1, 2);
         for (const Segment& g : segments_) {
             const Section& s = all[g.section];
             for (uint32_t v : {g.type, s.offset, s.address, s.address, uint32_t(s.bytes.size()), g.memory, g.flags, 4u}) put(file, v, 4);
@@ -109,6 +122,7 @@ public:
     }
 
 private:
+    static constexpr uint32_t kSymbolTable = 0xFFFFFFFF;
     struct Section { std::string name; uint32_t type = 0, flags = 0, address = 0, size = 0, link = 0, info = 0, entry_size = 0, offset = 0; std::vector<uint8_t> bytes; };
     struct Symbol { std::string name; uint32_t value = 0, size = 0; uint8_t info = 0; uint16_t section = 0; };
     struct Relocation { uint32_t section = 0, address = 0, info = 0; };

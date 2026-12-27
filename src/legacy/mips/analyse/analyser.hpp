@@ -90,6 +90,7 @@ private:
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> tables_;             // section and address -> end
     std::vector<Word> words_;                                              // words anywhere that are the address of an instruction
     std::vector<KnownFunction> names_;                                     // of the configuration; those that were given away are empty
+    std::map<std::pair<uint32_t, uint32_t>, const ProgramSymbol*> symbols_;       // by section and offset: the one that names a function there
 };
 
 }  // namespace nue::legacy::mips::recomp::analyser
