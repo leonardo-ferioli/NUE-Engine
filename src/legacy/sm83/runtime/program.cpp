@@ -14,8 +14,13 @@ Function* lookup_ram(const Context& c) {
     const Program& p = *c.program;
     for (uint32_t i = 0; i < p.ram_block_count; ++i) {
         const RamBlock& b = p.ram_blocks[i];
-        if (b.address == 0 ? uint32_t(c.pc) + b.length <= 0x10000 && ram_same(c, b, c.pc)
-                           : c.pc >= b.address && c.pc - b.address < b.length && ram_same(c, b, b.address)) return b.function;
+        if (b.address == 0) {
+            if (uint32_t(c.pc) + b.length <= 0x10000 && ram_same(c, b, c.pc)) return b.function;
+            continue;
+        }
+        if (b.address > c.pc) break;                               // they are in the order of their addresses
+        const unsigned at = unsigned(c.pc) - b.address;
+        if (at < b.length && (!b.entries || b.entries[at]) && ram_same(c, b, b.address)) return b.function;
     }
     return nullptr;
 }

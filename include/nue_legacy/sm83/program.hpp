@@ -22,6 +22,7 @@ struct RamBlock {
     const uint8_t* mask;                                           // 0 where the program changes an operand, which the code then reads when it runs; 0xFF elsewhere
     uint16_t wram_bank;                                            // for D000-DFFF on the Color; 0: any
     Function* function;
+    const uint8_t* entries = nullptr;                              // 1 where an instruction begins that the function can be entered at; null: every byte is one. Two blocks can have the same bytes in other instructions
 };
 
 struct Program {
