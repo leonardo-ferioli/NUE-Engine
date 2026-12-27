@@ -77,9 +77,11 @@ using namespace nue::legacy::sh;            // generated files contain nothing b
     { const uint32_t to_ = (target); ctx.pc = to_; if (to_ == uint32_t(expected)) [[likely]] function(ctx, base); else SH_LOOKUP(to_)(ctx, base); SH_EXPECT(back) }
 #define SH_TAIL_CALL(function, target) { ctx.pc = uint32_t(target); SH_LEAVE_TO(function) }                                                                   // bra to another function
 // jmp, braf. Where no function begins it may be a return that the program wrote by hand: a label of this function or of a caller. The frames look for it, as after any call, and FunctionTable::run asks the host about what is left;
-// asked from here, the host would enter the label on top of the frame that waits for it, once more for every turn of a loop.
+// asked from here, the host would enter the label on top of the frame that waits for it, once more for every turn of a loop. A loop can be closed like this, so the time is looked at too.
 #define SH_JUMP_INDIRECT(target) \
-    { const uint32_t to_ = (target); ctx.pc = to_; ::nue::legacy::sh::Function* const function_ = SH_LOOKUP(to_); if (function_ == &::nue::legacy::sh::missing_function) [[unlikely]] goto resume; SH_LEAVE_TO(function_) }
+    { const uint32_t to_ = (target); ctx.pc = to_; ::nue::legacy::sh::Function* const function_ = SH_LOOKUP(to_); \
+      if (function_ == &::nue::legacy::sh::missing_function) [[unlikely]] { if (ctx.cycles >= ctx.yield_at) SH_HOST(ctx.host->checkpoint(ctx, base)) goto resume; } \
+      SH_LEAVE_TO(function_) }
 #define SH_RETURN(target) { ctx.pc = (target); return; }                                                                                                     // rts, rte
 #define SH_LEAVE_EXCEPTION() (::nue::legacy::sh::leave_exception<SH_PROFILE, SH_MEMORY>(ctx, base))                                                            // rte, before its slot
 

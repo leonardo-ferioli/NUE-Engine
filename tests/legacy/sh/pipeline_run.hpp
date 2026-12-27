@@ -147,6 +147,10 @@ TEST_CASE(loops_that_wait) {
         CHECK(g.ctx.cycles >= until && g.ctx.cycles < until + 100);
         CHECK(g.host.checkpoints < 10);                            // it did not look thirty thousand times
     }
+    g.word(flag, 0);
+    g.host.clock.at(sets, g.ctx.cycles + 5000);
+    CHECK_EQ(g.call("wait_by_hand", flag, g.at("wait_by_hand") + 2), 5u);              // nobody could see that this is a loop, and the time passes in it all the same
+    CHECK_EQ(g.host.calls_to_nowhere, 0u);
     // A register of a device changes with time alone: every turn is made.
     unsigned reads = 0;
     const uint64_t until = g.ctx.cycles + 6000;

@@ -238,6 +238,12 @@ inline void interrupts_guest(Assembler& a, Profile p, uint32_t ram) {
     a.function("wait");                                            // (p): until *p is not 0
     const auto look = a.bound();
     a.load(32, r4, r0); a.tst(r0, r0); a.bt(look); a.rts(); a.nop();
+    a.function("wait_by_hand");                                    // (p, f): the same, but the loop is closed by a jump to f, which the test gives: 2 bytes behind the function. The other jump to it is never taken
+    const auto head = a.label(), done = a.label();
+    a.nop();
+    a.bind(head);
+    a.load(32, r4, r0); a.tst(r0, r0); a.bf(done); a.cmp_eq(r0, r0); a.bf(head); a.jmp(r5); a.nop();
+    a.bind(done); a.rts(); a.nop();
     a.function("wait_for_flag");
     a.literal(ram + kFlag, r1);
     const auto look_again = a.bound();
