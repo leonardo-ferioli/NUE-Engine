@@ -1,0 +1,23 @@
+# Tests of legacy_sm83. test_<x>.cpp uses the run time and the instruction set; tool_<x>.cpp is linked with the parts of nue_sm83_recomp as well. guests*.cmake: cartridges that the tests assemble and the tool
+# translates (nue_sm83_guest), with set(NUE_TEST_LINK_<x> nue_guest_<name>) for the test that runs them, and any add_test of the tool itself. asm/ and cartridge.hpp are for the tests of the consoles too.
+get_property(NUE_SM83_TEST_REPOSITORY GLOBAL PROPERTY NUE_LEGACY_REPOSITORY)
+file(GLOB NUE_SM83_GUESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/guests*.cmake")
+foreach(file IN LISTS NUE_SM83_GUESTS)
+    include("${file}")
+endforeach()
+file(GLOB NUE_SM83_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/test_*.cpp" "${CMAKE_CURRENT_LIST_DIR}/tool_*.cpp")
+foreach(source IN LISTS NUE_SM83_TESTS)
+    get_filename_component(file "${source}" NAME_WE)
+    string(REGEX REPLACE "^(test|tool)_" "" name "${file}")
+    set(target nue_test_legacy_sm83_${name})
+    add_executable(${target} "${source}")
+    target_include_directories(${target} PRIVATE "${NUE_SM83_TEST_REPOSITORY}/tests" "${NUE_SM83_TEST_REPOSITORY}/tests/legacy" "${CMAKE_CURRENT_LIST_DIR}")
+    target_link_libraries(${target} PRIVATE nue_legacy_sm83 nue_sm83_isa ${NUE_TEST_LINK_${name}})
+    if(file MATCHES "^tool_")
+        target_link_libraries(${target} PRIVATE nue_sm83_recomp_parts)
+    endif()
+    nue_legacy_compile_options(${target})
+    add_test(NAME ${target} COMMAND ${target})
+    set_tests_properties(${target} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endforeach()
+add_dependencies(nue_test_legacy_sm83_isa nue_sm83_recomp)          # the tool is built whenever its tests are
