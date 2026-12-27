@@ -1,0 +1,17 @@
+# libchdr with the decompressors it needs, unchanged files (README.md of the module, "Origin"). A library of its own, so that its files are named here one by one and its options touch nothing else.
+nue_legacy_use_inflate()
+set(from "${CMAKE_CURRENT_LIST_DIR}/libchdr")
+file(GLOB sources CONFIGURE_DEPENDS "${from}/src/*.c")
+# LzmaDec.c includes the real one after it renamed what that one defines; zstddeclib.c is the whole decompressor of Zstandard; dr_flac.h is included by libchdr_flac.c.
+add_library(nue_legacy_libchdr STATIC ${sources} "${from}/deps/lzma-26.02/src/LzmaDec.c" "${from}/deps/zstd-1.6.0/zstddeclib.c")
+target_include_directories(nue_legacy_libchdr SYSTEM PUBLIC "${from}/include")
+target_link_libraries(nue_legacy_libchdr PRIVATE nue_legacy_inflate)
+set_target_properties(nue_legacy_libchdr PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+    target_compile_options(nue_legacy_libchdr PRIVATE "/FI${CMAKE_CURRENT_LIST_DIR}/../libchdr_config.h" /w)
+else()
+    target_compile_options(nue_legacy_libchdr PRIVATE "SHELL:-include \"${CMAKE_CURRENT_LIST_DIR}/../libchdr_config.h\"" -w -fno-strict-aliasing)
+endif()
+if(WIN32)
+    target_compile_definitions(nue_legacy_libchdr PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
