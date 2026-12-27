@@ -37,6 +37,8 @@ static std::string text_of(Profile profile, std::initializer_list<uint32_t> word
 }
 static constexpr uint32_t cop1(unsigned format, unsigned ft, unsigned fs, unsigned fd, unsigned function) { return 0x11u << 26 | format << 21 | ft << 16 | fs << 11 | fd << 6 | function; }
 
+static void same(const std::string& text, const char* expected) { CHECK_STR(text.c_str(), expected); }
+
 // Every value of the fields that choose an instruction, with registers that have to be zero and others.
 TEST_CASE(nothing_is_left) {
     for (const Profile profile : {Profile::vr4300, Profile::allegrex}) {
@@ -45,8 +47,10 @@ TEST_CASE(nothing_is_left) {
             const Instruction i = decode(profile, kAddress, word);
             if (!i.valid) return;
             ++known;
-            if (!text_of(profile, {word, 0}).empty()) return;
-            std::printf("  %s: no translation for %s\n", profile_name(profile), i.text().c_str());
+            // The decoder takes the tables of the VR4300 where the PSP's have nothing, and lets the 64-bit moves pass. The PSP has none: the tool refuses them
+            const bool refused = profile == Profile::allegrex && (i.rs() == 0x01 || i.rs() == 0x05) && i.op() == 0x11;
+            if (text_of(profile, {word, 0}).empty() == refused) return;
+            std::printf("  %s: %s for %s\n", profile_name(profile), refused ? "a translation" : "no translation", i.text().c_str());
             CHECK(false);
         };
         for (unsigned format = 0; format < 32; ++format) for (unsigned ft = 0; ft < 4; ++ft) for (unsigned function = 0; function < 64; ++function) {
@@ -75,9 +79,9 @@ TEST_CASE(who_asks_for_fr) {
         CHECK(!asks(op << 26 | 29u << 21 | 20u << 16 | 16));
         CHECK(asks(op << 26 | 29u << 21 | 21u << 16 | 16));
     }
-    CHECK_STR(text_of(Profile::vr4300, {cop1(0x10, 6, 2, 4, 0)}).c_str(), "    ops::fpu::put(ctx.f[4], ops::fpu::add(ctx, ctx.f[2].f32, ctx.f[6].f32));\n");
-    CHECK_STR(text_of(Profile::vr4300, {0x31u << 26 | 29u << 21 | 20u << 16 | 16}).c_str(), "    ctx.f[20].u32 = MIPS_RAM_LOAD_U32(lo32(ctx.r[29]) + 0x10u);\n");
-    CHECK_STR(text_of(Profile::allegrex, {cop1(0x10, 0, 3, 4, 0x0D)}).c_str(), "    ops::fpu::put(ctx.f[4], ops::fpu::truncate<int32_t>(ctx, ctx.f[3].f32));\n");
+    same(text_of(Profile::vr4300, {cop1(0x10, 6, 2, 4, 0)}), "    ops::fpu::put(ctx.f[4], ops::fpu::add(ctx, ctx.f[2].f32, ctx.f[6].f32));\n");
+    same(text_of(Profile::vr4300, {0x31u << 26 | 29u << 21 | 20u << 16 | 16}), "    ctx.f[20].u32 = MIPS_RAM_LOAD_U32(lo32(ctx.r[29]) + 0x10u);\n");
+    same(text_of(Profile::allegrex, {cop1(0x10, 0, 3, 4, 0x0D)}), "    ops::fpu::put(ctx.f[4], ops::fpu::truncate<int32_t>(ctx, ctx.f[3].f32));\n");
 }
 
 TEST_CASE(a_comparison_and_its_branch) {
@@ -96,9 +100,9 @@ TEST_CASE(a_comparison_and_its_branch) {
     CHECK(!early(Profile::allegrex, {b, compare, branch, nop}, 1));
     CHECK(!early(Profile::allegrex, {jr, compare, branch, nop}, 1));
     CHECK(!early(Profile::vr4300, {compare, branch, nop}, 0));
-    CHECK_STR(text_of(Profile::allegrex, {compare, nop, branch, nop}, 2).c_str(), "(ctx.fcr31 & 0x800000u) != 0");
-    CHECK_STR(text_of(Profile::r5900, {nop, unless, nop}, 1).c_str(), "(ctx.fcr31 & 0x800000u) == 0");
-    CHECK_STR(text_of(Profile::allegrex, {compare, unless, nop}, 1).c_str(), "!ops::fpu::condition_behind_compare(ctx)");
+    same(text_of(Profile::allegrex, {compare, nop, branch, nop}, 2), "(ctx.fcr31 & 0x800000u) != 0");
+    same(text_of(Profile::r5900, {nop, unless, nop}, 1), "(ctx.fcr31 & 0x800000u) == 0");
+    same(text_of(Profile::allegrex, {compare, unless, nop}, 1), "!ops::fpu::condition_behind_compare(ctx)");
 }
 
 TEST_MAIN_BEGIN

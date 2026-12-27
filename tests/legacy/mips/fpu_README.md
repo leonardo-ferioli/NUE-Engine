@@ -20,7 +20,8 @@ and has its own files.
 
 Control registers: `cfc1` of register 0 gives the revision (0xA00, 0x3351), of 31 the register with the bits that exist, of the others 0. `ctc1` to anything but 31 does nothing.
 
-Not translated, and reported by the tool with their address: the formats that the VR4300 itself refuses (`cvt.s.s`, `cvt.d.d`, `cvt.w.w`, `cvt.l.w` and their kind, `dcfc1`, `dctc1`: the chip raises "unimplemented operation").
+Not translated, and reported by the tool with their address: the formats that the VR4300 itself refuses (`cvt.s.s`, `cvt.d.d`, `cvt.w.w`, `cvt.l.w` and their kind, `dcfc1`, `dctc1`: the chip raises "unimplemented operation"), and `dmfc1` and `dmtc1` in a program of the PSP, which the decoder
+lets pass and the processor does not have.
 
 ## Where it differs from the consoles
 
