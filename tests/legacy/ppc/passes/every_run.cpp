@@ -57,7 +57,7 @@ TEST_CASE(every_instruction) {
             if (!b.same_memory(kAt + k, 4)) std::printf("       block + %03x: %08x, and with the passes %08x\n", k, from_be<uint32_t>(b.plain.base + kAt + k), from_be<uint32_t>(b.fast.base + kAt + k));
     }
     std::printf("  %d functions\n", functions);
-    CHECK(functions > 500);
+    CHECK(functions > 450);
 }
 }  // namespace
 

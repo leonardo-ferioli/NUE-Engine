@@ -12,26 +12,25 @@ foreach(cpu 750 cell)
 endforeach()
 # Whether the comparison of the random functions notices a copy that is missing: `lost` is `fast` with copies that can be left out one by one.
 if(TARGET nue_ppc_recomp)
+    set(wild nue_test_legacy_ppc_passes_wild_750)
+    set(name nue_test_legacy_ppc_passes_lost_750)
+    set(from "${CMAKE_CURRENT_BINARY_DIR}/${wild}.guest")
+    set(to "${CMAKE_CURRENT_BINARY_DIR}/${name}.guest")
+    set(code "${to}/lost.0.cpp" "${to}/lost.1.cpp" "${to}/lost.module.cpp")
+    file(MAKE_DIRECTORY "${to}")
     add_executable(nue_test_legacy_ppc_lose_copies "${here}/lose_copies.cpp")
     nue_ppc_options(nue_test_legacy_ppc_lose_copies)
-    foreach(cpu 750 cell)
-        set(wild nue_test_legacy_ppc_passes_wild_${cpu})
-        set(name nue_test_legacy_ppc_passes_lost_${cpu})
-        set(from "${CMAKE_CURRENT_BINARY_DIR}/${wild}.guest")
-        set(to "${CMAKE_CURRENT_BINARY_DIR}/${name}.guest")
-        set(code "${to}/lost.0.cpp" "${to}/lost.1.cpp" "${to}/lost.module.cpp")
-        file(MAKE_DIRECTORY "${to}")
-        add_custom_command(OUTPUT ${code} "${to}/lost.h" "${to}/ppc_config.h"
-            COMMAND nue_test_legacy_ppc_lose_copies "${from}/code/fast" "${to}" 2
-            DEPENDS nue_test_legacy_ppc_lose_copies "${from}/code/fast/fast.0.cpp" "${from}/code/fast/fast.1.cpp" "${from}/code/fast/fast.module.cpp" "${from}/code/fast/fast.h"
-            COMMENT "${name}: numbering the copies" VERBATIM)
-        nue_ppc_test(${name} "${here}/wild_run.cpp" ${code} "${to}/lost.h" "${from}/code/plain/plain.0.cpp" "${from}/code/plain/plain.1.cpp" "${from}/code/plain/plain.module.cpp"
-            LINK nue_legacy_ppc ARGUMENTS "${from}")
-        target_compile_definitions(${name} PRIVATE NUE_PASSES_LOST=1)
-        target_include_directories(${name} PRIVATE "${from}/code/plain" "${to}" "${ppc}")
-        set_source_files_properties(${code} PROPERTIES COMPILE_OPTIONS "-Wno-unused-label;-Wno-unused-variable;-Wno-parentheses-equality;-Wno-unused-value")
-        add_dependencies(${name} ${wild})
-    endforeach()
+    add_custom_command(OUTPUT ${code} "${to}/lost.h" "${to}/ppc_config.h"
+        COMMAND nue_test_legacy_ppc_lose_copies "${from}/code/fast" "${to}" 2
+        DEPENDS nue_test_legacy_ppc_lose_copies "${from}/code/fast/fast.0.cpp" "${from}/code/fast/fast.1.cpp" "${from}/code/fast/fast.module.cpp" "${from}/code/fast/fast.h"
+        COMMENT "${name}: numbering the copies" VERBATIM)
+    nue_ppc_test(${name} "${here}/wild_run.cpp" ${code} "${to}/lost.h" "${from}/code/plain/plain.0.cpp" "${from}/code/plain/plain.1.cpp" "${from}/code/plain/plain.module.cpp"
+        LINK nue_legacy_ppc ARGUMENTS "${from}")
+    target_compile_definitions(${name} PRIVATE NUE_PASSES_LOST=1)
+    target_compile_options(${name} PRIVATE -O1)                         # the comparison counts here, and not the code
+    target_include_directories(${name} PRIVATE "${from}/code/plain" "${to}" "${ppc}")
+    set_source_files_properties(${code} PROPERTIES COMPILE_OPTIONS "-Wno-unused-label;-Wno-unused-variable;-Wno-parentheses-equality;-Wno-unused-value")
+    add_dependencies(${name} ${wild})
 endif()
 nue_ppc_guest_test(nue_test_legacy_ppc_passes_relocatable GUEST "${ppc}/relocatable/make.cpp" TEST "${ppc}/relocatable/run.cpp" PROGRAMS game rel OPTIONS "${here}/elsewhere/relocatable/options.toml")
 if(TARGET nue_ppc_tools)

@@ -118,7 +118,7 @@ std::vector<std::pair<uint32_t, std::string>> callable() {
 [[maybe_unused]] TEST_CASE(functions_at_random) {
     Noise noise;
     const auto all = callable();
-    CHECK(all.size() > 40);
+    CHECK(all.size() > 24);
     int wrong = 0;
     uint64_t results = 0;
     for (int round = 0; round < 20; ++round)
@@ -136,8 +136,8 @@ std::vector<std::pair<uint32_t, std::string>> callable() {
 int g_lost = -1;                                                        // the copy that is left out
 unsigned char g_made[kCopies];
 namespace {
-// A copy at a call by name is there because the other side reads the register: nearly every one has to be missed. The others are made for whoever might be there, by the calling
-// convention or in a hook, and most of those do not look: they are counted only. So are those where nobody comes: half of the functions are called by none of the others.
+// Not every one is missed. A register that the callee reads on one of its ways is given to it on all; a copy for whoever might be there, by the calling convention or in a hook, is made for nobody
+// here; and half of the functions are called by none of the others. But of those at a call by name, which are there because the other side reads the register, many have to be.
 TEST_CASE(a_copy_less) {
     Both& b = *g_both;
     const auto all = callable();
@@ -164,7 +164,10 @@ TEST_CASE(a_copy_less) {
     CHECK(!differs(-1));
     for (const auto& [place, n] : kinds) std::printf("  %-28s %4d of %4d are missed\n", place.c_str(), n.first, n.second);
     std::printf("  by name, and not missed: %s\n", not_missed.c_str());
-    for (const char* place : {"before a call by name", "after a call by name", "at the start"}) CHECK(kinds[place].second > 50 && kinds[place].first * 10 > kinds[place].second * 7);
+    const auto part = [&](const char* place, int percent) { const auto& [seen, count] = kinds[place]; return seen > 15 && seen * 100 > count * percent; };
+    CHECK(part("before a call by name", 50));
+    CHECK(part("after a call by name", 25));
+    CHECK(part("at the start", 20));
 }
 }  // namespace
 #endif

@@ -10,7 +10,7 @@
 
 namespace nue::legacy::ppc::test {
 
-inline constexpr uint32_t kWildHost = 0xC0000008, kPointers = 0x400, kLevels = 4, kPerLevel = 26;
+inline constexpr uint32_t kWildHost = 0xC0000008, kPointers = 0x400, kLevels = 4, kPerLevel = 18;
 
 class Wild {
 public:

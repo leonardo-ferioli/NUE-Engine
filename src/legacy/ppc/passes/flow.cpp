@@ -198,7 +198,8 @@ private:
 
 Copies copies_at(const std::vector<Body>& bodies, const Flow& f, const Body& b, const Node& n) {
     Copies c;
-    const Regs scratch = f.local & f.abi.scratch(), read = n.hard_after | (n.soft_after & f.abi.results);
+    // A result that b only hands on stays where the callee put it, unless b has a number of its own for the same register on another way.
+    const Regs scratch = f.local & f.abi.scratch(), read = n.hard_after | (n.soft_after & f.abi.results & b.def);
     const Body* const g = n.callee >= 0 ? &bodies[size_t(n.callee)] : nullptr;
     switch (n.does) {
         case Does::Nothing: case Does::Mode: case Does::Unit: case Does::Stop: break;

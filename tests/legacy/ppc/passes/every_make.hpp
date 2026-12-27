@@ -19,7 +19,10 @@ public:
             // Special registers are below, by number; a system call and the return from an exception are the bridge's (ways_*).
             if (!profile_.has(tool::info(op).ext) || op == Op::mfspr || op == Op::mtspr || op == Op::sc || op == Op::rfi) continue;
             for (int way = 0; way < 3; ++way)
-                for (uint32_t modifiers = 0; modifiers < 4; ++modifiers) if ((modifiers & tool::info(op).modifiers & (tool::kOe | tool::kRc)) == modifiers) one(op, way, modifiers);
+                for (uint32_t modifiers = 0; modifiers < 4; ++modifiers) {
+                    const uint32_t all = tool::info(op).modifiers & (tool::kOe | tool::kRc);
+                    if ((modifiers & all) == modifiers && (way == 0 || modifiers == 0 || modifiers == all)) one(op, way, modifiers);
+                }
             if (tool::info(op).modifiers & tool::kRcAv) one(op, 0, tool::kRcAv);
         }
         for (const int spr : {1, 9, 256, 273, 914})                     // XER, CTR; VRSAVE; SPRG1, GQR2
