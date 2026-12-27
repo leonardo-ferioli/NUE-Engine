@@ -62,7 +62,7 @@ jobs:
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build clang ccache
+          sudo apt-get update && sudo apt-get install -y ninja-build clang lld ccache spirv-tools
           { echo "CC=clang"; echo "CXX=clang++"; echo "CMAKE_C_COMPILER_LAUNCHER=ccache"; echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"; } >> "$GITHUB_ENV"
       - name: Objects of earlier runs
         if: runner.os == 'Linux'
@@ -92,7 +92,23 @@ jobs:
       # Also after a build that failed: what was built is tested.
       - name: Test
         if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
-        run: ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_(x86|xbox)_' --no-tests=error --output-on-failure -j 4
+        env:
+          NUE_XBOX_SPIRV_DIR: ${{ github.workspace }}/spirv
+        run: |
+          mkdir -p spirv
+          ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_(x86|xbox)_' --no-tests=error --output-on-failure -j 4
+      # The tests of the graphics module write every shader they generate as <name>.spv into that folder.
+      - name: Check the generated shaders
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.build.outcome != 'skipped' }}
+        run: |
+          count=0; bad=0
+          for f in spirv/*.spv; do
+            [ -e "$f" ] || continue
+            count=$((count + 1))
+            spirv-val --target-env vulkan1.1 "$f" > val.log 2>&1 || { bad=$((bad + 1)); echo "$f"; head -3 val.log; }
+          done
+          echo "$count shaders, $bad not valid"
+          [ $bad = 0 ]
 
   alone:
     name: linux-x64-x86-alone
@@ -105,7 +121,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Dependencies
         run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build clang ccache
+          sudo apt-get update && sudo apt-get install -y ninja-build clang lld ccache spirv-tools
           { echo "CC=clang"; echo "CXX=clang++"; echo "CMAKE_C_COMPILER_LAUNCHER=ccache"; echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"; } >> "$GITHUB_ENV"
       - name: Objects of earlier runs
         uses: actions/cache@v4

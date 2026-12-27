@@ -19,7 +19,8 @@ The commit "x86: the outside code its modules start from, untouched" is the unto
 
 ## To be brought or adapted by the packages
 
-Each gets a row above when it is in the tree.
+Each gets a row above when it is in the tree. The licence texts of the first, second and fourth are already in `src/legacy/x86/licenses/`, because several packages adapt
+from them; whoever joins the packages removes a text that nothing uses.
 
 | Repository | Commit | Licence | For |
 |---|---|---|---|
@@ -27,6 +28,7 @@ Each gets a row above when it is in the tree.
 | [x86recomp](https://github.com/Awis13/x86recomp) | `1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e` | MIT | flag helpers, the method of comparing instructions with the processor |
 | [XboxRecomp2](https://github.com/Sewer56/XboxRecomp2) | `79656dba7b2dc69dae8f3dd288dc1b5ea926ace9` | MIT in each crate | speed passes (Rust: the ideas) |
 | [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) | `e71693bb389e604cefd2f39dc35cc18b1a8ff5c2` | MIT, except files listed in its `NOTICE` | rounding to 24 bits |
+| [XboxRecomp](https://github.com/FoxWorkshop/XboxRecomp) | `d9a80ed8add0adf38300226ffb00cf0bb8a521d7` | MIT (hedge-dev and contributors) | the XenonRecomp of this processor, in one file of 244 KB, for x86 hosts and with x87 in `long double`: a second opinion on single instructions |
 | [FEX](https://github.com/FEX-Emu/FEX) | `1a5f14aa06f4afc078faaf7ac24455f6da3680b3` | MIT | 260 tests in 32-bit assembly, read from a checkout |
 | [80386](https://github.com/SingleStepTests/80386), [moo](https://github.com/dbalsom/moo) | `96d4dca7dca4111928391204e0bec7b15ebae757`, `c10d0ec4bdced76b23907dd295ec4c79680df31c` | data public domain, software MIT | recorded instruction tests, downloaded by a job |
 

@@ -7,6 +7,8 @@
 #include "nv2a_vsh_emulator.h"
 #include "spirv/module.hpp"
 
+#include <memory>
+
 using namespace nue::legacy::xbox;
 using namespace nue::legacy::xbox::gfx;
 
@@ -54,9 +56,32 @@ TEST_CASE(chip) {
     CHECK(!machine.line(kIrqGfx));
 }
 
+// Every function of interface.hpp has a body, whoever has written it by now.
+TEST_CASE(parts) {
+    xbox_test::TestMachine machine;
+    nue::d3d11x::NullGpu gpu;
+    KelvinState s;
+    s.registers[kVertexMode / 4] = 2;
+    CHECK(!vertex_key(s, 1).empty() && !fragment_key(s).empty());
+    CHECK(vertex_shader(vertex_key(s, 1)).kind == nue::d3d11x::dxbc::ShaderKind::Vertex);
+    CHECK(fragment_shader(fragment_key(s)).kind == nue::d3d11x::dxbc::ShaderKind::Pixel);
+    Constants constants;
+    vertex_constants(s, {640, 480}, constants);
+    fragment_constants(s, {640, 480}, constants);
+    Vertices vertices;
+    CHECK(!fetch_vertices(s, Batch(), machine, vertices));                          // nothing to draw
+    Ids ids;
+    const std::unique_ptr<TextureCache> textures = make_texture_cache(gpu, machine.ram(), nullptr, ids);
+    const std::unique_ptr<Renderer> renderer = make_renderer(gpu, machine);
+    CHECK(textures && renderer);
+    textures->end_frame();
+    renderer->finish();
+}
+
 TEST_MAIN_BEGIN
     RUN(state);
     RUN(writer);
     RUN(interpreter);
     RUN(chip);
+    RUN(parts);
 TEST_MAIN_END

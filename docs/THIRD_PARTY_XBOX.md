@@ -21,7 +21,8 @@ The commit "x86: the outside code its modules start from, untouched" is the unto
 
 ## To be brought or adapted by the packages
 
-Each gets a row above when it is in the tree.
+Each gets a row above when it is in the tree. The licence texts of the first and third are already in `src/legacy/xbox/licenses/`, because several packages adapt from them;
+whoever joins the packages removes a text that nothing uses.
 
 | Repository | Commit | Licence | For |
 |---|---|---|---|
@@ -31,13 +32,13 @@ Each gets a row above when it is in the tree.
 
 ## Read, not copied
 
-| Repository | Licence | For |
-|---|---|---|
-| Cxbx-Reloaded | GPL-2.0-or-later | the kernel's behaviour |
-| nboxkrnl | GPL-2.0-or-later by file | the same, function by function |
-| xbox_kernel_test_suite | GPL-3.0 | which answers of the kernel matter |
-| xemu, `hw/xbox` | LGPL-2.0-or-later, GPL-2.0 for some files | registers and arithmetic of the chips |
-| ShadowRecomp | GPL-3.0 | what a finished port configures |
+| Repository | Commit | Licence | For |
+|---|---|---|---|
+| Cxbx-Reloaded | `585c49a50af1255ab155099e06f24505f9c5a800` | GPL-2.0-or-later | the kernel's behaviour |
+| nboxkrnl | `1dbd61a5f4f0d6688f6e81201e55ca431cdc9b7f` | GPL-2.0-or-later by file | the same, function by function |
+| xbox_kernel_test_suite | `81d728603776b3564c1fa9b65ba55e5d6d7a5772` | GPL-3.0 | which answers of the kernel matter |
+| xemu, `hw/xbox` | `ed6d2262827e7725e4471f71c29119361b3a96c4` | LGPL-2.0-or-later, GPL-2.0 for some files | registers and arithmetic of the chips |
+| ShadowRecomp | `a71f13ca1c8e256b20eb2b88410995c1ca4a9131` | GPL-3.0 | what a finished port configures |
 
 Numbers and behaviour are taken as facts, under names of ours. Nothing of these is in the tree.
 

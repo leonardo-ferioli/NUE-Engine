@@ -2,9 +2,15 @@
 // for the present state. A key is compared and hashed as words, so the caches are the same everywhere and a key can be written into a trace.
 //
 //   Bindings of both stages: constant buffer b0 (ConstantBuffer, array of vec4), and in the fragment shader textures t0 to t3 with samplers s0 to s3 (Texture, Sampler).
+//   Their numbers in SPIR-V: descriptor set 0, and in each stage dense from binding 0: b0 first, then for each texture stage the shader reads its texture and its sampler.
+//   TranslatedShader::bindings lists them all (kind ConstantBuffer with its size in bytes, Texture with dim and type Float, Sampler; slot is the number after b, t, s),
+//   `kind` says which stage it is, and a vertex shader lists its `inputs` (location, component_type 3, mask 15). Entry point "main", SPIR-V 1.0.
 //   Between the stages, all vec4, by location: 0 diffuse, 1 specular, 2 back diffuse, 3 back specular, 4 fog in x, 5 to 8 texture coordinates 0 to 3.
 //   Vertex input: location = attribute number (0 position, 1 weight, 2 normal, 3 diffuse, 4 specular, 5 fog, 6 point size, 7 back diffuse, 8 back specular,
 //   9 to 12 texture coordinates, 13 to 15), always a vec4 of floats: vertex/fetch.hpp has converted it.
+//
+// Every function here has a body from the start, which does nothing (vertex/shader.cpp, vertex/fetch.cpp, fragment/shader.cpp, texture/cache.cpp, draw/renderer.cpp): the
+// module links while its parts are being written, and each part takes its file over.
 #pragma once
 #include "kelvin/state.hpp"
 

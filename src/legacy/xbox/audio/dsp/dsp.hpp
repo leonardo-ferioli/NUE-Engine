@@ -24,7 +24,7 @@ struct DspDesc { bool encoder = false; DspPorts* ports = nullptr; };           /
 class Dsp {
 public:
     enum class Space : uint8_t { X, Y, P, Mix };                                // Mix: the 32 bins of 32 samples, which the GP sees at X:0x1400
-    static std::unique_ptr<Dsp> create(const DspDesc& desc);
+    static std::unique_ptr<Dsp> create(const DspDesc& desc);                    // null while package xbox-audio-dsp has not written it: the chip goes round it
     virtual ~Dsp() = default;
     virtual uint32_t read(Space space, uint32_t address) const = 0;             // out of range: 0
     virtual void write(Space space, uint32_t address, uint32_t word) = 0;
