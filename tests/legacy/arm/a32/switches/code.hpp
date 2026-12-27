@@ -369,6 +369,20 @@ inline void thumb_forms(Maker& m) {
         m.t_other();
         m.to(all);
     });
+    m.thumb("t_from_minus_two", 0xFFFFFFFE, four, Outside::Gives99, [&] {       // clang: the first case is moved to 0, and unsigned bytes count halfwords
+        a.t_add3i(1, 0, 2);
+        a.t_cmp(1, 3);
+        a.t_b(m.own("d"), HI);
+        a.t_add_any(1, 15);
+        a.t_mem(Mem::LDRB, 1, 1, 4);
+        a.t_lsl(1, 1, 1);
+        m.jump();
+        a.t_add_any(15, 1);
+        for (uint32_t k = 0; k < 4; k += 2) a.half((1 + 2 * k) | (3 + 2 * k) << 8);
+        m.t_cases();
+        m.t_other();
+        m.to(all);
+    });
     m.thumb("t_bytes", 0, four, Outside::Gives99, [&] {                         // the same with bytes, and a copy of the number
         a.t_cmp(0, 3);
         a.t_b(m.own("d"), HI);

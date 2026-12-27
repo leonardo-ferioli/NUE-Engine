@@ -17,6 +17,7 @@ static void run(Isa isa, const nue::legacy::arm::A32Module& module) {
             else if (m.stopped) CHECK(m.stopped->why == nue::legacy::arm::A32Stop::SwitchMiss && m.stopped->address == f.jump);
         }
         for (const uint32_t number : {f.low - 1, f.low + uint32_t(f.answers.size()), 1000u, 0xFFFFFFFFu}) {
+            if (number - f.low < f.answers.size()) continue;            // -1 has a case in one of them
             if (f.outside == Outside::HasCase || (f.outside == Outside::Stops && number != f.low + f.answers.size())) continue;
             const uint32_t answer = m.call(f.key, {number});
             CHECK_EQ(m.stopped.has_value(), f.outside == Outside::Stops);

@@ -8,7 +8,7 @@ static void forms(Isa isa) {
     const switch_test::Switches s = switch_test::switches(isa);
     const Found f = analysed(s.program);
     CHECK(f.clean());
-    CHECK_EQ(s.forms.size(), size_t(26));
+    CHECK_EQ(s.forms.size(), size_t(27));
     for (const switch_test::Form& form : s.forms) {
         CHECK(form.jump >= (form.key & ~1u) && form.targets.size() >= 3);
         const int before = nue_test::failures();

@@ -105,11 +105,21 @@ Holds Machine::holds(const State& s, uint32_t cond) const {
 }
 void Machine::fact(State& s, Value v, const Bounds& r) {
     if (v->constant()) return;
-    for (Fact& f : s.facts) if (f.value == v) { f.range.meet(r); return; }
-    if (s.facts.size() == kFacts) s.facts.erase(s.facts.begin());
-    Fact f{v, r};
-    f.range.settle();
-    s.facts.push_back(f);
+    auto known = std::find_if(s.facts.begin(), s.facts.end(), [&](const Fact& f) { return f.value == v; });
+    if (known == s.facts.end()) {
+        if (s.facts.size() == kFacts) s.facts.erase(s.facts.begin());
+        known = s.facts.insert(s.facts.end(), Fact{v, Bounds{}});
+    }
+    known->range.meet(r);
+    // `adds r1, r0, #3; cmp r1, #8` says as much about r0, and an address made from r1 has r0 and one constant in it.
+    if (v->kind != Kind::Add || !v->b->constant()) return;
+    const Bounds all = range(s, v);
+    const int64_t add = int32_t(v->b->number()), least = all.least - add, most = all.most - add;
+    if (all.count() > 0x10000 || least < INT32_MIN || most > INT32_MAX) return;
+    Bounds other;
+    other.least = int32_t(least);
+    other.most = int32_t(most);
+    fact(s, v->a, other);
 }
 void Machine::assume(State& s, uint32_t cond) {
     if (cond >= kAlways) return;
