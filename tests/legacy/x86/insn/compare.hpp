@@ -7,6 +7,7 @@
 //   transcendentals one unit in the last place of a double
 //   estimates       the error that the manual allows rcpps and rsqrtps
 //   NaNs            of two operands that are NaNs either one; on a host that is no x86, any NaN for a NaN
+//   denormals       with flush-to-zero on a host that is no x86: not compared where an operand or a result is one
 //   images          instruction and data pointers, opcode, MXCSR_MASK, reserved bytes, registers that are empty
 #pragma once
 #include "input.hpp"

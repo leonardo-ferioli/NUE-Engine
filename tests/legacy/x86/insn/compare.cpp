@@ -124,7 +124,7 @@ struct Comparison {
         if (c.rule != Rule::Sums || !is_nan(w) || !is_nan(g)) return false;
         if (!kHostIsX86) return true;
         if (c.d == kAnyLane) return false;
-        const uint32_t a = get32(in.fx + kFxXmm + 16 * c.d + 4 * lane), b = c.s == 0xFF ? get32(before + ((effective_address(c, in) + 4 * lane - kWindow) & (kWindowBytes - 1))) : get32(in.fx + kFxXmm + 16 * c.s + 4 * lane);
+        const uint32_t a = get32(in.fx + kFxXmm + 16 * c.d + 4 * lane), b = source_lane(lane);
         return is_nan(a) && is_nan(b) && (g == (a | 0x00400000) || g == (b | 0x00400000));
     }
     void sse() {
@@ -165,13 +165,26 @@ struct Comparison {
         }
     }
 
-    // arm64 makes 7FC00000 where x86 makes FFC00000, and a program may go on to use its bits.
+    uint32_t source_lane(unsigned n) const {
+        return c.s < 8 ? get32(in.fx + kFxXmm + 16 * c.s + 4 * n) : c.operand ? get32(before + ((effective_address(c, in) + 4 * n - kWindow) & (kWindowBytes - 4))) : 0;
+    }
+    // arm64 makes 7FC00000 where x86 makes FFC00000, and a program may go on to use its bits: its sign, or a NaN as it is.
     bool nans_about() const {
         if (kHostIsX86 || c.d != kAnyLane) return false;
-        for (unsigned n = 0; n < 32; ++n) if (is_nan(get32(want.state.fx + kFxXmm + 4 * n)) || is_nan(get32(got.state.fx + kFxXmm + 4 * n))) return true;
-        for (uint32_t at = 0; at < kWindowBytes; at += 4) {
-            const uint32_t w = get32(want.window + at), g = get32(got.window + at);
-            if (w != g && (is_nan(w) || is_nan(g))) return true;
+        const auto of_a_nan = [](uint32_t w, uint32_t g) { return w == g || is_nan(w) || is_nan(g) || (w ^ g) == 0x80000000; };
+        for (unsigned n = 0; n < 32; ++n) if (!of_a_nan(get32(want.state.fx + kFxXmm + 4 * n), get32(got.state.fx + kFxXmm + 4 * n))) return false;
+        for (uint32_t at = 0; at < kWindowBytes; at += 4) if (!of_a_nan(get32(want.window + at), get32(got.window + at))) return false;
+        return true;
+    }
+    // The flush-to-zero of arm64 takes denormal operands for 0 as well, and decides before it rounds (sse.h).
+    bool flushed() const {
+        if (kHostIsX86 || !(get32(in.fx + kFxMxcsr) & 0x8000)) return false;
+        if (c.d >= 8) return true;                                       // a program, or a result that is no float: its operands are not known here
+        const auto at_most = [](uint32_t v, uint32_t most) { return (v & 0x7FFFFFFF) <= most; };
+        for (unsigned n = 0; n < 4; ++n) for (const uint32_t v : {get32(in.fx + kFxXmm + 16 * c.d + 4 * n), source_lane(n)}) if (v << 1 && at_most(v, 0x007FFFFF)) return true;
+        for (unsigned n = 0; n < 32; ++n) {
+            const uint32_t w = get32(want.state.fx + kFxXmm + 4 * n), g = get32(got.state.fx + kFxXmm + 4 * n);
+            if (w != g && at_most(w, 0x00800000) && at_most(g, 0x00800000)) return true;
         }
         return false;
     }
@@ -185,7 +198,7 @@ Verdict compare(const Case& c, const State& in, const uint8_t* before, const Out
     comparison.x87();
     comparison.sse();
     comparison.memory();
-    if (comparison.skipped || (!why.empty() && comparison.nans_about())) return Verdict::Skipped;
+    if (comparison.skipped || (!why.empty() && (comparison.nans_about() || comparison.flushed()))) return Verdict::Skipped;
     return why.empty() ? Verdict::Same : Verdict::Different;
 }
 
