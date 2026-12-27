@@ -55,8 +55,8 @@ static void against_the_symbols(const compiled_test::Compiled& c) {
     for (const nue::legacy::arm::Segment& s : c.program.segments) if (s.execute) for (uint32_t at = uint32_t(s.address); at < s.address + s.bytes.size(); at += 2) {
         const char kind = c.truth.at(at);
         if (kind == 'd') continue;
-        // mov r8, r8 in front of what has to be aligned; and what the linker puts between functions, which belongs to none
-        const bool filler = (kind == 't' && (image.read(at, 2) == 0x46C0 || image.read(at, 2) == 0)) ||
+        // mov r8, r8 in front of what has to be aligned; what stands behind the `bx pc` of a veneer; and what the linker puts between functions, which belongs to none
+        const bool filler = (kind == 't' && (image.read(at, 2) == 0x46C0 || image.read(at, 2) == 0 || image.read(at - 2, 2) == 0x4778)) ||
                             std::none_of(c.truth.functions.begin(), c.truth.functions.end(), [&](const compiled_test::Truth::Function& f) { return at - (f.key & ~1u) < f.size; });
         const bool found_it = kind == 'a' ? code.count(at & ~3u) != 0 : code.count(at | 1) || (code.count((at - 2) | 1) && image.instruction((at - 2) | 1).size == 4);
         if (filler && !found_it) continue;

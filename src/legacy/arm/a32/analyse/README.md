@@ -106,6 +106,9 @@ instruction before it, and the option. `unit.notes` begins with a summary. `<nam
 
 ## Tests
 
+Everything above ran in CI on Linux and Windows, and every line of the three tables has a test unless "Not found" says otherwise; ARM's and Metrowerks' own output was not at hand, their forms
+are assembled from descriptions.
+
 `tests/legacy/arm/test_a32_analysis*.cpp` assemble programs and hold blocks, sites, targets, landings and messages against labels. The guests `a32/switches`, `a32/returns` and
 `a32/pointers` have the same code recompiled and run on the ARMv4T and the ARMv5TE: every form of a switch with each number, without a case and beyond the table, `setjmp` from both states over
 300 frames, a coroutine, popped frames, functions with two entries, and eleven functions of which the recompiler is told two.
