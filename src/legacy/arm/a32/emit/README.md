@@ -23,7 +23,8 @@ conditions, time is counted, code may be loaded anywhere.
 
 ## What is implemented
 
-Every state below ran in CI on Linux and Windows (`tests/legacy/arm/a32/scalar`, `flow`, `first`; `test_a32_alu*.cpp`), unless it says otherwise.
+Every state below ran in CI on Linux (x64 and arm64) and on Windows (`tests/legacy/arm/a32/scalar`, `flow`, `first`; `test_a32_alu*.cpp`), unless it says otherwise. The Android
+compiler builds the headers, not the tool.
 
 | Group | State |
 |---|---|
@@ -75,7 +76,7 @@ A flag is written when somebody may read it before it is written again (`flags.c
   called through a register), or when it ends in a comparison that nothing in it reads (a function that answers in the flags).
 - a poll: nothing. An interrupt brings the status register back, and a thread that is switched away goes on at the same place, so a flag that nobody reads after it is not missed.
 
-What could still go wrong: a function that is called by name here **and** from another program (an overlay, a CRO) which reads flags that it set in passing. `[cycles] all_flags = 1` makes every
+What could still go wrong: a function that is called by name here **and** from code that this program does not contain (an overlay, a CRO, code that the interpreter runs) which reads flags that it set in passing. `[cycles] all_flags = 1` makes every
 call and return read all four.
 
 `cmp`, `cmn`, `tst`, `teq` directly before the only reader of their flags become part of its condition, and so do Z and N of anything else that sets flags (`subs r2, r2, #1` and `bne`:

@@ -247,6 +247,7 @@ TEST_CASE(sites) {
         for (const uint32_t pc : code) f.code[pc] = image.instruction(pc | (key & 1));
         return f;
     };
+    const auto has = [&](uint32_t key, const char* what) { return unit.code[key].find(what) != std::string::npos; };
     CodeFunction& f = function(0x1000, "f", {0x1000, 0x1004, 0x1008, 0x100C});
     f.sites[0x1004] = Site{Way::Call, kUnknown, 0x100C, {}};
     f.sites[0x100C] = Site{Way::Jump, 0x1011, 0, {}};
@@ -256,8 +257,9 @@ TEST_CASE(sites) {
     CodeFunction& h = function(0x1019, "h", {0x1018, 0x1020, 0x1022});
     h.sites[0x1018] = Site{Way::Switch, kUnknown, 0, {0x1021, 0x1023}};
     h.sites[0x1022] = Site{Way::Return, kUnknown, 0, {}};
-    for (const CodeFunction* const each : {&f, &g, &h}) emit(unit, image, analysis, *each);
-    const auto has = [&](uint32_t key, const char* what) { return unit.code[key].find(what) != std::string::npos; };
+    CodeFunction& nothing = function(0x1100, "nothing", {});
+    for (const CodeFunction* const each : {&f, &g, &h, &nothing}) emit(unit, image, analysis, *each);
+    CHECK(has(0x1100, "A32_UNDEFINED(0x1100u, 0u);"));                                                   // it must not come back with where it is
     CHECK(has(0x1000, "A32_CALL_KEY((A32_LDR(c.r[1])) & ~3u, 0x100Cu);\n        goto L_0000100C;\n"));
     CHECK(has(0x1000, "const uint32_t to = a32_key(c.r[5]);\n        if (to == 0x1011u) {\n        A32_TAIL_KEY(g, 0x1011u);\n        }\n        A32_JUMP(to);\n"));
     CHECK(has(0x1011, "c.r[14] = 0x1015u;\n        goto L_00001016;\n"));

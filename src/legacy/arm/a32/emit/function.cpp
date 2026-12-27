@@ -73,6 +73,7 @@ void emit(Unit& unit, const Image& image, const Analysis& analysis, const CodeFu
             text += w.text.substr(4);
         }
     }
+    if (function.code.empty()) text += fmt::format("    A32_UNDEFINED(0x{:X}u, 0u);\n", function.key & ~1u);       // nothing there: going back would only bring the guest here again
     text += "}\n";
     if (unit.options.registers_as_locals) registers_to_locals(function, text);
 
