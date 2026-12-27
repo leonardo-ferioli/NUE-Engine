@@ -1,6 +1,7 @@
 // Programs with floating point, from the assembler through nue_sh_recomp and the compiler (make_fpu.cpp has them). What single instructions do is in test_fpu_cases.cpp; here they stand together: a program that changes the
 // rounding, functions entered in every mode, a callee that leaves another mode behind, both banks, matrices. The guest is compiled with SH_CHECK_MODES: code that was written for one mode and runs in another ends the test.
 #include "fpu_programs.h"
+#include "fpu_fast.h"
 
 #include "fpu_machine.hpp"
 
@@ -19,6 +20,31 @@ struct Guest : FpuMachine {
     uint32_t data(uint32_t n) const { return 0x7F900000u + n; }  // what the word n of kFpuData is
 };
 uint32_t bits(float v) { uint32_t b; std::memcpy(&b, &v, 4); return b; }
+
+// The same programs, compiled with SH_FTRV_FAST.
+struct FastGuest : FpuMachine {
+    FastGuest() : FpuMachine(NUE_GUEST_DIR_fpu_fast "/fpu_fast.nshp", fast_module) {}
+};
+
+// Small whole numbers, so that every sum is exact: the test adds them up itself. Column by column, as the chip has a matrix.
+void transform_small_numbers(FpuMachine& g) {
+    const int matrix[16] = {2, -3, 5, 0, 7, 11, -13, 0, 17, 0, 19, 0, 100, 200, -300, 1};
+    const int in[5][4] = {{1, 0, 0, 0}, {0, 1, 0, 1}, {3, -4, 5, 1}, {-8, 9, 10, 2}, {0, 0, 0, 0}};
+    for (uint32_t n = 0; n < 16; ++n) g.word(kFpuData + 4 * n, bits(float(matrix[n])));
+    for (uint32_t v = 0; v < 5; ++v) for (uint32_t n = 0; n < 4; ++n) g.word(kFpuData + 0x100 + 16 * v + 4 * n, bits(float(in[v][n])));
+    g.word(kFpuData + 0x250, 0x12345678u);
+    g.ctx.r[4] = kFpuData;
+    g.ctx.r[5] = kFpuData + 0x100;
+    g.ctx.r[6] = kFpuData + 0x200;
+    g.ctx.r[7] = 5;
+    g.call("transform");
+    for (uint32_t v = 0; v < 5; ++v) for (uint32_t n = 0; n < 4; ++n) {
+        int sum = 0;
+        for (uint32_t k = 0; k < 4; ++k) sum += matrix[n + 4 * k] * in[v][k];
+        CHECK_EQ(g.word(kFpuData + 0x200 + 16 * v + 4 * n), bits(float(sum)));                                          // a sum of nothing is + 0
+    }
+    CHECK_EQ(g.word(kFpuData + 0x250), 0x12345678u);
+}
 
 }  // namespace
 
@@ -197,9 +223,6 @@ TEST_CASE(store_queues) {
 }
 
 TEST_CASE(matrices) {
-    // Small whole numbers, so that every sum is exact: the test adds them up itself. Column by column, as the chip has a matrix.
-    const int matrix[16] = {2, -3, 5, 0, 7, 11, -13, 0, 17, 0, 19, 0, 100, 200, -300, 1};
-    const int in[5][4] = {{1, 0, 0, 0}, {0, 1, 0, 1}, {3, -4, 5, 1}, {-8, 9, 10, 2}, {0, 0, 0, 0}};
     for (const char* name : {"load_matrix", "load_matrix_pairs"}) {
         Guest g;
         const Context before = g.ctx;
@@ -211,19 +234,23 @@ TEST_CASE(matrices) {
         for (unsigned n = 0; n < 16; ++n) { CHECK_EQ(g.ctx.xf[n], g.data(n)); CHECK_EQ(g.ctx.fr[n], before.fr[n]); }
     }
     Guest g;
-    for (uint32_t n = 0; n < 16; ++n) g.word(kFpuData + 4 * n, bits(float(matrix[n])));
-    for (uint32_t v = 0; v < 5; ++v) for (uint32_t n = 0; n < 4; ++n) g.word(kFpuData + 0x100 + 16 * v + 4 * n, bits(float(in[v][n])));
-    g.ctx.r[4] = kFpuData;
-    g.ctx.r[5] = kFpuData + 0x100;
-    g.ctx.r[6] = kFpuData + 0x200;
-    g.ctx.r[7] = 5;
-    g.call("transform");
-    for (uint32_t v = 0; v < 5; ++v) for (uint32_t n = 0; n < 4; ++n) {
-        int sum = 0;
-        for (uint32_t k = 0; k < 4; ++k) sum += matrix[n + 4 * k] * in[v][k];
-        CHECK_EQ(g.word(kFpuData + 0x200 + 16 * v + 4 * n), bits(float(sum)));                                          // a sum of nothing is + 0
+    transform_small_numbers(g);
+    FastGuest fast;
+    transform_small_numbers(fast);
+}
+
+// Where the chip loses something on the way the two forms differ: one is the chip's, the other the exact sum rounded once.
+TEST_CASE(the_fast_form_is_another_one) {
+    const uint32_t m[4] = {0x3FAA7D7D, 0x3FC74802, 0xBF9F2195, 0xBFFD8E82}, n[4] = {0x3F841F44, 0xBFFF956F, 0x3FF97A41, 0xBFF1A54F};
+    Guest exact;
+    FastGuest fast;
+    for (FpuMachine* g : {static_cast<FpuMachine*>(&exact), static_cast<FpuMachine*>(&fast)}) {
+        g->ctx.fpscr = kConsole;
+        for (unsigned k = 0; k < 4; ++k) { g->ctx.fr[k] = n[k]; g->ctx.fr[4 + k] = m[k]; }
+        g->call("inner_product");
     }
-    CHECK_EQ(g.word(kFpuData + 0x250), 0u);
+    CHECK_EQ(exact.ctx.fr[3], 0xBED5A25Au);
+    CHECK_EQ(fast.ctx.fr[3], 0xBED5A259u);
 }
 
 TEST_CASE(the_four_that_are_not_ieee) {
@@ -261,5 +288,6 @@ RUN(pairs_through_both_banks);
 RUN(the_other_bank);
 RUN(store_queues);
 RUN(matrices);
+RUN(the_fast_form_is_another_one);
 RUN(the_four_that_are_not_ieee);
 TEST_MAIN_END

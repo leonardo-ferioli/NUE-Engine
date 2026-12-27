@@ -72,9 +72,9 @@ port, and whenever geometry flies apart.
 |---|---|---|
 | `vector` | `fsca` for all angles and both roundings, its 16 points by hand, half a turn exactly + 0; `ftrv` against exact sums, matrices that only move numbers; which operand of `fipr` is which; infinities, NaN, overflow; `fsrra` of special numbers, of powers of four, of 50,000 others; that the host's mode does not matter and PR stops all four | sums in 64-bit whole numbers, with the error that the adder makes by its construction; definitions; a checksum and four inner products from a Python version of the same model. Nothing was compared with a console |
 | `fpu_cases` | every row, with every choice of registers that matters, alone, in a delay slot, and where the tool knows the mode, in every mode: 27 rows that move bits from states made by chance, and 12 that compute on 2,300 operands. The way to one rounding without an instruction for it | `fpu_model.hpp`, a second model of the moves; `fpu_vectors.inc`, exact fractions rounded once (`fpu_vectors.py`) |
-| `fpu` | programs: a third in both roundings, a program that changes the rounding, a function entered in each mode, a callee that leaves SZ changed, registers kept on the stack in both sizes, both banks, store queues, a matrix loaded with `frchg` and with pairs, comparisons with NaN | by hand |
+| `fpu` | programs: a third in both roundings, a program that changes the rounding, a function entered in each mode, a callee that leaves SZ changed, registers kept on the stack in both sizes, both banks, store queues, a matrix loaded with `frchg` and with pairs, comparisons with NaN; the same with `SH_FTRV_FAST` | by hand |
 | `modes` | the modes in small functions, by address: constants, bits made in registers, loops, branches, calls that change SZ or not, pushes in both sizes, pointers, task switches, `trapa`, tables, tail calls | by hand |
-| `modes_walks` | 300 programs made by chance, run by a small processor in the test: where the analysis says something, it has to be so | the run |
+| `modes_walks` | 300 programs made by chance, run by a small processor in the test: where the analysis says something, it has to be so, and it has to say something often enough | the run |
 | `modes_emit` | the text of all 39 rows for everything that can be known of the mode | by hand |
 
 ## Origin

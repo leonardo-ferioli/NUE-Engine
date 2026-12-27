@@ -121,6 +121,7 @@ int main(int argc, char** argv) {
     moves(a);
     vectors(a);
     if (!write_guest(folder, "fpu_programs", a.program("fpu_programs"), header + "prefix = \"fpu_\"\n")) return 1;
+    if (!write_guest(folder, "fpu_fast", a.program("fpu_fast"), header + "prefix = \"fast_\"\n")) return 1;
     if (!write_guest(folder, "fpu_rows", fpu_cases_program(kFpuProgram, "fpu_rows"), header + "prefix = \"rows_\"\nfiles = 4\n")) return 1;
     return 0;
 }

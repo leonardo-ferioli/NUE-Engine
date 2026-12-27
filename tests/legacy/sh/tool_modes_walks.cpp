@@ -1,6 +1,7 @@
 // The analysis of FPSCR's modes against programs that run. Programs are put together by chance from what changes FPSCR and from what keeps it: toggles, constants, bits computed in registers, pushes and pops, calls to
 // functions further on, calls through a table, loops, branches, tail calls, delay slots. A small processor of the test's own runs each of them many times with other branches taken, from every mode, and at every
 // instruction that depends on a mode it asks: if the analysis says something, is it so? The analysis may say "not known" whenever it likes; how much it does know is counted, so that it cannot pass by knowing nothing.
+// Every other program begins by writing FPSCR and never loads it from memory that nobody knows, as compiled ones do: of those it has to know more.
 #include "analyse/modes.hpp"
 #include "analyse_support.hpp"
 
@@ -25,10 +26,11 @@ struct Writer {
     Chance chance;
     std::vector<Assembler::Label> functions;
     Assembler::Label table;
+    const bool ordinary;
     size_t self = 0;
     unsigned depth = 0;
 
-    explicit Writer(uint32_t seed) : chance{seed} {}
+    Writer(uint32_t seed, bool ordinary) : chance{seed}, ordinary(ordinary) {}
 
     void depends() { if (chance.below(2)) a.op(Op::fadd, 1, 2); else a.op(Op::fmov_reg, 2, 4); }
     // Something that does no harm in a delay slot, and sometimes changes the mode there.
@@ -58,7 +60,7 @@ struct Writer {
                 if (self >= 4) break;
                 a.push_pr(); a.literal(table, r2); a.load_disp(4 * chance.below(4), r2, r2); a.jsr(r2); slot(); a.pop_pr();
                 break;
-            case 7: a.op(Op::lds_l_fpscr, 0, r8); break;          // from memory that nobody knows
+            case 7: if (ordinary) a.nop(); else a.op(Op::lds_l_fpscr, 0, r8); break;                                       // from memory that nobody knows
             case 8: a.op(Op::frchg); break;
             case 9: {                                            // kept on the stack while something else happens
                 ++depth;
@@ -107,6 +109,7 @@ struct Writer {
         for (self = 0; self < count; ++self) {
             a.bind(functions[self]);
             starts->push_back(a.function("f" + std::to_string(self)));
+            if (ordinary && self == 0) { a.literal(0x00040001u, r1); a.op(Op::lds_fpscr, 0, r1); }
             for (unsigned n = 1 + chance.below(5); n > 0; --n) { piece(); if (self + 1 == count) break; }
             if (self + 1 < count && chance.below(4) == 0) { a.literal(functions[self + 1], r1); a.jmp(r1); slot(); }                                       // the last call is a jump
             else { a.rts(); slot(); }
@@ -207,10 +210,11 @@ struct Machine {
 }  // namespace
 
 TEST_CASE(programs_by_chance) {
-    unsigned long long asked = 0, told = 0;
+    unsigned long long asked[2] = {}, told[2] = {};              // [1]: the ordinary ones
     unsigned wrong = 0;
     for (uint32_t seed = 1; seed <= 300 && wrong < 5; ++seed) {
-        Writer w(seed * 0x9E3779B1u);
+        const bool ordinary = (seed & 1) != 0;
+        Writer w(seed * 0x9E3779B1u, ordinary);
         std::vector<uint32_t> starts;
         Looked l = look(w.write(&starts));
         CHECK_CLEAN(l);
@@ -219,12 +223,13 @@ TEST_CASE(programs_by_chance) {
         for (unsigned turn = 0; turn < 12 && !m.wrong; ++turn) m.run(starts[0], 0x00040001u | (turn & 3) << 19);
         CHECK_EQ(m.wrong, 0u);
         if (m.wrong) { std::printf("    the program of seed %u\n", unsigned(seed)); ++wrong; }
-        asked += m.asked;
-        told += m.told;
+        asked[ordinary] += m.asked;
+        told[ordinary] += m.told;
     }
-    std::printf("  %llu questions, %llu answered\n", asked, told);
-    CHECK(asked > 50000);
-    CHECK(told * 3 > asked);                                     // the programs are made to be difficult; compiled ones are not
+    std::printf("  of %llu questions %llu answered, of %llu in ordinary programs %llu\n", asked[0], told[0], asked[1], told[1]);
+    CHECK(asked[0] > 50000 && asked[1] > 50000);
+    CHECK(told[0] * 6 > asked[0]);
+    CHECK(told[1] * 3 > asked[1]);                               // these too change the mode more often than any compiler does
 }
 
 TEST_MAIN_BEGIN
