@@ -72,6 +72,7 @@ TEST_CASE(imports) {
 TEST_CASE(links_and_traps) {
     Machine m(kGuest, psp_module);
     place(m, 0x24000, 0x40000);
+    check_calls_to_the_host(m);
     check_linked(m);
     CHECK(m.syscalls.size() == 2 && m.syscalls[0].pc == m["increment_interrupted"] + 4);                              // where the code is, not where it was linked
     check_traps<uint32_t, int32_t>(m);

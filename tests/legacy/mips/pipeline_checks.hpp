@@ -155,6 +155,41 @@ template <class Machine> void check_unaligned(Machine& m) {
     }
 }
 
+template <class Machine> void check_calls_to_the_host(Machine& m) {
+    m.at_syscall = [](auto& ctx) { set32(ctx.r[2], 0x77); };
+    CHECK_EQ(m.call("ask"), 0x77u);
+    CHECK_EQ(m.syscalls.size(), size_t(1));
+    CHECK_EQ(m.syscalls[0].pc, m["ask"]);
+    CHECK_EQ(m.syscalls[0].code, 5u);
+    CHECK_EQ(m.syscalls[0].next, m["ask"] + 4);
+    CHECK_EQ(m.breaks.size(), size_t(1));
+    CHECK_EQ(m.breaks[0].pc, m["ask"] + 4);
+    CHECK_EQ(m.breaks[0].code, 7u << 10);
+    CHECK_EQ(m.breaks[0].next, m["ask"] + 8);
+    // In the slot of a branch the host is told where the program goes on.
+    CHECK_EQ(m.call("ask_in_slot", 1), 1u);
+    CHECK_EQ(m.syscalls.back().pc, m["ask_in_slot"] + 4);
+    CHECK_EQ(m.syscalls.back().next, m["ask_in_slot"] + 16);
+    CHECK_EQ(m.call("ask_in_slot", 0), 0u);
+    CHECK_EQ(m.syscalls.back().next, m["ask_in_slot"] + 8);
+    CHECK_EQ(m.syscalls.size(), size_t(3));
+    m.at_syscall = nullptr;
+
+    CHECK_EQ(m.call("add_checked", 0x7FFFFFFF, 1), 123u);
+    CHECK_EQ(m.call("add_checked", 0x80000000u, 0xFFFFFFFFu), 123u);
+    CHECK_EQ(m.call("add_checked", 0x7FFFFFFF, -1), 0x7FFFFFFEu);
+    CHECK_EQ(m.call("addi_checked", 0x7FFFFFF0), 123u);
+    CHECK_EQ(m.call("addi_checked", -100), 0u);
+    CHECK_EQ(m.call("sub_checked", 0x80000000u, 1), 123u);
+    CHECK_EQ(m.call("sub_checked", 5, 7), 0xFFFFFFFEu);
+    CHECK_EQ(m.overflows.size(), size_t(4));
+    CHECK_EQ(m.overflows[0].pc, m["add_checked"] + 4);
+    CHECK_EQ(m.overflows[0].next, m["add_checked"] + 8);
+    m.syscalls.clear();
+    m.breaks.clear();
+    m.overflows.clear();
+}
+
 template <class Machine> void check_linked(Machine& m) {
     const uint32_t counter = m.address_of_data(m.kData);
     m.template write<uint32_t>(counter, 7);

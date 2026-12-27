@@ -117,6 +117,7 @@ int main(int argc, char** argv) {
     division(a, false);
     unaligned(a, false);
     long_jump(a);
+    calls_to_the_host(a);
     traps(a);
     single_instructions(a);
     control(a);

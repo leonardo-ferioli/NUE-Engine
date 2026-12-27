@@ -17,6 +17,7 @@ TEST_CASE(shared_functions) {
     check_delay_slots(m);
     check_unaligned(m);
     check_long_jump(m);
+    check_calls_to_the_host(m);
 }
 TEST_CASE(recorded_delay_slots) { Machine m(kGuest, ee_module); check_recorded_delay_slots(m, true); }
 

@@ -12,6 +12,7 @@ int main(int argc, char** argv) {
     delay_slots(a);
     division(a, true);
     unaligned(a, false);
+    calls_to_the_host(a);
     linked(a);
     traps(a);
 

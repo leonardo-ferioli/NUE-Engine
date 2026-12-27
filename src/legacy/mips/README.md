@@ -141,8 +141,9 @@ Whole numbers, by processor. "yes": translated and run by the guest named under 
 | loads and stores, `lwl` ... `swr` (`ldl` ... `sdr`) | yes | yes | yes, big-endian | yes | yes |
 | `ll`, `sc` | - | - | yes, `lld` and `scd` too | - | yes |
 | branches, likely branches, links | yes | yes | yes | yes | yes |
-| `syscall`, `break`; the twelve traps | yes; - | as `r3000a`, not run | yes | traps yes, `syscall` and `break` not run | yes, `break` not run |
-| coprocessor 0: moves, `rfe`, `eret`, `ei`, `di`, `tlb*`, `bc0f`, `bc0t` | moves, `rfe` | moves | moves of 32 and 64 bits, `tlbp`, `eret` | moves, `ei`, `di`, `bc0f` | written, not run |
+| `syscall`, `break`, also in a slot | yes | yes | yes | yes | yes |
+| the twelve traps | - | - | yes | yes | yes |
+| coprocessor 0: moves, `rfe`, `eret`, `ei`, `di`, `tlb*`, `bc0f`, `bc0t` | moves, `rfe` | `mfc0` | moves of 32 and 64 bits, `tlbp`, `eret` | moves, `ei`, `di`, `bc0f` | written, not run |
 | geometry engine: moves, loads, stores, commands | yes | - | - | - | - |
 
 Accepted and without effect: `cache`, `pref`. `sync` keeps the compiler from moving memory accesses across it.
@@ -155,6 +156,8 @@ Where it differs from the processors, and what is missing:
 - `mfc0` and `mtc0` of the R5900's performance counters (`mfps`, `mfpc`, `mtps`, `mtpc`: register 25 with a number in the low bits) are not in the decoder's tables and are reported as no instructions. So is
   `multu` with a third operand.
 - `cfc0` and `ctc0` are reported as problems: none of the four processors has control registers there.
+- `bc0f` and `bc0t` ask the host for the condition line with `cop0_read(ctx, 32)`, bit 0: the bridge of the PlayStation 2 answers it (are the DMA channels that were asked for done?).
+- The configuration knows places by their address. Where overlays share one, a hook, a function of the host or an entry of `device_accesses` counts for each of them.
 - The VR4300's quotient for a 64-bit divisor whose low half has the other sign is "meaningless" on the chip (ares) and is what the division of the two numbers gives here.
 
 ## Tests
@@ -166,7 +169,7 @@ alone with `tests/legacy/mips/support/test_bus.hpp`. CI: `.github/workflows/lega
 |---|---|---|
 | `emit` | names, the map of each console against its `Memory::is_device`, costs, constants, the text of a function word for word, sections that move, early loads, problems, what is written to which file and what is left alone | the contract (`recomp.h`, `module.hpp`) |
 | `pipeline_ops` | `ops/integer.hpp`, `ops/unaligned.hpp` on registers of 32, 64 and 128 bits, both byte orders | definitions, written another way in the test: 64-bit intermediates, long multiplication, bytes moved one at a time |
-| `pipeline_r3000` | checked returns and checkpoints, two output files, a prefix: loops, calls, recursion, pointers, tail calls, two million jumps, a jump table; delay slots; load delay; division; unaligned access; `longjmp`; system calls, also in a slot and answered by going elsewhere; overflow; coprocessor 0; the geometry engine's registers; guest time to the cycle, an event that ends a waiting loop, an idle loop; device registers; the uncached view; imports; two overlays at one address; hooks | delay slots, load delay and division: ps2autotests (below). Two loads in a row, `lwl` and `lwr` on their way: psx-spx and ares. Otherwise the source of each guest function |
+| `pipeline_r3000` | checked returns and checkpoints, two output files, a prefix: loops, calls, recursion, pointers, tail calls, two million jumps, a jump table; delay slots; load delay; division; unaligned access; `longjmp`; system calls, `break` and overflow, also in a slot and answered by going elsewhere; coprocessor 0; the geometry engine's registers; guest time to the cycle, an event that ends a waiting loop, an idle loop; device registers; the uncached view; imports; two overlays at one address; hooks | delay slots, load delay and division: ps2autotests (below). Two loads in a row, `lwl` and `lwr` on their way: psx-spx and ares. Otherwise the source of each guest function |
 | `pipeline_iop` | the same functions without checkpoints and without a prefix: a guest's `memcpy` and `main` beside the host's; a function replaced by the port | ps2autotests `tests/cpu/iop/{branchdelay,lsudelay,muldiv}.expected`, recorded on a PlayStation 2 |
 | `pipeline_vr4300` | big-endian, no checked returns: every whole-number instruction over pairs of 17 operands, the 64-bit multiplier and divider, likely and linking branches, `ll` and `sc`, every trap over 64 pairs, `eret`, overlays, a function that the host replaces | MIPS III as arithmetic in the test; ares where the chip differs from the manual (`sra`, `mult`, `div`, `lwr`) |
 | `pipeline_r5900` | 64-bit comparisons, the upper halves of the registers, loads, the divider, a recursion with doublewords on the stack, traps, `bc0f`, `ei`, `di` | ps2autotests `tests/cpu/ee/{alu,lsu,muldiv,branchdelay}.expected` |

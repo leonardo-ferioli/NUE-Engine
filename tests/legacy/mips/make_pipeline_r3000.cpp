@@ -13,41 +13,7 @@ static std::string hex(uint32_t v) {
     return text;
 }
 
-static void system_calls(Assembler& a) {
-    // syscall 5 ; break 7 (the code where an assembler for this processor puts it) ; the value that the host left in v0
-    a.function("ask");
-    a.syscall(5);
-    a.break_(7 << 10);
-    a.jr(ra);
-    a.nop();
-    // A system call in the slot of a branch: the program goes on in two places. v0: 1 when taken.
-    {
-        auto taken = a.label();
-        a.function("ask_in_slot");
-        a.bne(a0, zero, taken);
-        a.syscall(6);
-        a.jr(ra);
-        a.addiu(v0, zero, 0);
-        a.bind(taken);
-        a.jr(ra);
-        a.addiu(v0, zero, 1);
-    }
-    // add, addi and sub raise an exception when the result does not fit, and write nothing then
-    a.function("add_checked");
-    a.addiu(v0, zero, 123);
-    a.add(v0, a0, a1);
-    a.jr(ra);
-    a.nop();
-    a.function("addi_checked");
-    a.addiu(v0, zero, 123);
-    a.addi(v0, a0, 100);
-    a.jr(ra);
-    a.nop();
-    a.function("sub_checked");
-    a.addiu(v0, zero, 123);
-    a.op_r(0, a0, a1, v0, 0, 0x22);
-    a.jr(ra);
-    a.nop();
+static void coprocessor_0(Assembler& a) {
     // Status is read, changed and written; rfe in the slot of the jump that ends an exception
     a.function("status");
     a.mfc0(t0, 12);
@@ -270,7 +236,8 @@ int main(int argc, char** argv) {
     division(a, true);
     unaligned(a, false);
     long_jump(a);
-    system_calls(a);
+    calls_to_the_host(a);
+    coprocessor_0(a);
     geometry(a);
     time_and_waiting(a);
     addresses(a);

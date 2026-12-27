@@ -481,6 +481,44 @@ inline void unaligned(Assembler& a, bool big_endian) {
     a.nop();
 }
 
+// ---------------------------------------------------------------------------------------------------- what goes to the host: system calls, break, overflow
+inline void calls_to_the_host(Assembler& a) {
+    // syscall 5 ; break 7 (the code where an assembler for this processor puts it) ; the value that the host left in v0
+    a.function("ask");
+    a.syscall(5);
+    a.break_(7 << 10);
+    a.jr(ra);
+    a.nop();
+    // A system call in the slot of a branch: the program goes on in two places. v0: 1 when taken.
+    {
+        auto taken = a.label();
+        a.function("ask_in_slot");
+        a.bne(a0, zero, taken);
+        a.syscall(6);
+        a.jr(ra);
+        a.addiu(v0, zero, 0);
+        a.bind(taken);
+        a.jr(ra);
+        a.addiu(v0, zero, 1);
+    }
+    // add, addi and sub raise an exception when the result does not fit, and write nothing then
+    a.function("add_checked");
+    a.addiu(v0, zero, 123);
+    a.add(v0, a0, a1);
+    a.jr(ra);
+    a.nop();
+    a.function("addi_checked");
+    a.addiu(v0, zero, 123);
+    a.addi(v0, a0, 100);
+    a.jr(ra);
+    a.nop();
+    a.function("sub_checked");
+    a.addiu(v0, zero, 123);
+    a.op_r(0, a0, a1, v0, 0, 0x22);
+    a.jr(ra);
+    a.nop();
+}
+
 // ---------------------------------------------------------------------------------------------------- ll and sc: VR4300, Allegrex
 // int increment(int* p): once with nothing between ll and sc, once with a system call between them, during which the host may take the link away. Returns what sc says.
 inline void linked(Assembler& a) {

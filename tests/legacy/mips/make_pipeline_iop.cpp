@@ -15,6 +15,7 @@ int main(int argc, char** argv) {
     division(a, true);
     unaligned(a, false);
     long_jump(a);
+    calls_to_the_host(a);
     // void* memcpy(void* to, const void* from, unsigned n), byte by byte: called like the host's own, and it must not become it
     {
         auto loop = a.label(), end = a.label();

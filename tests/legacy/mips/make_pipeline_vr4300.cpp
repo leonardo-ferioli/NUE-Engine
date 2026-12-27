@@ -190,6 +190,7 @@ int main(int argc, char** argv) {
     delay_slots(a);
     unaligned(a, true);
     doublewords(a);
+    calls_to_the_host(a);
     linked(a);
     traps(a);
     memory64(a);

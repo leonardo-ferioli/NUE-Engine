@@ -14,6 +14,7 @@ TEST_CASE(slots) { Machine m(kGuest, ::module); check_delay_slots(m); check_reco
 TEST_CASE(loads) { Machine m(kGuest, ::module); check_load_delays(m); check_unaligned(m); }
 TEST_CASE(numbers) { Machine m(kGuest, ::module); check_division(m); check_multiplication(m); }
 TEST_CASE(left_from_deep_inside) { Machine m(kGuest, ::module); check_long_jump(m); }
+TEST_CASE(what_the_host_hears) { Machine m(kGuest, ::module); check_calls_to_the_host(m); }
 
 // A guest function called like one of the C library: the host's copy is still the host's (std::memcpy is what every load and store here is made of), and both do their work.
 TEST_CASE(names_of_the_host) {
@@ -49,6 +50,7 @@ RUN(slots);
 RUN(loads);
 RUN(numbers);
 RUN(left_from_deep_inside);
+RUN(what_the_host_hears);
 RUN(names_of_the_host);
 RUN(a_function_replaced_by_the_port);
 TEST_MAIN_END

@@ -28,6 +28,7 @@ TEST_CASE(shared_functions) {
     check_basics(m);
     check_delay_slots(m);
     check_unaligned(m);
+    check_calls_to_the_host(m);
 }
 
 TEST_CASE(two_operands) {
