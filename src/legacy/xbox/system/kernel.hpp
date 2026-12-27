@@ -10,6 +10,7 @@
 //   know. A buffer that chips or other threads fill later is kept by its guest address.
 // - What a family remembers on the host is k.state<ItsStruct>(), so that this file does not change.
 // - An error that the console raises instead of returning: k.raise(ctx, status).
+// - The routine of an interrupt line is connected with k.state<hal::InterruptLines>().connect(...) (hal/interrupts.hpp), because a title may mask a line.
 //
 // Each folder has one family, one file per subject, and `add_<family>` in its exports.cpp. Nt functions stand with the family that does their work (NtSetEvent in ke,
 // NtReadFile in io, NtClose in ob, NtAllocateVirtualMemory in mm).
@@ -22,7 +23,9 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace nue::legacy::xbox::system {
@@ -56,12 +59,16 @@ public:
     template <class T> T* ptr(Guest<T> pointer) { return pointer ? bridge.memory().ptr<T>(pointer.address) : nullptr; }
     std::string_view text(const AnsiString& s) { return s.Buffer ? std::string_view(ptr<char>(s.Buffer), s.Length) : std::string_view(); }
     std::string_view text(uint32_t ansi_string) { return ansi_string ? text(*ptr<AnsiString>(ansi_string)) : std::string_view(); }
+    std::string text_at(uint32_t address, uint32_t most = 1024);    // up to the zero at its end; it also ends where no memory is
+    static std::string hex(uint32_t value, int digits = 8);
+    void log_once(const std::string& text) { if (said_.insert(text).second) bridge.log(text); }      // what would otherwise be said at every call
 
     // The kernel's pool (ExAllocatePool). Zeroed here; the console's is not.
     uint32_t allocate(uint32_t bytes) { return memory().allocate_system(bytes); }
     void free(uint32_t address) { memory().free_system(address); }
     // A variable the kernel exports: guest memory for it, provided under its ordinal.
     uint32_t add_variable(uint32_t ordinal, uint32_t bytes);
+    void add_text(uint32_t ordinal, std::string_view text);         // an ANSI_STRING
     template <class T> T* variable(uint32_t ordinal) { return ptr<T>(bridge.exports().address(ordinal)); }
 
     // An exception in the caller of the kernel function that is running (KeReleaseMutant by a thread that does not own it): seh/ delivers it. Returns when a handler said
@@ -76,6 +83,7 @@ public:
 private:
     template <class T> static inline char state_key = 0;    // its address tells the types apart
     std::map<const void*, std::shared_ptr<void>> states_;
+    std::set<std::string> said_;
 };
 
 void add_dbg(Kernel& k);        // dbg/     DbgPrint, breakpoints, KdDebugger...

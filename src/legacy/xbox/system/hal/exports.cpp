@@ -1,16 +1,16 @@
-#include "kernel.hpp"
+#include "hal/hal.hpp"
 
 namespace nue::legacy::xbox::system {
-namespace {
-void HalReturnToFirmware(X86Context& ctx, uint32_t reason) {
-    Kernel& k = Kernel::of(ctx);
-    if (k.config.on_exit) k.config.on_exit(reason, {});
-    k.processor().end_run(0);
-}
-}  // namespace
 
-void add_hal(Kernel& k) {                                           // package xbox-core
-    NUE_XBOX_EXPORT(k.bridge.exports(), HalReturnToFirmware);
+void add_hal(Kernel& k) {
+    Exports& e = k.bridge.exports();
+    hal::add_interrupts(e);
+    hal::add_smbus(k);
+    hal::add_pci(e);
+    hal::add_ports(e);
+    hal::add_shutdown(e);
+    hal::add_phy(e);
+    hal::add_disk(k);
 }
 
 }  // namespace nue::legacy::xbox::system

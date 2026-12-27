@@ -1,19 +1,18 @@
-#include "kernel.hpp"
-#include "rtl/format.hpp"
+#include "dbg/dbg.hpp"
 
 namespace nue::legacy::xbox::system {
 namespace {
-uint32_t DbgPrint(X86Context& ctx, uint32_t text, VarArgs arguments) {
-    Kernel& k = Kernel::of(ctx);
-    std::string s = format(k, text, arguments);
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
-    k.bridge.log(s);
-    return 0;
-}
+constexpr uint32_t kDebuggerEnabled = 88, kDebuggerNotPresent = 89, kBugCheckData = 162;
 }  // namespace
 
-void add_dbg(Kernel& k) {                                           // package xbox-core
-    NUE_XBOX_EXPORT(k.bridge.exports(), DbgPrint);
+void add_dbg(Kernel& k) {
+    Exports& e = k.bridge.exports();
+    dbg::add_print(e);
+    dbg::add_breakpoints(e);
+    dbg::add_symbols(e);
+    *k.ptr<uint8_t>(k.add_variable(kDebuggerEnabled, 1)) = 0;
+    *k.ptr<uint8_t>(k.add_variable(kDebuggerNotPresent, 1)) = 1;
+    k.add_variable(kBugCheckData, 5 * 4);                           // the code and its four parameters: zeros as long as the console runs
 }
 
 }  // namespace nue::legacy::xbox::system

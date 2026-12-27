@@ -17,6 +17,9 @@ enum : NtStatus {
     kStatusObjectNameNotFound = NtStatus(0xC0000034), kStatusObjectNameCollision = NtStatus(0xC0000035), kStatusObjectPathNotFound = NtStatus(0xC000003A),
     kStatusSharingViolation = NtStatus(0xC0000043), kStatusInvalidPageProtection = NtStatus(0xC0000045), kStatusMutantNotOwned = NtStatus(0xC0000046), kStatusSemaphoreLimit = NtStatus(0xC0000047),
     kStatusDiskFull = NtStatus(0xC000007F), kStatusFreeVmNotAtBase = NtStatus(0xC000009F), kStatusMemoryNotAllocated = NtStatus(0xC00000A0), kStatusFileIsADirectory = NtStatus(0xC00000BA),
+    kStatusInvalidDeviceRequest = NtStatus(0xC0000010), kStatusObjectPathSyntaxBad = NtStatus(0xC000003B), kStatusSuspendCountExceeded = NtStatus(0xC000004A),
+    kStatusThreadIsTerminating = NtStatus(0xC000004B), kStatusInvalidImageFormat = NtStatus(0xC000007B), kStatusInsufficientResources = NtStatus(0xC000009A),
+    kStatusIoDeviceError = NtStatus(0xC0000185),
     kStatusNotADirectory = NtStatus(0xC0000103), kStatusDirectoryNotEmpty = NtStatus(0xC0000101), kStatusCannotDelete = NtStatus(0xC0000121), kStatusCancelled = NtStatus(0xC0000120),
 };
 
