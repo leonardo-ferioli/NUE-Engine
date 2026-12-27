@@ -13,6 +13,7 @@ What the four consoles share. Each console has a register of its own: [Switch](T
 | Rules for functions that only pointers name | `src/legacy/arm/a32/analyse/pointers.cpp`, after `recomp/discover.py`; the values of `state.hpp` follow its idea | [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) `3d7135b` | MIT, Copyright (c) 2026 Samuele Voltan (`src/legacy/arm/licenses/ndskit-MIT.txt`) | no (tool) |
 | How a function of Metrowerks' compiler begins | `src/legacy/arm/a32/analyse/start.cpp`, after `lib/src/analysis/{function_start,illegal_code}.rs` (Rust, translated) | [AetiasHax/ds-decomp](https://github.com/AetiasHax/ds-decomp) `3b2df91` | MIT, Copyright (c) 2025 Aetias (`src/legacy/arm/a32/analyse/licenses/ds-decomp-MIT.txt`) | no (tool) |
 | Four known answers of ARMv6 instructions | `tests/legacy/arm/test_a32_media.cpp`, from `tests/A32/test_arm_instructions.cpp` and `test_thumb_instructions.cpp` | [azahar-emu/dynarmic](https://github.com/azahar-emu/dynarmic) `a466015` | 0BSD (`src/legacy/arm/third_party/dynarmic/LICENSE.txt`) | no (test) |
+| 26,912 answers of an ARM11 to `vadd.f32` and `vsub.f32` | `tests/legacy/arm/a32/vfp_vectors/vadd_vsub.bin`, made by `make.py` there from `tests/A32/vfp_v{add,sub}_f32.inc` | the same | 0BSD (the same file) | no (test) |
 | toml++, fmt (headers) | `src/legacy/x360/third_party`, used from there | see [THIRD_PARTY_X360.md](THIRD_PARTY_X360.md) | MIT | no (tool) |
 | Packed formats of the BIOSes and of programs | `src/legacy/handheld` | NUE: written from their descriptions (the notes of this work, after GBATEK) | NUE's own | yes |
 | Host fibers | `run/common/fiber.cpp` | NUE: the same as `src/legacy/xone/kernel/fiber_switch.cpp` | NUE's own | yes |
@@ -24,11 +25,10 @@ What the four consoles share. Each console has a register of its own: [Switch](T
 | Discovery, interpreter, instruction test (Python and C++) | 32-bit front end, `arm_interp`, tests | [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) `3d7135b4730f3fa1e815d9f4756d5dffc4612ab4` | MIT |
 | NEON and floating point of A64 in portable C: `simd.h`, `simd_fp.h`, `fma.c`; its emitter `simd_c.py` | 64-bit front end | [valentderah/totk-pc-recomp](https://github.com/valentderah/totk-pc-recomp) `b0bafd03e489b5e09f150e7b684aa77ed0342a3e`, after [peiikai/LASRecomp](https://github.com/peiikai/LASRecomp) `da35b83`; `fma.c` after musl | MIT (three copyright lines: Dzerakh, Peiikai, Felker) |
 | Jump-table and flag analysis of A64 | 64-bit front end | the same; [BluetufieBugado/SuperMarioWonderRecomp](https://github.com/BluetufieBugado/SuperMarioWonderRecomp) `9ecad0c` | MIT |
-| VFP semantics (Rust, translated) | 32-bit front end | [fearkov/zakuro](https://github.com/fearkov/zakuro) `14e5786904727f8438600741e6b74b65be5e9f42` | MIT |
 | Two interpreters of ARMv4T and ARMv5TE | tests (the second opinion) | [StrikerX3/armajitto](https://github.com/StrikerX3/armajitto) `baa950a9c2da509f68076eb6d62ee7bc34256de7` | MIT |
 | Single-step cases of the ARM7TDMI, a selection | tests | [SingleStepTests/ARM7TDMI](https://github.com/SingleStepTests/ARM7TDMI) `e3097d88d428752736b949d94c094d5da50f0db6` | MIT |
 | `arm.gba`, `thumb.gba` | tests, fetched by the workflow | [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests) `a7113b67e63f83a9b321696ddd7042ccfad6c881` | MIT; the images carry Nintendo's header logo, so they are not in the tree |
-| VFP vectors, known answers of A64 | tests | azahar-emu/dynarmic `a466015` `tests/` | 0BSD |
+| Known answers of A64 | tests | azahar-emu/dynarmic `a466015` `tests/` | 0BSD |
 | A64 assembler in C++ | tests | [merryhime/oaknut](https://github.com/merryhime/oaknut) `94c726ce0338b054eb8cb5ea91de8fe6c19f4392` | MIT |
 | Results recorded on an ARM processor | tests, fetched by the workflow | [Linaro/vixl](https://github.com/Linaro/vixl) `59921852720418d0c27d443167af0df387f78f4e` | BSD-3-Clause |
 
@@ -41,6 +41,7 @@ Nothing of these is copied. What NUE does the same way was written from the desc
 | [fearkov/3dsrecomp](https://github.com/fearkov/3dsrecomp) `d143f2c` | none | every return point an entry; registers in locals |
 | [mohammed-hajwani/any3ds](https://github.com/mohammed-hajwani/any3ds) `6d22a13` | GPL-2.0 | traps of compiler-made ARM11 code |
 | [fearkov/zakuro](https://github.com/fearkov/zakuro) `14e5786`, `arm/media.rs` | MIT | which rules the ARMv6's instructions on parts of registers have; `media.h` computes them another way (whole words at once), from ARM's description |
+| [fearkov/zakuro](https://github.com/fearkov/zakuro) `14e5786`, `vfp.rs` | MIT | that programs of the console use short vectors, and that moves must not flush. Not translated: `vfp.h` follows ARM's manual of the processor (DDI 0360F), which says more |
 | [hoanglt1223/anygba](https://github.com/hoanglt1223/anygba) `6c9f1e6` | MIT | the cycles of a block summed while translating (`a32/passes/time.cpp` counts them anew, from the ARM7TDMI's table) |
 | [mstan/gbarecomp](https://github.com/mstan/gbarecomp) `b86cc17`, [RetroPortingToolKit/ndsrecomp](https://github.com/RetroPortingToolKit/ndsrecomp) `cc687bb` | PolyForm Noncommercial 1.0.0 | finding functions, overlays |
 | [To-Recomp/nxrecomp](https://github.com/To-Recomp/nxrecomp) `5eef506`, [drakolordx7/nxrecomp](https://github.com/drakolordx7/nxrecomp) `0a9fe46`, [scarletnx/ScarletNX](https://github.com/scarletnx/ScarletNX) `e1ceb81` | GPL-3.0 | landing pads through a host exception; what an A57 does that others do not |
