@@ -42,6 +42,10 @@ struct Analysis {
     std::map<uint32_t, std::vector<size_t>> by_address;       // several, when sections share addresses
     std::set<std::pair<uint32_t, uint32_t>> changing_literals;                            // (section, address) of pool words that the program itself writes
 
+    // By section, then by address, joined where they touch: the bytes that the translation is made from: every instruction, the literals that are taken as constants, jump tables; without the ranges that the
+    // program calls ignored. The emitter writes them as CodeSection::checked.
+    std::vector<std::vector<ProgramRange>> used;
+
     // The function that a call or jump at `from` (a function's index) to `address` means: in the same section first, then in the only resident one. Null when nothing is there or it cannot be told which: the
     // emitter then goes through the table.
     const GuestFunction* resolve(const Program& program, size_t from, uint32_t address) const;

@@ -17,16 +17,20 @@ struct CodeEntry {
     Function* function;
 };
 struct CodeRange { uint32_t offset, size; };
+inline constexpr uint32_t kHeadBytes = 64;
 
 struct CodeSection {
     const char* name;                   // of the program file, as the project calls it
     uint32_t address;                   // where it runs
     uint32_t size;                      // bytes as loaded
-    uint64_t hash;                      // code_hash of those bytes, `ignored` left out
+    // The bytes that the translation was made from, by offset: the instructions, and the literals and jump tables that were taken as constants. Only they say whether this program is the one in memory. A program
+    // file holds data as well; the program changes them while it runs, and stays the same program. No ranges: every byte counts.
+    const CodeRange* checked;
+    uint32_t checked_count;
+    uint64_t hash;                      // code_hash of those bytes as loaded
+    uint64_t head;                      // the same of the first kHeadBytes of them alone: a program that is not there is refused without reading all of it. Programs purge their caches every frame
     const CodeEntry* entries;           // by offset
     uint32_t entry_count;
-    const CodeRange* ignored;           // bytes that the program changes before the code runs (a pool word that is patched, data in front of the code), by offset
-    uint32_t ignored_count;
     bool resident;                      // it is in memory from the start and nothing takes its place: the bridge registers it without looking
 };
 
@@ -39,15 +43,13 @@ struct CodeModule {
     uint32_t section_count;
 };
 
-// FNV-1a, 64 bits, over the bytes; those of `ignored` (by offset) count as zero.
-inline uint64_t code_hash(const uint8_t* bytes, uint32_t size, const CodeRange* ignored = nullptr, uint32_t ignored_count = 0) {
+// FNV-1a, 64 bits, over the bytes of the ranges one after the other, `most` of them at most; without ranges over the whole of `bytes`.
+inline uint64_t code_hash(const uint8_t* bytes, uint32_t size, const CodeRange* ranges = nullptr, uint32_t count = 0, uint32_t most = UINT32_MAX) {
+    const CodeRange all = {0, size};
+    if (!count) { ranges = &all; count = 1; }
     uint64_t h = 0xCBF29CE484222325ull;
-    uint32_t next = 0;
-    for (uint32_t at = 0; at < size; ++at) {
-        while (next < ignored_count && at >= ignored[next].offset + ignored[next].size) ++next;
-        const bool skip = next < ignored_count && at >= ignored[next].offset;
-        h = (h ^ (skip ? 0u : bytes[at])) * 0x100000001B3ull;
-    }
+    for (uint32_t i = 0; i < count; ++i)
+        for (uint32_t at = 0; at < ranges[i].size && most; ++at, --most) h = (h ^ bytes[ranges[i].offset + at]) * 0x100000001B3ull;
     return h;
 }
 

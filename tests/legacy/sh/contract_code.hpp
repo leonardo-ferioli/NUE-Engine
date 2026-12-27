@@ -147,7 +147,7 @@ SH_FUNC(sub_1600) {
 
 static const CodeEntry kEntries[] = {{0x000, 0x0E, sub_1000}, {0x00E, 0x04, sub_100E}, {0x012, 0x12, sub_1012}, {0x100, 0x10, sub_1100}, {0x200, 0x08, sub_1200},
                                      {0x300, 0x0C, sub_1300}, {0x400, 0x14, sub_1400}, {0x500, 0x28, sub_1500}, {0x600, 0x14, sub_1600}};
-static const CodeSection kSection = {"main", 0x1000, 0x620, 0, kEntries, 9, nullptr, 0, true};
+static const CodeSection kSection = {"main", 0x1000, 0x620, nullptr, 0, 0, 0, kEntries, 9, true};
 static const CodeModule kModule = {kCodeModuleVersion, SH_PROFILE, "contract", 0x1000, &kSection, 1};
 
 // ---------------------------------------------------------------------------------------------------- the machine
@@ -392,8 +392,9 @@ TEST_CASE(services_of_the_host) {
 TEST_CASE(programs_that_take_each_others_place) {
     static const CodeEntry one[] = {{0, 4, sub_100E}}, two[] = {{0, 4, sub_1200}};
     const uint8_t bytes_one[8] = {1, 2, 3, 4, 5, 6, 7, 8}, bytes_two[8] = {8, 7, 6, 5, 4, 3, 2, 1};
-    static const CodeRange patched[] = {{4, 2}};
-    const CodeSection sections[2] = {{"one", 0x5000, 8, code_hash(bytes_one, 8, patched, 1), one, 1, patched, 1, false}, {"two", 0x5000, 8, code_hash(bytes_two, 8), two, 1, nullptr, 0, false}};
+    static const CodeRange code[] = {{0, 4}, {6, 2}};              // bytes 4 and 5 of the first program are data
+    const uint64_t hash_one = code_hash(bytes_one, 8, code, 2), hash_two = code_hash(bytes_two, 8);
+    const CodeSection sections[2] = {{"one", 0x5000, 8, code, 2, hash_one, hash_one, one, 1, false}, {"two", 0x5000, 8, nullptr, 0, hash_two, hash_two, two, 1, false}};
     const CodeModule module = {kCodeModuleVersion, SH_PROFILE, "overlays", 0, sections, 2};
     Guest g;
     CodeCatalogue catalogue(g.host.table, [&](uint32_t address, uint32_t bytes) { return uint64_t(address) + bytes <= g.memory.size() ? g.base() + address : nullptr; });
@@ -401,9 +402,13 @@ TEST_CASE(programs_that_take_each_others_place) {
     catalogue.add(kModule);
     CHECK(!catalogue.arrive(0x5000));
     std::memcpy(g.base() + 0x5000, bytes_one, 8);
-    g.memory[0x5005] = 99;                                         // a word that the program patches is not part of what it is
     CHECK_EQ(catalogue.changed(0x5000, 8), 1u);
     CHECK(g.host.table.find(0x5000) == sub_100E);
+    g.memory[0x5005] = 99;                                         // it changes its data, and is still the same program after the next purge
+    CHECK_EQ(catalogue.changed(0x5000, 8), 0u);
+    CHECK(g.host.table.find(0x5000) == sub_100E);
+    catalogue.changed(0x1000, 0x1000);                             // the resident program is not looked at
+    CHECK(g.host.table.find(0x1000) == sub_1000);
     CHECK_EQ(catalogue.changed(0x5002, 2), 0u);
     std::memcpy(g.base() + 0x5000, bytes_two, 8);
     CHECK_EQ(catalogue.changed(0x5000, 8), 1u);
@@ -415,6 +420,24 @@ TEST_CASE(programs_that_take_each_others_place) {
     g.memory[0x5000] = 8;
     CHECK(catalogue.arrive(0x5000));
     CHECK(g.host.table.find(0x5000) == sub_1200);
+}
+
+TEST_CASE(a_short_program_over_a_long_one) {
+    static const CodeEntry a[] = {{0, 4, sub_100E}}, b[] = {{0, 4, sub_1200}, {8, 4, sub_1300}};
+    const uint8_t bytes_a[8] = {1, 2, 3, 4, 5, 6, 7, 8}, bytes_b[16] = {16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1};
+    const uint64_t hash_a = code_hash(bytes_a, 8), hash_b = code_hash(bytes_b, 16);
+    const CodeSection sections[2] = {{"short", 0x5000, 8, nullptr, 0, hash_a, hash_a, a, 1, false}, {"long", 0x5000, 16, nullptr, 0, hash_b, hash_b, b, 2, false}};
+    const CodeModule module = {kCodeModuleVersion, SH_PROFILE, "lengths", 0, sections, 2};
+    Guest g;
+    CodeCatalogue catalogue(g.host.table, [&](uint32_t address, uint32_t bytes) { return uint64_t(address) + bytes <= g.memory.size() ? g.base() + address : nullptr; });
+    catalogue.add(module);
+    std::memcpy(g.base() + 0x5000, bytes_b, 16);
+    CHECK_EQ(catalogue.changed(0x5000, 16), 1u);
+    CHECK(g.host.table.find(0x5008) == sub_1300);
+    std::memcpy(g.base() + 0x5000, bytes_a, 8);
+    CHECK_EQ(catalogue.changed(0x5000, 8), 1u);
+    CHECK(g.host.table.find(0x5000) == sub_100E);
+    CHECK(g.host.table.find(0x5008) == nullptr);                   // the rest of the long program is no program
 }
 
 TEST_MAIN_BEGIN
@@ -429,4 +452,5 @@ RUN(a_handler_that_returns_somewhere_else);
 RUN(two_processors_in_turns);
 RUN(services_of_the_host);
 RUN(programs_that_take_each_others_place);
+RUN(a_short_program_over_a_long_one);
 TEST_MAIN_END

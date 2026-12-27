@@ -16,7 +16,8 @@ public:
 
     // Every section of the module becomes known; the resident ones are registered at once. The module must outlive the catalogue.
     void add(const CodeModule& module);
-    // Bytes in [address, address + bytes) changed. Sections there that are registered and whose bytes are no longer theirs are forgotten; known ones whose bytes are all there now are registered.
+    // Bytes in [address, address + bytes) changed. Sections there that are registered and whose code is no longer theirs are forgotten (their data may be anything); known ones whose code is all there now are
+    // registered. Resident ones are left alone.
     // Returns how many were registered.
     unsigned changed(uint32_t address, uint32_t bytes);
     // Nothing is registered at `address`: registers the known section whose bytes are there now. False when there is none.

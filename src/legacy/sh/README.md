@@ -63,8 +63,8 @@ Headers in `include/nue_legacy/sh/`, in the order to read them:
   again skips to the next event (`SH_IDLE`). Two runs with the same input are the same run.
 - **One compare finds main memory.** Each console's memory lies in the arena at the address programs use; the test is inline, and every other address (another view of it, a device, a store queue) is a call to the bridge, which
   folds the views. Nothing is mapped twice, and nothing is asked of the core.
-- **Programs are known by their bytes.** The Saturn loads one program file after another at the same address. Each is translated as a section with a hash; the bridge looks when a transfer ended, when a cache was purged, and
-  when a call finds nothing.
+- **Programs are known by their code.** The Saturn loads one program file after another at the same address. Each is translated as a section with a hash of the bytes that the translation was made from (not of its
+  data, which it changes); the bridge looks when a transfer ended, when a cache was purged, and when a call finds nothing.
 - **Code that nobody saw at build time has no translation.** The program stops with its address, and the address can go in the `seeds` file of the next build. The interpreter exists as the reference of the
   tests; using it in a game is the project's choice and the owner's to allow by default.
 - **The SH-4's own rounding.** Recompiled code runs with results rounded towards zero, as the console starts; it is compiled with `-frounding-math -ffp-contract=off` (`nue_sh_generated_options`).

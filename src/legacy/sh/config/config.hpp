@@ -23,7 +23,7 @@
 //   hash = "0123456789abcdef"             optional: refuse other bytes (code_hash, module.hpp)
 //   functions = [ { address = 0x8C010040, size = 0x40, name = "main" }, ... ]      known functions; size 0 or absent: found by the analysis
 //   not_code = [ { address = 0x8C020000, size = 0x800 } ]
-//   ignored = [ { address = 0x8C010100, size = 4 } ]                                CodeSection::ignored
+//   ignored = [ { address = 0x8C010100, size = 4 } ]                                bytes of code that the program changes before they run: not looked at to tell which program is in memory (CodeSection::checked)
 //   changing_literals = [ 0x8C010100 ]    pool words that the program writes: read when the code runs, not taken as constants. `literals_change = true`: all of them
 //   jump_tables = [ { jump = 0x8C010040, targets = [0x8C010100, ...] } ]
 //

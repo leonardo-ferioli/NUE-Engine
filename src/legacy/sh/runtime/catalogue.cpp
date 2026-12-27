@@ -12,18 +12,16 @@ void CodeCatalogue::add(const CodeModule& module) {
 
 bool CodeCatalogue::present(const CodeSection& s) const {
     const uint8_t* bytes = memory_(s.address, s.size);
-    return bytes && code_hash(bytes, s.size, s.ignored, s.ignored_count) == s.hash;
+    return bytes && code_hash(bytes, s.size, s.checked, s.checked_count, kHeadBytes) == s.head && code_hash(bytes, s.size, s.checked, s.checked_count) == s.hash;
 }
 
 unsigned CodeCatalogue::changed(uint32_t address, uint32_t bytes) {
     unsigned registered = 0;
     const uint32_t mask = table_.mask();
-    for (const CodeSection* s : known_) {
-        if (((s->address - address) & mask) >= bytes && ((address - s->address) & mask) >= s->size) continue;
-        const bool here = present(*s), was = table_.holds(*s);
-        if (was && !here) table_.remove(s->address, s->size);
-        if (here && !was) { table_.add(*s); ++registered; }
-    }
+    const auto touched = [&](const CodeSection& s) { return !s.resident && (((s.address - address) & mask) < bytes || ((address - s.address) & mask) < s.size); };
+    // First everything that is gone, then what came: a program that leaves takes its whole range out of the table.
+    for (const CodeSection* s : known_) if (touched(*s) && table_.holds(*s) && !present(*s)) table_.remove(s->address, s->size);
+    for (const CodeSection* s : known_) if (touched(*s) && !table_.holds(*s) && present(*s)) { table_.add(*s); ++registered; }
     return registered;
 }
 

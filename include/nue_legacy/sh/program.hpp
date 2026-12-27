@@ -20,7 +20,7 @@ struct ProgramSection {
     std::vector<uint8_t> bytes;        // as loaded
     bool code = true;
     bool resident = false;             // there from the start (CodeSection::resident)
-    std::vector<ProgramRange> ignored; // CodeSection::ignored, by guest address
+    std::vector<ProgramRange> ignored; // by address: bytes of code or literals that the program changes before they run. They are not among CodeSection::checked
 };
 struct ProgramFunction { std::string name; uint32_t section = 0; uint32_t address = 0, size = 0; };          // size 0: not known; name empty: only the address is known
 
