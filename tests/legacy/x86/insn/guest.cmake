@@ -52,6 +52,8 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$" AND CMAKE_SYSTEM_NAME
     endif()
 endif()
 
+include("${insn}/suites/suites.cmake")
+
 foreach(suite integer string x87 mmx sse sequences)
     set(name nue_test_legacy_x86_insn_${suite})
     set(folder "${CMAKE_CURRENT_BINARY_DIR}/insn/${suite}")

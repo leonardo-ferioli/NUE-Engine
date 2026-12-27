@@ -1,5 +1,8 @@
-# legacy-x86-suites: what legacy-x86.yml has no time for. It runs when this file changes and by hand (a dispatched workflow has to be on the default branch).
-#   instructions   every instruction against the processor of the runner; the answers of the Linux one are kept
+# legacy-x86-suites: what the instructions of the x86 family are compared with beyond legacy-x86.yml. It runs when this file changes and by hand (GitHub starts a dispatched
+# workflow only when its file is on the default branch).
+#   instructions   every instruction against the processor of the runner, and the programs in C, on Linux and Windows. The processor's answers of Linux are kept
+#   arm64          the same recompiled code on arm64 against those answers
+#   outside        FEX's 32-bit programs and the recorded instructions of an Intel 386EX, both read from a checkout and never copied
 name: legacy-x86-suites
 
 on:
@@ -14,6 +17,10 @@ concurrency:
   group: legacy-x86-suites-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   instructions:
     name: instructions-${{ matrix.name }}
@@ -25,9 +32,6 @@ jobs:
         include:
           - { name: linux-x64,   os: ubuntu-latest,  preset: linux-x64 }
           - { name: windows-x64, os: windows-latest, preset: windows-x64 }
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v4
       - name: Use the clang of Visual Studio
@@ -36,6 +40,7 @@ jobs:
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $vs 'VC\Tools\Llvm\x64\bin')
+          (Get-CimInstance Win32_Processor).Name
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -49,14 +54,23 @@ jobs:
           status=0
           for s in insn_integer insn_string insn_x87 insn_mmx insn_sse insn_sequences c_sse c_x87 c_plain; do targets="$targets nue_test_legacy_x86_$s"; done
           time cmake --build build/${{ matrix.preset }} --target $targets -- -k 0 > build.log 2>&1 || status=$?
-          grep -E "error:|warning:|undefined|CMake Error|FAILED:|not translated|cases, " build.log | sort -u | head -150 || true
+          grep -E "error:|warning:|undefined|CMake Error|FAILED:|not translated|cases, " build.log | grep -v "/src/texture/" | sort -u | head -150 || true
           [ $status = 0 ] || tail -80 build.log
           exit $status
+      # None may be skipped here: on these machines the oracle runs.
       - name: Test
         if: ${{ !cancelled() }}
-        run: ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_x86_(insn|c)_' --no-tests=error -V -j 2
-      - name: Generated code of the C programs
-        if: ${{ always() }}
+        run: |
+          ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_x86_(insn|c)_' --no-tests=error -V -j 2 | tee test.log
+          ! grep -q "\*\*\*Skipped" test.log
+      - name: The processor's answers
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: legacy-x86-answers
+          path: build/linux-x64/src/legacy/x86/insn/*/*.expected
+      - name: The C programs and what was made of them
+        if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:
           name: c-programs-${{ matrix.name }}
@@ -65,3 +79,68 @@ jobs:
             build/${{ matrix.preset }}/src/legacy/x86/c/*/guest.exe
             build/${{ matrix.preset }}/src/legacy/x86/c/*/code/*.cpp
             build/${{ matrix.preset }}/src/legacy/x86/c/*/found.toml
+
+  arm64:
+    name: instructions-linux-arm64
+    needs: instructions
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: The answers of the x86-64 machine
+        uses: actions/download-artifact@v4
+        with: { name: legacy-x86-answers, path: answers }
+      - name: Dependencies
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build clang lld > /dev/null
+          { echo "CC=clang"; echo "CXX=clang++"; echo "NUE_X86_EXPECTED=$PWD/answers/all"; } >> "$GITHUB_ENV"
+          mkdir answers/all && find answers -name '*.expected' -not -path 'answers/all/*' -exec mv {} answers/all/ \; && ls -l answers/all
+      - name: Build
+        run: |
+          cmake --preset linux-x64 -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF -DNUE_WITH_LEGACY_X86=ON 2>&1 | { grep -v "^-- " || true; }
+          status=0
+          for s in integer string x87 mmx sse sequences; do targets="$targets nue_test_legacy_x86_insn_$s"; done
+          cmake --build build/linux-x64 --target $targets -- -k 0 > build.log 2>&1 || status=$?
+          [ $status = 0 ] || { grep -E "error:|undefined|FAILED:" build.log | sort -u | head -60; tail -40 build.log; }
+          exit $status
+      - name: Test
+        run: |
+          ctest --test-dir build/linux-x64 -R '^nue_test_legacy_x86_insn_' --no-tests=error -V -j 4 | tee test.log
+          ! grep -q "\*\*\*Skipped" test.log
+
+  outside:
+    name: outside-suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      FEX: 1a5f14aa06f4afc078faaf7ac24455f6da3680b3
+      TESTS_80386: 96d4dca7dca4111928391204e0bec7b15ebae757
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build clang lld nasm > /dev/null
+          { echo "CC=clang"; echo "CXX=clang++"; } >> "$GITHUB_ENV"
+      - name: The suites, at the commits that were read
+        run: |
+          fetch() {   # repository, commit, folder of it, where to
+            git init -q "$4" && cd "$4" && git remote add origin "https://github.com/$1" && git sparse-checkout set --no-cone "$3"
+            git fetch -q --depth 1 --filter=blob:none origin "$2" && git checkout -q FETCH_HEAD && cd - > /dev/null
+          }
+          fetch FEX-Emu/FEX "$FEX" /unittests/32Bit_ASM/ "$RUNNER_TEMP/fex"
+          fetch SingleStepTests/80386 "$TESTS_80386" /v1_ex_real_mode/ "$RUNNER_TEMP/80386"
+          cd "$RUNNER_TEMP/80386/v1_ex_real_mode" && find . -name '*.MOO.gz' | xargs -P 4 -n 16 gunzip
+          ls | wc -l; du -sh .; df -h . | tail -1
+      - name: Build
+        run: |
+          cmake --preset linux-x64 -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF -DNUE_WITH_LEGACY_X86=ON "-DNUE_X86_FEX_DIR=$RUNNER_TEMP/fex/unittests/32Bit_ASM" \
+            "-DNUE_X86_80386_DIR=$RUNNER_TEMP/80386/v1_ex_real_mode" 2>&1 | { grep -v "^-- " || true; }
+          status=0
+          time cmake --build build/linux-x64 --target nue_test_legacy_x86_suite_fex nue_test_legacy_x86_suite_moo -- -k 0 > build.log 2>&1 || status=$?
+          grep -E "error:|warning:|undefined|FAILED:|^fex|^moo|left out" build.log | grep -v "/src/texture/" | sort -u | head -150 || true
+          [ $status = 0 ] || tail -60 build.log
+          exit $status
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: ctest --test-dir build/linux-x64 -R '^nue_test_legacy_x86_suite_' --no-tests=error -V
