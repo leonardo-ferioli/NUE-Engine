@@ -1,0 +1,23 @@
+# Tests of legacy_mips. test_<x>.cpp uses the run time only; tool_<x>.cpp is linked with the parts of nue_mips_recomp as well. guests*.cmake: guests that the tests assemble and the tool
+# translates (nue_mips_guest), with set(NUE_TEST_LINK_<x> nue_guest_<name>) for the test that runs them, and any add_test of the tool itself. asm/ and support/ are for the tests of every MIPS console.
+get_property(NUE_MIPS_TEST_REPOSITORY GLOBAL PROPERTY NUE_LEGACY_REPOSITORY)
+file(GLOB NUE_MIPS_GUESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/guests*.cmake")
+foreach(file IN LISTS NUE_MIPS_GUESTS)
+    include("${file}")
+endforeach()
+file(GLOB NUE_MIPS_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/test_*.cpp" "${CMAKE_CURRENT_LIST_DIR}/tool_*.cpp")
+foreach(source IN LISTS NUE_MIPS_TESTS)
+    get_filename_component(file "${source}" NAME_WE)
+    string(REGEX REPLACE "^(test|tool)_" "" name "${file}")
+    set(target nue_test_legacy_mips_${name})
+    add_executable(${target} "${source}")
+    target_include_directories(${target} PRIVATE "${NUE_MIPS_TEST_REPOSITORY}/tests" "${NUE_MIPS_TEST_REPOSITORY}/tests/legacy" "${CMAKE_CURRENT_LIST_DIR}")
+    target_link_libraries(${target} PRIVATE nue_legacy_mips ${NUE_TEST_LINK_${name}})
+    if(file MATCHES "^tool_")
+        target_link_libraries(${target} PRIVATE nue_mips_recomp_parts)
+    endif()
+    nue_legacy_compile_options(${target})
+    add_test(NAME ${target} COMMAND ${target})
+    set_tests_properties(${target} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endforeach()
+add_dependencies(nue_test_legacy_mips_decode nue_mips_recomp)          # the tool is built whenever its tests are
