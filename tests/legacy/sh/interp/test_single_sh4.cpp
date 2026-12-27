@@ -15,7 +15,7 @@ using FpuTest = SingleTest<FpuMemory, kProfile>;
 
 Test instructions() { return Test(NUE_GUEST_DIR_cases_sh4 "/cases_sh4.nshp", cases_module, kRamBytes, kRam + kData); }
 Test jumps() { return Test(NUE_GUEST_DIR_interp_jumps_sh4 "/interp_jumps_sh4.nshp", jumps_module, kRamBytes, kRam + kData); }
-FpuTest floating() { return FpuTest(NUE_GUEST_DIR_fpu_rows "/fpu_rows.nshp", rows_module, kFpuRamBytes, kFpuRam + 0x30000); }
+FpuTest floating() { return FpuTest(NUE_GUEST_DIR_interp_fpu "/interp_fpu.nshp", rows_module, kFpuRamBytes, kFpuRam + 0x30000); }
 
 }  // namespace
 

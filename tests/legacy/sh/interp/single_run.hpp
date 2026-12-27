@@ -27,9 +27,12 @@ inline Tried& tried() { static Tried t; return t; }
 
 inline std::string slot_name(const SlotWord& s) { return std::string(isa::row(s.op).name) + "(" + std::to_string(s.n) + "," + std::to_string(s.m) + "," + std::to_string(s.raw) + ")"; }
 
-inline void report(const std::string& name, uint32_t address, unsigned run, const std::string& difference) {
+inline void report(const std::string& name, uint32_t address, unsigned run, const Context& s, const std::string& difference) {
     ++nue_test::failures();
-    if (++tried().complaints <= 25) std::printf("  FAIL %s at %08X, run %u: %s\n", name.c_str(), unsigned(address), run, difference.c_str());
+    if (++tried().complaints > 12) return;
+    std::printf("  FAIL %s at %08X, run %u: %s\n    from", name.c_str(), unsigned(address), run, difference.c_str());
+    for (unsigned k = 0; k < 16; ++k) std::printf(" %X", unsigned(s.r[k]));
+    std::printf(", pr %X, sr %X, T %u, gbr %X, fpscr %X\n", unsigned(s.pr), unsigned(s.sr), unsigned(s.t), unsigned(s.gbr), unsigned(s.fpscr));
 }
 
 // One guest whose functions are single instructions.
@@ -37,7 +40,10 @@ template <class M, Profile P> class SingleTest {
 public:
     using Machine = Both<M, P>;
 
-    SingleTest(const char* file, const CodeModule& module, size_t ram, uint32_t window) : both_(std::make_unique<Machine>(file, module, ram)), window_{window}, chance_(0x2545F491u) { both_->fill(window, 0x1000, chance_); }
+    SingleTest(const char* file, const CodeModule& module, size_t ram, uint32_t window) : both_(std::make_unique<Machine>(file, module, ram)), window_{window}, chance_(0x2545F491u) {
+        both_->fill(window, 0x1000, chance_);
+        tried().complaints = 0;
+    }
 
     Machine& machine() { return *both_; }
 
@@ -91,6 +97,12 @@ private:
                 s.gbr = run & 1 ? window_.middle(chance_) : outside<P>(chance_);
             }
             s.pr = outside<P>(chance_);
+            if ((op == Op::mac_w || op == Op::mac_l) && run & 4) {                       // sums that do not fit: the accumulator begins near one of its ends
+                const uint32_t missing = chance_.below(0x1000), sign = run & 8 ? 0xFFFFFFFFu : 0;
+                s.s = 1;
+                s.macl = (op == Op::mac_w ? 0x7FFFFFFFu - missing : 0xFFFFFFFFu - missing) ^ sign;
+                if (op == Op::mac_l) s.mach = 0x7FFFu ^ sign;
+            }
             wrong += once(address, bytes, s, mistake, Time::checkpoints, run, 0, name);
         }
         return wrong;
@@ -109,7 +121,7 @@ private:
         ++nue_test::checks();
         ++tried().results;
         if (difference.empty()) return 0;
-        report(name(), address, run, difference);
+        report(name(), address, run, state, difference);
         return 1;
     }
 
