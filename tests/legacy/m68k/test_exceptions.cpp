@@ -80,7 +80,9 @@ TEST_CASE(bounds) {
 TEST_CASE(the_user_and_the_supervisor) {
     Machine m;
     m.user();
+    m.r.d[0] = 1;
     CHECK_EQ(m.run({0x3F00}), 8);                                   // move.w d0,-(sp): on its own stack
+    CHECK_EQ(m.r.sr, 0x0700);
     CHECK_EQ(m.r.a[7], kUserStack - 2);
     CHECK_EQ(m.r.usp, kUserStack - 2);
     CHECK_EQ(m.r.ssp, kStack);
