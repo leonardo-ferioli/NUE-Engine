@@ -9,6 +9,7 @@ notice goes into the game's notices.
 |---|---|---|---|---|
 | Zydis v4.1.1 (decoder, encoder, formatter) | `third_party/zydis` (`include/`, `src/`, `LICENSE`), untouched | [zyantific/zydis](https://github.com/zyantific/zydis) `a2278f1d254e492f6a6b39f6cb5d1f5d515659dc` | MIT | no (tool and tests) |
 | Zycore v1.5.2 (what Zydis needs) | `third_party/zycore` (`include/`, `src/`, `LICENSE`), untouched | [zyantific/zycore-c](https://github.com/zyantific/zycore-c) `0b2432ced0884fd152b471d97ecf0258ff4d859f` | MIT | no (tool and tests) |
+| Berkeley SoftFloat 3e, its 80-bit half: the arithmetic of the x87 unit | `third_party/softfloat` (`source/`, `COPYING.txt`), untouched; `nue/` and `sources.cmake` are ours | [ucb-bar/berkeley-softfloat-3](https://github.com/ucb-bar/berkeley-softfloat-3) `5c06db33fc1e2130f67c045327b0ec949032df1d` | BSD-3-Clause | **yes** |
 
 ## Used from another module of NUE
 
@@ -25,7 +26,7 @@ Nothing of these is in the tree. A package that brings a piece of an MIT one add
 
 | Project | Commit read | Licence | What was taken from it |
 |---|---|---|---|
-| [Awis13/x86recomp](https://github.com/Awis13/x86recomp) | `1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e` | MIT | the idea of testing each instruction against the host's processor, of resuming a function through a C++ exception, of lifting VEX one half at a time. Its x87 on SoftFloat is the one to bring if exact 80-bit results are needed |
+| [Awis13/x86recomp](https://github.com/Awis13/x86recomp) | `1c90fe3a5dad37d0cca551fc9c8ab66a106ede1e` | MIT | the idea of testing each instruction against the host's processor, of resuming a function through a C++ exception, of lifting VEX one half at a time. From its x87 unit: that SoftFloat can be the arithmetic, and which corner cases to look at (which NaN, which flag wins, partial remainders); each was asked of a processor before it was written here |
 | [NightSightProductions/Recomp-Framework](https://github.com/NightSightProductions/Recomp-Framework) | `71aa9fae79a0b9bcdca6d847e604cc7819c933ec` | MIT, with a sentence on not redistributing code made from a game | how functions, jump tables and Microsoft's exception tables are found; memory ordering on ARM |
 | [wie-project/PS4Recomp](https://github.com/wie-project/PS4Recomp) | `d0f891f49a6ecacb540510b0ad6209d707784a95` | **GPL-2.0-or-later** | facts only: the quirks of PlayStation 4's `.eh_frame_hdr`, the `ret` whose stack pointer moved, which instructions titles use. No code |
 | [FEX-Emu/FEX](https://github.com/FEX-Emu/FEX) | `1a5f14aa06f4afc078faaf7ac24455f6da3680b3` | MIT | semantics of corner cases; that an atomic operation on an unaligned address can be one on the aligned word around it; its `unittests/ASM` can be read from a checkout, they are not copied |
