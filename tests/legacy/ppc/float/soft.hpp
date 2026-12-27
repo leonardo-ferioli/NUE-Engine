@@ -156,8 +156,13 @@ public:
         if (is_infinite(a) || zero_b) return (negative ? kSign : 0) | kInfinity;
         if (zero_a || is_infinite(b)) return zero(negative);
         const Parts x = whole(a), y = whole(b);
-        const unsigned __int128 n = (unsigned __int128)x.m << 74;
-        return round(Exact{negative, x.exponent - y.exponent - 75, Big::of(n / y.m << 1 | (n % y.m != 0))});
+        unsigned __int128 quotient = 0;                                 // of x.m << 74, a bit at a time: a division of 128 bits is a library function that Windows does not have
+        uint64_t left = 0;
+        for (int k = 126; k >= 0; --k) {
+            left = left << 1 | (k >= 74 ? x.m >> (k - 74) & 1 : 0);
+            if (left >= y.m) { left -= y.m; quotient |= (unsigned __int128)1 << k; }
+        }
+        return round(Exact{negative, x.exponent - y.exponent - 75, Big::of(quotient << 1 | (left != 0))});
     }
     uint64_t root(uint64_t b) {
         if (is_nan(b)) return nan({b});

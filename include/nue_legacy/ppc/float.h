@@ -112,7 +112,9 @@ inline void ppc_cut_factor(double& a, double& c) {
     const uint64_t unit = 1ull << (first - 24), cut = (d & ~(unit - 1)) + (d & (unit >> 1) ? unit : 0);
     if ((cut & kPpcInfinity) != kPpcInfinity) { c = ppc_double(cut); return; }
     c = ppc_double((d & kPpcSign) | 0x7FE0000000000000ull);
-    if (a > -0x1p1022 && a < 0x1p1022) a *= 2;                          // with a larger A no B can bring the product back
+    const uint64_t t = ppc_bits(a);
+    if (!(t & kPpcInfinity)) a = ppc_double((t & kPpcSign) | (t & kPpcFraction) << 1);                       // twice a denormal number, which the host may be flushing
+    else if (a > -0x1p1022 && a < 0x1p1022) a *= 2;                     // with a larger A no B can bring the product back
 }
 // The Cell's single-precision instructions do not take numbers of 2^128 and more: they give a NaN, also when the result would fit (measured: cell-ppu.s).
 inline bool ppc_wide(double v) { return (uint32_t(ppc_bits(v) >> 52) & 0x7FFu) - 0x47Fu < 0x380u; }
@@ -266,18 +268,14 @@ inline double ppc_frsqrte_cell(double x) {                              // the t
 
 // ---- to integers: what does not fit becomes the nearest number that does, a NaN the lowest one.
 inline double ppc_round(double v) { return __builtin_nearbyint(v); }    // in the present mode
-inline int32_t ppc_to_word(double v) {                                  // cuts the fraction off
-    if (v >= 2147483648.0) return INT32_MAX;
+// Both cut the fraction off. Written with each host's instruction: from comparisons and a cast clang makes a minimum and a maximum on ARM64, which lose a signalling NaN.
 #if defined(__x86_64__) || defined(_M_X64)
-    return simde_mm_cvttsd_si32(simde_mm_set_sd(v));                    // INT32_MIN for everything else that does not fit
+inline int32_t ppc_to_word(double v) { return v >= 2147483648.0 ? INT32_MAX : simde_mm_cvttsd_si32(simde_mm_set_sd(v)); }          // gives the lowest number for all that does not fit
+inline int64_t ppc_to_doubleword(double v) { return v >= 9223372036854775808.0 ? INT64_MAX : simde_mm_cvttsd_si64(simde_mm_set_sd(v)); }
 #else
-    return v > -2147483649.0 ? int32_t(v) : INT32_MIN;
+inline int32_t ppc_to_word(double v) { int32_t n; __asm__("fcvtzs %w0, %d1" : "=r"(n) : "w"(v)); return v == v ? n : INT32_MIN; }  // gives the nearest, and 0 for a NaN
+inline int64_t ppc_to_doubleword(double v) { int64_t n; __asm__("fcvtzs %x0, %d1" : "=r"(n) : "w"(v)); return v == v ? n : INT64_MIN; }
 #endif
-}
-inline int64_t ppc_to_doubleword(double v) {
-    if (v >= 9223372036854775808.0) return INT64_MAX;
-    return v >= -9223372036854775808.0 ? int64_t(v) : INT64_MIN;
-}
 // fctiw and fctiwz of the 750 family: the word, and above it a pattern that says "NaN", with one bit more when a negative number has become 0.
 inline uint64_t ppc_word_750(double v) {
     const uint32_t word = uint32_t(ppc_to_word(v));
@@ -308,11 +306,12 @@ template <class C> inline void ppc_write_fpscr(C& ctx, uint32_t value, uint32_t 
     uint32_t csr = (ctx.fpscr.csr & ~F::kRoundMask) | F::kGuestToHost[v & 3];
     if constexpr (!kPpcIsCell<C>) csr = (csr & ~F::kFlushMask) | (v & kPpcNi ? kPpcFlushResults : 0);
     if (csr == ctx.fpscr.csr) return;
-    // To the compiler an addition has nothing to do with the control register: it would do one that is there twice only once. Registers in memory it has to read again.
-    __asm__ __volatile__("" : : : "memory");
+    // To the compiler an addition has nothing to do with the control register: it would do one that is there twice only once. So the registers in the context have to be
+    // written before this and read again after it. The address is named because a recompiled function says that nobody else reaches the context.
+    __asm__ __volatile__("" : : "r"(&ctx) : "memory");
     ctx.fpscr.csr = csr;
     F::setcsr(csr);
-    __asm__ __volatile__("" : : : "memory");
+    __asm__ __volatile__("" : : "r"(&ctx) : "memory");
 }
 template <class C> inline void ppc_set_fpscr_bit(C& ctx, uint32_t bit) {                                     // mtfsb1: an exception that is new sets FX
     if ((bit & kPpcExceptions) && !(ctx.fpscr.bits & bit)) bit |= kPpcFx;
