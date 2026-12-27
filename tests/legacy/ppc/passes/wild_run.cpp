@@ -1,14 +1,18 @@
 // Runs the functions of wild_make.hpp without the passes and with them, with an interrupt at every loop and every function: after each call the results, the memory of the guest
 // and the registers that belong to the caller have to be the same.
+//
+// With NUE_PASSES_LOST the second program is one whose copies between locals and context can be left out (lose_copies.cpp). Then this asks whether the comparison
+// would notice: each of them is left out in turn.
 #include "passes/both.hpp"
 
 using namespace nue::legacy::ppc::test;
 
 namespace {
 Both* g_both;
-constexpr uint32_t kPointers = 0x400;
+constexpr uint32_t kPointers = 0x400, kFunctions = 0x80003200;
+constexpr int kPatience = 100000;
 uint32_t g_handler;
-int g_interrupts;
+int g_interrupts, g_entered;
 uint64_t g_system;                                                      // what the system calls were asked, in order
 
 template <class R, class... A> R call(PPCContextCell& c, uint8_t* base, uint32_t address, A... a) { return call_cell_code<R>(c, base, address, 0x1234, a...); }
@@ -16,6 +20,7 @@ template <class R, class... A> R call(PPCContext750& c, uint8_t* base, uint32_t 
 
 void interrupt(PPCContext& c, uint8_t* base) {
     static bool inside = false;
+    if (g_interrupts > kPatience) { inside = false; throw Stopped{PPCStop::BadReturn, 0, "it does not end"}; }
     if (inside) return;
     inside = true;
     const PPCContext before = c;
@@ -31,7 +36,8 @@ void set_up() {
     g_handler = g_both->plain.at("handler");
     g_both->each([](Machine& m) {
         m.hooks.poll = [](PPCContext& c, uint8_t* base) { c.downcount = 1; interrupt(c, base); };
-        m.hooks.enter = [](PPCContext& c, uint8_t* base, uint32_t) { interrupt(c, base); };
+        // The helpers that save and restore registers are no functions any more where the passes have been.
+        m.hooks.enter = [](PPCContext& c, uint8_t* base, uint32_t function) { g_entered += function >= kFunctions && function != g_handler; interrupt(c, base); };
         m.hooks.syscall = [](PPCContext& c, uint8_t*) {                 // reads r3, r4 and r11, changes r3, r4, r12, f2 and CR0
             const uint32_t a = c.r3.u32, b = c.r4.u32, n = c.r11.u32;
             g_system = (g_system ^ (uint64_t(a) << 32 | b) ^ n) * 0x100000001B3ull;
@@ -47,35 +53,46 @@ void set_up() {
     });
 }
 
-bool same_after(uint32_t address, const char* name, Noise& noise) {
+struct Asked { uint64_t r[4]; double f1; };
+struct Seen { uint64_t system = 0; int entered = 0; bool stopped = false; };
+Seen run(Machine& m, uint32_t address, const Asked& a) {
+    g_system = 0;
+    g_interrupts = g_entered = 0;
+    PPCFPSCRRegister::setcsr(m.ctx.fpscr.csr);
+    ppc_write_fpscr(m.ctx, 0, ~0u);
+    mark_kept(m.ctx);
+    mark_scratch(m.ctx);
+    m.ctx.f1.f64 = a.f1;
+    set_second_half(m.ctx.f1, std::bit_cast<uint64_t>(a.f1));
+    Seen s;
+    try { m.run(address, a.r[0], a.r[1], a.r[2], a.r[3]); } catch (const Stopped&) { s.stopped = true; }
+    s.system = g_system;
+    s.entered = g_entered;
+    return s;
+}
+
+// Runs a function on both machines. `aloud`: what is different is printed.
+bool same_after(uint32_t address, const char* name, Noise& noise, bool aloud) {
     Both& b = *g_both;
-    const uint64_t a[4] = {noise.next() >> (noise.next() & 63), uint32_t(noise.next()), noise.next() & 0xFF, uint32_t(noise.next())};
-    const double f1 = double(int64_t(noise.next()) >> 40) / 1024;
-    uint64_t system[2] = {};
-    int interrupts[2] = {}, k = 0;
-    // Both::run, with what the system and the interrupts saw of each
-    b.each([&](Machine& m) {
-        g_system = 0;
-        g_interrupts = 0;
-        PPCFPSCRRegister::setcsr(m.ctx.fpscr.csr);
-        ppc_write_fpscr(m.ctx, 0, ~0u);
-        mark_kept(m.ctx);
-        mark_scratch(m.ctx);
-        m.ctx.f1.f64 = f1;
-        set_second_half(m.ctx.f1, std::bit_cast<uint64_t>(f1));
-        m.run(address, a[0], a[1], a[2], a[3]);
-        system[k] = g_system;
-        interrupts[k++] = g_interrupts;
-    });
-    const bool result = b.plain.ctx.r3.u32 == b.fast.ctx.r3.u32, memory = b.same_memory(kData, kDataBytes), calls = system[0] == system[1] && interrupts[0] == interrupts[1];
+    Asked a;
+    a.r[0] = noise.next() >> 20;
+    a.r[1] = uint32_t(noise.next());
+    a.r[2] = noise.next() & 0xFF;
+    a.r[3] = uint32_t(noise.next());
+    a.f1 = double(int64_t(noise.next()) >> 40) / 1024;
+    const Seen one = run(b.plain, address, a), two = run(b.fast, address, a);
+    const bool result = b.plain.ctx.r3.u32 == b.fast.ctx.r3.u32, memory = b.same_memory(kData, kDataBytes);
+    const bool calls = one.system == two.system && one.entered == two.entered && !one.stopped && !two.stopped;
     PPCContext untouched = b.plain.ctx;
     mark_kept(untouched);
     const std::string marks = kept(untouched);
     const bool back = kept(b.plain.ctx) == marks && kept(b.fast.ctx) == marks;
     if (result && memory && calls && back) return true;
-    std::printf("  %s(%llx, %llx, %llx, %llx): %08x, and with the passes %08x\n", name, (unsigned long long)a[0], (unsigned long long)a[1], (unsigned long long)a[2], (unsigned long long)a[3],
+    if (!aloud) return false;
+    std::printf("  %s(%llx, %llx, %llx, %llx): %08x, and with the passes %08x\n", name, (unsigned long long)a.r[0], (unsigned long long)a.r[1], (unsigned long long)a.r[2], (unsigned long long)a.r[3],
                 b.plain.ctx.r3.u32, b.fast.ctx.r3.u32);
-    if (!calls) std::printf("       system calls %016llx and %016llx, interrupts %d and %d\n", (unsigned long long)system[0], (unsigned long long)system[1], interrupts[0], interrupts[1]);
+    if (!calls) std::printf("       system calls %016llx and %016llx, functions entered %d and %d, stopped %d and %d\n", (unsigned long long)one.system, (unsigned long long)two.system, one.entered, two.entered,
+                            one.stopped, two.stopped);
     if (!back) { std::printf("       registers of the caller\n"); show_difference(marks, kept(b.plain.ctx)); show_difference(marks, kept(b.fast.ctx)); }
     int shown = 0;
     for (uint32_t at = 0; at < kDataBytes && shown < 8; at += 4)
@@ -84,28 +101,66 @@ bool same_after(uint32_t address, const char* name, Noise& noise) {
     return false;
 }
 
-TEST_CASE(functions_at_random) {
-    Both& b = *g_both;
-    Noise noise;
+// The functions that keep to the calling convention, so that the host may call them: the first level, and those that a pointer names.
+std::vector<std::pair<uint32_t, std::string>> callable() {
     std::vector<std::pair<uint32_t, std::string>> all;
-    for (const FunctionSeed& f : b.plain.program.functions) {
+    for (const FunctionSeed& f : g_both->plain.program.functions) {
         bool pointed_at = f.name.rfind("f0_", 0) == 0;
-        for (uint32_t at = kPointers; at < 0x800 && !pointed_at; at += 4) pointed_at = from_be<uint32_t>(b.plain.base + kData + at) == f.address;
+        for (uint32_t at = kPointers; at < 0x800 && !pointed_at; at += 4) pointed_at = from_be<uint32_t>(g_both->plain.base + kData + at) == f.address;
         if (pointed_at) all.push_back({f.address, f.name});
     }
+    return all;
+}
+
+[[maybe_unused]] TEST_CASE(functions_at_random) {
+    Noise noise;
+    const auto all = callable();
     CHECK(all.size() > 40);
     int wrong = 0;
     uint64_t results = 0;
     for (int round = 0; round < 20; ++round)
         for (const auto& [address, name] : all) {
-            const bool good = same_after(address, name.c_str(), noise);
+            const bool good = same_after(address, name.c_str(), noise, true);
             CHECK(good);
-            results = results * 31 + b.plain.ctx.r3.u32;
+            results = results * 31 + g_both->plain.ctx.r3.u32;
             if (!good && ++wrong > 40) return;
         }
     std::printf("  %zu functions, results %016llx\n", all.size(), (unsigned long long)results);
 }
 }  // namespace
+
+#if defined(NUE_PASSES_LOST)
+int g_lost = -1;                                                        // the copy that is left out
+namespace {
+// Some copies are made in vain: a function that a pointer names might read r9, and none does; the loop that would read CR6 does not come round. But most have to be missed.
+TEST_CASE(a_copy_less) {
+    Both& b = *g_both;
+    const auto all = callable();
+    const std::vector<uint8_t> data(b.plain.base + kData, b.plain.base + kData + kDataBytes);
+    const auto differs = [&](int copy) {
+        g_lost = copy;
+        Noise noise;
+        b.each([&](Machine& m) { std::memcpy(m.base + kData, data.data(), data.size()); m.ctx.downcount = 1; m.ctx.attention = 1; });
+        for (int round = 0; round < 4; ++round) for (const auto& [address, name] : all) if (!same_after(address, name.c_str(), noise, false)) return true;
+        return false;
+    };
+    CHECK(!differs(-1));
+    int missed[2] = {}, copies[2] = {};
+    std::string in_vain;
+    for (int k = 0; k < kCopies; ++k) {
+        const bool out = std::strncmp(kCopyNames[k], "ctx.", 4) == 0;
+        ++copies[out];
+        if (differs(k)) ++missed[out];
+        else if (in_vain.size() < 3000) in_vain += std::string(kCopyNames[k]) + "; ";
+    }
+    g_lost = -1;
+    CHECK(!differs(-1));
+    std::printf("  %d of %d copies into the context are missed, %d of %d out of it\n  not missed: %s\n", missed[1], copies[1], missed[0], copies[0], in_vain.c_str());
+    CHECK(missed[1] * 3 > copies[1]);
+    CHECK(missed[0] * 3 > copies[0]);
+}
+}  // namespace
+#endif
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -115,7 +170,11 @@ int main(int argc, char** argv) {
     CHECK(both.open(argv));
     if (nue_test::failures()) return 1;
     set_up();
+#if defined(NUE_PASSES_LOST)
+    RUN(a_copy_less);
+#else
     RUN(functions_at_random);
+#endif
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() ? 1 : 0;
 }

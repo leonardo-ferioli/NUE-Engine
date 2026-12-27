@@ -9,7 +9,7 @@ side reads. The structure itself never changes, so a bridge is compiled once for
 | Option | What stays in locals |
 |---|---|
 | `volatile_as_local` | r0, r3-r12, f0-f13, v0-v19. And loads and stores of a function's own frame become ones that the C++ compiler may join and drop (`PPC_STACK_*`), when no address in it goes anywhere |
-| `non_volatile_as_local` | r14-r31, f14-f31 (both halves), v20-v31. Functions no longer save and restore them; the compilers' helpers that do it are written out where they were called |
+| `non_volatile_as_local` | r14-r31, f14-f31 (both halves), v20-v31. Functions no longer save and restore them; the compilers' helpers that do it are written out where they were called, so `PPC_ENTER` and `PPC_LOOP` do not see them |
 | `cr_as_local` | CR0-CR7. The saves of CR2-CR4 go too |
 | `xer_as_local`, `ctr_as_local` | XER, CTR |
 | `elide_return_lr` | none: a store to LR that nobody reads, such as the one before `blr`, is left out |

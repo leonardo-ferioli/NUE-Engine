@@ -22,6 +22,7 @@ inline void add_helpers(Code& c, Cpu cpu) {
     c.function("restgpr_14", restoring);
     c.skip_to(0x80003180);
     c.function("savegpr_14", saving);
+    c.skip_to(0x80003200);
 }
 
 inline int save_both(Program p, char** argv) {
