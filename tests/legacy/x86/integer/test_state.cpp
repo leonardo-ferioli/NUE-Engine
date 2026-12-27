@@ -1,6 +1,8 @@
 // The flags as a value, the interrupt flag and the machine that hears of it, pushad and popad, enter, bound, arpl, a return that is a jump.
 #include "ops.hpp"
 
+#include "nue_legacy/x86/host_call.hpp"
+
 #include <string>
 
 using namespace ops_test;

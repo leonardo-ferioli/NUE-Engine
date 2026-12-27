@@ -5,6 +5,7 @@
 using namespace ops_test;
 
 template <class T> static T at(const std::vector<uint8_t>& memory, uint32_t address) { T v; std::memcpy(&v, memory.data() + address, sizeof(T)); return v; }
+template <class T> static void put(std::vector<uint8_t>& memory, uint32_t address, T v) { std::memcpy(memory.data() + address, &v, sizeof(T)); }
 
 static void fill(std::vector<uint8_t>& memory) { for (size_t n = 0; n < memory.size(); ++n) memory[n] = uint8_t(n * 7 + n / 31); }
 
@@ -21,7 +22,7 @@ template <class T> static void moves() {
                 bed.ctx.edi.u32 = to;
                 bed.ctx.ecx.u32 = count;
                 bed.ctx.eflags = down ? X86_DF : 0;
-                for (uint32_t n = 0; n < count; ++n) { const T v = at<T>(want, from + n * step); std::memcpy(want.data() + to + n * step, &v, sizeof(T)); }
+                for (uint32_t n = 0; n < count; ++n) put<T>(want, to + n * step, at<T>(want, from + n * step));
                 x86_rep_movs<T, 32>(bed.ctx, bed.base(), 0x100);
                 wrong += bed.memory != want || bed.ctx.ecx.u32 != 0 || bed.ctx.esi.u32 != from - 0x100 + count * step || bed.ctx.edi.u32 != to + count * step;
             }
@@ -69,8 +70,8 @@ template <class T, bool While> static void searches() {
                 const uint32_t step = down ? 0u - uint32_t(sizeof(T)) : uint32_t(sizeof(T)), first = 0x80, second = 0x140;
                 for (uint32_t n = 0; n < 8; ++n) {
                     const T a = T(0x1010101 * (n + 1)), b = (n == different) == While ? T(a + 1) : a;
-                    std::memcpy(bed.base() + first + n * step, &a, sizeof(T));
-                    std::memcpy(bed.base() + second + n * step, &b, sizeof(T));
+                    put<T>(bed.memory, first + n * step, a);
+                    put<T>(bed.memory, second + n * step, b);
                 }
                 bed.ctx.esi.u32 = first; bed.ctx.edi.u32 = second; bed.ctx.ecx.u32 = count;
                 bed.ctx.eflags = down ? X86_DF : 0;
@@ -81,7 +82,7 @@ template <class T, bool While> static void searches() {
                 wrong += pack(f) != pack(w) || bed.ctx.ecx.u32 != count - done || bed.ctx.esi.u32 != first + done * step || bed.ctx.edi.u32 != second + done * step;
                 // scas over the same: the accumulator equals the searched element only (repne), or all others (repe)
                 const T key = T(0x77777777);
-                for (uint32_t n = 0; n < 8; ++n) { const T b = (n == different) == While ? T(key + 1) : key; std::memcpy(bed.base() + second + n * step, &b, sizeof(T)); }
+                for (uint32_t n = 0; n < 8; ++n) put<T>(bed.memory, second + n * step, (n == different) == While ? T(key + 1) : key);
                 bed.ctx.eax.u32 = key; bed.ctx.edi.u32 = second; bed.ctx.ecx.u32 = count;
                 f = w = unpack(X86_CF | X86_OF | X86_PF);
                 if (done) x86_sub<X86_ARITHMETIC, T>(w, key, at<T>(bed.memory, second + (done - 1) * step));

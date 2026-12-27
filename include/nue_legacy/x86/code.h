@@ -27,13 +27,13 @@
 
 #define X86_FUNC(name) void name([[maybe_unused]] ::nue::legacy::x86::X86Context& __restrict ctx, [[maybe_unused]] uint8_t* base)
 
-// ---- memory: T is uint8_t, uint16_t, uint32_t, uint64_t, float, double or X86Xmm
+// ---- memory: T is uint8_t, uint16_t, uint32_t, uint64_t, float, double or X86Xmm. The value to store comes last and may have commas: x86_add<0x8D5u, uint32_t>(f, ...)
 #define X86_LOAD(T, a) ::nue::legacy::x86::x86_load<T>(ctx, base, a)
-#define X86_STORE(T, a, v) ::nue::legacy::x86::x86_store<T>(ctx, base, a, v)
+#define X86_STORE(T, a, ...) ::nue::legacy::x86::x86_store<T>(ctx, base, a, __VA_ARGS__)
 #define X86_RAM_LOAD(T, a) ::nue::legacy::x86::x86_ram_load<T>(base, a)
-#define X86_RAM_STORE(T, a, v) ::nue::legacy::x86::x86_ram_store<T>(base, a, v)
+#define X86_RAM_STORE(T, a, ...) ::nue::legacy::x86::x86_ram_store<T>(base, a, __VA_ARGS__)
 #define X86_HW_LOAD(T, a) ::nue::legacy::x86::x86_hw_load<T>(ctx, base, a)
-#define X86_HW_STORE(T, a, v) ::nue::legacy::x86::x86_hw_store<T>(ctx, base, a, v)
+#define X86_HW_STORE(T, a, ...) ::nue::legacy::x86::x86_hw_store<T>(ctx, base, a, __VA_ARGS__)
 #define X86_PUSH32(v) ::nue::legacy::x86::x86_push32(ctx, base, v)
 #define X86_POP32() ::nue::legacy::x86::x86_pop32(ctx, base)
 #define X86_PUSH16(v) ::nue::legacy::x86::x86_push16(ctx, base, v)
