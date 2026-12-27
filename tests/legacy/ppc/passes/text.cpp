@@ -82,7 +82,7 @@ uint32_t a_word(Op op, uint32_t modifiers) {
 }
 // For every instruction with a translation: what the text does and what the table says.
 TEST_CASE(text_and_table) {
-    int seen = 0, vectors = 0, unread = 0;
+    int seen = 0, vectors = 0;
     for (const Cpu cpu : {Cpu::Cell, Cpu::Gekko, Cpu::Espresso}) {
         const Profile& p = profile(cpu);
         const passes::Reader reader(p, passes::abi(p).all | one(passes::kLr));
@@ -92,15 +92,14 @@ TEST_CASE(text_and_table) {
         for (size_t n = 1; n < size_t(Op::count); ++n) {
             const Op op = Op(n);
             if (!p.has(info(op).ext) || op == Op::rfi) continue;
-            for (uint32_t modifiers = 0; modifiers < 4; ++modifiers) {
-                if ((modifiers & info(op).modifiers & (kOe | kRc)) != modifiers) continue;
+            for (const uint32_t modifiers : {0u, uint32_t(kOe), uint32_t(kRc), uint32_t(kOe | kRc), uint32_t(kRcAv)}) {
+                if ((modifiers & info(op).modifiers) != modifiers) continue;
                 const uint32_t word = a_word(op, modifiers);
                 const Insn i = decode(word, 0x1000, p);
                 std::string text;
                 if (i.op != op || !translated(cpu, word, &text)) continue;
                 ++seen;
-                const bool vector = info(op).ext == Ext::Altivec;
-                vectors += vector;
+                vectors += info(op).ext == Ext::Altivec;
                 const passes::Touch t = passes::touch(i, p);
                 Regs use, def, kill, gives;
                 std::string strange;
@@ -120,7 +119,6 @@ TEST_CASE(text_and_table) {
                 const bool nothing_new = (def - implied - t.written) == Regs{};                             // of lswi the table does not say how many
                 const bool everything = text.empty() || op == Op::lswi || ((t.written & all) - def - gives - halves) == Regs{};
                 const bool reads = ((use & all) - implied - t.read - t.written) == Regs{};
-                if (vector) { unread += !understood || !nothing_new || !everything || !reads; continue; }  // slower when it is not understood, and right
                 CHECK(understood);
                 CHECK(nothing_new);
                 CHECK(everything);
@@ -131,8 +129,8 @@ TEST_CASE(text_and_table) {
             }
         }
     }
-    std::printf("  %d instructions, %d of them of the vector unit, of which %d are not understood\n", seen, vectors, unread);
-    CHECK(seen > 600);
+    std::printf("  %d instructions, %d of them of the vector unit\n", seen, vectors);
+    CHECK(seen > 750 && vectors > 150);
 }
 
 // ---- small programs
