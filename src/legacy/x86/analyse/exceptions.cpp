@@ -44,34 +44,43 @@ std::vector<uint32_t> reach(const Unit& unit, uint32_t start) {
     return code;
 }
 
-// A catch block returns the place where its function goes on: mov eax, place; ret. Between the two may stand what restores registers, and a jump to a ret they share.
+// What eax holds here is returned, on one path at least.
+bool is_returned(const Unit& unit, uint32_t address) {
+    std::vector<uint32_t> places{address};
+    for (int n = 0; n < 32 && !places.empty(); ++n) {
+        const Insn i = unit.decoder->at(places.back());
+        places.pop_back();
+        const Flow f = unit.flow(i);
+        if (f.kind == Flow::Return) return true;
+        if (f.kind == Flow::Jump || f.kind == Flow::Branch) places.push_back(f.target);
+        if (f.kind == Flow::Branch || (f.kind == Flow::Next && !writes(i, ZYDIS_REGISTER_EAX))) places.push_back(f.next);
+    }
+    return false;
+}
+
+// A catch block returns the place where its function goes on: mov eax, place; ret. Between the two may stand what restores registers, and ways out that share their ret.
 void find_continuations(const Unit& unit, uint32_t block, std::set<uint32_t>& places) {
     for (const uint32_t address : reach(unit, block)) {
         const Insn i = unit.decoder->at(address);
         if (i.mnemonic() != ZYDIS_MNEMONIC_MOV || !is_register(i.op[0]) || i.op[0].reg.value != ZYDIS_REGISTER_EAX || !is_immediate(i.op[1])) continue;
         const uint32_t place = uint32_t(i.op[1].imm.value.u);
-        if (!is_code(unit, place)) continue;
-        uint32_t next = i.end();
-        for (int n = 0; n < 8; ++n) {
-            const Insn after = unit.decoder->at(next);
-            const Flow f = unit.flow(after);
-            if (f.kind == Flow::Return) places.insert(place);
-            if (f.kind == Flow::Jump) next = f.target;
-            else if (f.kind == Flow::Next && !writes(after, ZYDIS_REGISTER_EAX)) next = f.next;
-            else break;
-        }
+        if (is_code(unit, place) && is_returned(unit, i.end())) places.insert(place);
     }
 }
 
-// The levels that a __finally block enters: mov dword ptr [ebp - 4], level; and dword ptr [ebp - 4], 0.
-std::set<uint32_t> levels_entered(const Unit& unit, uint32_t block) {
+// The levels that a __finally block may enter: mov dword ptr [ebp - 4], level; and dword ptr [ebp - 4], 0. When it writes a register there, any of them: a level that is
+// not inside the block never goes on while the block runs, so one too many does no harm.
+std::set<uint32_t> levels_entered(const Unit& unit, uint32_t block, uint32_t count) {
     std::set<uint32_t> levels;
     for (const uint32_t address : reach(unit, block)) {
         const Insn i = unit.decoder->at(address);
-        const ZydisDecodedOperand& to = i.op[0];
-        if (i.operands() != 2 || !is_memory(to) || to.mem.base != ZYDIS_REGISTER_EBP || to.mem.index != ZYDIS_REGISTER_NONE || to.mem.disp.value != -4 || !is_immediate(i.op[1])) continue;
-        const uint32_t v = uint32_t(i.op[1].imm.value.u);
-        if (i.mnemonic() == ZYDIS_MNEMONIC_MOV || (i.mnemonic() == ZYDIS_MNEMONIC_AND && v == 0)) levels.insert(v);
+        const ZydisDecodedOperand &to = i.op[0], &from = i.op[1];
+        if (i.operands() != 2 || !is_memory(to) || to.mem.base != ZYDIS_REGISTER_EBP || to.mem.index != ZYDIS_REGISTER_NONE || to.mem.disp.value != -4) continue;
+        const bool moves = i.mnemonic() == ZYDIS_MNEMONIC_MOV;
+        if (moves && is_register(from)) for (uint32_t n = 0; n < count; ++n) levels.insert(n);
+        if (!is_immediate(from)) continue;
+        const uint32_t v = uint32_t(from.imm.value.u);
+        if (moves || (i.mnemonic() == ZYDIS_MNEMONIC_AND && v == 0)) levels.insert(v);
     }
     return levels;
 }
@@ -91,7 +100,7 @@ Frame frame_of(const Unit& unit, const ScopeTable& table) {
             continue;
         }
         f.functions.push_back(l.handler);
-        for (const uint32_t level : levels_entered(unit, l.handler))
+        for (const uint32_t level : levels_entered(unit, l.handler, uint32_t(table.levels.size())))
             if (level < table.levels.size() && table.levels[level].filter && !encloses(level, n)) f.inner.emplace_back(l.handler, table.levels[level].handler);
     }
     return f;

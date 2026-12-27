@@ -140,4 +140,5 @@ with the encoded tables of later compilers (`_except_handler4`), and switches of
 `exceptions_*`: a guest with every kind of frame, in place and through helpers, under handlers and a small kernel of the test: blocks in the right order and in the right
 activation, a throw from inside a continuation, a try inside a catch and inside a `__finally` block, a divide by zero, a host function between throw and target, `longjmp` into
 three activations of one function and into one that is over, and loops of 100,000 rounds that must not make the host's stack deeper. `exceptions_places`: the exact list of
-places, owners and functions, also with the tables among the code, and tables that are none.
+places, owners and functions, also with the tables among the code, and tables that are none. The handlers and `setjmp` of the console's own C run time were not at hand: that
+theirs are recognised is known from their description only.

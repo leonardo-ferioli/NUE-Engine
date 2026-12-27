@@ -259,6 +259,62 @@ TEST_CASE(setjmps) {
     CHECK(m.translates());
 }
 
+// Code that was made small: the level of a __try inside a __finally block comes from a register, two ways out of a catch block share their ret, and something else stands
+// between the arguments of the helper and its call.
+TEST_CASE(small_code) {
+    Made m;
+    Guest& a = m.guest;
+    add_block_handler(a);
+    add_state_handler(a);
+    a.scene("one");
+    a.push(uint32_t(8));
+    a.push_label("one.table");
+    a.mov(edx, ecx);
+    a.call("try_prologue");
+    a.level(0);
+    a.level(kNone);
+    a.jmp("one.end");
+    a.label("one.finally");
+    a.push(uint32_t(1));
+    a.pop(eax);
+    a.mov(mem(ebp, -4), eax);
+    a.level(kNone);
+    a.ret();
+    a.filter("one.filter", 1);
+    a.except_block("one.block");
+    a.ret();
+    a.label("one.end");
+    a.call("try_epilogue");
+    a.ret();
+    a.scope_table("one.table", {{kNone, nullptr, "one.finally"}, {kNone, "one.filter", "one.block"}});
+    a.scene("two");
+    a.catch_prologue("two.handler", 1);
+    a.level(0);
+    a.level(kNone);
+    a.jmp("two.first");
+    a.label("two.block");
+    a.push(esi);
+    a.test(eax, eax);
+    a.mov_eax("two.first");
+    a.jcc(kZero, "two.ret");
+    a.mov_eax("two.second");
+    a.jmp("two.ret");
+    a.raw({0x90});
+    a.label("two.ret");
+    a.pop(esi);
+    a.ret();
+    a.label("two.second");
+    a.inc(edx);
+    a.label("two.first");
+    a.catch_epilogue();
+    a.states("two.handler", {{kNone, nullptr}, {kNone, nullptr}}, {{0, 0, 1, 0, "two.block"}});
+    m.call_all();
+    m.analyse();
+    CHECK(same(m.owners(), Owners{{"one.block", "one.finally"}, {"two.first", "two"}, {"two.second", "two"}}));
+    CHECK(same(m.places(), Places{{"one", {"one.block"}}, {"one.finally", {"one.block"}}, {"two", {"two.first", "two.second"}}}));
+    CHECK(m.translates());
+}
+
 // Numbers that look like tables make neither functions nor places.
 TEST_CASE(refused) {
     Made m;
@@ -355,6 +411,7 @@ TEST_MAIN_BEGIN
     RUN(code);
     RUN(given_back);
     RUN(setjmps);
+    RUN(small_code);
     RUN(refused);
     RUN(configured);
 TEST_MAIN_END
