@@ -36,6 +36,7 @@ enum class Hold : uint8_t {
     Stack,              // esp: an address near the end of the window
     Pointer,            // an address in its middle, of any alignment
     Index,              // -64 to 63
+    Offset,             // 0 to 127
     Aligned,            // the same, a multiple of 16
     Count,              // cl, a count of a shift: mostly 0 to 33
     Count16,            // the same up to 16: beyond, the double shifts of 16 bits are open
@@ -99,7 +100,7 @@ struct Case {
     // The comparison
     uint32_t flags = 0;                     // that are defined afterwards
     Shift shift = Shift::None;
-    uint8_t count = 0;                      // of the shift, kInCl: in cl
+    uint8_t count = 0;                      // of the shift, 0 to 31; kInCl: in cl
     uint8_t bits = 32;                      // of its operand
     Rule rule = Rule::Exact;
     uint8_t c1 = 0;                         // C1 of the status word: 0 counts after a fault of the stack, 1 always, 2 never. Elsewhere it is the direction of rounding

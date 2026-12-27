@@ -44,6 +44,16 @@ double value_of(uint64_t lo, uint32_t hi) {
     x87_fld_f80(ctx, lo, uint16_t(hi));
     return x87_get(ctx, 0);
 }
+// The same in one of the four directions, for a number inside the range of a double. The processor keeps 64 bits of a sine and rounds them when they are stored; the model
+// has rounded already, in the direction that the control word gave.
+double value_of(uint64_t lo, uint32_t hi, unsigned direction) {
+    const uint32_t e = hi & 0x7FFF;
+    if (!lo || e == 0x7FFF) return value_of(lo, hi);
+    const bool negative = hi >> 15;
+    const uint64_t kept = lo >> 11, rest = lo & 0x7FF;
+    const bool up = direction == 0 ? rest > 0x400 || (rest == 0x400 && (kept & 1)) : direction == 1 ? negative && rest : direction == 2 && !negative && rest;
+    return std::bit_cast<double>(uint64_t(negative) << 63 | ((uint64_t(e - 16383 + 1022) << 52) + kept + up));
+}
 int64_t order(double v) { const int64_t i = std::bit_cast<int64_t>(v); return i < 0 ? INT64_MIN - i : i; }      // doubles as neighbours
 
 uint32_t open_flags(const Case& c, const State& in) {
@@ -95,7 +105,8 @@ struct Comparison {
             if (lo == mine && (hi == my_hi || c.unit == Unit::Mmx || c.unit == Unit::Mixed)) continue;
             const int exponent = int(hi & 0x7FFF) - 16383;
             if (lo && exponent != 16384 && (exponent > 1022 || exponent < -1021)) { skipped = true; continue; }
-            const double x = value_of(lo, hi), y = value_of(mine, my_hi);
+            const unsigned direction = get16(w) >> 10 & 3;
+            const double x = value_of(lo, hi, direction), y = value_of(mine, my_hi, direction);
             if (std::bit_cast<uint64_t>(x) == std::bit_cast<uint64_t>(y)) continue;
             if (c.rule == Rule::Near && std::isfinite(x) && std::isfinite(y) && std::llabs(order(x) - order(y)) <= 1) { ++almost; continue; }
             differs(text("st%u %04x:%016llx (%.17g) not %04x:%016llx (%.17g)", unsigned(n), unsigned(my_hi), static_cast<unsigned long long>(mine), y, unsigned(hi), static_cast<unsigned long long>(lo), x));

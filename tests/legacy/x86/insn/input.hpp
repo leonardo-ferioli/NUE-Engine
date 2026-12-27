@@ -256,6 +256,7 @@ inline void make_input(const Case& c, uint32_t run, State& s, uint8_t* window) {
         case Hold::Stack: v = kWindow + 0xC000 + 4 * r.below(0x400) + (r.one_in(8) ? r.below(4) : 0); break;
         case Hold::Pointer: v = kWindow + 0x6000 + r.below(0x2000); break;
         case Hold::Index: v = r.below(128) - 64; break;
+        case Hold::Offset: v = r.below(128); break;
         case Hold::Aligned: v = 16 * (r.below(16) - 8); break;
         case Hold::Count: v = (v & ~0xFFu) | (r.one_in(8) ? r.below(256) : r.below(34)); break;
         case Hold::Count16: v = (v & ~0xFFu) | r.below(17) | (r.one_in(4) ? 0x20 : 0); break;

@@ -213,6 +213,7 @@ int main(int argc, char** argv) {
         std::printf("%s, %s flags: %u cases, %u instructions, %lld runs %s, %lld faults, %lld one unit away, %lld out of range, %lld not run by the oracle, %d cases wrong\n", name.c_str(), module == &whole_module ? "all" : "live",
                     unsigned(suite.header->cases), unsigned(names.size()), runner.runs, have ? "compared" : "without answers", runner.faults, runner.almost, runner.skipped, runner.elsewhere, runner.wrong);
         for (const auto& [instruction, count] : runner.wrong_by_name) std::printf("    %s: %d\n", instruction.c_str(), count);
+        if (runner.almost * 100 > runner.runs) { std::printf("    too many results that are only nearly right\n"); good = false; }
         good = good && runner.wrong == 0;
     }
     if (!good) return 1;

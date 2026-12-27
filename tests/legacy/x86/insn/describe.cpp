@@ -67,7 +67,7 @@ void describe_shift(const Insn& i, Case& how) {
     }
     const ZydisDecodedOperand& by = i.op[how.shift == Shift::Double ? 2 : 1];
     how.flags = 0x8D5;                                                  // open_flags() of compare.cpp takes away what the count leaves open
-    how.count = is_immediate(by) ? uint8_t(by.imm.value.u) : kInCl;
+    how.count = is_immediate(by) ? uint8_t(by.imm.value.u & 31) : kInCl;
     if (!is_immediate(by) && how.hold[1] == Hold::Any) how.hold[1] = how.shift == Shift::Double && how.bits == 16 ? Hold::Count16 : Hold::Count;
 }
 
@@ -110,8 +110,10 @@ void describe_unit(const Insn& i, Case& how) {
     case ZYDIS_MNEMONIC_FYL2X: case ZYDIS_MNEMONIC_FPATAN: how.rule = Rule::Near; how.runs = 160; break;
     case ZYDIS_MNEMONIC_FWAIT: how.unit = Unit::Pending; break;
     case ZYDIS_MNEMONIC_FCOM: case ZYDIS_MNEMONIC_FCOMP: case ZYDIS_MNEMONIC_FCOMPP: case ZYDIS_MNEMONIC_FUCOM: case ZYDIS_MNEMONIC_FUCOMP: case ZYDIS_MNEMONIC_FUCOMPP: case ZYDIS_MNEMONIC_FICOM:
-    case ZYDIS_MNEMONIC_FICOMP: case ZYDIS_MNEMONIC_FTST: case ZYDIS_MNEMONIC_FXAM: case ZYDIS_MNEMONIC_FCOMI: case ZYDIS_MNEMONIC_FCOMIP: case ZYDIS_MNEMONIC_FUCOMI: case ZYDIS_MNEMONIC_FUCOMIP:
+    case ZYDIS_MNEMONIC_FICOMP: case ZYDIS_MNEMONIC_FTST: case ZYDIS_MNEMONIC_FXAM:
     case ZYDIS_MNEMONIC_FPREM: case ZYDIS_MNEMONIC_FPREM1: case ZYDIS_MNEMONIC_FINCSTP: case ZYDIS_MNEMONIC_FDECSTP: how.c1 = 1; break;
+    // The manual says that these clear C1. A Xeon leaves it.
+    case ZYDIS_MNEMONIC_FCOMI: case ZYDIS_MNEMONIC_FCOMIP: case ZYDIS_MNEMONIC_FUCOMI: case ZYDIS_MNEMONIC_FUCOMIP: how.c1 = 2; break;
     case ZYDIS_MNEMONIC_FNSTSW: how.status = 1; break;
     case ZYDIS_MNEMONIC_FNSTENV: case ZYDIS_MNEMONIC_FNSAVE: case ZYDIS_MNEMONIC_FXSAVE: how.status = 2; break;
     case ZYDIS_MNEMONIC_RCPPS: case ZYDIS_MNEMONIC_RCPSS: case ZYDIS_MNEMONIC_RSQRTPS: case ZYDIS_MNEMONIC_RSQRTSS: how.rule = Rule::Estimate; break;
@@ -221,7 +223,8 @@ bool describe(const Insn& i, Case& how) {
             if (base < 0 && how.displacement % how.align) return false;
         }
     }
-    if (how.fs) for (int n = 0; n < 8; ++n) if (how.hold[n] == Hold::Pointer) how.hold[n] = Hold::Index;     // an offset into the block that fs begins with
+    // An offset into the block that fs begins with. Not a negative one: the processor lets nothing go over the end of the segment, and here everything does.
+    if (how.fs) for (Hold& h : how.hold) if (h == Hold::Pointer || h == Hold::Index) h = Hold::Offset;
     describe_unit(i, how);
     describe_registers(i, how);
     describe_shift(i, how);
@@ -229,7 +232,7 @@ bool describe(const Insn& i, Case& how) {
     const bool bit = i.mnemonic() == ZYDIS_MNEMONIC_BT || i.mnemonic() == ZYDIS_MNEMONIC_BTS || i.mnemonic() == ZYDIS_MNEMONIC_BTR || i.mnemonic() == ZYDIS_MNEMONIC_BTC;
     if (bit && how.operand && is_register(i.op[1]) && how.hold[index_of(i.op[1])] != Hold::Bit) return false;
     if (how.shift == Shift::Double && how.bits == 16) {
-        if (how.count == kInCl ? how.hold[1] != Hold::Count16 : (how.count & 31) > 16) return false;
+        if (how.count == kInCl ? how.hold[1] != Hold::Count16 : how.count > 16) return false;
     }
     return true;
 }
