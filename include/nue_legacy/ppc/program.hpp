@@ -11,9 +11,13 @@
 
 namespace nue::legacy::ppc {
 
+// In place of a target's section: only the game's own linker knows where this goes (a REL that calls another REL). The generated code reads the word the linker
+// wrote, in guest memory, each time it gets there.
+inline constexpr uint32_t kPpcLinked = 0xFFFFFFFEu;
+
 struct Section {
     std::string name;
-    uint32_t address = 0;               // in a relocatable program: 0, offsets count from the section's start
+    uint32_t address = 0;               // in a relocatable program: 0, offsets count from the section's start. Its number is its place in `sections`, empty ones included
     uint32_t size = 0;                  // in memory; what lies past the bytes is zero
     bool execute = false, write = false;
     std::vector<uint8_t> bytes;         // as in the file, big-endian
@@ -32,7 +36,8 @@ struct Import {                         // an address that calls into the system
 struct Target {                         // a branch, or a pair of immediates, whose word does not tell where it goes: a relocation does
     uint32_t at = 0, section = kPpcAbsolute;
     uint32_t target = 0, target_section = kPpcAbsolute;
-    uint32_t type = 0;                  // R_PPC_*: 10 REL24, 4 ADDR16_LO, 6 ADDR16_HA, 1 ADDR32 ...
+    uint32_t type = 0;                  // R_PPC_*: 1 ADDR32, 3 to 6 ADDR16 and its _LO, _HI, _HA, 10 REL24, 11 REL14, 2 and 7 the absolute branches; `at` may name
+                                        // the halfword of an immediate or its instruction
 };
 struct CodePointer { uint32_t at = 0, section = kPpcAbsolute, target = 0, target_section = kPpcAbsolute; };     // a word of data that holds a code address
 
@@ -40,7 +45,7 @@ struct Program {
     std::string name = "game";          // an identifier: the prefix of the generated functions
     Cpu cpu = Cpu::Cell;
     bool relocatable = false;           // the game decides where the sections go while it runs (REL)
-    uint32_t entry = 0;                 // of code, never of a descriptor
+    uint32_t entry = 0;                 // of code, never of a descriptor. Without meaning in a relocatable program: `functions` names its prolog
     uint32_t r2 = 0, r13 = 0;           // TOC or small data bases; 0: not known
     std::vector<Section> sections;
     std::vector<FunctionSeed> functions;
