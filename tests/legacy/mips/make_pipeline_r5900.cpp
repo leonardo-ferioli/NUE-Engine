@@ -56,6 +56,28 @@ static void control(Assembler& a) {
         a.jr(ra);
         a.addiu(v0, zero, 3);
     }
+    // long total(long n) { return n ? n + total(n - 1) : 0; }: ra and n are kept as doublewords. pref on the way.
+    {
+        auto self = a.label(), more = a.label();
+        a.function("total");
+        a.bind(self);
+        a.bne(a0, zero, more);
+        a.daddu(v0, zero, zero);
+        a.jr(ra);
+        a.nop();
+        a.bind(more);
+        a.daddiu(sp, sp, -32);
+        a.sd(ra, 16, sp);
+        a.sd(a0, 0, sp);
+        a.op_i(0x33, sp, zero, 0);
+        a.jal(self);
+        a.daddiu(a0, a0, -1);
+        a.ld(ra, 16, sp);
+        a.ld(t0, 0, sp);
+        a.daddu(v0, v0, t0);
+        a.jr(ra);
+        a.daddiu(sp, sp, 32);
+    }
     // di ; ei ; sync ; v0 = Count
     a.function("interrupts");
     a.word(0x42000039);
@@ -95,6 +117,7 @@ int main(int argc, char** argv) {
     division(a, false);
     unaligned(a, false);
     long_jump(a);
+    traps(a);
     single_instructions(a);
     control(a);
     int code = write_guest(argv[1], "pipeline_r5900", a.program(Profile::r5900, "pipeline_r5900"), "prefix = \"ee_\"\nchecked_returns = true\ncheckpoints = true");

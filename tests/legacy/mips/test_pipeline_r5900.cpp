@@ -112,6 +112,9 @@ TEST_CASE(the_divider) {
 
 TEST_CASE(control) {
     Machine m(kGuest, ee_module);
+    CHECK_EQ(m.call<uint64_t>("total", uint64_t(300)), uint64_t(45150));
+    CHECK_EQ(lo32(m.ctx.r[29]), Machine::kStack);
+    check_traps<uint64_t, int64_t>(m);
     CHECK_EQ(m.call("equal", uint64_t(5), uint64_t(5)), 1u);
     CHECK_EQ(m.call("equal", uint64_t(5), uint64_t(0x100000005ull)), 0u);
 

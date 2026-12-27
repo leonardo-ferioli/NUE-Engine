@@ -68,18 +68,12 @@ static void memory64(Assembler& a) {
     a.lwr(t0, 0, a0);
     a.jr(ra);
     a.sd(t0, 8, a1);
-    // int increment(int* p): once with nothing between ll and sc, once with a system call between them, during which the host may take the link away
-    a.function("increment");
-    a.op_i(0x30, a0, t0, 0);
-    a.addiu(t0, t0, 1);
-    a.op_i(0x38, a0, t0, 0);
-    a.jr(ra);
-    a.move(v0, t0);
-    a.function("increment_interrupted");
-    a.op_i(0x30, a0, t0, 0);
-    a.syscall(1);
-    a.addiu(t0, t0, 1);
-    a.op_i(0x38, a0, t0, 0);
+    // the same as increment() on a doubleword, with a cache instruction on the way
+    a.function("increment_doubleword");
+    a.op_i(0x34, a0, t0, 0);
+    a.op_i(0x2F, a0, Reg(0x15), 0);
+    a.daddiu(t0, t0, 1);
+    a.op_i(0x3C, a0, t0, 0);
     a.jr(ra);
     a.move(v0, t0);
 }
@@ -125,6 +119,30 @@ static void branches(Assembler& a) {
         a.jr(ra);
         a.nop();
     }
+    // Linking branches to another function. Taken: 42 from there. Not taken: the slot runs, or not for the likely one (7 in v1), and ra is written all the same (v0: the address after the slot).
+    {
+        auto answer = a.label();
+        a.function("answer");
+        a.bind(answer);
+        a.jr(ra);
+        a.addiu(v0, zero, 42);
+        const struct { const char* name; unsigned rt; } forms[] = {{"call_if_positive", 0x11}, {"call_if_positive_likely", 0x13}};
+        for (const auto& form : forms) {
+            auto not_called = a.label();
+            a.function(form.name);
+            a.move(t3, ra);
+            a.addiu(v0, zero, 0);
+            a.addiu(v1, zero, 0);
+            a.branch(0x01, a0, Reg(form.rt), answer);
+            a.addiu(v1, zero, 7);
+            a.bne(v0, zero, not_called);
+            a.nop();
+            a.move(v0, ra);
+            a.bind(not_called);
+            a.jr(t3);
+            a.nop();
+        }
+    }
     // teq as a compiler guards a division with it; tgei, tltu
     a.function("guarded_division");
     a.div(a0, a1);
@@ -134,8 +152,9 @@ static void branches(Assembler& a) {
     a.word(unsigned(a0) << 21 | unsigned(a1) << 16 | 0x33);
     a.jr(ra);
     a.nop();
-    // dmtc0 and dmfc0 carry 64 bits, mtc0 the sign extension of 32; eret goes where the host says
+    // tlbp; dmtc0 and dmfc0 carry 64 bits, mtc0 the sign extension of 32; eret goes where the host says
     a.function("coprocessor");
+    a.word(0x42000008);
     a.ld(t0, 0, a0);
     a.word(0x10u << 26 | 5u << 21 | unsigned(t0) << 16 | 30u << 11);
     a.mtc0(t0, 14);
@@ -171,6 +190,8 @@ int main(int argc, char** argv) {
     delay_slots(a);
     unaligned(a, true);
     doublewords(a);
+    linked(a);
+    traps(a);
     memory64(a);
     branches(a);
     a.function("in_overlay");

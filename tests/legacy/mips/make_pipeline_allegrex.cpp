@@ -12,6 +12,8 @@ int main(int argc, char** argv) {
     delay_slots(a);
     division(a, true);
     unaligned(a, false);
+    linked(a);
+    traps(a);
 
     // Addresses of the other section: %hi and %lo in an instruction each. The relocations are written by hand, because the assembler only knows its own labels.
     struct Half { uint32_t offset; RelocationType type; uint32_t target; };

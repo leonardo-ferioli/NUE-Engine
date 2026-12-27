@@ -91,6 +91,19 @@ inline void basics(Assembler& a) {
     a.move(a0, t0);
     a.jr(t1);
     a.addiu(t1, zero, 0);
+    // int hop(int (*f)(int, int), int a, int b): once more, with the jalr that keeps no way back
+    a.function("hop");
+    a.move(t1, a0);
+    a.move(a0, a1);
+    a.jalr(t1, zero);
+    a.move(a1, a2);
+    // int home_by_another_way(int a) { return add3(a, a); }: the way back is kept in a register that is not ra, and taken from there
+    a.function("home_by_another_way");
+    a.move(t3, ra);
+    a.jal(add3);
+    a.move(a1, a0);
+    a.jr(t3);
+    a.nop();
     // int first(int a) { return second(a + 10); }: no jump at all, control runs on into the next function
     a.function("first");
     a.addiu(a0, a0, 10);
@@ -466,6 +479,35 @@ inline void unaligned(Assembler& a, bool big_endian) {
     a.lwr(v0, 0, a0);
     a.jr(ra);
     a.nop();
+}
+
+// ---------------------------------------------------------------------------------------------------- ll and sc: VR4300, Allegrex
+// int increment(int* p): once with nothing between ll and sc, once with a system call between them, during which the host may take the link away. Returns what sc says.
+inline void linked(Assembler& a) {
+    for (const bool interrupted : {false, true}) {
+        a.function(interrupted ? "increment_interrupted" : "increment");
+        a.op_i(0x30, a0, t0, 0);
+        if (interrupted) a.syscall(1);
+        a.addiu(t0, t0, 1);
+        a.op_i(0x38, a0, t0, 0);
+        a.jr(ra);
+        a.move(v0, t0);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------- the trap instructions: MIPS II and later
+// Each compares a0 with a1, or with -5, and v0 is 1 afterwards. trap_teq carries the code that a compiler gives it for a division by zero.
+struct TrapForm { const char* name; unsigned function; bool number; };
+inline constexpr TrapForm kTraps[] = {{"trap_tge", 0x30, false}, {"trap_tgeu", 0x31, false}, {"trap_tlt", 0x32, false}, {"trap_tltu", 0x33, false}, {"trap_teq", 0x34, false}, {"trap_tne", 0x36, false},
+                                      {"trap_tgei", 0x08, true}, {"trap_tgeiu", 0x09, true}, {"trap_tlti", 0x0A, true}, {"trap_tltiu", 0x0B, true}, {"trap_teqi", 0x0C, true}, {"trap_tnei", 0x0E, true}};
+inline void traps(Assembler& a) {
+    for (const TrapForm& t : kTraps) {
+        a.function(t.name);
+        if (t.number) a.op_i(0x01, a0, Reg(t.function), -5);
+        else a.word(unsigned(a0) << 21 | unsigned(a1) << 16 | (t.function == 0x34 ? 7u << 6 : 0u) | t.function);
+        a.jr(ra);
+        a.addiu(v0, zero, 1);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------- a function that is left without returning

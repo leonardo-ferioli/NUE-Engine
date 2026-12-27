@@ -24,6 +24,8 @@ template <class Machine> void check_basics(Machine& m) {
     CHECK_EQ(m.template call<int32_t>("apply", m["add3"], 5, 6), 14);
     CHECK_EQ(m.template call<int32_t>("tail", 5, 6), 15);
     CHECK_EQ(m.template call<int32_t>("leap", m["add3"], 5, 6), 14);
+    CHECK_EQ(m.template call<int32_t>("hop", m["add3"], 5, 6), 14);
+    CHECK_EQ(m.template call<int32_t>("home_by_another_way", 20), 43);
     CHECK_EQ(m.template call<int32_t>("first", 5), 30);
     CHECK_EQ(m.template call<int32_t>("second", 5), 10);
     set32(m.ctx.r[2], 0);
@@ -150,6 +152,45 @@ template <class Machine> void check_unaligned(Machine& m) {
         m.call("store_unaligned", data + shift, 0x12345678u);
         CHECK_EQ(word_at(data + shift), 0x12345678u);
         for (uint32_t k = 0; k < 12; ++k) if (k < shift || k >= shift + 4) CHECK_EQ(m.template read<uint8_t>(data + k), uint8_t(0xE0 + k));
+    }
+}
+
+template <class Machine> void check_linked(Machine& m) {
+    const uint32_t counter = m.address_of_data(m.kData);
+    m.template write<uint32_t>(counter, 7);
+    CHECK_EQ(m.call("increment", counter), 1u);
+    CHECK_EQ(m.template read<uint32_t>(counter), 8u);
+    CHECK_EQ(m.call("increment_interrupted", counter), 1u);
+    CHECK_EQ(m.template read<uint32_t>(counter), 9u);
+    m.at_syscall = [](auto& ctx) { ctx.ll_bit = 0; };                    // another thread ran
+    CHECK_EQ(m.call("increment_interrupted", counter), 0u);
+    CHECK_EQ(m.template read<uint32_t>(counter), 9u);
+    m.at_syscall = nullptr;
+}
+
+// Every trap over pairs of numbers of the processor's width (uint32_t or uint64_t): the host hears of exactly the ones whose condition holds, and the program goes on after them.
+template <class U, class S, class Machine> void check_traps(Machine& m) {
+    const U numbers[] = {0, 1, U(S(-5)), U(S(-6)), U(S(-1)), U(~U(0) >> 1), U(U(1) << (8 * sizeof(U) - 1)), 100};
+    const U five = U(S(-5));
+    const auto check = [&m](const char* name, U a, U b, bool expected) {
+        m.traps.clear();
+        CHECK_EQ(m.call(name, a, b), 1u);
+        CHECK_EQ(m.traps.size(), size_t(expected ? 1 : 0));
+        if (!m.traps.empty()) CHECK(m.traps[0].pc == m[name] && m.traps[0].next == m[name] + 4);
+    };
+    for (const U a : numbers) for (const U b : numbers) {
+        check("trap_tge", a, b, S(a) >= S(b));
+        check("trap_tgeu", a, b, a >= b);
+        check("trap_tlt", a, b, S(a) < S(b));
+        check("trap_tltu", a, b, a < b);
+        check("trap_teq", a, b, a == b);
+        check("trap_tne", a, b, a != b);
+        check("trap_tgei", a, b, S(a) >= S(-5));
+        check("trap_tgeiu", a, b, a >= five);
+        check("trap_tlti", a, b, S(a) < S(-5));
+        check("trap_tltiu", a, b, a < five);
+        check("trap_teqi", a, b, a == five);
+        check("trap_tnei", a, b, a != five);
     }
 }
 

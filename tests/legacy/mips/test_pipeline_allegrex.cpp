@@ -69,6 +69,14 @@ TEST_CASE(imports) {
     CHECK(m.syscalls.empty());                                           // the stub is not code of the program
 }
 
+TEST_CASE(links_and_traps) {
+    Machine m(kGuest, psp_module);
+    place(m, 0x24000, 0x40000);
+    check_linked(m);
+    CHECK(m.syscalls.size() == 2 && m.syscalls[0].pc == m["increment_interrupted"] + 4);                              // where the code is, not where it was linked
+    check_traps<uint32_t, int32_t>(m);
+}
+
 TEST_CASE(checkpoints) {
     Machine m(kGuest, psp_module);
     unsigned bells = 0;
@@ -88,5 +96,6 @@ RUN(where_it_was_linked);
 RUN(somewhere_else);
 RUN(whole_numbers);
 RUN(imports);
+RUN(links_and_traps);
 RUN(checkpoints);
 TEST_MAIN_END

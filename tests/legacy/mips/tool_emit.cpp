@@ -59,16 +59,16 @@ static unsigned times(const std::string& text, const std::string& part) {
 }
 
 TEST_CASE(names) {
-    CHECK_STR(identifier("", "player_update").c_str(), "player_update");
-    CHECK_STR(identifier("", "main").c_str(), "main_guest");
-    CHECK_STR(identifier("", "memcpy").c_str(), "memcpy_guest");
-    CHECK_STR(identifier("", "class").c_str(), "class_guest");
-    CHECK_STR(identifier("", "_start").c_str(), "_start_guest");
-    CHECK_STR(identifier("a_", "main").c_str(), "a_main");
-    CHECK_STR(identifier("a_", "module").c_str(), "a_module_guest");     // what the module's own record is called
-    CHECK_STR(identifier("", "Foo::bar(int)").c_str(), "Foo__bar_int_");
-    CHECK_STR(identifier("", "3dfx").c_str(), "f_3dfx");
-    CHECK_STR(identifier("", "").c_str(), "");
+    CHECK(identifier("", "player_update") == "player_update");
+    CHECK(identifier("", "main") == "main_guest");
+    CHECK(identifier("", "memcpy") == "memcpy_guest");
+    CHECK(identifier("", "class") == "class_guest");
+    CHECK(identifier("", "_start") == "_start_guest");
+    CHECK(identifier("a_", "main") == "a_main");
+    CHECK(identifier("a_", "module") == "a_module_guest");     // what the module's own record is called
+    CHECK(identifier("", "Foo::bar(int)") == "Foo__bar_int_");
+    CHECK(identifier("", "3dfx") == "f_3dfx");
+    CHECK(identifier("", "") == "");
 
     // Two sections at one address, and two static functions of one name in one section
     Program p;

@@ -130,7 +130,7 @@ Names: a function keeps the name of its symbol or of the configuration, made a C
 
 ### Coverage
 
-Whole numbers, by processor. "yes": translated and run by the guest named under Tests.
+Whole numbers, by processor. "yes": translated and run by the guest named under Tests. "not run": the same text as on another processor, but no guest of this one uses it.
 
 | | `r3000a` | `iop` | `vr4300` | `r5900` | `allegrex` |
 |---|---|---|---|---|---|
@@ -139,10 +139,10 @@ Whole numbers, by processor. "yes": translated and run by the guest named under 
 | `add`, `addi`, `sub` (and 64 bits) raise and write nothing | yes | yes | yes | yes | yes |
 | `mult`, `multu`, `div`, `divu`, `hi`, `lo` | yes | yes | yes, and `dmult` ... `ddivu` | `div`, `divu`, `hi`, `lo`; the multiplier with three operands and the second pair: `r5900.cpp` | yes; `madd` and family: `allegrex.cpp` |
 | loads and stores, `lwl` ... `swr` (`ldl` ... `sdr`) | yes | yes | yes, big-endian | yes | yes |
-| `ll`, `sc` (`lld`, `scd`) | - | - | yes (`lld`, `scd` written, not run) | - | written, not run |
+| `ll`, `sc` | - | - | yes, `lld` and `scd` too | - | yes |
 | branches, likely branches, links | yes | yes | yes | yes | yes |
-| `syscall`, `break`, traps | yes | yes | yes, six of the twelve traps written and not run | written | written |
-| coprocessor 0: moves, `rfe`, `eret`, `ei`, `di`, `tlb*`, `bc0f`, `bc0t` | yes | moves | yes, 64 bits too; `tlb*` written, not run | yes | written |
+| `syscall`, `break`; the twelve traps | yes; - | as `r3000a`, not run | yes | traps yes, `syscall` and `break` not run | yes, `break` not run |
+| coprocessor 0: moves, `rfe`, `eret`, `ei`, `di`, `tlb*`, `bc0f`, `bc0t` | moves, `rfe` | moves | moves of 32 and 64 bits, `tlbp`, `eret` | moves, `ei`, `di`, `bc0f` | written, not run |
 | geometry engine: moves, loads, stores, commands | yes | - | - | - | - |
 
 Accepted and without effect: `cache`, `pref`. `sync` keeps the compiler from moving memory accesses across it.
@@ -168,9 +168,9 @@ alone with `tests/legacy/mips/support/test_bus.hpp`. CI: `.github/workflows/lega
 | `pipeline_ops` | `ops/integer.hpp`, `ops/unaligned.hpp` on registers of 32, 64 and 128 bits, both byte orders | definitions, written another way in the test: 64-bit intermediates, long multiplication, bytes moved one at a time |
 | `pipeline_r3000` | checked returns and checkpoints, two output files, a prefix: loops, calls, recursion, pointers, tail calls, two million jumps, a jump table; delay slots; load delay; division; unaligned access; `longjmp`; system calls, also in a slot and answered by going elsewhere; overflow; coprocessor 0; the geometry engine's registers; guest time to the cycle, an event that ends a waiting loop, an idle loop; device registers; the uncached view; imports; two overlays at one address; hooks | delay slots, load delay and division: ps2autotests (below). Two loads in a row, `lwl` and `lwr` on their way: psx-spx and ares. Otherwise the source of each guest function |
 | `pipeline_iop` | the same functions without checkpoints and without a prefix: a guest's `memcpy` and `main` beside the host's; a function replaced by the port | ps2autotests `tests/cpu/iop/{branchdelay,lsudelay,muldiv}.expected`, recorded on a PlayStation 2 |
-| `pipeline_vr4300` | big-endian, no checked returns: every whole-number instruction over pairs of 17 operands, the 64-bit multiplier and divider, likely branches, `ll` and `sc`, traps, `eret`, overlays, a function that the host replaces | MIPS III as arithmetic in the test; ares where the chip differs from the manual (`sra`, `mult`, `div`, `lwr`) |
-| `pipeline_r5900` | 64-bit comparisons, the upper halves of the registers, loads, the divider, `bc0f`, `ei`, `di` | ps2autotests `tests/cpu/ee/{alu,lsu,muldiv,branchdelay}.expected` |
-| `pipeline_allegrex` | a module of two sections at three places, its hash wherever it is, imports, checkpoints | the definition; division by zero as PPSSPP describes the recorded `cpu_div` of pspautotests |
+| `pipeline_vr4300` | big-endian, no checked returns: every whole-number instruction over pairs of 17 operands, the 64-bit multiplier and divider, likely and linking branches, `ll` and `sc`, every trap over 64 pairs, `eret`, overlays, a function that the host replaces | MIPS III as arithmetic in the test; ares where the chip differs from the manual (`sra`, `mult`, `div`, `lwr`) |
+| `pipeline_r5900` | 64-bit comparisons, the upper halves of the registers, loads, the divider, a recursion with doublewords on the stack, traps, `bc0f`, `ei`, `di` | ps2autotests `tests/cpu/ee/{alu,lsu,muldiv,branchdelay}.expected` |
+| `pipeline_allegrex` | a module of two sections at three places, its hash wherever it is, imports, `ll` and `sc`, traps, checkpoints | the definition; division by zero as PPSSPP describes the recorded `cpu_div` of pspautotests |
 | `pipeline_unresolved` | what `allow_unresolved` leaves in the output | ps2autotests for the branch in a slot |
 | `tool_*` | the tool ends with a message and an error: a word that is no instruction, a branch in a slot, no program, no configuration, code that moves with checked returns | |
 

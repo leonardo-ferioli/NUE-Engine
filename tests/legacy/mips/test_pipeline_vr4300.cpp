@@ -151,15 +151,35 @@ TEST_CASE(big_endian_memory) {
 
 TEST_CASE(load_linked) {
     Machine m(kGuest, n64_module);
-    const uint32_t counter = Machine::kData;
-    m.write<uint32_t>(counter, 7);
-    CHECK_EQ(m.call("increment", counter), 1u);
-    CHECK_EQ(m.read<uint32_t>(counter), 8u);
-    CHECK_EQ(m.call("increment_interrupted", counter), 1u);
-    CHECK_EQ(m.read<uint32_t>(counter), 9u);
-    m.at_syscall = [](Vr4300Context& ctx) { ctx.ll_bit = 0; };           // another thread ran
-    CHECK_EQ(m.call("increment_interrupted", counter), 0u);
-    CHECK_EQ(m.read<uint32_t>(counter), 9u);
+    check_linked(m);
+    m.write<uint64_t>(Machine::kData, 0x00000001FFFFFFFFull);
+    CHECK_EQ(m.call("increment_doubleword", Machine::kData), 1u);
+    CHECK(m.read<uint64_t>(Machine::kData) == 0x0000000200000000ull);
+}
+
+// Operands of 64 bits do not fit the calling convention's registers: they are put there by hand.
+struct WideMachine {
+    Machine m{kGuest, n64_module};
+    std::vector<Machine::Event>& traps = m.traps;
+    uint32_t operator[](const char* name) const { return m[name]; }
+    uint32_t call(const char* name, uint64_t a, uint64_t b) {
+        set64(m.ctx.r[4], a);
+        set64(m.ctx.r[5], b);
+        return call_guest<N64Env, uint32_t>(m.ctx, m.base(), m[name]);
+    }
+};
+TEST_CASE(traps) { WideMachine m; check_traps<uint64_t, int64_t>(m); }
+
+TEST_CASE(linking_branches) {
+    Machine m(kGuest, n64_module);
+    CHECK_EQ(m.call("call_if_positive", 1), 42u);
+    CHECK_EQ(lo32(m.ctx.r[3]), 7u);
+    CHECK_EQ(m.call("call_if_positive", -1), m["call_if_positive"] + 20);
+    CHECK_EQ(lo32(m.ctx.r[3]), 7u);
+    CHECK_EQ(m.call("call_if_positive_likely", 0), 42u);
+    CHECK_EQ(lo32(m.ctx.r[3]), 7u);
+    CHECK_EQ(m.call("call_if_positive_likely", -1), m["call_if_positive_likely"] + 20);
+    CHECK_EQ(lo32(m.ctx.r[3]), 0u);
 }
 
 TEST_CASE(likely_branches) {
@@ -215,8 +235,9 @@ TEST_CASE(traps_and_coprocessor_0) {
     CHECK(m.cop0_writes[0].reg == 30 && m.cop0_writes[0].value == 0x0123456789ABCDEFull);
     CHECK(m.cop0_writes[1].reg == 14 && m.cop0_writes[1].value == 0xFFFFFFFF89ABCDEFull);
     CHECK(m.read<uint64_t>(kOperands + 8) == 0x0123456789ABCDEFull);
-    CHECK_EQ(m.coprocessor.size(), size_t(1));
-    CHECK_EQ(m.coprocessor[0].code, 0x42000018u);
+    CHECK_EQ(m.coprocessor.size(), size_t(2));
+    CHECK_EQ(m.coprocessor[0].code, 0x42000008u);
+    CHECK_EQ(m.coprocessor[1].code, 0x42000018u);
 }
 
 TEST_CASE(overlays) {
@@ -246,6 +267,8 @@ RUN(multiplication_and_division);
 RUN(overflow_in_64_bits);
 RUN(big_endian_memory);
 RUN(load_linked);
+RUN(traps);
+RUN(linking_branches);
 RUN(likely_branches);
 RUN(traps_and_coprocessor_0);
 RUN(overlays);
