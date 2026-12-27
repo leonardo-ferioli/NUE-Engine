@@ -49,20 +49,18 @@ TEST_CASE(a_word_in_data) {
 TEST_CASE(letters) {
     A32Asm a(kBase);
     a.bx(14);
-    a.label("pointers");
-    a.word_of("empty", 1);
-    a.word_of("getter", 1);
-    a.word_of("empty", 1);
-    a.word_of("string", 1);
     a.label("empty");                                                   // "pG"
     a.t_bx(14);
     a.label("getter");                                                  // "@h@CpG"
     a.t_ldr(0, 0, 4);
     a.t_alu(Alu::MUL, 0, 0);
     a.t_bx(14);
-    a.label("string");
-    for (const uint32_t two : {0x6568u, 0x6C6Cu, 0x206Fu, 0x6F77u, 0x6C72u, 0x2064u, 0x6F77u, 0x6C72u, 0x2064u}) a.half(two);
+    a.label("string");                                                  // "A boat in a bottle"
+    const std::string text = "A boat in a bottle";
+    for (size_t n = 0; n < text.size(); n += 2) a.half(uint32_t(uint8_t(text[n])) | uint32_t(uint8_t(text[n + 1])) << 8);
     a.half(0);
+    a.align(4);
+    for (const char* name : {"empty", "getter", "string", "empty"}) a.word_of(name, 1);
     const Found f = analysed(a, Isa::V4T, {kBase});
     CHECK(f.clean());
     CHECK(f.at(a.address("empty") + 1) != nullptr);
