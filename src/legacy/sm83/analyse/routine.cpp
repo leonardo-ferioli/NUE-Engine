@@ -21,7 +21,7 @@ private:
         State state;
         std::vector<Frame> calls;
         std::vector<Seen> seen;                                    // the places that this way jumped to
-        std::vector<Location> jumps;                               // the JP and JR that it took without a condition
+        std::vector<Location> jumps;                               // the JP and JR that it took
         bool compared = false;                                     // the zero flag says whether `with` was `number`
         Value with;
         uint8_t number = 0;
@@ -32,11 +32,12 @@ private:
     bool arrive(Way& w, const Location& to);
     bool jump(Way& w, uint16_t to);
     bool call(Way& w, uint16_t to, const Location& next);
-    bool leave(Way& w, const Value& high, const Value& low);
+    bool leave(Way& w, const Value& high, const Value& low, bool here);
     bool came_back(Way& w);
     bool fail(Way& w);
     void give_up(const Way& w);
     void record(const Way& w, const Value& high, const Value& low);
+    void exit(const Way& w);
     void finish(const Location& entry);
     Sight sight(const Way& w) const;
 
@@ -130,21 +131,21 @@ bool Follower::instruction(Way& w) {
             ways_.push_back(std::move(other));
         }
     }
-    if (i.flags & isa::kIndirect) return leave(w, w.state.r[reg::h], w.state.r[reg::l]);
+    if (i.flags & isa::kIndirect) return leave(w, w.state.r[reg::h], w.state.r[reg::l], true);
     if (i.flags & isa::kCall) return call(w, i.target(), next);
     if (i.flags & isa::kJump) {
-        if (!conditional) w.jumps.push_back(w.at);
+        if (std::find(w.jumps.begin(), w.jumps.end(), w.at) == w.jumps.end()) w.jumps.push_back(w.at);
         return jump(w, i.target());
     }
     if (i.opcode == 0xD9) w.state.ime = 1;                         // RETI
     if (w.state.odd) return fail(w);
     if (w.state.stack.empty()) {                                   // to whoever called the caller, or to a stack that was made by hand
         if (w.state.lost) summary_.known = false;
-        else summary_.exits.push_back(w.at);
+        else exit(w);
         return false;
     }
     const Slot top = w.state.pop(0);
-    return leave(w, top.high, top.low);
+    return leave(w, top.high, top.low, true);
 }
 
 bool Follower::arrive(Way& w, const Location& to) {
@@ -192,12 +193,12 @@ bool Follower::call(Way& w, uint16_t to, const Location& next) {
     return arrive(w, routine);
 }
 
-// Control goes to (high, low), by a RET or a JP HL.
-bool Follower::leave(Way& w, const Value& high, const Value& low) {
+// Control goes to (high, low), by a RET or a JP HL. `here`: by the one that the way is at, and not by one of somebody whom that jumped to.
+bool Follower::leave(Way& w, const Value& high, const Value& low, bool here) {
     const Expression e = word(high, low);
     if (e.base == Base::caller) {
         const int bytes = int16_t(e.offset);
-        summary_.exits.push_back(w.at);
+        if (here) exit(w);
         if (e.scale || bytes >= 0) exits_.push_back({w.state, bytes, e.scale != 0});
         return false;
     }
@@ -225,7 +226,7 @@ bool Follower::came_back(Way& w) {
         return false;
     }
     const Slot top = w.state.pop(0);
-    return leave(w, top.high, top.low);
+    return leave(w, top.high, top.low, false);
 }
 
 // This way cannot be followed. If that is inside of a call, then the call is what nobody understands, and it is taken for one that returns.
@@ -259,6 +260,12 @@ void Follower::record(const Way& w, const Value& high, const Value& low) {
     for (const Frame& f : w.calls) t.through.push_back(f.site);
     t.through.push_back(w.at);
     summary_.transfers.push_back(std::move(t));
+}
+
+void Follower::exit(const Way& w) {
+    summary_.exits.insert({w.at, w.at});
+    for (const Location& l : w.jumps) summary_.exits.insert({l, w.at});
+    for (const Frame& f : w.calls) summary_.exits.insert({f.site, w.at});
 }
 
 void Follower::finish(const Location& entry) {

@@ -54,7 +54,7 @@ Value Caller::value(const Value& v, bool keep_index) const {
     return half(expression(v.e, keep_index), v.kind == Value::Kind::high);
 }
 
-State Caller::outcome(const State& s) const {
+State Caller::outcome(const State& s, bool back) const {
     State x = state_;
     for (unsigned n = 0; n < x.r.size(); ++n) if (n != 6) x.r[n] = value(s.r[n]);
     x.carry = -1;
@@ -67,15 +67,14 @@ State Caller::outcome(const State& s) const {
         else x.store(c.address, v);
     }
 
-    // The mapper. A bank that comes out of memory at the end is the one from before, put back: programs keep the number of the present bank there. If the caller does not know the cell, or runs from the window itself, it
-    // is taken for unchanged.
+    // The mapper. If the caller does not know the cell that a bank was put back from, or runs from the window itself, it is taken for unchanged.
     bool changed = false;
     std::array<Value, 3> mapper = state_.mapper;
     for (unsigned n = 0; n < mapper.size(); ++n) {
         const Value& m = s.mapper[n];
         if (m.kind == Value::Kind::kept) continue;
         const Value v = value(m);
-        const bool restored = m.kind == Value::Kind::loaded && m.e.number() && m.e.offset >= 0x8000;
+        const bool restored = back && m.kind == Value::Kind::loaded && m.e.number() && m.e.offset >= 0x8000;
         if (restored && (!v.number() || site_.window == 1)) continue;
         mapper[n] = v;
         changed = true;

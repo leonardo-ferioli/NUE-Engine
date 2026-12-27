@@ -7,8 +7,10 @@
 #pragma once
 
 #include "analyse/constants.hpp"
+#include "analyse/graph.hpp"
 
 #include <map>
+#include <set>
 #include <vector>
 
 namespace nue::legacy::sm83::recomp {
@@ -23,7 +25,7 @@ struct Transfer {
 
 struct Summary {
     std::vector<Transfer> transfers;
-    std::vector<Location> exits;                   // the RET and JP HL that go back to the caller
+    std::set<Origin> exits;                        // the RET and JP HL that go back to the caller, each with the calls and jumps on the way there
     bool known = true;                             // every way through it was followed to its end
     bool returns = false;                          // control comes back behind the CALL
     int arguments = 0;                             // bytes there that belong to it; -1: as many as nobody knows ...
@@ -51,8 +53,9 @@ public:
     Caller(const Sight& sight, const State& state, const Location& site, int behind) : sight_(sight), state_(state), site_(site), behind_(behind) {}
     // `keep_index`: an index that came in a register stays one, although its value is known here: that is the table with all its entries.
     Value value(const Value& v, bool keep_index = false) const;
-    // Everything that is known after the routine was at `s`: registers, memory, banks. The stack is the one before the CALL.
-    State outcome(const State& s) const;
+    // Everything that is known when the routine is at `s`: registers, memory, banks. The stack is the one before the CALL. `back`: it has come back. A bank that comes out of memory then is the one from before, put back:
+    // programs keep the number of the present bank there.
+    State outcome(const State& s, bool back) const;
 private:
     Expression expression(const Expression& e, bool keep_index) const;
     const Sight& sight_;

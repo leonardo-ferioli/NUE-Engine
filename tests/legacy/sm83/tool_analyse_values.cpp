@@ -178,7 +178,7 @@ TEST_CASE(summary) {
     Routines routines(config, view);
     const Summary& s = routines.of(at(0, 0x200));
     CHECK(s.known && s.returns && s.arguments == 2 && s.transfers.empty());
-    CHECK(s.exits.size() == 1 && s.exits[0] == at(0, 0x020D));
+    CHECK(s.exits.size() == 1 && s.exits.begin()->jump == at(0, 0x020D) && s.exits.begin()->site == at(0, 0x020D));
     CHECK(&s == &routines.of(at(0, 0x200)));
 
     State x;
@@ -186,7 +186,7 @@ TEST_CASE(summary) {
     x.store(0xC005, number(1));
     const Sight sight{view, {0, 1}, fresh_at(at(0, 0x300))};
     const Caller caller(sight, x, at(0, 0x300), 0x303);
-    const State after = caller.outcome(s.after);
+    const State after = caller.outcome(s.after, true);
     CHECK(after.r[reg::b] == number(0x5A) && after.r[reg::c] == number(0x12) && after.r[reg::d] == number(0x12) && after.r[reg::e] == number(0x13));
     CHECK(after.r[reg::h] == number(0x03) && after.r[reg::l] == number(0x05) && after.r[reg::a] == number(0x13));
     CHECK(after.cell(0xC000) && *after.cell(0xC000) == number(0x13) && after.cell(0xC005) && *after.cell(0xC005) == number(1));

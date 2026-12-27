@@ -215,7 +215,7 @@ Walk::Outcome Walk::through(const Location& at, const Location& routine, State& 
         transfer(at, t, caller, called, send);
         if (!graph_.find(at)) return {false, 0};
     }
-    for (const Location& l : s.exits) settled_.insert({l, l});
+    for (const Origin& o : s.exits) settled_.insert({o.jump, o.site});
     if (!called) return {};
 
     Outcome o{s.returns, s.arguments > 0 ? unsigned(s.arguments) : 0u};
@@ -232,7 +232,7 @@ Walk::Outcome Walk::through(const Location& at, const Location& routine, State& 
         note({at, at}, o.returns, "the routine that it calls takes bytes from behind the CALL, and nobody knows how many");
     }
 
-    State after = caller.outcome(s.after);
+    State after = caller.outcome(s.after, true);
     x = std::move(after);
     for (const Cell& c : s.after.cells) stored(at, c.address, x);
     return o;
@@ -246,15 +246,16 @@ static bool depends(const Value& v) {
 
 void Walk::transfer(const Location& at, const Transfer& t, const Caller& caller, bool called, bool send) {
     const Value high = caller.value(t.high), low = caller.value(t.low);
-    State x = caller.outcome(t.state);
+    State x = caller.outcome(t.state, false);
     x.stack.clear();
     x.push({some(fresh_at(at) | kStackSlot), some(fresh_at(at) | (kStackSlot + 1)), true});
     // What does not depend on who asks is seen where the jump is, and so is what is not known here either. An address at 4000 depends on it when the bank does.
-    const bool in_window = t.high.number() && t.low.number() && t.at.window == 0;
-    if (in_window ? x.mapper == t.state.mapper : (!depends(t.high) && !depends(t.low)) || (high == t.high && low == t.low)) return;
+    const Value& bank = t.state.mapper[size_t(Register::low)];
+    if (t.high.number() && t.low.number()) {
+        if (shown_bank(rom_, t.state, 1) >= 0 || (!bank.number() && x.mapper[size_t(Register::low)] == bank)) return;
+    } else if ((!depends(t.high) && !depends(t.low)) || (high == t.high && low == t.low)) return;
 
     const Origin origin{at, t.at};
-    const Value& bank = t.state.mapper[size_t(Register::low)];
     const bool from_table = t.low.kind == Value::Kind::loaded && t.low.e.scale != 0;
     const Found how = from_table ? Found::table : called ? Found::call : Found::jump;
     bool good = indirect(origin, high, low, x, how, send, nullptr);
