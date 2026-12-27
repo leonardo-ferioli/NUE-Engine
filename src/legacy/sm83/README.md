@@ -118,6 +118,9 @@ Cartridges are text in C++ (`tests/legacy/sm83/asm/assembler.hpp`), made while t
 | `emit_config` | every key, and every way in which the file can be wrong | worked out by hand |
 | `missing_rom`, `wrong_rom`, `bad_entry`, `bad_bank_says_where`, `bad_hook_says_where`, `bad_key`, and `..._fails` | what the tool refuses, its message and its exit code | |
 
+The configurations of these cartridges name every place that a plain walk from 0100 does not reach. As long as `analyse/` is only a contract they are translated by `nue_sm83_walk`, the same tool with that walk in the place of the
+analysis (`tests/legacy/sm83/emit_walk.cpp`); `guests.cmake` goes over to `nue_sm83_recomp` by itself when the analysis is there.
+
 What of the nineteen programs is still interpreted, and why: the code that two of them copy to memory (8 and 84 instructions), the instruction with its last byte in the other window (1), and the ones behind a HALT that does not sleep, whose first
 byte the processor reads twice (2). The others run without the interpreter.
 

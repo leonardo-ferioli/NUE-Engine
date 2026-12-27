@@ -13,7 +13,7 @@ endif()
 
 nue_sm83_guest(sm83_multiply MAKER make_guests.cpp BANKS 0 TOOL ${NUE_SM83_TOOL})
 set(NUE_TEST_LINK_guests nue_guest_sm83_multiply)
-foreach(guest bcd table inline_arguments push_ret patched_operand oam_dma_routine overlap stack_as_data ei_di halt halt_no_ime halt_bug priority request_by_hand ei_halt hooked)
+foreach(guest bcd table inline_arguments push_ret oam_dma_routine overlap stack_as_data ei_di halt halt_no_ime halt_bug priority request_by_hand ei_halt hooked)
     nue_sm83_guest(sm83_${guest} FROM sm83_multiply BANKS 0 TOOL ${NUE_SM83_TOOL})
     list(APPEND NUE_TEST_LINK_guests nue_guest_sm83_${guest})
 endforeach()
@@ -21,6 +21,8 @@ foreach(guest far_call own_bank_switch straddle views)
     nue_sm83_guest(sm83_${guest} FROM sm83_multiply BANKS 0 1 2 3 TOOL ${NUE_SM83_TOOL})
     list(APPEND NUE_TEST_LINK_guests nue_guest_sm83_${guest})
 endforeach()
+nue_sm83_guest(sm83_patched_operand FROM sm83_multiply BANKS 0 RAM TOOL ${NUE_SM83_TOOL})          # with the file for code in memory, which has nothing in it unless the configuration names some
+list(APPEND NUE_TEST_LINK_guests nue_guest_sm83_patched_operand)
 
 nue_sm83_guest(sm83_single MAKER make_single.cpp BANKS 0 1 TOOL ${NUE_SM83_TOOL})
 set(NUE_TEST_LINK_single nue_guest_sm83_single)

@@ -56,6 +56,7 @@ TEST_CASE(every_instruction) {
             plain.expect_fetch(plain.c);
             step(plain.c);
             const bool attention = plain.c.deadline == 0;
+            if (plain.accesses.empty() && (isa::row(k.opcode).flags & (isa::kReads | isa::kWrites))) { good = false; std::printf("  %04X: no access was seen\n", k.address); break; }      // or there would be nothing to compare
 
             Function* const f = lookup(fast.c);
             good = f != nullptr;

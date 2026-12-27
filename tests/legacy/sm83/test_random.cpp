@@ -61,6 +61,7 @@ TEST_CASE(whole_runs) {
         CHECK_EQ(int(plain.c.pc), int(RandomCartridge::kEnd));     // the program came to its end
         CHECK_EQ(fast.interpreted, 0u);
         CHECK(plain.interpreted > 5000);
+        CHECK(plain.accesses.size() > 500);
         CHECK(compare(fast, plain, seed));
 
         if (seed > 8) continue;
