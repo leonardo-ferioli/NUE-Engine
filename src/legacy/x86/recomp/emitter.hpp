@@ -38,6 +38,7 @@ public:
     static const char* signed_type(unsigned bits);          // "int32_t"
     std::string reg(ZydisRegister r) const;                 // an lvalue: ctx.eax.u32, ctx.ecx.u16, ctx.edx.l, ctx.ebx.h
     std::string address(const ZydisDecodedOperand& o) const;            // the effective address with its segment, a uint32_t
+    std::string bit_address(const ZydisDecodedOperand& o, const std::string& index) const;             // of the word that has bit `index` of the string of bits at o
     std::string load(const char* type, const ZydisDecodedOperand& o, const std::string& at) const;      // a read of memory at the expression `at`; o says what kind of access it is
     std::string value(const ZydisDecodedOperand& o) const;  // a register, an immediate (extended to the size of the first operand), or memory
     std::string value_as(const char* type, const ZydisDecodedOperand& o) const;                         // memory only: float, double, X86Xmm

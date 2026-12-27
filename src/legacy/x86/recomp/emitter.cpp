@@ -35,6 +35,12 @@ std::string Emitter::address(const ZydisDecodedOperand& o) const {
     return s;
 }
 
+std::string Emitter::bit_address(const ZydisDecodedOperand& o, const std::string& index) const {
+    const std::string s = fmt::format("x86_bit_address<{}>({}, {})", type(o.size), address(o), index);
+    const bool based = o.mem.segment == ZYDIS_REGISTER_FS || o.mem.segment == ZYDIS_REGISTER_GS;
+    return i.d.address_width == 16 && !based ? fmt::format("uint32_t(uint16_t({}))", s) : s;            // an address of 16 bits goes round at 64 KiB, wherever the bit is
+}
+
 Emitter::Access Emitter::access(const ZydisDecodedOperand& o) const {
     const uint32_t high = unit.options.high;
     if (!high) return Access::Ram;

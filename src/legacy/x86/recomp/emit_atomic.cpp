@@ -49,7 +49,7 @@ bool emit_atomic(Emitter& e) {
     const auto bit = [&](const char* helper) {
         const bool constant = is_immediate(i.op[1]);
         const std::string index = constant ? fmt::format("{}u", uint32_t(i.op[1].imm.value.u) & (bits - 1)) : e.value(i.op[1]);
-        const std::string address = constant ? e.address(i.op[0]) : fmt::format("x86_bit_address<{}>({}, {})", Emitter::type(bits), e.address(i.op[0]), index);
+        const std::string address = constant ? e.address(i.op[0]) : e.bit_address(i.op[0], index);
         e.line("{};", e.call(helper, bits, {"ctx", "base", address, index}));
         return true;
     };

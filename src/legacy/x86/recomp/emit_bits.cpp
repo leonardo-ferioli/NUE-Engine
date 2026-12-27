@@ -14,7 +14,7 @@ bool emit_test(Emitter& e, const char* helper, bool writes) {
         else e.line("{};", v);
         return true;
     }
-    e.line("const uint32_t a = {};", is_immediate(i.op[1]) ? e.address(i.op[0]) : fmt::format("x86_bit_address<{}>({}, {})", type, e.address(i.op[0]), index));
+    e.line("const uint32_t a = {};", is_immediate(i.op[1]) ? e.address(i.op[0]) : e.bit_address(i.op[0], index));
     const std::string v = e.call(helper, bits, {e.load(type, i.op[0], "a"), index});
     if (writes) e.store(type, i.op[0], "a", v);
     else e.line("{};", v);
