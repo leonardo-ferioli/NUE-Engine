@@ -15,6 +15,14 @@ public:
     Reader(const JumpAt& where, const State& s) : w_(where), s_(s), ctr_(s.v[kCtr]) {}
 
     Jump read() const {
+        const Jump j = from_ctr();
+        if (j.what == Jump::Switch || !j.functions.empty()) return j;
+        const Jump behind = table_behind();
+        return behind.what == Jump::Switch ? behind : j;
+    }
+
+private:
+    Jump from_ctr() const {
         if (ctr_.kind == Value::Entry) return from_table();
         if (ctr_.kind == Value::Index && ctr_.add != 0 && w_.code.has(ctr_.add & ~3u)) return from_place();
         Jump j;
@@ -29,7 +37,6 @@ public:
         return j;
     }
 
-private:
     bool instruction(uint32_t address) const { return w_.code.has(address) && w_.code.op(address) != Op::invalid && !w_.code.is(address, kTable); }
     bool inside(uint32_t address) const { return address - w_.start < w_.end - w_.start && instruction(address); }
     bool elsewhere(uint32_t address) const {                                    // another function, as far as can be told
@@ -113,6 +120,25 @@ private:
         Jump j = bounds && !holes && first == 0 && !ctr_.presumed ? by_index(std::move(labels)) : by_address(std::move(labels));
         j.place = table;
         j.bytes = used << ctr_.stride;
+        return j;
+    }
+
+    // GCC's table of distances stands right behind its bctr, and shows what it is: every entry leads to an instruction of the function, and it ends where the first case
+    // begins. So it is found as well when nobody knows where its address came from: from another TOC, or out of a function.
+    Jump table_behind() const {
+        const uint32_t table = w_.at + 4;
+        std::vector<uint32_t> labels;
+        uint32_t cell = table, lowest = 0xFFFFFFFF;
+        for (; cell < lowest; cell += 4) {
+            const uint32_t distance = w_.code.word(cell), to = table + distance;
+            if (distance == 0 || w_.code.is(cell, kReached) || !inside(to) || labels.size() >= kMost) return {};
+            labels.push_back(to);
+            if (to > table) lowest = std::min(lowest, to);
+        }
+        if (cell != lowest || labels.size() < 2) return {};
+        Jump j = by_address(std::move(labels));
+        j.place = table;
+        j.bytes = cell - table;
         return j;
     }
 

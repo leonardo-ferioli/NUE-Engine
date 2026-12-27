@@ -19,10 +19,10 @@ the same and gives the notes back that the other one prints.
 
 ## Implemented
 
-**Starts**, in the order of trust: the entry, `Program::functions`, `[[function]]`; the targets of calls, followed from there; `Program::pointers`, except the entries of tables that were
-read; words of data and pairs of instructions (`lis`, `addi` or `ori`) that hold an address placed as functions are, behind a return, padding, an unconditional branch, data; prologues
-(`stwu r1`, `mflr` with a store of it: CodeWarrior, Green Hills, GCC, SN Systems); and what is left between functions when every path of it goes over instructions and ends in a return or a
-jump to a function. On the Cell a pointer in data counts when it is a descriptor: the code, and then the TOC.
+**Starts**, in the order of trust: the entry, `Program::functions`, `[[function]]`; the targets of calls, followed from there; prologues (`stwu r1`, `mflr` with a store of it: CodeWarrior,
+Green Hills, GCC, SN Systems); `Program::pointers`, except the entries of tables that were read; words of data and pairs of instructions (`lis`, `addi` or `ori`) that hold an address
+placed as functions are, behind a return, padding, an unconditional branch, data; and what is left between functions when every path of it goes over instructions and ends in a return or a
+jump to a function. On the Cell a pointer in data counts when it is a descriptor: the code, and then the TOC, also between the functions.
 
 **Extents.** A function reaches from its start to the last instruction that something leads to before the next start, or as far as the loader or the configuration says. What lies between
 two functions and is no function belongs to nobody. A jump leaves the function when it goes before its start, past the start of another one, to something that begins like a function or
@@ -31,7 +31,8 @@ function becomes flat, with the place among its `entries`.
 
 **Switches.** Tables of addresses in data, tables of distances behind the `bctr` (their base from the TOC, from a constant, from a register or the frame), rows of `b`, bodies of one size,
 runs of instructions that something jumps into. Entries of one, two or four bytes, shifted or not. The number of entries is the limit of the last comparison on every path, signed or not,
-or what a mask leaves; without one the table ends where its entries stop being labels of the function, or at its first case. Every label has to be an instruction. The `switch` looks at the
+or what a mask leaves; without one the table ends where its entries stop being labels of the function, or at its first case. Every label has to be an instruction. A table of distances behind its `bctr` is
+known by its own numbers when its address is not: it ends where its first case begins. The `switch` looks at the
 register that still holds the number, or else at the address in CTR. In the second case an entry of 0 is left out, and going there stops the program.
 
 **Helpers**: `_savegpr_14`, `_restgpr_14` with and without `_x`, `_savefpr_14`, `_restfpr_14`; `_savegpr0_14`, `_savegpr1_14` and their counterparts; `_savevr_20`, `_restvr_20` on the
@@ -55,9 +56,9 @@ A `bctr` in a function without a frame, with nothing of the function behind it, 
 
 - `mtlr rX; blr` to a place that the code made is not recognised: name such a function in `flat_functions`.
 - Landing pads of C++ exceptions (`extab`, `.gcc_except_table`) are not read.
-- Descriptors inside a section with code (constants that a PlayStation 3 linker put next to the text) are not looked at; the loader gives those as `Program::functions`.
-- More than one TOC in a program: a table whose address is read through another TOC than `Program::r2` is not found.
-- A distance table behind a `bctr` that could not be read stops the search for the cases behind it. The program stops with the address when it goes there.
+- More than one TOC in a program: an absolute table whose address is read through another TOC than `Program::r2` is not found. (One behind its `bctr` is.)
+- A `bctr` in a function without a frame whose cases are the last thing in it, when neither the loader gave a size nor the data names the cases, passes for a tail call. The program stops
+  with the address when it goes there.
 
 ## Differences from the console
 
@@ -68,13 +69,20 @@ A `bctr` in a function without a frame, with nothing of the function behind it, 
 
 ## Speed
 
-One pass to decode, one to follow the code, one over the gaps, one over the data; the machine runs only in functions with a `bctr`, and in all of them when there is a pipe.
-`analyse/size.cpp` measures two million instructions.
+One pass to decode, one to follow the code, two over the gaps, two or three over the data; the machine runs only in functions with a `bctr`, and in all of them when there is a pipe.
+`analyse/size.cpp` makes a program of two million instructions in 40,000 functions, without symbols, and prints the time: half a second on the Linux runners of the CI.
 
 ## Tests
 
-`tests/legacy/ppc/test_analyse.cpp`: starts and extents, with symbols and without, on both kinds of processor. `analyse/switches.cpp`: the fourteen shapes of `switches.hpp` and jumps that
-are no table. `analyse/constants.cpp`: pipe stores that count and more that must not, GQRs. `analyse/size.cpp`. `analyse/run.cpp` runs a program without a single symbol, made of every shape and
-of functions that are found in every other way, recompiled without configuration, and once more with registers in locals. No code of a real game has been through this.
+All of them run in CI on Linux x64, Linux ARM64 and Windows x64. The tools are not built for Android.
+
+- `tests/legacy/ppc/test_analyse.cpp`: starts and extents, on both kinds of processor, with symbols and without.
+- `analyse/switches.cpp`: the fifteen shapes of `switches.hpp`, a module without addresses, and jumps that are no table or none that can be read.
+- `analyse/constants.cpp`: stores that go to the pipe, more that must not count, GQRs.
+- `analyse/size.cpp`: the large program, and one function with a hundred switches in a row.
+- `analyse/run.cpp` runs a program without a single symbol, made of every shape and of functions that are found in every other way (`make.hpp`), recompiled without configuration, and
+  once more with registers in locals.
+
+Not tested: the code of a real game, of any of the four consoles. The shapes are written after descriptions and other projects' tests, not after a compiler's output.
 
 What is after decomp-toolkit (`LICENSE-decomp-toolkit.md`): the idea of the machine and its values, the prologues, the first words of the 750 family's helpers, the order seeds, calls, gaps.

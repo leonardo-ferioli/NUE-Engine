@@ -44,6 +44,7 @@ TEST_CASE(every_shape) {
                 std::vector<Expected> functions = {{"start", ""}, {name, s.bounded || symbols ? "" : name + "none"}};
                 if (!s.bounded && !symbols) functions.push_back({name + "none", "behind"});
                 if (name == "looped") functions.push_back({name + "step", ""});
+                if (name == "relative_unknown") functions.push_back({name + "base", ""});
                 CHECK_FUNCTIONS(u, l, (functions));
 
                 CHECK_EQ(u.jump_tables.size(), size_t(1));
@@ -205,6 +206,53 @@ TEST_CASE(a_switch_that_a_pointer_leads_to) {
         CHECK(translates(u));
     }
 }
+// A module that the game links where it finds memory: the numbers of the instructions and of the table are in its relocations, and so is a call that nobody can follow.
+TEST_CASE(a_module_without_addresses) {
+    enum : uint32_t { kText = 1, kData = 2, kAddr16Lo = 4, kAddr16Ha = 6, kRel24 = 10 };
+    Listing l(Cpu::Gekko, 0, 0);
+    l.function("prolog", join(enter(l.cpu()), join({bl("f"), raw(0x48000001)}, leave(l.cpu()))));
+    l.gap("padding", {raw(0)});
+    l.function("f", {shapes::more_than(3, 1), shapes::above("fnone")});
+    l.block("address", {i(Op::addis, 5, 0, 0), i(Op::addi, 5, 5, 0)});
+    l.block("go", table_jump(5));
+    l.block("f0", {li(3, 1), blr()});
+    l.block("f1", {li(3, 2), blr()});
+    l.block("fnone", {li(3, 3), blr()});
+    l.function("pointed", {li(3, 4), blr()});
+    l.data("unused", {raw(0)});
+    l.data("table", {raw(0), raw(0)});
+    l.data("pointer", {raw(0)});
+    const Program flat = l.program("prolog", false);
+    Program p;
+    p.name = "module";
+    p.cpu = Cpu::Gekko;
+    p.relocatable = true;
+    p.sections = {{"", 0, 0, false, false, {}}, flat.sections[0], flat.sections[1]};
+    p.functions.push_back({l["prolog"], kText, 0, "prolog"});
+    p.targets.push_back({l["prolog"] + 4 * 4, kText, 0, kPpcLinked, kRel24});
+    p.targets.push_back({l["address"], kText, l["table"], kData, kAddr16Ha});
+    p.targets.push_back({l["address"] + 4, kText, l["table"], kData, kAddr16Lo});
+    p.pointers = {{l["table"], kData, l["f0"], kText}, {l["table"] + 4, kData, l["f1"], kText}, {l["pointer"], kData, l["pointed"], kText}};
+    tool::Unit u;
+    u.program = p;
+    u.cpu = &tool::profile(p.cpu);
+    std::string error;
+    CHECK(tool::place_sections(u, &error));
+    const uint32_t text_at = tool::section_place(kText);
+    u.linked.insert(text_at + l["prolog"] + 4 * 4);                             // as open_program() does it
+    CHECK(tool::analyse(u).empty());
+    CHECK_EQ(u.functions.size(), size_t(3));
+    for (const char* name : {"prolog", "f", "pointed"}) {
+        const tool::Function* f = u.function_at(text_at + l[name]);
+        CHECK(f && f->size == l.end(name) - l[name] && !f->flat);
+    }
+    CHECK_EQ(u.jump_tables.size(), size_t(1));
+    if (!u.jump_tables.empty()) {
+        const tool::JumpTable& t = u.jump_tables.begin()->second;
+        CHECK(t.reg == 3 && t.labels == std::vector<uint32_t>({text_at + l["f0"], text_at + l["f1"]}));
+    }
+    CHECK(translates(u));
+}
 TEST_CASE(what_the_configuration_says) {                                        // a table that nobody could find, given by hand, counts for the extent of the function too
     Listing l = listing(Cpu::Gekko);
     add_start(l, "f");
@@ -230,5 +278,6 @@ RUN(a_table_of_functions);
 RUN(into_a_run_of_stores);
 RUN(a_switch_in_a_case);
 RUN(a_switch_that_a_pointer_leads_to);
+RUN(a_module_without_addresses);
 RUN(what_the_configuration_says);
 TEST_MAIN_END

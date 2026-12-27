@@ -4,7 +4,8 @@
 //   relative     lwz table, x(r2); slwi; lwzx; add; mtctr; bctr     its entries count from the table, which follows the bctr: GCC for PlayStation 3
 //   a place      lis/addi; slwi; add; mtctr; bctr                   into a row of `b`, or of bodies of one size: Green Hills, and hand-written code
 //
-// with entries of one, two or four bytes, the table's address made by two instructions, read from the TOC or a constant, or kept in a register or in the frame.
+// with entries of one, two or four bytes, the table's address made by two instructions, read from the TOC or a constant, or kept in a register or in the frame. A table of
+// distances behind its bctr is known by its own numbers when its address is not.
 // Every label has to be an instruction, of this function or the first of another. A table that does not hold is refused as a whole.
 #pragma once
 #include "analyse/machine.hpp"

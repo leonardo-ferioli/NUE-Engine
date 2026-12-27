@@ -118,21 +118,29 @@ TEST_CASE(tail_calls) {
         }
 }
 // A thunk goes to a method that nothing calls and that shows no sign of being a function. Alone that is one function; with the method in a table of virtual functions it is two,
-// because a call may go there.
+// because a call may go there. On the Cell the table names a descriptor, and that may lie between the functions, in the section of the code.
 TEST_CASE(a_place_that_a_pointer_names) {
-    for (const bool pointer : {false, true}) {
-        Listing l(Cpu::Gekko);
-        l.function("start", join(enter(l.cpu()), join({bl("thunk")}, leave(l.cpu()))));
-        l.function("thunk", {i(Op::addi, 3, 3, -8), b("method")});
-        l.block("method", {i(Op::lwz, 3, 0, 3), blr()});
-        l.gap("after_method", {});
-        l.data("vtable", {pointer ? address("method") : raw(0)});
-        tool::Unit u;
-        CHECK(analysed(u, l.program("start", false)).empty());
-        if (pointer) CHECK_FUNCTIONS(u, l, ({{"start", ""}, {"thunk", "method"}, {"method", "after_method"}}));
-        else CHECK_FUNCTIONS(u, l, ({{"start", ""}, {"thunk", ""}}));
-        CHECK(translates(u));
-    }
+    enum { kNowhere, kInData, kInCode, kHalf };
+    for (const Cpu cpu : kBoth)
+        for (const int pointer : {kNowhere, kInData, kInCode, kHalf}) {
+            const bool wide = cpu == Cpu::Cell;
+            if (!wide && pointer > kInData) continue;
+            Listing l(cpu);
+            l.data("toc", {raw(0)});
+            if (wide) l.bases("toc");
+            const Word toc = wide ? address("toc") : raw(0);
+            l.function("start", join(enter(cpu), join({bl("thunk")}, leave(cpu))));
+            l.gap("constants", {pointer == kInCode ? address("method") : raw(0), toc, raw(0)});
+            l.function("thunk", {i(Op::addi, 3, 3, -8), b("method")});
+            l.block("method", {i(Op::lwz, 3, 0, 3), blr()});
+            l.gap("after_method", {});
+            l.data("descriptor", {pointer == kInData || pointer == kHalf ? address("method") : raw(0), pointer == kHalf ? raw(0) : toc});        // a half of one is some number
+            tool::Unit u;
+            CHECK(analysed(u, l.program("start", false)).empty());
+            if (pointer == kInData || pointer == kInCode) CHECK_FUNCTIONS(u, l, ({{"start", ""}, {"thunk", "method"}, {"method", "after_method"}}));
+            else CHECK_FUNCTIONS(u, l, ({{"start", ""}, {"thunk", ""}}));
+            CHECK(translates(u));
+        }
 }
 
 // Two ways into one routine. Where the second part has nothing to do with the first they are two functions, one running on into the other; where a loop crosses the

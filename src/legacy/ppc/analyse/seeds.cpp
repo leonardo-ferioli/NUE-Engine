@@ -53,7 +53,7 @@ void add_pointers(Explorer& e) {
 void each_mention(const Explorer& e, bool all, const std::function<void(uint32_t, uint32_t)>& f) {
     const bool descriptors = !all && e.unit.cpu->mode64 && e.unit.program.r2 != 0;
     for (const Section& s : e.unit.program.sections) {
-        if (s.execute) continue;
+        if (s.execute && !descriptors) continue;                                // constants next to the text, as linkers of the PlayStation 3 put them: a pair is no accident
         const auto word = [&](size_t at) { return uint32_t(s.bytes[at]) << 24 | uint32_t(s.bytes[at + 1]) << 16 | uint32_t(s.bytes[at + 2]) << 8 | s.bytes[at + 3]; };
         for (size_t at = (4 - (s.address & 3)) & 3; at + 4 <= s.bytes.size(); at += 4) {
             const uint32_t to = word(at);

@@ -144,6 +144,17 @@ inline void relative_kept(Listing& l, const std::string& f) {
     l.block(f + "out", {i(Op::addi, 1, 1, 0x80), blr()});
     l.data(f + "slot", {address(f + "table")});
 }
+// Nobody sees where the address comes from: a function gives it, as a program with a TOC for each of its parts would.
+inline void relative_unknown(Listing& l, const std::string& f) {
+    std::vector<Word> begin = join(enter(l.cpu()), {i(Op::stw, 3, 0x70, 1), bl(f + "base"), mr(11, 3), i(Op::lwz, 3, 0x70, 1), more_than(3, 5, 7), above(f + "none", 7)});
+    l.function(f, join(begin, relative_jump()));
+    l.gap(f + "table", distances(f, 6));
+    for (int k = 0; k < 6; ++k) l.block(f + std::to_string(k), {li(3, 100 + 10 * k), b(f + "out")});
+    l.block(f + "none", {li(3, 999)});
+    l.block(f + "out", leave(l.cpu()));
+    l.function(f + "base", {by_toc(Op::lwz, 3, f + "slot"), blr()});
+    l.data(f + "slot", {address(f + "table")});
+}
 }  // namespace shapes
 
 inline const std::vector<Shape>& all_shapes() {
@@ -152,7 +163,8 @@ inline const std::vector<Shape>& all_shapes() {
         {"signed", shapes::signed_number, 4, 0, 3, false, true},     {"masked", shapes::masked, 8, 0, 32, false, false},           {"variable", shapes::variable, 3, 0, 9, false, true},
         {"looped", shapes::looped, 5, 1, 32, false, true},           {"bytes", shapes::bytes, 4, 0, 3, false, true},               {"halves", shapes::halves, 4, 0, 3, false, true},
         {"row", shapes::row, 5, 0, 3, false, true},                  {"open_row", shapes::open_row, 4, 0, 32, false, false},       {"relative", shapes::relative, 6, 0, 3, true, true},
-        {"relative_far", shapes::relative_far, 6, 0, 32, true, true}, {"relative_kept", shapes::relative_kept, 6, 0, 32, true, true}};
+        {"relative_far", shapes::relative_far, 6, 0, 32, true, true}, {"relative_kept", shapes::relative_kept, 6, 0, 32, true, true},
+        {"relative_unknown", shapes::relative_unknown, 6, 0, 32, true, true}};
     return list;
 }
 
