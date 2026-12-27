@@ -83,6 +83,7 @@ by 7-Zip (whose LZMA encoder is the one that `chdman` has) and by Zstandard; `co
 | `sector` | the check and all 138 lines of the error correction, addresses, subheaders, where the data are | ECMA-130: each line of the code adds up to 0 in its field, computed in the test |
 | `disc` | four tracks with every kind of pause, all modes, the first two seconds, Q in and between tracks and after the last, `.sbi`, `.sub`, subcode in the image, a DVD | worked out by hand; the checksum from its polynomial |
 | `damage` | each message; a damaged hunk between two good ones; references without end; and an image with each byte of its header, records and table wrong once, some of its hunks', and cut in hundreds of places: no crash, and no wrong sector is ever given | the image before it was damaged |
+| `beside_audio` | the module in one program with NUE's audio module: both copies of dr_flac, each with its own functions, give the same samples | the samples that were put in |
 
 No image that `chdman` wrote has been read by a test: there is none that may be kept here.
 

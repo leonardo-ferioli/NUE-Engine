@@ -75,22 +75,22 @@ Bytes join(std::initializer_list<Bytes> parts) {
 
 }  // namespace
 
-TEST_CASE(cd_deflate) {
+TEST_CASE(a_cd_in_deflate) {
     const Bytes a = with_subcode(pattern(8, 2352)), b = with_subcode(runs(8 * 2352, 3)), c = with_subcode(pattern(8, 2352)), nothing = deflate_runs(Bytes(768, 0));
     check_cd({"cdzl"}, {packed(0, cd_codec(0, bytes(cd_deflate), nothing), a), packed(0, cd_codec(0, deflate_runs(runs(8 * 2352, 3)), nothing), b), same_as(0), unpacked(b)}, join({a, b, c, b}));
 }
 
-TEST_CASE(cd_lzma) {
+TEST_CASE(a_cd_in_lzma) {
     const Bytes a = with_subcode(pattern(8, 2352)), b = with_subcode(runs(8 * 2352, 9)), nothing = deflate_runs(Bytes(768, 0));
     check_cd({"cdlz", "cdzl"}, {packed(1, cd_codec(0, deflate_runs(runs(8 * 2352, 9)), nothing), b), packed(0, cd_codec(0, bytes(cd_lzma), nothing), a), same_as(1), same_as(0)}, join({b, a, a, b}));
 }
 
-TEST_CASE(cd_zstandard) {
+TEST_CASE(a_cd_in_zstandard) {
     const Bytes a = with_subcode(pattern(8, 2352));
     check_cd({"cdzs"}, {packed(0, cd_codec(0, bytes(cd_zstd), bytes(subcode_zstd)), a), unpacked(a), packed(0, cd_codec(0, bytes(cd_zstd), bytes(subcode_zstd)), a)}, join({a, a, a}));
 }
 
-TEST_CASE(cd_flac) {
+TEST_CASE(a_cd_in_flac) {
     // Silence is a sample for each block; noise is written out whole. The subcode has something in it, so that the place where it begins, right behind the last block, counts.
     std::vector<int16_t> silence(8 * 588 * 2, 0), still(8 * 588 * 2, 0), loud = noise(8 * 588 * 2, 5);
     for (size_t i = 0; i < still.size(); i += 2) { still[i] = -300; still[i + 1] = 12345; }
@@ -128,7 +128,7 @@ TEST_CASE(sectors_that_are_made_again) {
     check_cd({"cdzl"}, {packed(0, cd_codec(0x85, deflate_runs(left_out), deflate_runs(Bytes(768, 0))), hunk)}, hunk);
 }
 
-TEST_CASE(dvd_codecs) {
+TEST_CASE(a_dvd_in_each) {
     const Bytes a = pattern(2, 2048), b = runs(4096, 40);
     check_dvd({"zlib"}, {packed(0, bytes(dvd_deflate), a), packed(0, deflate_runs(b), b), same_as(0)}, join({a, b, a}));
     check_dvd({"lzma"}, {packed(0, bytes(dvd_lzma), a), unpacked(b), packed(0, bytes(dvd_lzma), a)}, join({a, b, a}));
@@ -150,10 +150,10 @@ TEST_CASE(dvd_codecs) {
 }
 
 TEST_MAIN_BEGIN
-    RUN(cd_deflate);
-    RUN(cd_lzma);
-    RUN(cd_zstandard);
-    RUN(cd_flac);
+    RUN(a_cd_in_deflate);
+    RUN(a_cd_in_lzma);
+    RUN(a_cd_in_zstandard);
+    RUN(a_cd_in_flac);
     RUN(sectors_that_are_made_again);
-    RUN(dvd_codecs);
+    RUN(a_dvd_in_each);
 TEST_MAIN_END
