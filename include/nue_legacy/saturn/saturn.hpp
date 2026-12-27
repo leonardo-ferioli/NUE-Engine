@@ -3,10 +3,29 @@
 // A program for this console is a driver of its hardware: Sega's libraries are linked into the game, are recompiled with it, and end in about twenty services of the BIOS, reached through pointers in memory, and
 // in device registers. So those services are ours (saturn/system), and every device is a machine::Device in the bridge's map, which gets time, interrupts and memory from a machine::Bus. Two processors run the
 // same memory; which one makes an access is Bus::cpu().
+//
+// Who answers where (physical addresses; the program that puts the console together adds these ranges to the machine's map, and a range added later wins):
+//
+//   00000000  the BIOS              nobody: its services are host functions at addresses inside it (system/bios). Reads give 0 and are logged
+//   00100000  80, repeated to 0017FFFF     system manager (system/smpc), at odd addresses
+//   00180000  10000, repeated to 001FFFFF  the console's own backup memory (system/bios): 32 KiB at odd addresses, even ones read FF
+//   00200000  100000                work memory (bridge); 00300000 reads as nobody
+//   01000000, 01800000              MINIT, SINIT, 800000 each (bridge, InputCapture)
+//   02000000  2000000               cartridge: memory of 1 or 4 MiB, or a ROM (system/cdblock, cartridge.cpp)
+//   04000000  1000000               cartridge: battery memory (system/bios); its last byte, 04FFFFFF, says what is plugged in and is the cartridge's that is there
+//   05800000  100000                CD block (system/cdblock); inside of it 05825000 and 05895000, the modem (net), added after it
+//   05A00000  80000, repeated to 05AFFFFF; 05B00000 1000      sound memory and the sound chip's registers (audio)
+//   05C00000  80000, 05C80000 40000, 05D00000 18      VDP1: memory, the frame buffer that is drawn, registers (gfx/vdp1)
+//   05E00000  80000, repeated; 05F00000 1000, repeated to 05F7FFFF; 05F80000 200      VDP2: memory, colour memory, registers (gfx/vdp2)
+//   05FE0000  100                   system control unit (system/scu)
+//   06000000  100000, repeated to 07FFFFFF  work memory (bridge)
+//   FFFFFE00  200                   on each processor's chip (system/onchip): not in the map, Machine::set_onchip
 #pragma once
 
 #include "nue_legacy/machine/bus.hpp"
 #include "nue_legacy/machine/device.hpp"
+#include "nue_legacy/machine/endian.hpp"
+#include "nue_legacy/machine/serial.hpp"
 
 #include <vector>
 
@@ -34,8 +53,38 @@ public:
     virtual unsigned cpu() const = 0;                              // 0 master, 1 slave: whose access is being answered. 0 for a transfer
 };
 
+// Everything behind the SCU sits on buses of 16 bits: both picture processors, the sound chip, the CD block, cartridges. An access of four bytes is two of two there, high half first, whoever makes it: a processor,
+// a transfer, a whole block. So a device of those is one of these and writes the two functions; no bridge and no transfer has to know. A device that is not so simple (the CD block's data register, read in 32 bits)
+// answers read() itself. What a byte does is the device's business: writes of one byte to registers of the picture processors do nothing, to their memory they work.
+class HalfDevice : public machine::Device {
+public:
+    virtual uint16_t read_half(uint32_t address, unsigned bytes) = 0;                       // bytes: 1 or 2
+    virtual void write_half(uint32_t address, uint16_t value, unsigned bytes) = 0;
+    uint64_t read(uint32_t address, unsigned bytes) override {
+        if (bytes < 4) return read_half(address, bytes);
+        const uint32_t high = read_half(address, 2);
+        return high << 16 | read_half(address + 2, 2);
+    }
+    void write(uint32_t address, uint64_t value, unsigned bytes) override {
+        if (bytes < 4) return write_half(address, uint16_t(value), bytes);
+        write_half(address, uint16_t(value >> 16), 2);
+        write_half(address + 2, uint16_t(value), 2);
+    }
+    // In units of the bus. A device with memory answers these by a copy.
+    void write_block(uint32_t address, const uint8_t* bytes, uint32_t count, bool) override {
+        uint32_t at = 0;
+        for (; at + 2 <= count; at += 2) write_half(address + at, machine::load_be<uint16_t>(bytes + at), 2);
+        if (at < count) write_half(address + at, bytes[at], 1);
+    }
+    void read_block(uint32_t address, uint8_t* bytes, uint32_t count, bool) override {
+        uint32_t at = 0;
+        for (; at + 2 <= count; at += 2) machine::store_be(bytes + at, read_half(address + at, 2));
+        if (at < count) bytes[at] = uint8_t(read_half(address + at, 1));
+    }
+};
+
 // ---------------------------------------------------------------------------------------------------- the picture's time: system/raster -> everybody
-// What the beam does. One object for the whole console; the listeners are called on the guest's thread, in the order they were added.
+// What the beam does. One object for the whole console; the listeners are called on the guest's thread, in the order they were added. At the start of a line line_begins comes first, then vblank_in or vblank_out.
 class RasterListener {
 public:
     virtual ~RasterListener() = default;
@@ -89,8 +138,13 @@ public:
     virtual uint32_t report(uint8_t out[128]) = 0;
     // The seven lines when the program drives them itself: `outputs` says which ones it drives, `driven` with what. Returns all seven.
     virtual uint8_t exchange(uint8_t outputs, uint8_t driven) = 0;
-    // A light gun saw the beam since the last call: at this dot and line.
+    // A light gun saw the beam since the last call: at this dot and line. The system manager asks at every vertical blank and hands it to the BeamLatch when the program allowed it (EXLE).
     virtual bool latched(uint16_t* dot, uint16_t* line) { (void)dot; (void)line; return false; }
+};
+class BeamLatch {                                                  // gfx/vdp2: HCNT and VCNT, while EXTEN says that they are latched from outside
+public:
+    virtual ~BeamLatch() = default;
+    virtual void latch(uint16_t dot, uint16_t line) = 0;
 };
 
 // ---------------------------------------------------------------------------------------------------- what the system manager switches on and off
@@ -103,6 +157,11 @@ class SlaveSwitch {                                                // the bridge
 public:
     virtual ~SlaveSwitch() = default;
     virtual void set_slave_running(bool on) = 0;                   // SSHON, SSHOFF. On: from the address in 0x06000250, with the slave's stack and vector table
+};
+class Resettable {                                                 // VDP1, VDP2, SCU, sound chip: a change of the system clock puts their registers back
+public:
+    virtual ~Resettable() = default;
+    virtual void reset() = 0;
 };
 class InputCapture {                                               // the on-chip timers: system/onchip
 public:

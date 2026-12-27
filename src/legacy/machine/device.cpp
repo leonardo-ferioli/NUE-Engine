@@ -40,5 +40,14 @@ void DeviceMap::write(uint32_t address, uint64_t value, unsigned bytes) const {
     if (Device* d = find(address)) return d->write(address, value, bytes);
     if (unclaimed) unclaimed(address, value, bytes, true);
 }
+void DeviceMap::write_block(uint32_t address, const uint8_t* bytes, uint32_t count, bool big_endian) const {
+    if (Device* d = find(address)) return d->write_block(address, bytes, count, big_endian);
+    if (unclaimed) unclaimed(address, 0, count, true);
+}
+void DeviceMap::read_block(uint32_t address, uint8_t* bytes, uint32_t count, bool big_endian) const {
+    if (Device* d = find(address)) return d->read_block(address, bytes, count, big_endian);
+    if (unclaimed) unclaimed(address, 0, count, false);
+    for (uint32_t i = 0; i < count; ++i) bytes[i] = uint8_t(open_bus);
+}
 
 }  // namespace nue::legacy::machine

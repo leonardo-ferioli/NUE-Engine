@@ -47,6 +47,45 @@ TEST_CASE(blocks_are_accesses_unless_the_device_takes_them) {
     CHECK_EQ(load_be<uint32_t>(out), 0x204u);
 }
 
+TEST_CASE(transfers_through_the_bus) {
+    // A DMA controller knows an address and nothing of who is there.
+    test::TestBus bus(0x100, 0x6000, true);
+    Recorder r;
+    bus.devices.add(0x8000, 0x100, r, "r");
+    const uint8_t bytes[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    bus.write_block(0x6010, bytes, 8);
+    CHECK_EQ(int(bus.bytes()[0x17]), 8);
+    bus.write_block(0x8020, bytes, 8);
+    CHECK_EQ(r.written.size(), size_t(2));
+    CHECK_EQ(r.written[1], uint64_t(0x8024) << 40 | uint64_t(0x05060708) << 4 | 4);
+    uint8_t back[8] = {};
+    bus.read_block(0x6010, back, 8);
+    CHECK_EQ(int(back[7]), 8);
+    // Nobody is there: one word about it, and open bus.
+    unsigned nobody = 0;
+    DeviceMap map;
+    map.open_bus = 0xFF;
+    map.unclaimed = [&](uint32_t, uint64_t, unsigned count, bool) { nobody += count; };
+    map.write_block(0x9000, bytes, 8, true);
+    map.read_block(0x9000, back, 8, true);
+    CHECK_EQ(nobody, 16u);
+    CHECK_EQ(int(back[0]), 0xFF);
+    // A bus that says nothing about transfers makes them of single accesses.
+    struct Plain final : Bus {
+        Clock clock_;
+        std::vector<uint32_t> order;
+        void raise(unsigned) override {}
+        Clock& clock() override { return clock_; }
+        uint64_t read(uint32_t address, unsigned) override { return address & 0xFF; }
+        void write(uint32_t address, uint64_t, unsigned) override { order.push_back(address); }
+    } plain;
+    plain.write_block(0x40, bytes, 3);
+    CHECK_EQ(plain.order.size(), size_t(3));
+    CHECK_EQ(plain.order[2], 0x42u);
+    plain.read_block(0x10, back, 2);
+    CHECK_EQ(int(back[1]), 0x11);
+}
+
 TEST_CASE(byte_order) {
     struct Both { be<uint16_t> a; le<uint16_t> b; be<uint32_t> c; };
     static_assert(sizeof(Both) == 8 && alignof(Both) == 4);
@@ -86,6 +125,7 @@ TEST_CASE(the_bus_of_a_test) {
 TEST_MAIN_BEGIN
 RUN(the_last_range_wins);
 RUN(blocks_are_accesses_unless_the_device_takes_them);
+RUN(transfers_through_the_bus);
 RUN(byte_order);
 RUN(the_bus_of_a_test);
 TEST_MAIN_END

@@ -56,6 +56,20 @@ public:
     virtual ~StopUnit() = default;
     virtual void stop() = 0;
 };
+class ButtonListener {                                             // system (the end of that sleep) <- input
+public:
+    virtual ~ButtonListener() = default;
+    virtual void button_pressed() = 0;                             // one of the eight, whichever rows the program selected
+};
+
+// What some cartridges have for the hands and the eye of the player: input (or the port) -> the mappers of system. Asked and told on the guest's thread, at Bus::now().
+class CartridgeFeel {
+public:
+    virtual ~CartridgeFeel() = default;
+    virtual void motor(bool on) { (void)on; }                      // each change; how strong it feels is the share of a frame that it was on
+    virtual void tilt(float* right, float* down) { *right = 0; *down = 0; }                 // in units of gravity, from -1 to 1
+    virtual bool picture(uint8_t grey[128 * 112]) { (void)grey; return false; }             // what the camera sees, 0 black; false: no camera
+};
 
 // ---------------------------------------------------------------------------------------------------- the system counter: system/timer -> audio, net
 // One 16-bit counter that the processor's clock drives, whose upper byte is DIV. The timer, the sound's sequencer and the serial port are clocked by its bits, so a write to DIV touches all three.

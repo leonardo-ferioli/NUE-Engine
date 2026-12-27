@@ -4,6 +4,8 @@
 //   Timer timer(bus);
 //   bus.devices.add(0xFF04, 4, timer, "timer");             only when the test or another device goes through the bus
 //   timer.write(0xFF07, 5, 1);  bus.advance(1000);  CHECK_EQ(bus.count(kIrqTimer), 1u);
+//
+// A console whose bus says more than machine::Bus has one of its own over the same class: saturn/support/test_bus.hpp, gb/support/test_bus.hpp.
 #pragma once
 
 #include "nue_legacy/machine/bus.hpp"
@@ -16,9 +18,9 @@
 
 namespace nue::legacy::machine::test {
 
-class TestBus final : public Bus {
+template <class Base> class BasicTestBus : public Base {
 public:
-    explicit TestBus(uint32_t memory_bytes = 0x1000000, uint32_t memory_begin = 0, bool big_endian = false) : begin_(memory_begin), big_(big_endian), memory_(memory_bytes) {}
+    explicit BasicTestBus(uint32_t memory_bytes = 0x1000000, uint32_t memory_begin = 0, bool big_endian = false) : begin_(memory_begin), big_(big_endian), memory_(memory_bytes) {}
 
     std::vector<unsigned> raised;                          // in the order they came
     std::set<unsigned> lines;                              // raised and not lowered
@@ -51,6 +53,14 @@ public:
         const uint32_t at = address - begin_;
         return uint64_t(at) + bytes <= memory_.size() ? memory_.data() + at : nullptr;
     }
+    void write_block(uint32_t address, const uint8_t* bytes, uint32_t count) override {
+        if (devices.find(address)) devices.write_block(address, bytes, count, big_);
+        else if (uint8_t* p = memory(address, count)) std::memcpy(p, bytes, count);
+    }
+    void read_block(uint32_t address, uint8_t* bytes, uint32_t count) override {
+        if (devices.find(address)) devices.read_block(address, bytes, count, big_);
+        else if (const uint8_t* p = memory(address, count)) std::memcpy(bytes, p, count);
+    }
     void wrote_code(uint32_t address, uint32_t bytes) override { code_writes.emplace_back(address, bytes); }
 
 private:
@@ -59,5 +69,6 @@ private:
     bool big_;
     std::vector<uint8_t> memory_;
 };
+using TestBus = BasicTestBus<Bus>;
 
 }  // namespace nue::legacy::machine::test

@@ -11,8 +11,8 @@ namespace nue::legacy::machine {
 class Device {
 public:
     virtual ~Device() = default;
-    // `address` is the physical one (each console says what that is), `bytes` 1, 2 or 4 (8 for a pair of floating point registers of the SH-4). Values travel in the low bits, as numbers: byte order in
-    // memory is not the device's business.
+    // `address` is the physical one (each console says what that is), `bytes` 1, 2 or 4. Values travel in the low bits, as numbers: byte order in memory is not the device's business. The eight bytes that the
+    // SH-4 moves with a pair of floating point registers arrive as two accesses of four, the lower address first: the bridge cuts them.
     virtual uint64_t read(uint32_t address, unsigned bytes) = 0;
     virtual void write(uint32_t address, uint64_t value, unsigned bytes) = 0;
     // A whole transfer (DMA, a store queue): `count` bytes as they lie in guest memory. A device that takes a stream (the Dreamcast's tile accelerator) answers this itself; by default it is one access of
@@ -35,6 +35,9 @@ public:
 
     uint64_t read(uint32_t address, unsigned bytes) const;
     void write(uint32_t address, uint64_t value, unsigned bytes) const;
+    // A whole transfer to or from the device that has `address` (Device::write_block, read_block). When nobody has it, `unclaimed` hears of it once, with the number of bytes, and a read gives bytes of `open_bus`.
+    void write_block(uint32_t address, const uint8_t* bytes, uint32_t count, bool big_endian) const;
+    void read_block(uint32_t address, uint8_t* bytes, uint32_t count, bool big_endian) const;
 
 private:
     struct Range { uint32_t begin, bytes; Device* device; const char* name; };

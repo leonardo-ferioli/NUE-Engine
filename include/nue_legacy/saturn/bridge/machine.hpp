@@ -64,6 +64,8 @@ public:
     uint64_t read(uint32_t address, unsigned bytes) override;
     void write(uint32_t address, uint64_t value, unsigned bytes) override;
     uint8_t* memory(uint32_t address, uint32_t bytes) override;
+    void write_block(uint32_t address, const uint8_t* bytes, uint32_t count) override;          // memory, or DeviceMap::write_block
+    void read_block(uint32_t address, uint8_t* bytes, uint32_t count) override;
     void wrote_code(uint32_t address, uint32_t bytes) override;
 
     // ---- sh::Host
