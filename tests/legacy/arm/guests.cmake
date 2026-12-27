@@ -1,9 +1,4 @@
-# Tests that run recompiled code (nue_arm_guest_test, src/legacy/arm/cmake/modules.cmake). One folder per guest with a guest.cmake: whoever adds one touches nothing here.
-file(GLOB guests CONFIGURE_DEPENDS "${NUE_ARM_TEST_FOLDER}/*/*/guest.cmake")
-foreach(guest IN LISTS guests)
-    get_filename_component(NUE_ARM_GUEST "${guest}" DIRECTORY)
-    include("${guest}")
-endforeach()
+# The tests of the family that are not a program each. Guests are declared by the guest.cmake of their folder (src/legacy/arm/cmake/modules.cmake).
 
 # The recompiler refuses, with an exit code other than 0, what it cannot read.
 if(TARGET nue_arm_recomp)

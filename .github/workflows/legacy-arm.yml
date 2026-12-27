@@ -3,8 +3,8 @@
 #   together   every module at once, with all their tests, on Linux and Windows. This is the job to read for compile errors: it says what does not build and goes on with
 #              the rest
 #   alone      each module by itself, with only what it says it needs, on Linux: a module that leans on a neighbour it does not name fails here
-#   arm64      the same as `together` on processors of the consoles' own kind: a Linux machine runs the tests, the Android compiler builds what a phone would run. Only when
-#              asked for (workflow_dispatch) and for pull requests: the runners are shared
+#   arm64      the same as `together` on processors of the consoles' own kind: a Linux machine runs the tests, the Android compiler builds what a phone would run. Only for
+#              pull requests, by hand (workflow_dispatch) and for a push whose message says "[arm64]": the runners are shared
 # clang, as the recompiled code needs it. No SDL and no submodules: the adapter over NUE's bgfx is built by legacy-d3d11x.yml.
 name: legacy-arm
 
@@ -157,8 +157,8 @@ jobs:
           if [ -n "$failed" ]; then echo "::error title=modules that do not stand alone::$failed"; exit 1; fi
 
   arm64:
-    name: ${{ matrix.preset }}-on-${{ matrix.os }}
-    if: github.event_name != 'push'
+    name: linux-arm64-arm
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[arm64]')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -173,7 +173,7 @@ jobs:
 
   android:
     name: android-arm64-arm
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[arm64]')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:

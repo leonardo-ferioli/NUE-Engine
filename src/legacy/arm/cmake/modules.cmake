@@ -10,8 +10,8 @@
 #
 # Its tests are tests/legacy/gba/audio/test_<x>.cpp: each one is a program and a test, nue_test_legacy_gba_audio_<x> (in the folder guest/ of the tests, of the guest
 # library). A guest.cmake in a folder below it, or a guests.cmake in it, is read as well: there the tests with recompiled code are declared (nue_arm_guest_test, below).
-# The public headers of the
-# module, include/nue_legacy/gba/audio/ and include/nue_legacy/gba/*.hpp, are compiled one by one with nothing before them, and so are the .hpp files in its folder.
+# The public headers of the module, include/nue_legacy/gba/audio/ and include/nue_legacy/gba/*.hpp, are compiled one by one with nothing before them, and so are the .hpp
+# files in its folder.
 
 get_filename_component(NUE_ARM_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 set(NUE_ARM_MODULES "")
@@ -185,8 +185,10 @@ function(nue_arm_tests id folder)
         set(NUE_ARM_TEST_ID "${id}")
         include("${folder}/guests.cmake")
     endif()
-    # A guest in a folder of its own, <tests>/<guest>/guest.cmake, with ${NUE_ARM_GUEST} for that folder: whoever adds one touches no file of others.
-    file(GLOB guests CONFIGURE_DEPENDS "${folder}/*/guest.cmake")
+    # A guest in a folder of its own, one or two levels down (<tests>/<guest>/guest.cmake), with ${NUE_ARM_GUEST} for that folder: whoever adds one touches no file of
+    # others. The folder guest/ is that of the module's second library, whose tests are read by themselves.
+    file(GLOB guests CONFIGURE_DEPENDS "${folder}/*/guest.cmake" "${folder}/*/*/guest.cmake")
+    list(FILTER guests EXCLUDE REGEX "^${folder}/guest/")
     foreach(guest IN LISTS guests)
         set(NUE_ARM_TEST_FOLDER "${folder}")
         set(NUE_ARM_TEST_ID "${id}")
