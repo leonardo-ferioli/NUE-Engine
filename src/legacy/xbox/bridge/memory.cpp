@@ -5,14 +5,14 @@
 
 namespace nue::legacy::xbox {
 namespace {
-// Of the marks of a place: the protection's bits, and for the system region
+// Of the marks of a place
 constexpr uint32_t kProtectionBits = 0x07FF;
-constexpr uint32_t kReserved = 0x2000;                  // the guard of the pages above it: no page, and not free
 constexpr uint32_t kBacked = 0x4000;                    // no page, but the host still has memory there
-constexpr uint32_t kLast = 0x8000;                      // the end of an allocation
+constexpr uint32_t kReserved = 0x2000;                  // system region: the guard of the pages above it: no page, and not free
+constexpr uint32_t kLast = 0x8000;                      // system region: the end of an allocation
 
 constexpr uint32_t kInstancePages = 16;
-constexpr uint32_t kKeep = 64;                          // a run of fewer pages leaves its memory to the next one that comes there: asking the host each time costs more
+constexpr uint32_t kKeep = 64;                          // pages: a shorter run leaves its memory to whoever comes there next
 constexpr uint32_t kSystemPages = (kSystemEnd - kSystemBegin) / kPage;
 
 uint32_t folded(uint32_t address) { return address - kWriteCombined < kWriteCombinedSize ? address - kWriteCombined + kRamBegin : address; }
@@ -90,7 +90,17 @@ bool Memory::back(uint32_t address, uint32_t count, uint32_t protection, PageUse
         places[n] = {uint16_t(page + 1), uint16_t(protection & kProtectionBits)};
         physical_.set_page(page, host);
     }
+    backed_ -= backed;
     return true;
+}
+// `count` addresses in a row have lost their pages. Asking the host for every single page costs more than clearing one, and it keeps a list of the pieces that grows with
+// each hole. So short runs stay with this class, as many pages as the console has at most, and only long ones go back.
+void Memory::vacate(uint32_t address, uint32_t count) {
+    const bool keep = count < kKeep && backed_ + count <= ram_.size();
+    if (keep) backed_ += count;
+    else arena_->decommit(address, count * kPage);
+    Place* const places = place(address);
+    for (uint32_t n = 0; n < count; ++n) places[n] = {0, uint16_t(keep ? kBacked : 0)};
 }
 
 Memory::Place* Memory::place(uint32_t address) {
@@ -147,14 +157,13 @@ bool Memory::map(uint32_t address, uint32_t bytes, uint32_t protection, PageUse 
 }
 void Memory::unmap(uint32_t address, uint32_t bytes) {
     const uint32_t end = uint32_t(std::min<uint64_t>(pages_of(uint64_t(address) + bytes), user_.size()));
-    uint32_t run = 0;                                               // the host takes back what lies in a row at once
+    uint32_t run = 0;
     for (uint32_t n = address / kPage; n <= end; ++n) {
         if (n < end && user_[n].page) {
             release(user_[n].page - 1u);
-            user_[n] = {};
             ++run;
         } else if (run) {
-            arena_->decommit((n - run) * kPage, run * kPage);
+            vacate((n - run) * kPage, run);
             run = 0;
         }
     }
@@ -276,8 +285,7 @@ uint32_t Memory::release_pages(uint32_t address, uint32_t bytes) {
         release(system_[first + count].page - 1u);
     }
     if (!count) return 0;
-    if (count >= kKeep) arena_->decommit(page_of(address), count * kPage);
-    for (uint32_t n = 0; n < count; ++n) system_[first + n] = {0, uint16_t(count < kKeep ? kBacked : 0)};
+    vacate(page_of(address), count);
     uint32_t begin = first;
     if (first && system_[first - 1].page) {
         system_[first - 1].bits |= kLast;                           // what stays of the allocation ends here now

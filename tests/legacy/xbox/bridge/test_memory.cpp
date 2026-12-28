@@ -187,6 +187,17 @@ TEST_CASE(all_of_it) {
     }
     m->unmap(0x100000, all * kPage);
     CHECK_EQ(m->free_pages(), all);
+    // Whatever was there before, a page is zero when it is given
+    bool zero = true;
+    CHECK(m->map(0x100000, 3000 * kPage));
+    std::memset(m->ptr(0x100000), 0xCC, 3000 * kPage);
+    for (uint32_t n = 0; n < 3000; n += 3) m->unmap(0x100000 + n * kPage, kPage);
+    m->unmap(0x100000 + 1000 * kPage, 200 * kPage);
+    CHECK(m->map(0x100000 + 999 * kPage, kPage) && m->map(0x100000 + 1000 * kPage, 200 * kPage));
+    for (uint32_t at = 999 * kPage; at < 1200 * kPage; at += 4) zero &= *m->ptr<uint32_t>(0x100000 + at) == 0;
+    CHECK(zero && *m->ptr<uint32_t>(0x100000 + 1201 * kPage) == 0xCCCCCCCC);
+    m->unmap(0, 0x7FFE0000);
+    CHECK_EQ(m->free_pages(), all);
 }
 
 TEST_CASE(top_of_ram) {

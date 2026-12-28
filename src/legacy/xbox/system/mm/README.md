@@ -41,6 +41,8 @@ Accepted, and nothing more: `MEM_RESET` (as on the console); `MEM_NOZERO` (the p
 
 ## Where it differs from the console
 
+- The memory of a page that a title has freed may stay in the host until somebody else gets the address (`Memory` keeps short runs). A title that reads there finds the old
+  bytes; the console raises an access violation.
 - Protections are kept and answered, not enforced. A store to a read-only page succeeds, and a guard page raises nothing. The host's pages are not always 4 KiB, and recompiled
   code would need a check at every access.
 - `0x80000000` + the physical address of a page of the user region shows other bytes than the page: that part of the window is separate memory in the host. The console shows

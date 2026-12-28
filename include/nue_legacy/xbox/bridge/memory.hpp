@@ -109,6 +109,7 @@ private:
     void release(uint32_t page);
     uint32_t lowest_free();
     bool back(uint32_t address, uint32_t count, uint32_t protection, PageUse use);
+    void vacate(uint32_t address, uint32_t count);
     void take_run(uint32_t page, uint32_t count, uint32_t protection);
     bool is_free(uint32_t page) const { return free_[page / 64] >> page % 64 & 1; }
     void add_hole(uint32_t first, uint32_t count);
@@ -123,6 +124,7 @@ private:
     uint32_t lowest_ = 0;                                                                       // no word of free_ below this one has a bit
     std::array<uint32_t, size_t(PageUse::Kinds)> counts_{};
     uint32_t shown_ = 0;                                                                        // show_free_pages
+    uint32_t backed_ = 0;                                                                       // places without a page whose memory the host still has
     uint32_t contiguous_end_ = 0, instance_begin_ = 0, instance_end_ = 0;                       // pages
 
     std::vector<Place> user_, system_;                                                          // by page of the region
