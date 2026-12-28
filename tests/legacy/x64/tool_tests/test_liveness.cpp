@@ -141,13 +141,17 @@ TEST_CASE(writes_that_may_not_happen) {
     const Label undefined = c.compare();                                   // bsf leaves the sign undefined: nobody can want the old one
     const Label bsf = c.mark(ZYDIS_MNEMONIC_BSF, {edx, ecx});
     c.set(kSign, 0);
+    const Label before = c.compare();                                      // vptest writes all six: four of them are 0 after it
+    const Label vptest = c.mark(ZYDIS_MNEMONIC_VPTEST, {xmm(0), xmm(1)});
+    c.set(kSign, 0);
     c.ret();
     c.run();
     for (const Label l : {by_cl, by_32, shld_cl, through, repeated}) CHECK_EQ(c.live(l), uint32_t(kCF));
-    for (const Label l : {by_3, by_32_wide, by_1, shld_4, rotated, once, undefined}) CHECK_EQ(c.live(l), 0u);
+    for (const Label l : {by_3, by_32_wide, by_1, shld_4, rotated, once, undefined, before}) CHECK_EQ(c.live(l), 0u);
     CHECK_EQ(c.live(shift), uint32_t(kCF));
     CHECK_EQ(c.live(zero), uint32_t(kZF));
     CHECK_EQ(c.live(bsf), uint32_t(kSF));
+    CHECK_EQ(c.live(vptest), uint32_t(kSF));
 }
 
 TEST_CASE(all_at_once) {

@@ -43,6 +43,7 @@ struct Decoded {
     // Of the status flags: the ones it reads, the ones it writes or leaves undefined.
     uint32_t flags_read() const { return info.cpu_flags ? info.cpu_flags->tested & kAllFlags : 0; }
     uint32_t flags_written() const {
+        if (is(ZYDIS_MNEMONIC_VPTEST) || is(ZYDIS_MNEMONIC_VTESTPS) || is(ZYDIS_MNEMONIC_VTESTPD)) return kStatusFlags;      // Zydis leaves out the four they clear
         return info.cpu_flags ? (info.cpu_flags->modified | info.cpu_flags->set_0 | info.cpu_flags->set_1 | info.cpu_flags->undefined) & kAllFlags : 0;
     }
 };

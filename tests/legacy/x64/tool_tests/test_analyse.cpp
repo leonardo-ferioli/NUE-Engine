@@ -194,7 +194,7 @@ const Form kForms[] = {
     {"a number in a register", [](Guest& g, Cases& c) {
         move(g, ecx, imm(3)); g.op(ZYDIS_MNEMONIC_CMP, {edi, ecx}); g.jump_if(kAbove, c.other); move(g, eax, edi); through(g, c, 0); }},
     {"moved down", [](Guest& g, Cases& c) {
-        g.op(ZYDIS_MNEMONIC_LEA, {eax, mem(4, ZYDIS_REGISTER_RDI, -10)}); compare(g, eax, 3, kAbove, c.other); through(g, c, 0); }},
+        g.op(ZYDIS_MNEMONIC_LEA, {eax, mem(8, ZYDIS_REGISTER_RDI, -10)}); compare(g, eax, 3, kAbove, c.other); through(g, c, 0); }},
     {"moved down in place", [](Guest& g, Cases& c) {
         g.op(ZYDIS_MNEMONIC_SUB, {edi, imm(10)}); compare(g, edi, 3, kAbove, c.other); move(g, eax, edi); through(g, c, 0); }},
     {"two ways with a check each", [](Guest& g, Cases& c) {
@@ -669,7 +669,7 @@ TEST_CASE(guesses) {
     const Label f_end = g.here();
     g.align(16);
     g.bind(leaf);                                                          // only its place speaks for it
-    g.op(ZYDIS_MNEMONIC_LEA, {eax, mem(4, ZYDIS_REGISTER_RCX, 1)});
+    g.op(ZYDIS_MNEMONIC_LEA, {eax, mem(8, ZYDIS_REGISTER_RCX, 1)});
     g.ret();
     g.bind(thunk);                                                         // the same, and directly behind it
     g.op(ZYDIS_MNEMONIC_JMP, {at(8, slot)});
