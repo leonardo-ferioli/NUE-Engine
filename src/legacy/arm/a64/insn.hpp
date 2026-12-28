@@ -27,7 +27,13 @@ struct Insn {
 };
 inline constexpr int64_t kNoTarget = INT64_MIN;
 
-Insn decode(uint32_t offset, uint32_t word);        // the A57, with the atomic instructions of ARMv8.1 that late SDKs carry
+// The A57, with the atomic instructions of ARMv8.1 and the ldapr of ARMv8.3 that late SDKs carry. A word that matches a pattern but has a combination of fields that the
+// manual keeps for later (`reserved`) has no row either.
+Insn decode(uint32_t offset, uint32_t word);
 std::string format(const Insn& i);                  // for comments and messages: the name and the word, for now
+
+const Table& table();                               // the rows, in the order in which they are tried
+bool reserved(A64Op op, uint32_t word);             // decode/reserved.cpp: for the groups that emit/README.md calls integer, memory, atomic, flow and system
+bool logical_immediate(uint32_t word, uint64_t& value);         // of and, orr, eor, ands: false for the encodings that mean nothing
 
 }  // namespace nue::legacy::arm::tool::a64

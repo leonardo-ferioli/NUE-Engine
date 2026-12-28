@@ -33,5 +33,13 @@ inline uint64_t a64_smulh(uint64_t a, uint64_t b) { return uint64_t(__int128(int
 template <class T> inline T a64_ror(T v, uint32_t n) { n &= sizeof(T) * 8 - 1; return n ? T(v >> n | v << (sizeof(T) * 8 - n)) : v; }
 inline uint32_t a64_clz(uint32_t v) { return v ? uint32_t(__builtin_clz(v)) : 32; }
 inline uint64_t a64_clz(uint64_t v) { return v ? uint64_t(__builtin_clzll(v)) : 64; }
+inline uint32_t a64_cls(uint32_t v) { return uint32_t(__builtin_clrsb(int32_t(v))); }                           // the bits below the sign that are like it: 31 for 0 and -1
+inline uint64_t a64_cls(uint64_t v) { return uint64_t(__builtin_clrsbll(int64_t(v))); }
+inline uint32_t a64_rbit(uint32_t v) { return __builtin_bitreverse32(v); }
+inline uint64_t a64_rbit(uint64_t v) { return __builtin_bitreverse64(v); }
+inline uint32_t a64_rev(uint32_t v) { return __builtin_bswap32(v); }
+inline uint64_t a64_rev(uint64_t v) { return __builtin_bswap64(v); }
+template <class T> inline T a64_rev16(T v) { constexpr T low = T(0x00FF00FF00FF00FFull); return T((v >> 8 & low) | (v & low) << 8); }          // in each halfword
+inline uint64_t a64_rev32(uint64_t v) { return a64_ror(__builtin_bswap64(v), 32); }                             // in each word
 
 }  // namespace nue::legacy::arm

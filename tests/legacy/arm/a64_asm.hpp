@@ -41,10 +41,31 @@ public:
     void adrp(uint32_t d, const std::string& to) { fix(to, Adrp); word(0x90000000 | d); }
     void br(uint32_t n) { word(0xD61F0000 | n << 5); }
     void blr(uint32_t n) { word(0xD63F0000 | n << 5); }
-    void ret() { word(0xD65F03C0); }
+    void ret(uint32_t n = 30) { word(0xD65F0000 | n << 5); }
     void svc(uint32_t n) { word(0xD4000001 | n << 5); }
     void mrs(uint32_t t, uint32_t field) { word(0xD5200000 | field << 5 | t); }                                     // field: nue::legacy::arm::A64Register
+    void msr(uint32_t field, uint32_t t) { word(0xD5100000 | field << 5 | t); }
     void nop() { word(0xD503201F); }
+    void b_test(uint32_t t, uint32_t bit, bool set, const std::string& to) { fix(to, Branch14); word(0x36000000 | uint32_t(set) << 24 | (bit >> 5) << 31 | (bit & 31) << 19 | t); }      // tbz, tbnz
+    void adds_reg(uint32_t d, uint32_t n, uint32_t m) { word(0xAB000000 | m << 16 | n << 5 | d); }
+    void adc(uint32_t d, uint32_t n, uint32_t m) { word(0x9A000000 | m << 16 | n << 5 | d); }
+    void sub_reg(uint32_t d, uint32_t n, uint32_t m) { word(0xCB000000 | m << 16 | n << 5 | d); }
+    void cmp(uint32_t n, uint32_t m) { word(0xEB00001F | m << 16 | n << 5); }
+    void cset(uint32_t d, uint32_t cond) { word(0x9A9F07E0 | (cond ^ 1) << 12 | d); }
+    void add_lsl(uint32_t d, uint32_t n, uint32_t m, uint32_t by) { word(0x8B000000 | m << 16 | by << 10 | n << 5 | d); }
+    void ldr_index(uint32_t t, uint32_t n, uint32_t m) { word(0xF8607800 | m << 16 | n << 5 | t); }                 // ldr xT, [xN, xM, lsl #3]
+    void ldr_w_index(uint32_t t, uint32_t n, uint32_t m) { word(0xB8607800 | m << 16 | n << 5 | t); }               // ldr wT, [xN, xM, lsl #2]
+    void ldr_lit(uint32_t t, const std::string& from) { fix(from, Branch19); word(0x58000000 | t); }
+    void add_page(uint32_t d, uint32_t n, const std::string& to) { fix(to, Low12); word(0x91000000 | n << 5 | d); } // add xD, xN, :lo12:to, behind an adrp
+    void ldr_page(uint32_t t, uint32_t n, const std::string& from) { fix(from, Low12Words); word(0xF9400000 | n << 5 | t); }
+    void ldaxr(uint32_t t, uint32_t n) { word(0xC85FFC00 | n << 5 | t); }
+    void stlxr(uint32_t s, uint32_t t, uint32_t n) { word(0xC800FC00 | s << 16 | n << 5 | t); }
+    void ldxr(uint32_t t, uint32_t n) { word(0xC85F7C00 | n << 5 | t); }
+    void stxr(uint32_t s, uint32_t t, uint32_t n) { word(0xC8007C00 | s << 16 | n << 5 | t); }
+    void ldar(uint32_t t, uint32_t n) { word(0xC8DFFC00 | n << 5 | t); }
+    void stlr(uint32_t t, uint32_t n) { word(0xC89FFC00 | n << 5 | t); }
+    // A name for a place that is not in this list of words: another segment.
+    void place(const std::string& name, uint32_t offset) { labels_[name] = offset; }
 
     std::vector<uint8_t> finish() {
         for (const Fix& f : fixes_) {
@@ -54,6 +75,9 @@ public:
             switch (f.kind) {
                 case Branch26: w |= by >> 2 & 0x3FFFFFF; break;
                 case Branch19: w |= (by >> 2 & 0x7FFFF) << 5; break;
+                case Branch14: w |= (by >> 2 & 0x3FFF) << 5; break;
+                case Low12: w |= (to & 0xFFF) << 10; break;
+                case Low12Words: w |= (to & 0xFFF) / 8 << 10; break;
                 case Adr: case Adrp: w |= (by & 3) << 29 | (by >> 2 & 0x7FFFF) << 5; break;
             }
         }
@@ -63,7 +87,7 @@ public:
         return bytes;
     }
 private:
-    enum Kind { Branch26, Branch19, Adr, Adrp };
+    enum Kind { Branch26, Branch19, Branch14, Low12, Low12Words, Adr, Adrp };
     struct Fix { std::string name; Kind kind; uint32_t at; };
     void fix(const std::string& name, Kind kind) { fixes_.push_back({name, kind, uint32_t(words_.size())}); }
     uint32_t base_;

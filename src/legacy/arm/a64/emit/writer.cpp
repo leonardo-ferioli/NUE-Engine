@@ -1,5 +1,4 @@
 #include "a64/emit/writer.hpp"
-#include "a64/passes/passes.hpp"
 
 namespace nue::legacy::arm::tool::a64 {
 
@@ -24,48 +23,50 @@ std::string Writer::condition(uint32_t cond) const {
                                             "c.z || c.n != c.o", "true", "true"};
     return kText[cond & 15];
 }
+
 void Writer::go_to(int64_t target) {
-    if (function.contains(target)) line("goto {};", label(uint32_t(target)));
-    else if (const CodeFunction* const f = analysis.find(target)) line("A64_TAIL({});", f->name);
-    else line("A64_JUMP({});", image_address(target));
+    if (function.contains(target)) { line("goto {};", label(uint32_t(target))); return; }
+    uint64_t slot;
+    if (stub_slot(target, slot)) { jump(fmt::format("A64_LOAD64({})", image_address(int64_t(slot)))); return; }
+    const CodeFunction* const f = analysis.find(target);
+    if (!f) {
+        unit.note("{}: a branch to {:X}, where no function begins", function.name, uint64_t(target));
+        jump(image_address(target));
+    } else if (guarded) {
+        tails.insert(f->offset);
+        line("goto T_{:X};", f->offset);
+    } else line("A64_TAIL({});", f->name);
 }
+void Writer::jump(const std::string& target) {
+    if (guarded) {
+        jumps = true;
+        line("go = {};", target);
+        line("goto leave;");
+    } else line("A64_JUMP({});", target);
+}
+// adrp xN, page; ldr xM, [xN, #offset]; ... br xM. A call of it is a call through the pointer: what else the stub writes, x16 and x17, belongs to nobody across a call.
+bool Writer::stub_slot(int64_t offset, uint64_t& slot) const {
+    if (offset < 0 || !analysis.stubs.count(uint32_t(offset))) return false;
+    const Insn page = image.instruction(uint32_t(offset)), load = image.instruction(uint32_t(offset) + 4);
+    if (!page.is(A64Op::ADRP) || !load.is(A64Op::STRx_LDRx_imm_2) || load.bits(31, 22) != 0x3E5 || load.bits(9, 5) != page.bits(4, 0)) return false;
+    slot = uint64_t(page.target()) + load.bits(21, 10) * 8;
+    return true;
+}
+
 void Writer::unimplemented(const Insn& i) {
     unit.problem("{}: not translated: {:X} {}", function.name, i.offset, format(i));
     line("A64_STOP(Unimplemented, {}, 0x{:X}u);", image_address(i.offset), i.word);
 }
-
-void emit(Unit& unit, const Image& image, const Analysis& analysis, const CodeFunction& function) {
-    Writer w{unit, image, analysis, function, {}};
-    std::string text = fmt::format("A64_FUNC({}) {{\n", function.name);
-    bool reached = true;
-    for (uint32_t o = function.offset; o < function.offset + function.size; o += 4) {
-        const bool label = function.labels.count(o);
-        reached = reached || label;
-        if (!reached) continue;                                                                  // words after a branch that nothing jumps to: data or padding
-        const Insn i = image.instruction(o);
-        w.text.clear();
-        if (!i.valid()) {
-            unit.problem("{}: no instruction at {:X} ({:08X})", function.name, o, i.word);
-            w.line("A64_STOP(Undefined, {}, 0x{:X}u);", w.image_address(o), i.word);
-        } else if (!emit_flow(w, i) && !emit_integer(w, i) && !emit_memory(w, i) && !emit_atomic(w, i) && !emit_system(w, i) && !emit_float(w, i) && !emit_simd(w, i)) w.unimplemented(i);
-        if (label) text += w.label(o) + ": ;\n";
-        text += unit.options.comments ? fmt::format("    {{  // {:X} {}\n", o, format(i)) : "    {\n";
-        text += w.text + "    }\n";
-        reached = !i.ends_flow();
-    }
-    if (reached) text += fmt::format("    A64_JUMP({});\n", w.image_address(int64_t(function.offset) + function.size));       // on into the next function
-    text += "}\n";
-    if (unit.options.registers_as_locals || unit.options.vectors_as_locals) registers_to_locals(function, unit.options.registers_as_locals, unit.options.vectors_as_locals, text);
-    unit.code[function.offset] = text;
-    unit.names[function.offset] = function.name;
-    unit.entries.push_back({function.offset, function.name});
-    for (const uint32_t r : function.resumes) unit.resumes.push_back({r, function.offset});
+void Writer::refuse(const Insn& i, std::string_view why) {
+    unit.problem("{}: refused: {:X} {}: {}", function.name, i.offset, format(i), why);
+    line("A64_STOP(Unimplemented, {}, 0x{:X}u);", image_address(i.offset), i.word);
 }
 
 void translate(Unit& unit) {
     const Image image(unit.program);
+    const Facts facts(unit.program);
     const Analysis analysis = analyse(unit, image);
-    for (const auto& [offset, function] : analysis.functions) emit(unit, image, analysis, function);
+    for (const auto& [offset, function] : analysis.functions) emit(unit, image, analysis, function, &facts);
 }
 
 }  // namespace nue::legacy::arm::tool::a64
