@@ -41,3 +41,6 @@ jobs:
           path: _site
       - id: deployment
         uses: actions/deploy-pages@v5
+      - name: Tell the search engines that take IndexNow
+        continue-on-error: true
+        run: python3 tools/site/indexnow.py
