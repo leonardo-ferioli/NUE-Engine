@@ -83,7 +83,7 @@ inline PixelProgram functions() {                                       // the e
     const auto logarithm = b.log2(b.add(y, b.value(1)));
     const auto xx = b.mul(x, x);
     const auto length = b.sqrt(b.mad(y, y, xx));
-    const auto grey = b.dot3(p, b.value(0.2f, 0.3f, 0));
+    const auto grey = b.dot3(p, b.value(0.2f, 0.3f, 0, 0));
     const auto half = b.mul(length, b.value(0.33f));
     const auto low = b.select(b.value(1, 0, 0, 0), power, logarithm);
     const auto high = b.select(b.value(0, 0, 1, 0), half, grey);

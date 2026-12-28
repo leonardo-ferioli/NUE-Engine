@@ -106,6 +106,7 @@ The CPU device is what these words mean when two devices disagree. A new one has
 | Refused, with one line in the log for each kind | what the null device reports too, and: attachments of different sizes, a colour attachment without `TextureDesc::target`, a depth buffer as a texture (reads as zeros), copies between colour and depth, viewports more than 32768 pixels away. Constants and textures that are not given are zeros |
 | Not exact | places farther out than about 10^12 pictures, where the numbers of a float no longer say where an edge goes |
 | Missing | nothing of the interface. It is slow: made for tests and small pictures, one thread, every pixel by itself |
+| Left to the layer | `TargetPool` lets go of no target by itself: a game that draws at ever new addresses fills the memory of the graphics card until somebody calls `clear` (`Target::last_used` says which are old) |
 
 How it differs from a graphics card: filters mix with the whole precision of a float where cards have 8 bits of weight, so a mixed colour can be one step apart; `exp2` and `log2` are right to the last bit; the helper pixels
 of a block outside of the triangle are calculated like the others.
