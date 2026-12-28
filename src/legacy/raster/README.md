@@ -127,7 +127,7 @@ exact.
 | `software_output` | all factors and operations of the blender against the formula in doubles; formats, masks; depth, bias, stencil by table |
 | `software_program` | each operation against its definition; `exp2` and `log2` against the C library, all half-precision numbers; 4-bit indices with a palette in `r16` memory against the same decoding in C++ |
 | `software_textures` | formats against their description; wrapping by walking along the row, filters by the mean of four; copies, presenting, refusals |
-| `software_scenes` | whole pictures: the null device takes every call, places worked out by hand, and hashes that x64 and ARM64, Linux and Windows must share. The hashes were taken from a run, not from a definition |
+| `software_scenes` | whole pictures: the null device takes every call, places worked out by hand, and a hash of each picture, which x64 and ARM64, Linux and Windows must share. The hashes come from `software_scenes.py`: it draws the five pictures a second time by the table above, row by row and in exact fractions (run by hand, not in CI) |
 | `surfaces_textures` | what decodes again and what not, writes beside a texture, keys, budget, levels, the hash |
 | `surfaces_targets` | a small guest with memory: draw, read back once, write by the CPU, grow, another layout, targets over each other |
 

@@ -1,5 +1,5 @@
 // Whole pictures (software_scenes.hpp): the null device takes every call that makes them and hashes them the same each time, places that can be worked out by hand have their colour, and the CPU device draws
-// the same bits on every host. The five hashes at the end are not a truth about the pictures: they were taken from one host, and say that the others (x64, ARM64, Windows, Linux) agree with it.
+// the same bits on every host. The five hashes at the end were not taken from the device: software_scenes.py draws the pictures another way, by the rules in the module's README, and prints them.
 #include "software_scenes.hpp"
 #include "software_support.hpp"
 
@@ -85,7 +85,7 @@ TEST_CASE(multiplied_by_hand) {
 }
 
 TEST_CASE(the_same_bits_on_every_host) {
-    const uint64_t expected[5] = {0, 0, 0, 0, 0};
+    const uint64_t expected[5] = {0xADC642BCCC75EC81, 0xCC26D0B6836F447A, 0xA3DD258C40BBB2CD, 0xF7E9ED245C1DDDE1, 0x143E9444B0772209};         // of software_scenes.py
     for (size_t n = 0; n < 5; ++n) {
         const Scene& scene = all_scenes()[n];
         const std::unique_ptr<Device> one = create_software_device(), two = create_software_device();

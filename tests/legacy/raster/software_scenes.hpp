@@ -1,5 +1,6 @@
 // Pictures that any raster::Device can draw, each with everything it needs: the CPU device's are the ones that others are compared with (raster/bgfx: at most `steps` of 8 bits apart, because a graphics card
 // may calculate the last bits another way). None has an edge through the centre of a pixel or a colour half way between two steps on purpose.
+// software_scenes.py beside this file draws the same pictures again, another way: whoever changes a scene changes it there too.
 #pragma once
 
 #include "nue_legacy/raster/device.hpp"
