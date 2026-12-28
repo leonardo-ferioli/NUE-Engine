@@ -1,14 +1,26 @@
-#include "kernel.hpp"
+#include "ke/ke.hpp"
 
 namespace nue::legacy::xbox::system {
-namespace {
-uint32_t InterlockedIncrement(X86Context& ctx, Guest<uint32_t> value) { return ++*Kernel::of(ctx).ptr(value); }
-uint32_t InterlockedDecrement(X86Context& ctx, Guest<uint32_t> value) { return --*Kernel::of(ctx).ptr(value); }
-}  // namespace
 
-void add_ke(Kernel& k) {                                            // package xbox-ke
-    NUE_XBOX_EXPORT(k.bridge.exports(), InterlockedIncrement);
-    NUE_XBOX_EXPORT(k.bridge.exports(), InterlockedDecrement);
+void add_ke(Kernel& k) {
+    using namespace ke;
+    Exports& e = k.bridge.exports();
+    add_interlocked(e);
+    add_waits(e);
+    add_events(e);
+    add_mutants(k);
+    add_semaphores(e);
+    add_timers(e);
+    add_timer_objects(k);
+    add_apcs(e);
+    add_queues(e);
+    add_completion_ports(k);
+    add_device_queues(e);
+    add_levels(e);
+    add_interrupts(e);
+    add_thread_calls(e);
+    add_time_calls(e);
+    add_float_state(e);
 }
 
 }  // namespace nue::legacy::xbox::system

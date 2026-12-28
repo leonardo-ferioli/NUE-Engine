@@ -1,78 +1,53 @@
-// Package xbox-ke writes this class. What is here so far lets the other parts of the kernel be linked and tested: everything that does not have to wait. A wait that has
-// to, a timer, an APC and a completion port stop with their name.
-#include "kernel.hpp"
-
-#include <utility>
+// The dispatcher's beginning and end, and what it does when a thread ends. The rest of the class is in waits.cpp, objects.cpp, timers.cpp, apcs.cpp, queues.cpp and
+// completion.cpp.
+#include "ke/dispatcher_impl.hpp"
 
 namespace nue::legacy::xbox::system {
+using namespace ke;
 namespace {
-[[noreturn]] void missing(const char* what) { throw x86::GuestFault(0, std::string("Dispatcher: ") + what + " is not written yet"); }
+void on_clock(X86Context& ctx, uint32_t, uint32_t, uint32_t, uint32_t) { Kernel::of(ctx).dispatcher.expire(); }
+void free_apc(X86Context& ctx, uint32_t apc, uint32_t, uint32_t, uint32_t, uint32_t) { Kernel::of(ctx).free(apc); }     // a KernelRoutine
+void drop_apc(X86Context& ctx, uint32_t apc) { Kernel::of(ctx).free(apc); }                                             // a RundownRoutine
 }  // namespace
 
-struct Dispatcher::Impl {};
-Dispatcher::Dispatcher(Kernel& kernel) : kernel_(kernel), impl_(std::make_unique<Impl>()) {}
-Dispatcher::~Dispatcher() = default;
-
-uint64_t Dispatcher::deadline(const int64_t* timeout) const {
-    if (!timeout) return kForever;
-    const uint64_t now = kernel_.bridge.clock().now();
-    if (*timeout <= 0) return now + uint64_t(-*timeout) * 100;
-    const uint64_t system = kernel_.system_time();
-    return uint64_t(*timeout) <= system ? now : now + (uint64_t(*timeout) - system) * 100;
+Dispatcher::Impl::Impl(Kernel& kernel) : k(kernel) {
+    Exports& e = k.bridge.exports();
+    clock_dpc = k.allocate(sizeof(KDpc));
+    KDpc& d = *k.ptr<KDpc>(clock_dpc);
+    d.Type = kDpcObject;
+    d.DeferredRoutine = e.callback(&x86::host_function<&on_clock>, "the kernel's timers");
+    apc_free = e.callback(&x86::host_function<&free_apc>, "the kernel's end of an APC");
+    apc_drop = e.callback(&x86::host_function<&drop_apc>, "the kernel's end of an APC that did not run");
+}
+Dispatcher::Impl::~Impl() {
+    for (const auto& [address, t] : timers) if (t.event) k.processor().cancel(t.event);
 }
 
-NtStatus Dispatcher::wait(std::span<const uint32_t> objects, bool all, bool, const int64_t* timeout) {
-    const uint32_t self = kernel_.processor().current().kthread;
-    const auto ready = [&](uint32_t object) {
-        const DispatcherHeader& h = *kernel_.ptr<DispatcherHeader>(object);
-        return h.SignalState > 0 || (h.Type == kMutantObject && kernel_.ptr<KMutant>(object)->OwnerThread == self);
-    };
-    const auto take = [&](uint32_t object) {
-        DispatcherHeader& h = *kernel_.ptr<DispatcherHeader>(object);
-        if (h.Type == kSynchronizationEvent || h.Type == kSynchronizationTimer) h.SignalState = 0;
-        else if (h.Type == kSemaphoreObject) --h.SignalState;
-        else if (h.Type == kMutantObject && --h.SignalState == 0) kernel_.ptr<KMutant>(object)->OwnerThread = self;
-    };
-    size_t free = 0;
-    for (size_t n = 0; n < objects.size(); ++n) {
-        if (!ready(objects[n])) continue;
-        ++free;
-        if (!all) { take(objects[n]); return NtStatus(n); }
+Dispatcher::Dispatcher(Kernel& kernel) : kernel_(kernel), impl_(std::make_unique<Impl>(kernel)) {
+    kernel_.processor().on_apc = [this](Thread&) { run_kernel_apcs(); };
+}
+Dispatcher::~Dispatcher() { kernel_.processor().on_apc = nullptr; }
+
+void Dispatcher::thread_ended(Thread& t) {
+    Kernel& k = kernel_;
+    KThread& self = impl_->block_of(t);
+    run_kernel_apcs();
+    self.ApcState.ApcQueueable = 0;
+    impl_->end_apcs(t);
+    timers_of_ended_thread(k, t.kthread);
+    impl_->detach_queue(t);
+    const uint32_t mutants = t.kthread + uint32_t(offsetof(KThread, MutantListHead));
+    while (!is_empty(k, mutants)) {
+        const uint32_t mutant = k.ptr<ListEntry>(mutants)->Flink - uint32_t(offsetof(KMutant, MutantListEntry));
+        if (k.ptr<KMutant>(mutant)->OwnerThread != t.kthread) {
+            k.bridge.log("xboxkrnl: a mutant at " + Kernel::hex(mutant) + " was made anew while thread " + Kernel::hex(t.id) + " owned it");
+            make_empty(k, mutants);
+            break;
+        }
+        release_mutant(mutant, true);
     }
-    if (all && free == objects.size()) { for (const uint32_t o : objects) take(o); return kStatusSuccess; }
-    if (timeout && *timeout == 0) return kStatusTimeout;
-    missing("a wait for something that is not there yet");
+    self.Header.SignalState = 1;
+    signaled(t.kthread);
 }
-NtStatus Dispatcher::delay(bool, const int64_t* timeout) { kernel_.processor().block(deadline(timeout)); return kStatusSuccess; }
-
-void Dispatcher::signaled(uint32_t) {}                              // nobody can be waiting
-int32_t Dispatcher::set_event(uint32_t event) { return std::exchange(kernel_.ptr<KEvent>(event)->Header.SignalState, 1); }
-int32_t Dispatcher::reset_event(uint32_t event) { return std::exchange(kernel_.ptr<KEvent>(event)->Header.SignalState, 0); }
-int32_t Dispatcher::pulse_event(uint32_t event) { return reset_event(event); }
-
-NtStatus Dispatcher::release_mutant(uint32_t mutant, bool abandoned, int32_t* previous) {
-    KMutant& m = *kernel_.ptr<KMutant>(mutant);
-    if (!abandoned && m.OwnerThread != kernel_.processor().current().kthread) return kStatusMutantNotOwned;
-    if (previous) *previous = m.Header.SignalState;
-    m.Header.SignalState = abandoned ? 1 : m.Header.SignalState + 1;
-    m.Abandoned = abandoned;
-    if (m.Header.SignalState == 1) m.OwnerThread = 0;
-    return kStatusSuccess;
-}
-NtStatus Dispatcher::release_semaphore(uint32_t semaphore, int32_t count, int32_t* previous) {
-    KSemaphore& s = *kernel_.ptr<KSemaphore>(semaphore);
-    if (count <= 0 || int64_t(s.Header.SignalState) + count > s.Limit) return kStatusSemaphoreLimit;
-    if (previous) *previous = s.Header.SignalState;
-    s.Header.SignalState += count;
-    return kStatusSuccess;
-}
-
-bool Dispatcher::set_timer(uint32_t, int64_t, int32_t, uint32_t) { missing("a timer"); }
-bool Dispatcher::cancel_timer(uint32_t) { return false; }
-void Dispatcher::queue_apc(Thread&, uint32_t, uint32_t, uint32_t, uint32_t) { missing("an APC"); }
-bool Dispatcher::run_apcs() { return false; }
-void Dispatcher::alert(Thread&) { missing("alerting a thread"); }
-void Dispatcher::post_completion(uint32_t, uint32_t, uint32_t, NtStatus, uint32_t) { missing("a completion port"); }
-void Dispatcher::thread_ended(Thread&) {}
 
 }  // namespace nue::legacy::xbox::system
