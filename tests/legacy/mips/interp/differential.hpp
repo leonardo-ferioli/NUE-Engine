@@ -39,7 +39,7 @@ public:
                                              0xCF000000, 0x3F000000, 0x8000, 0xFFFF8000, 0x00FF00FF, 0x41200000};
         switch (below(5)) {
         case 0: return edges[below(uint32_t(sizeof edges / sizeof *edges))];
-        case 1: return below(4) ? below(100) : 0u - below(100);
+        case 1: return below(4) ? below(100) : 0u - (1 + below(15));          // not kHostReturn: whoever jumps there has come home
         case 2: return (next() & 0x80000000) | (110 + below(40)) << 23 | (next() & 0x7FFFFF);       // numbers of ordinary size for floating point
         default: return next();
         }

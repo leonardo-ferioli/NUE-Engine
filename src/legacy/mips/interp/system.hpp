@@ -38,6 +38,8 @@ template <class Context> inline bool traps(Frame<Context>& f) {
 template <class Context> inline bool coprocessor0(Frame<Context>& f) {
     const Word w = f.word;
     Context& ctx = f.ctx;
+    // The R5900 has several registers behind one number, for breakpoints and for counting (24 and 25), and says which in the low bits. Host::cop0_read has no place for that, and the recompiler refuses these words
+    if constexpr (std::is_same_v<Context, R5900Context>) if (w.rs() < 0x08 && (w.bits & 0x7FF) != 0) return false;
     switch (w.rs()) {
     case 0x00: f.loaded32(w.rt(), uint32_t(ctx.host->cop0_read(ctx, w.rd()))); return true;                                                          // mfc0
     case 0x04: ctx.host->cop0_write(ctx, w.rd(), wide<Context> ? uint64_t(int64_t(int32_t(uint32_t(f.b)))) : uint64_t(uint32_t(f.b))); return true;    // mtc0
