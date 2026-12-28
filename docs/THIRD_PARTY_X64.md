@@ -33,7 +33,7 @@ Nothing of these is in the tree. A package that brings a piece of an MIT one add
 | [box64](https://github.com/ptitSeb/box64) `f6182e5a`, [blink](https://github.com/jart/blink) `5d4016be`, [remill](https://github.com/lifting-bits/remill) `66c488c9` | | MIT, ISC, Apache-2.0 | semantics, to settle a doubt |
 
 Public documents: AMD64 Architecture Programmer's Manual, volumes 1 to 5; AMD's BKDG for family 16h models 00h-0Fh; Intel SDM volume 2; System V AMD64 psABI; Microsoft's pages on the x64
-calling convention and exception handling; the Itanium C++ ABI on exceptions.
+calling convention and exception handling, and on the PE format; the Itanium C++ ABI on exceptions.
 
 ## Doubts for the owner
 
