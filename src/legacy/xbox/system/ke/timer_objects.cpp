@@ -40,7 +40,8 @@ NtStatus NtSetTimerEx(X86Context& ctx, uint32_t handle, Guest<int64_t> due, uint
     const bool state = t.timer.Header.SignalState != 0;
     stop(k, body);
     if (routine) {
-        t.dpc = {.Type = kDpcObject, .Inserted = 0, .Padding = 0, .DpcListEntry = {}, .DeferredRoutine = k.state<TimersWithApc>().routine, .DeferredContext = body, .SystemArgument1 = 0, .SystemArgument2 = 0};
+        t.dpc = {.Type = kDpcObject, .Inserted = 0, .Padding = 0, .DpcListEntry = {}, .DeferredRoutine = k.state<TimersWithApc>().routine, .DeferredContext = body,
+                 .SystemArgument1 = 0, .SystemArgument2 = 0};
         fill_apc(k, body + kApc, k.processor().current().kthread, 0, 0, routine, mode, context);
         k.state<TimersWithApc>().bodies.insert(body);
     }
