@@ -3,6 +3,8 @@
 // recompiler, which guests.cmake runs through the interpreter too.
 #include "guest.hpp"
 
+#include "nue_legacy/arm/a32/media.h"
+
 using namespace interp_test;
 
 constexpr uint32_t kSupervisorStack = kRam + 0x9000, kIrqStack = kRam + 0xA000;

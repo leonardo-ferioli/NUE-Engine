@@ -62,10 +62,10 @@ static void round_trip(Isa isa, const std::filesystem::path& folder) {
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    round_trip(Isa::V4T, "nue_test_legacy_arm_interp_loop");
-    round_trip(Isa::V5TE, "nue_test_legacy_arm_interp_loop");
-    round_trip(Isa::V6K, "nue_test_legacy_arm_interp_loop");
-    std::filesystem::remove_all("nue_test_legacy_arm_interp_loop");
+    round_trip(Isa::V4T, "nue_test_legacy_arm_interp_loop.files");
+    round_trip(Isa::V5TE, "nue_test_legacy_arm_interp_loop.files");
+    round_trip(Isa::V6K, "nue_test_legacy_arm_interp_loop.files");
+    std::filesystem::remove_all("nue_test_legacy_arm_interp_loop.files");
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() ? 1 : 0;
 }

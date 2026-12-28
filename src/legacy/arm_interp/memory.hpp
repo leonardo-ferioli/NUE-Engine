@@ -94,7 +94,7 @@ template <int kArch, A32Memory kModel> Go Core<kArch, kModel>::block(uint32_t w,
         list = 0x8000;
         words = 16;
     }
-    if (n == 15 && (kStrict || moves)) return undefined(w);
+    if (n == 15 && (kStrict || (moves && !(load && list >> 15)))) return undefined(w);                       // a pc that is loaded wins over one that moves
     const uint32_t bytes = words * 4, from = reg(n, 8), moved = up ? from + bytes : from - bytes, first = up ? (pre ? from + 4 : from) : pre ? moved : moved + 4;
     const bool of_user = user && !(load && list >> 15), user_base = of_user && kArch == 4;                  // with pc in the list of an ldm the ^ is an exception return
     const auto move = [&] { if (user_base) a32_set_user_register(c, n, moved); else c.r[n] = moved; };

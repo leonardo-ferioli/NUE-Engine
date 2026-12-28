@@ -10,7 +10,7 @@ static void counted(Guest& g) {
 }
 
 // Translated functions lie where there is no code: only the table knows them.
-constexpr uint32_t kTranslated = kRam + 0x40000, kSecond = kRam + 0x41000, kInner = kCode + 0x800;
+constexpr uint32_t kTranslated = kRam + 0x40000, kInner = kCode + 0x800;
 static uint32_t g_trace;
 static size_t g_waiting;
 

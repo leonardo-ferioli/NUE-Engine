@@ -56,7 +56,7 @@ nue_arm_interpreted(nue_test_legacy_arm_interp_flow GUEST "${a32}/flow/guest.cpp
 foreach(landings auto all)
     nue_arm_interpreted(nue_test_legacy_arm_interp_landing_${landings} GUEST "${a32}/landing/guest.cpp" TEST "${a32}/landing/run.cpp" PROGRAMS landing4 landing5 DEFINITIONS "LANDINGS=\"${landings}\"")
 endforeach()
-nue_arm_interpreted(nue_test_legacy_arm_interp_interrupt GUEST "${a32}/interrupt/guest.cpp" TEST "${a32}/interrupt/run.cpp" PROGRAMS interrupt4 interrupt5)
+nue_arm_interpreted(nue_test_legacy_arm_interp_interrupt GUEST "${NUE_ARM_TEST_FOLDER}/interrupt/guest.cpp" TEST "${a32}/interrupt/run.cpp" PROGRAMS interrupt4 interrupt5)
 
 # Translated and interpreted functions of one program, in every mixture: here the recompiler does take part.
 nue_arm_guest_test(nue_test_legacy_arm_interp_mixed GUEST "${a32}/landing/guest.cpp" TEST "${NUE_ARM_TEST_FOLDER}/mixed/run.cpp" PROGRAMS landing4 landing5

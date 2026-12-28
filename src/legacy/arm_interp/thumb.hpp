@@ -17,7 +17,8 @@ template <int kArch, A32Memory kModel> inline Go Core<kArch, kModel>::thumb_alu(
         case 1: r = compute(Op::Eor, r, m, c.c, true); break;
         case 2: case 3: case 4: case 7: {                       // lsl, lsr, asr, ror by a register
             uint32_t carry = c.c;
-            r = logical(shift_by(kind == 7 ? 3 : kind - 2, r, m & 0xFF, carry), carry, true);
+            const uint32_t v = shift_by(kind == 7 ? 3 : kind - 2, r, m & 0xFF, carry);                       // before the carry is read: arguments have no order
+            r = logical(v, carry, true);
             time_internal(1);
             break;
         }
@@ -108,9 +109,12 @@ template <int kArch, A32Memory kModel> inline Go Core<kArch, kModel>::thumb(uint
     const auto store = [&](uint32_t rd, uint32_t a) { a32_str<kModel, kArch>(c, base, a, c.r[rd]); time_store(a, true); return Go::On; };
     size_ = 2;
     switch (h >> 11) {
-        case 0: { uint32_t carry = c.c; c.r[d] = logical(a32_lsl_c(c.r[n], five, carry), carry, true); return Go::On; }
-        case 1: { uint32_t carry = c.c; c.r[d] = logical(a32_lsr_c(c.r[n], five ? five : 32, carry), carry, true); return Go::On; }
-        case 2: { uint32_t carry = c.c; c.r[d] = logical(a32_asr_c(c.r[n], five ? five : 32, carry), carry, true); return Go::On; }
+        case 0: case 1: case 2: {                               // lsl, lsr, asr by a constant, which is 32 when it says 0 for the last two
+            uint32_t carry = c.c;
+            const uint32_t v = shift_by(h >> 11, c.r[n], five || h >> 11 == 0 ? five : 32, carry);
+            c.r[d] = logical(v, carry, true);
+            return Go::On;
+        }
         case 3: {                                               // add, sub: a register, or a constant of three bits
             const uint32_t v = h & 0x400 ? h >> 6 & 7 : c.r[h >> 6 & 7];
             c.r[d] = compute(h & 0x200 ? Op::Sub : Op::Add, c.r[n], v, 0, true);
