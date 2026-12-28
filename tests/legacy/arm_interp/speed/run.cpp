@@ -116,5 +116,5 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     for (const A32Module* const module : {&speed4_module, &speed5_module, &speed6_module}) measure(argv[1], *module);
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
-    return nue_test::failures() ? 1 : 3;                    // for one run of the CI, which prints only what fails: the numbers of src/legacy/arm_interp/README.md
+    return nue_test::failures() ? 1 : 0;
 }
