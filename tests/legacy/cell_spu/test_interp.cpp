@@ -231,7 +231,7 @@ TEST_CASE(one_of_each) {
     Random random(11);
     int wrong = 0;
     const uint32_t before = spu_host_mode_enter();                      // for the functions; the interpreter would do it by itself
-    for (const Case& c : cases()) {
+    for (const Case& c : whole_cases()) {
         const std::vector<int32_t> n = numbers(c);
         for (int k = 0; k < 200; ++k) {
             for (SPURegister& r : s->ctx.r) r = random.register_of(is_single(c), is_double(c));
@@ -256,6 +256,30 @@ TEST_CASE(one_of_each) {
     }
     spu_host_mode_leave(before);
     CHECK_EQ(wrong, 0);
+}
+
+// A program that looks at the flags of single precision: they stay until it clears them, and what happens in one word stays in that word.
+TEST_CASE(flags_of_singles) {
+    Assembler a;
+    a.i(Op::il, 2, 0);
+    a.i(Op::fscrwr, 2);
+    a.i(Op::fa, 4, 3, 3);                                               // word 0 too large, word 1 fine, word 2 a denormal operand, word 3 fine
+    a.i(Op::fscrrd, 10);
+    a.i(Op::fm, 5, 6, 6);                                               // word 3 too small
+    a.i(Op::fscrrd, 11);
+    a.i(Op::frest, 7, 2);                                               // 1 / 0 four times
+    a.i(Op::fscrrd, 12);
+    a.i(Op::fa, 8, 6, 6);                                               // nothing
+    a.i(Op::fscrrd, 13);
+    a.i(Op::fscrwr, 2);
+    a.i(Op::fscrrd, 14);
+    a.stop(0);
+    auto s = make(a);
+    s->ctx.r[3].u32[3] = 0x7FFFFFFF, s->ctx.r[3].u32[2] = 0x3F800000, s->ctx.r[3].u32[1] = 1, s->ctx.r[3].u32[0] = 0x40000000;
+    s->ctx.r[6].u32[3] = 0x3F800000, s->ctx.r[6].u32[2] = 0x40000000, s->ctx.r[6].u32[1] = 0, s->ctx.r[6].u32[0] = 0x1F800000;
+    CHECK(s->run(0) == kStopped);
+    const uint32_t want[5][4] = {{5, 0, 1, 0}, {5, 0, 1, 3}, {5, 0, 1, 0xF03}, {5, 0, 1, 0xF03}, {0, 0, 0, 0}};
+    for (int r = 0; r < 5; ++r) for (uint32_t n = 0; n < 4; ++n) CHECK_EQ(s->word(10 + r, n), want[r][n]);
 }
 
 // A thread that does not hold a FloatMode gets the same numbers, and its own state back.
@@ -417,6 +441,7 @@ RUN(jump_table);
 RUN(addresses);
 RUN(branches);
 RUN(one_of_each);
+RUN(flags_of_singles);
 RUN(host_state);
 RUN(halts);
 RUN(words_that_are_no_instruction);

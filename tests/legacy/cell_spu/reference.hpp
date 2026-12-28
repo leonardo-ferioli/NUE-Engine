@@ -212,3 +212,4 @@ inline Quad clgti(const Quad& a, s32 i) { return clgt(a, all<u32>(i)); }
 }  // namespace nue::legacy::cell_spu::reference
 
 #include "reference_float.hpp"
+#include "reference_flags.hpp"

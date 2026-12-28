@@ -65,6 +65,15 @@ enum Uses : uint16_t {
     kFpscr = 2048,      // reads or writes FPSCR
 };
 
+// Leaves flags of single precision in FPSCR. That is not among the uses, and not in the shape: the function has a second form for it, with FPSCR behind its other arguments
+// (ops/float_flags.h), and the first one is right for every program without an fscrrd.
+constexpr bool notes(Op op) {
+    switch (op) {
+        case Op::fa: case Op::fs: case Op::fm: case Op::fma: case Op::fms: case Op::fnms: case Op::fi: case Op::csflt: case Op::cuflt: case Op::frest: case Op::frsqest: return true;
+        default: return false;
+    }
+}
+
 struct Info { const char* name; Format format; uint16_t opcode; Shape shape; uint16_t uses; };
 const Info& info(Op op);                            // of Op::illegal: no name, no uses
 

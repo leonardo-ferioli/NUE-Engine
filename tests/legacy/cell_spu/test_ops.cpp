@@ -99,11 +99,13 @@ TEST_CASE(all_of_them) {
 
 TEST_CASE(against_reference) { against_the_reference(cases(), 20000); }
 TEST_CASE(exact_forms) { against_the_reference(exact_cases(), 20000); }
+TEST_CASE(with_flags) { against_the_reference(noting_cases(), 20000); against_the_reference(exact_noting_cases(), 20000); }
 
 // Without the SPU's state in the host: everything that says it does not need it.
 TEST_CASE(any_state_of_the_host) {
     int wrong = 0, said = 0;
     std::vector<Case> all = exact_cases();
+    for (const Case& c : exact_noting_cases()) all.push_back(c);
     for (const Case& c : cases()) {
         bool fast = false;
         for (const Case& x : exact_cases()) fast |= x.op == c.op;
@@ -183,6 +185,7 @@ if (!__get_cpuid(1, &a, &b, &c, &d) || (c & (1u << 12 | 1u << 27 | 1u << 28)) !=
 RUN(all_of_them);
 RUN(against_reference);
 RUN(exact_forms);
+RUN(with_flags);
 RUN(any_state_of_the_host);
 RUN(told_apart);
 RUN(a_wrong_one_is_seen);

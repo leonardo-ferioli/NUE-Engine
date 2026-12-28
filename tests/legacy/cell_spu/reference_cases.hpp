@@ -97,10 +97,33 @@ inline const Case& case_of(isa::Op op) {
     std::exit(2);
 }
 
+// Those that leave flags of single precision, in the form that does so. The others of cases() are to leave FPSCR alone.
+#define SPU_CASE_TAFX(op, fn) SPU_CASE(op, r = fn(a, i, f), r = reference::op(a, i, f))
+inline std::vector<Case> noting_cases() {
+    std::vector<Case> all;
+    SPU_CASE_TABX(fa, spu_fa) SPU_CASE_TABX(fs, spu_fs) SPU_CASE_TABX(fm, spu_fm) SPU_CASE_TABX(fi, spu_fi)
+    SPU_CASE_TABTX(fma, spu_fma) SPU_CASE_TABTX(fms, spu_fms) SPU_CASE_TABTX(fnms, spu_fnms)
+    SPU_CASE_TAX(frest, spu_frest) SPU_CASE_TAX(frsqest, spu_frsqest) SPU_CASE_TAFX(csflt, spu_csflt) SPU_CASE_TAFX(cuflt, spu_cuflt)
+    return all;
+}
+inline std::vector<Case> exact_noting_cases() {                         // and by integers: no state of the host
+    std::vector<Case> all;
+    SPU_CASE_TABX(fa, exact::spu_fa) SPU_CASE_TABX(fs, exact::spu_fs) SPU_CASE_TABX(fm, exact::spu_fm) SPU_CASE_TABX(fi, spu_fi)
+    SPU_CASE_TABTX(fma, exact::spu_fma) SPU_CASE_TABTX(fms, exact::spu_fms) SPU_CASE_TABTX(fnms, exact::spu_fnms)
+    SPU_CASE_TAX(frest, spu_frest) SPU_CASE_TAX(frsqest, spu_frsqest) SPU_CASE_TAFX(csflt, exact::spu_csflt) SPU_CASE_TAFX(cuflt, exact::spu_cuflt)
+    return all;
+}
+// Every instruction as the processor does it, and the interpreter with it.
+inline std::vector<Case> whole_cases() {
+    std::vector<Case> all = cases();
+    for (const Case& x : noting_cases()) for (Case& c : all) if (c.op == x.op) c = x;
+    return all;
+}
+
 // What its operands are: singles, doubles, or else whole numbers and bits.
 inline bool is_single(const Case& c) { return (c.op >= isa::Op::fa && c.op <= isa::Op::fcmgt && c.op != isa::Op::csflt && c.op != isa::Op::cuflt) || c.op == isa::Op::fesd; }
 inline bool is_double(const Case& c) { return c.op >= isa::Op::dfa && c.op <= isa::Op::frds && c.op != isa::Op::fesd; }
-inline bool has_fpscr(const Case& c) { return isa::info(c.op).uses & isa::kFpscr; }
+inline bool has_fpscr(const Case& c) { return (isa::info(c.op).uses & isa::kFpscr) || isa::notes(c.op); }
 inline int operands(const Case& c) {                                    // registers that go in
     const uint16_t uses = isa::info(c.op).uses;
     return (uses & isa::kReadsA ? 1 : 0) + (uses & isa::kReadsB ? 1 : 0) + (uses & (isa::kReadsC | isa::kReadsT) ? 1 : 0);

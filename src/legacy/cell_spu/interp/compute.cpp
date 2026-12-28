@@ -20,15 +20,18 @@ bool compute(SPUContext& ctx, const isa::Insn& n) {
     SPURegister& t = ctx.r[n.rt];
     const SPURegister &a = ctx.r[n.ra], &b = ctx.r[n.rb], &c = ctx.r[n.rc];
     switch (n.op) {
-#define SPU_RUN_TAB(op, f) case Op::op: t = f(a, b); break;
+// Those that leave flags in FPSCR for single precision get it behind their other arguments. In a template, as `fpscr` makes this one, only the branch that is taken has to exist.
+#define SPU_RUN_NOTED(op, f, ...) \
+    case Op::op: t = [&](auto& fpscr) { if constexpr (isa::notes(Op::op)) return f(__VA_ARGS__, fpscr); else return f(__VA_ARGS__); }(ctx.fpscr); break;
+#define SPU_RUN_TAB(op, f) SPU_RUN_NOTED(op, f, a, b)
 #define SPU_RUN_TABT(op, f) case Op::op: t = f(a, b, t); break;
-#define SPU_RUN_TABC(op, f) case Op::op: t = f(a, b, c); break;
-#define SPU_RUN_TA(op, f) case Op::op: t = f(a); break;
+#define SPU_RUN_TABC(op, f) SPU_RUN_NOTED(op, f, a, b, c)
+#define SPU_RUN_TA(op, f) SPU_RUN_NOTED(op, f, a)
 #define SPU_RUN_TAI(op, f) case Op::op: t = f(a, n.imm); break;
 #define SPU_RUN_TAO(op, f) SPU_RUN_TAI(op, f)
 #define SPU_RUN_TAN(op, f) SPU_RUN_TAI(op, f)
 #define SPU_RUN_TAM(op, f) SPU_RUN_TAI(op, f)
-#define SPU_RUN_TAF(op, f) SPU_RUN_TAI(op, f)
+#define SPU_RUN_TAF(op, f) SPU_RUN_NOTED(op, f, a, n.imm)
 #define SPU_RUN_TAS(op, f) case Op::op: if (n.imm <= 14) [[unlikely]] unknown_conversion(a, n); t = f(a, n.imm); break;
 #define SPU_RUN_TI(op, f) case Op::op: t = f(n.imm); break;
 #define SPU_RUN_TU(op, f) case Op::op: t = f(uint32_t(n.imm)); break;

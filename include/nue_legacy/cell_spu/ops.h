@@ -10,6 +10,7 @@
 //   ops/logic.h        bits, fsm, gb                   ops/compare.h    also of asserts, branches   ops/shift.h     shifts and rotations
 //   ops/shuffle.h      shufb, cbd cwd cbx ...          ops/estimate.h   frest frsqest fi
 //   ops/float.h, ops/convert.h, ops/float_exact.h      single precision: two forms of ten instructions, below
+//   ops/float_flags.h  the flags of single precision: spu_fa(ra, rb, fpscr) and its like, for a program that reads them
 //   ops/double.h       doubles, FPSCR                  ops/host_mode.h  the state of the host that the fast forms need
 //   ops/control.h      links, interrupts, the SPU's own channels: include it where a context and a host are
 //
@@ -23,6 +24,7 @@
 #include "nue_legacy/cell_spu/ops/estimate.h"
 #include "nue_legacy/cell_spu/ops/float.h"
 #include "nue_legacy/cell_spu/ops/float_exact.h"
+#include "nue_legacy/cell_spu/ops/float_flags.h"
 #include "nue_legacy/cell_spu/ops/host_mode.h"
 #include "nue_legacy/cell_spu/ops/integer.h"
 #include "nue_legacy/cell_spu/ops/lanes.h"

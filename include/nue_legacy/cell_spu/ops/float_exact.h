@@ -22,27 +22,46 @@ inline SPUNumber spu_number(uint32_t x) {
 inline SPUNumber spu_minus(SPUNumber n) { n.sign ^= kSpuSign; return n; }
 inline SPUNumber spu_times(SPUNumber a, SPUNumber b) { return {a.sign ^ b.sign, a.m * b.m, a.e + b.e}; }                           // whole: 48 bits
 
-inline uint32_t spu_cut(uint32_t sign, unsigned __int128 m, int e) {    // to a single
-    if (!m) return 0;
+// The same with room for a sum: what an instruction computes, before it is cut to a single.
+struct SPUWide { uint32_t sign; unsigned __int128 m; int e; };
+inline int spu_top(unsigned __int128 m) {                               // the number of the highest bit that is set; m is not 0
     const uint64_t high = uint64_t(m >> 64);
-    const int top = high ? 127 - __builtin_clzll(high) : 63 - __builtin_clzll(uint64_t(m)), exponent = top + e + 127;
-    if (exponent > 255) return sign | kSpuLargest;
-    if (exponent < 1) return 0;
-    const uint32_t fraction = uint32_t(top >= 23 ? m >> (top - 23) : m << (23 - top));
-    return sign | uint32_t(exponent) << 23 | (fraction & 0x007FFFFFu);
+    return high ? 127 - __builtin_clzll(high) : 63 - __builtin_clzll(uint64_t(m));
 }
-inline uint32_t spu_plus(SPUNumber a, SPUNumber b) {                    // the sum of two numbers of up to 48 bits, cut once
-    if (!a.m) return spu_cut(b.sign, b.m, b.e);
-    if (!b.m) return spu_cut(a.sign, a.m, a.e);
+inline uint32_t spu_cut(const SPUWide& n) {
+    if (!n.m) return 0;
+    const int top = spu_top(n.m), exponent = top + n.e + 127;
+    if (exponent > 255) return n.sign | kSpuLargest;
+    if (exponent < 1) return 0;
+    const uint32_t fraction = uint32_t(top >= 23 ? n.m >> (top - 23) : n.m << (23 - top));
+    return n.sign | uint32_t(exponent) << 23 | (fraction & 0x007FFFFFu);
+}
+inline SPUWide spu_sum(SPUNumber a, SPUNumber b) {                      // of two numbers of up to 48 bits
+    if (!a.m) return {b.sign, b.m, b.e};
+    if (!b.m) return {a.sign, a.m, a.e};
     if (a.e < b.e) std::swap(a, b);
     const int apart = a.e - b.e;
     unsigned __int128 x = a.m, y = b.m;
     int e = b.e;
     if (apart > 64) x <<= 40, y = 1, e = a.e - 40;                      // b lies far below the last bit of a: it only counts that it is there
     else x <<= apart;
-    if (a.sign == b.sign) return spu_cut(a.sign, x + y, e);
-    return x >= y ? spu_cut(a.sign, x - y, e) : spu_cut(b.sign, y - x, e);
+    if (a.sign == b.sign) return {a.sign, x + y, e};
+    return x >= y ? SPUWide{a.sign, x - y, e} : SPUWide{b.sign, y - x, e};
 }
+
+// What each instruction computes, from one word of each operand. The conversions have i8, the field of the instruction, in the place of b: 155 - scale.
+namespace whole {
+inline SPUWide fa(uint32_t a, uint32_t b, uint32_t) { return spu_sum(spu_number(a), spu_number(b)); }
+inline SPUWide fs(uint32_t a, uint32_t b, uint32_t) { return spu_sum(spu_number(a), spu_minus(spu_number(b))); }
+inline SPUWide fm(uint32_t a, uint32_t b, uint32_t) { const SPUNumber p = spu_times(spu_number(a), spu_number(b)); return {p.sign, p.m, p.e}; }
+// The product is not cut before the sum.
+inline SPUWide fma(uint32_t a, uint32_t b, uint32_t c) { return spu_sum(spu_times(spu_number(a), spu_number(b)), spu_number(c)); }
+inline SPUWide fms(uint32_t a, uint32_t b, uint32_t c) { return spu_sum(spu_times(spu_number(a), spu_number(b)), spu_minus(spu_number(c))); }        // a * b - c
+inline SPUWide fnms(uint32_t a, uint32_t b, uint32_t c) { return spu_sum(spu_minus(spu_times(spu_number(a), spu_number(b))), spu_number(c)); }       // c - a * b
+inline SPUWide csflt(uint32_t a, uint32_t i8, uint32_t) { return {a & kSpuSign, a & kSpuSign ? 0u - a : a, int(i8 & 0xFF) - 155}; }
+inline SPUWide cuflt(uint32_t a, uint32_t i8, uint32_t) { return {0, a, int(i8 & 0xFF) - 155}; }
+}  // namespace whole
+using SPUWhole = SPUWide(uint32_t, uint32_t, uint32_t);
 
 // What a comparison sees: the number as an integer that is in the same order, and 0 for every zero.
 inline SPULanesS32 spu_magnitude(const SPURegister& r) {
@@ -59,43 +78,22 @@ inline SPURegister spu_fcmeq(const SPURegister& ra, const SPURegister& rb) { ret
 inline SPURegister spu_fcmgt(const SPURegister& ra, const SPURegister& rb) { return spu_from(spu_magnitude(ra) > spu_magnitude(rb)); }
 
 namespace exact {
-// Four words by a function of the words of the operands.
-template <class F> inline SPURegister spu_each(const SPURegister& ra, const SPURegister& rb, const SPURegister& rc, F one) {
+// Four words, each by itself.
+template <SPUWhole* Whole> inline SPURegister spu_each(const SPURegister& ra, const SPURegister& rb, const SPURegister& rc) {
     SPURegister r;
-    for (int i = 0; i < 4; ++i) r.u32[i] = one(spu_number(ra.u32[i]), spu_number(rb.u32[i]), spu_number(rc.u32[i]));
+    for (int i = 0; i < 4; ++i) r.u32[i] = spu_cut(Whole(ra.u32[i], rb.u32[i], rc.u32[i]));
     return r;
 }
-[[gnu::noinline]] inline SPURegister spu_fa(const SPURegister& ra, const SPURegister& rb) {
-    return spu_each(ra, rb, rb, [](SPUNumber a, SPUNumber b, SPUNumber) { return spu_plus(a, b); });
-}
-[[gnu::noinline]] inline SPURegister spu_fs(const SPURegister& ra, const SPURegister& rb) {
-    return spu_each(ra, rb, rb, [](SPUNumber a, SPUNumber b, SPUNumber) { return spu_plus(a, spu_minus(b)); });
-}
-[[gnu::noinline]] inline SPURegister spu_fm(const SPURegister& ra, const SPURegister& rb) {
-    return spu_each(ra, rb, rb, [](SPUNumber a, SPUNumber b, SPUNumber) { const SPUNumber p = spu_times(a, b); return spu_cut(p.sign, p.m, p.e); });
-}
-// The product is not cut before the sum.
-[[gnu::noinline]] inline SPURegister spu_fma(const SPURegister& ra, const SPURegister& rb, const SPURegister& rc) {
-    return spu_each(ra, rb, rc, [](SPUNumber a, SPUNumber b, SPUNumber c) { return spu_plus(spu_times(a, b), c); });
-}
-[[gnu::noinline]] inline SPURegister spu_fms(const SPURegister& ra, const SPURegister& rb, const SPURegister& rc) {             // a * b - c
-    return spu_each(ra, rb, rc, [](SPUNumber a, SPUNumber b, SPUNumber c) { return spu_plus(spu_times(a, b), spu_minus(c)); });
-}
-[[gnu::noinline]] inline SPURegister spu_fnms(const SPURegister& ra, const SPURegister& rb, const SPURegister& rc) {            // c - a * b
-    return spu_each(ra, rb, rc, [](SPUNumber a, SPUNumber b, SPUNumber c) { return spu_plus(spu_minus(spu_times(a, b)), c); });
-}
+[[gnu::noinline]] inline SPURegister spu_fa(const SPURegister& ra, const SPURegister& rb) { return spu_each<whole::fa>(ra, rb, rb); }
+[[gnu::noinline]] inline SPURegister spu_fs(const SPURegister& ra, const SPURegister& rb) { return spu_each<whole::fs>(ra, rb, rb); }
+[[gnu::noinline]] inline SPURegister spu_fm(const SPURegister& ra, const SPURegister& rb) { return spu_each<whole::fm>(ra, rb, rb); }
+[[gnu::noinline]] inline SPURegister spu_fma(const SPURegister& ra, const SPURegister& rb, const SPURegister& rc) { return spu_each<whole::fma>(ra, rb, rc); }
+[[gnu::noinline]] inline SPURegister spu_fms(const SPURegister& ra, const SPURegister& rb, const SPURegister& rc) { return spu_each<whole::fms>(ra, rb, rc); }
+[[gnu::noinline]] inline SPURegister spu_fnms(const SPURegister& ra, const SPURegister& rb, const SPURegister& rc) { return spu_each<whole::fnms>(ra, rb, rc); }
 
 // ---- conversions. i8 is the field of the instruction: 155 - scale from an integer, 173 - scale to one.
-[[gnu::noinline]] inline SPURegister spu_csflt(const SPURegister& ra, int32_t i8) {
-    SPURegister r;
-    for (int i = 0; i < 4; ++i) r.u32[i] = spu_cut(ra.u32[i] & kSpuSign, ra.s32[i] < 0 ? 0u - ra.u32[i] : ra.u32[i], (i8 & 0xFF) - 155);
-    return r;
-}
-[[gnu::noinline]] inline SPURegister spu_cuflt(const SPURegister& ra, int32_t i8) {
-    SPURegister r;
-    for (int i = 0; i < 4; ++i) r.u32[i] = spu_cut(0, ra.u32[i], (i8 & 0xFF) - 155);
-    return r;
-}
+[[gnu::noinline]] inline SPURegister spu_csflt(const SPURegister& ra, int32_t i8) { return spu_each<whole::csflt>(ra, spu_from(spu_all32(uint32_t(i8))), ra); }
+[[gnu::noinline]] inline SPURegister spu_cuflt(const SPURegister& ra, int32_t i8) { return spu_each<whole::cuflt>(ra, spu_from(spu_all32(uint32_t(i8))), ra); }
 // Cut off, and the nearest integer for what does not fit. The console decides that from the exponent alone, so with a scale above 157 even 0 "does not fit": measured on a console
 // by ps3recomp (third_party/ps3recomp in src/legacy/cell_spu), as is that a negative number becomes 0 without a sign whatever its size.
 [[gnu::noinline]] inline SPURegister spu_cflts(const SPURegister& ra, int32_t i8) {
