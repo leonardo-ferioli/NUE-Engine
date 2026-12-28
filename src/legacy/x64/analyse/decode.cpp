@@ -60,4 +60,14 @@ uint64_t target_of(const Decoded& code, unsigned operand) {
     return address;
 }
 
+const Import* import_of(const Image& image, const Decoded& code) {
+    if (code.info.operand_count_visible == 0 || code.operands[0].type != ZYDIS_OPERAND_TYPE_MEMORY) return nullptr;
+    uint64_t slot = target_of(code, 0);
+    const ZydisDecodedOperandMem& m = code.operands[0].mem;
+    if (slot == kNone && m.base == ZYDIS_REGISTER_NONE && m.index == ZYDIS_REGISTER_NONE && m.segment != ZYDIS_REGISTER_FS && m.segment != ZYDIS_REGISTER_GS)
+        slot = static_cast<uint64_t>(m.disp.value) - image.preferred_base;                      // an image that works at one address only
+    const auto it = std::lower_bound(image.imports.begin(), image.imports.end(), slot, [](const Import& i, uint64_t v) { return i.slot < v; });
+    return it != image.imports.end() && it->slot == slot ? &*it : nullptr;
+}
+
 }  // namespace nue::x64recomp
