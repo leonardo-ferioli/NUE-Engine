@@ -189,7 +189,7 @@ uint32_t Memory::allocate_contiguous(uint32_t bytes, uint32_t lowest, uint32_t h
             const uint32_t page = (top - count) / step * step;
             if (page < begin) break;
             uint32_t n = count;
-            while (n && (is_free(page + n - 1) || (move && ram_[page + n - 1].owner && !ram_[page + n - 1].locks))) --n;
+            while (n && (is_free(page + n - 1) || (move && can_move(page + n - 1)))) --n;
             if (!n) return page;
             top = page + n - 1;
         }
@@ -249,6 +249,34 @@ void Memory::persist(uint32_t address, uint32_t bytes, bool keep) {
 bool Memory::persists(uint32_t address) const {
     const Page* p = page_at(address);
     return p && p->kept;
+}
+std::vector<Memory::Piece> Memory::persistent() const {
+    std::vector<Piece> pieces;
+    for (uint32_t page = 1; page < contiguous_end_; ++page) {
+        const Page& p = ram_[page];
+        if (!p.kept) continue;
+        const uint32_t address = kRamBegin + page * kPage;
+        if (pieces.empty() || pieces.back().ends || pieces.back().protection != p.protection) pieces.push_back({address, p.protection, false, {}});
+        Piece& piece = pieces.back();
+        piece.bytes.insert(piece.bytes.end(), base_ + address, base_ + address + kPage);
+        piece.ends = p.last || !ram_[page + 1].kept;
+    }
+    return pieces;
+}
+bool Memory::restore(const std::vector<Piece>& pieces) {
+    bool all = true;
+    for (const Piece& piece : pieces) {
+        const uint32_t first = (piece.address - kRamBegin) / kPage, count = pages_of(piece.bytes.size());
+        bool good = piece.address > kRamBegin && piece.address % kPage == 0 && count && count <= free_pages() && first < contiguous_end_ && count <= contiguous_end_ - first;
+        for (uint32_t n = 0; good && n < count; ++n) good = is_free(first + n) || can_move(first + n);
+        all &= good;
+        if (!good) continue;
+        take_run(first, count, piece.protection);
+        std::memcpy(base_ + piece.address, piece.bytes.data(), piece.bytes.size());
+        for (uint32_t n = 0; n < count; ++n) ram_[first + n].kept = true;
+        ram_[first + count - 1].last = piece.ends;
+    }
+    return all;
 }
 uint32_t Memory::claim_instance_memory(uint32_t bytes) {
     if (bytes != 0xFFFFFFFF) {

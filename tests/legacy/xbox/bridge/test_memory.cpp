@@ -216,6 +216,33 @@ TEST_CASE(top_of_ram) {
     CHECK_EQ(*m->ptr<uint32_t>(shown), m->free_pages());
 }
 
+// Pieces that the next executable finds again.
+TEST_CASE(next_executable) {
+    auto first = Memory::create(1u << 20), second = Memory::create(1u << 20);
+    const uint32_t all = second->free_pages(), a = first->allocate_contiguous(0x3000), b = first->allocate_contiguous(0x2000);
+    CHECK_EQ(b, a - 0x2000);
+    for (uint32_t n = 0; n < 0x5000; n += 4) *first->ptr<uint32_t>(b + n) = b + n;
+    CHECK(first->persistent().empty());
+    first->persist(b, 0x4000, true);                                           // all of b, and of a all but its last page
+    first->protect(b, 1, kPageReadOnly);
+    const std::vector<Memory::Piece> pieces = first->persistent();
+    CHECK(pieces.size() == 3 && !pieces[0].ends && pieces[1].ends && pieces[2].ends && pieces[2].bytes.size() == 0x2000);       // b is two: its pages are protected differently
+
+    CHECK(second->map(0x10000, (all - 4) * kPage));                             // only four are left, and somebody has the first of those pages: it moves, three times
+    const uint32_t last = 0x10000 + (all - 5) * kPage;
+    *second->ptr<uint32_t>(last) = 5;
+    CHECK_EQ(kRamBegin + second->physical_address(last), b);
+    CHECK(second->restore(pieces) && second->free_pages() == 0 && second->physical_address(last) + kRamBegin == a + 0x2000);
+    CHECK(second->contiguous_size(b) == 0x2000 && second->contiguous_size(a) == 0x2000 && second->protection(b) == kPageReadOnly && second->protection(a) == kPageReadWrite);
+    bool same = true;
+    for (uint32_t n = 0; n < 0x4000; n += 4) same &= *second->ptr<uint32_t>(b + n) == b + n;
+    CHECK(same && second->persists(b) && second->persists(a + 0x1000) && *second->ptr<uint32_t>(last) == 5);
+    CHECK(!second->restore(pieces));                                           // they are there already
+    CHECK(second->free_contiguous(a) == 2 && second->free_contiguous(b) == 2 && second->persistent().empty());
+    second->unmap(0, 0x7FFE0000);
+    CHECK_EQ(second->free_pages(), all);
+}
+
 TEST_MAIN_BEGIN
     RUN(user_pages);
     RUN(contiguous);
@@ -225,4 +252,5 @@ TEST_MAIN_BEGIN
     RUN(moved);
     RUN(all_of_it);
     RUN(top_of_ram);
+    RUN(next_executable);
 TEST_MAIN_END

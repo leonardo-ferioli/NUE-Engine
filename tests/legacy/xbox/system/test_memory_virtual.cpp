@@ -1,6 +1,9 @@
 // The rules of NtAllocateVirtualMemory and its family, one by one, through the exports.
 #include "test_core.hpp"
 
+#include <exception>
+#include <string>
+
 using namespace core_test;
 using nue::legacy::kPageExecute, nue::legacy::kPageExecuteRead, nue::legacy::kPageExecuteReadWrite, nue::legacy::kPageExecuteWriteCopy, nue::legacy::kPageGuard, nue::legacy::kPageNoAccess,
     nue::legacy::kPageReadOnly, nue::legacy::kPageReadWrite, nue::legacy::kPageWriteCopy;
@@ -226,6 +229,18 @@ TEST_CASE(query) {
     CHECK(c.is(0x7FFDFFFF, 0, 0x1000, kMemFree, kPageNoAccess));
 }
 
+// A pointer that leads nowhere is an access violation, not the end of the host program. Nobody handles it here, so the run ends with a text.
+TEST_CASE(bad_pointer) {
+    for (const uint32_t pointer : {0u, 0x500000u, 0xC0000000u}) {
+        Title c;
+        std::string text;
+        try { c.call("NtAllocateVirtualMemory", {c.words, 0, pointer, kMemReserve, kPageReadWrite}); } catch (const std::exception& e) { text = e.what(); }
+        if (text.find("C0000005") == std::string::npos) std::printf("  %08X: %s\n", pointer, text.c_str());
+        CHECK(text.find("C0000005") != std::string::npos);
+        CHECK_EQ(c.free_pages(), c.all);
+    }
+}
+
 TEST_MAIN_BEGIN
     RUN(allocate_refuses);
     RUN(reserve_and_commit);
@@ -234,4 +249,5 @@ TEST_MAIN_BEGIN
     RUN(decommit_and_release);
     RUN(protect);
     RUN(query);
+    RUN(bad_pointer);
 TEST_MAIN_END

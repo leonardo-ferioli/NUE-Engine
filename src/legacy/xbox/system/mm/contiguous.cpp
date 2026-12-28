@@ -21,7 +21,7 @@ uint32_t MmQueryAllocationSize(X86Context& ctx, uint32_t address) {
     const uint32_t bytes = m.contiguous_size(address);
     return bytes ? bytes : m.system_size(address & ~(kPage - 1));
 }
-// The next executable finds these pages as they are. Starting it is the host program's: the mark is kept until then, and nobody reads it yet.
+// The next executable finds these pages as they are. Whoever starts it carries them over: Memory::persistent and Memory::restore.
 void MmPersistContiguousMemory(X86Context& ctx, uint32_t address, uint32_t bytes, uint8_t persist) { Kernel::of(ctx).memory().persist(address, bytes, persist); }
 
 // The end of the graphics chip's instance memory, and how much RAM lies behind it. Direct3D says how much of it it needs, and the pages below that are free from then on.

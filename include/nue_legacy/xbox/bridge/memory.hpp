@@ -63,8 +63,13 @@ public:
     uint32_t allocate_contiguous(uint32_t bytes, uint32_t lowest = 0, uint32_t highest = 0xFFFFFFFF, uint32_t alignment = kPage, uint32_t protection = kPageReadWrite);
     uint32_t free_contiguous(uint32_t address);                                                 // from that page to the end of its allocation. How many pages
     uint32_t contiguous_size(uint32_t address) const;                                           // from that page to the end of its allocation; 0: none
-    void persist(uint32_t address, uint32_t bytes, bool keep);                                  // a mark: what the next executable should find again
+    // What the next executable finds again at the same address. It runs in a memory of its own: the program that starts it takes persistent() from this one, and gives it to
+    // restore() of the new one before the title runs. False: some page was taken for good, and that piece is not there.
+    struct Piece { uint32_t address, protection; bool ends; std::vector<uint8_t> bytes; };      // whole pages; ends: the allocation does not go on behind it
+    void persist(uint32_t address, uint32_t bytes, bool keep);                                  // marks pages, or takes the mark away
     bool persists(uint32_t address) const;
+    std::vector<Piece> persistent() const;
+    bool restore(const std::vector<Piece>& pieces);
     // The graphics chip's instance memory, 64 KiB below the page database: the guest address behind its last byte. With a size only that much of its end stays; the rest
     // becomes free, though not for allocate_contiguous. 0xFFFFFFFF: all that it has.
     uint32_t claim_instance_memory(uint32_t bytes);
@@ -112,6 +117,7 @@ private:
     void vacate(uint32_t address, uint32_t count);
     void take_run(uint32_t page, uint32_t count, uint32_t protection);
     bool is_free(uint32_t page) const { return free_[page / 64] >> page % 64 & 1; }
+    bool can_move(uint32_t page) const { return ram_[page].owner && !ram_[page].locks; }
     void add_hole(uint32_t first, uint32_t count);
     uint32_t allocate_small(uint32_t bytes, uint32_t alignment);
 

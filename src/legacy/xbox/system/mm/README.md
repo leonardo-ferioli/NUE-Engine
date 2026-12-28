@@ -29,6 +29,7 @@ finds it. When a piece needs its place, only its number changes: nothing is copi
 | `NtFreeVirtualMemory` | decommit; release of a whole range or, unlike Windows, of a part of it |
 | `NtProtectVirtualMemory` `NtQueryVirtualMemory` | protections are read back as the page table has them: `PAGE_EXECUTE_READ` as `PAGE_READONLY`. The executable's range is there from the start |
 | `MmAllocateContiguousMemory` `MmAllocateContiguousMemoryEx` `MmFreeContiguousMemory` `MmQueryAllocationSize` | limits, alignment, protection with the ways to cache; pages in the way move |
+| `MmPersistContiguousMemory` | marks pages for the next executable. It gets a memory of its own here, so the program that starts it carries them over: `Memory::persistent`, `Memory::restore` |
 | `MmClaimGpuInstanceMemory` | above |
 | `MmAllocateSystemMemory` `MmFreeSystemMemory` `MmCreateKernelStack` `MmDeleteKernelStack` | whole pages at `0xD0000000`; an address without a page below a stack |
 | `MmGetPhysicalAddress` `MmIsAddressValid` `MmLockUnlockBufferPages` `MmLockUnlockPhysicalPage` `MmMapIoSpace` `MmQueryAddressProtect` `MmSetAddressProtect` | |
@@ -36,8 +37,9 @@ finds it. When a piece needs its place, only its number changes: nothing is copi
 | `ExAllocatePool` `ExAllocatePoolWithTag` `ExFreePool` `ExQueryPoolBlockSize` | blocks up to 4080 bytes share pages, larger ones have their own; a tag before the block |
 | `MmDbgAllocateMemory` `MmDbgFreeMemory` `MmDbgQueryAvailablePages` `MmDbgWriteCheck` `MmDbgReleaseAddress` | |
 
-Accepted, and nothing more: `MEM_RESET` (as on the console); `MEM_NOZERO` (the pages are zero); `MmUnmapIoSpace`, because `MmMapIoSpace` makes nothing;
-`MmPersistContiguousMemory`: the mark is kept (`Memory::persists`), but nobody carries the pages over to the next executable yet.
+Accepted, and nothing more: `MEM_RESET` (as on the console); `MEM_NOZERO` (the pages are zero); `MmUnmapIoSpace`, because `MmMapIoSpace` makes nothing.
+
+Missing: no program of this repository starts a title's next executable yet, so nothing calls `persistent` and `restore` but the test.
 
 ## Where it differs from the console
 
@@ -71,9 +73,11 @@ xbox_kernel_test_suite (GPL-3.0, commit `81d728603776b3564c1fa9b65ba55e5d6d7a577
 
 ## Tests
 
+All of them run in CI (`legacy-x86`) on Linux and Windows on x86-64 and on Linux on arm64. No title has run over them.
+
 | Test | |
 |---|---|
-| `nue_test_legacy_xbox_bridge_memory` | `Memory`: pages of every region, 20000 blocks in no order, moving, 128 MiB used up |
+| `nue_test_legacy_xbox_bridge_memory` | `Memory`: pages of every region, 20000 blocks in no order, moving, 128 MiB used up, pieces for the next executable |
 | `nue_test_legacy_xbox_system_memory_virtual` | the four functions of virtual memory, a table row for each status |
 | `..._memory_heap` | a heap that grows and shrinks, RAM that runs out and comes back, an executable's range |
 | `..._memory_contiguous` | limits, alignment, the three views of a page, locked pages, instance memory, the kernel's header |
