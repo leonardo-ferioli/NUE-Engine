@@ -54,8 +54,9 @@ refuses is wrong, one that it accepts has none of the mistakes above.
 
 ## What is carried out
 
-All instructions, decorations, image operands and functions of GLSL.std.450 that `module.hpp` names, but for the three in the next table. Of the 266 instructions that a
-Vulkan shader may have, 259 can stand in or in front of a function without being refused by name; `tests/legacy/spirv_kit/test_known.cpp` goes through all of them.
+Every instruction that `module.hpp` names, but for `OpEmitVertex`, `OpEndPrimitive` and `OpImageTexelPointer`, and every decoration, image operand but `MinLod`, and function of
+GLSL.std.450 there. The table of `isa/` has 266 instructions, those of the grammar that a shader may have: 199 are carried out or have nothing to do, 67 are refused by name.
+`tests/legacy/spirv_kit/test_known.cpp` goes through the table.
 
 Accepted and without effect: names, lines, `OpSource`; `RelaxedPrecision`, `Invariant`, `NoContraction`, interpolation; `OpControlBarrier` and `OpMemoryBarrier` (one
 invocation runs alone); sets named `NonSemantic.*`.
@@ -76,9 +77,13 @@ module has several entry points, the first one runs.
 
 ## Results
 
-Integers wrap at 32 bits. Floats are IEEE singles, rounded to nearest, denormals kept, and no two operations are fused but by `Fma`. The functions of GLSL.std.450 and
-`OpDot` are worked out in double precision and rounded once: a graphics card may be further off, so a test that compares with one needs a tolerance, and a test that
-compares with this evaluator does not.
+Integers wrap at 32 bits. Floats are IEEE singles, rounded to nearest, denormals kept, and no two operations are fused but by `Fma`. Sums (`OpDot`, products of matrices) go from
+the first term to the last in singles. Of GLSL.std.450, `FMix`, `SmoothStep`, `Fract` and `Cross` are made of single operations too; curves, roots, powers, `Length`, `Normalize`,
+`Reflect`, `Refract` and the matrices are worked out in double precision and rounded once.
+
+A graphics card may be further off. Vulkan ("Precision and Operation of SPIR-V Instructions") allows 2.5 units in the last place to a division, 2 to `InverseSqrt`, 3 + 2|x| to
+`Exp` and `Exp2`, 3 to the logarithms outside [0.5, 2], 4096 to `Atan`, and an error of 2^-11 to `Sin` and `Cos`. A test that compares with what a card drew needs a tolerance of
+that kind; one that compares two shaders in the evaluator needs none, if both do the same operations.
 
 What SPIR-V leaves open gets the answer that most hardware gives, and a line in `Invocation::undefined`, so that a test can ask for none:
 

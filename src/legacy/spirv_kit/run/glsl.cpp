@@ -1,5 +1,5 @@
 // The functions of GLSL.std.450. Those that a processor does not have as one exact instruction are worked out in double precision and rounded once, so that every
-// machine gives the same answer; a graphics card is allowed to be further from it (the README says how far).
+// machine gives the same answer; a graphics card is allowed to be further from it (README.md, "Results").
 #include "isa/opcodes.hpp"
 #include "run/machine.hpp"
 
