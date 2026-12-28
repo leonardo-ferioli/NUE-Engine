@@ -247,6 +247,9 @@ def page(lang, src, folder, hreflang, name, title, desc, labels):
 def main():
     shutil.rmtree(OUT, ignore_errors=True)
     shutil.copytree(os.path.join(ROOT, "assets"), os.path.join(OUT, "assets"))
+    static = os.path.join(ROOT, "tools", "site", "static")     # served as they are from the root of the site (site verification files)
+    for name in sorted(os.listdir(static)) if os.path.isdir(static) else []:
+        shutil.copy(os.path.join(static, name), os.path.join(OUT, name))
     write("style.css", CSS)
     write(".nojekyll", "")
     write("icon.svg", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#0b0a09"/>'
