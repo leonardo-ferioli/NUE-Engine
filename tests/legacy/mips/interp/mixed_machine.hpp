@@ -71,12 +71,14 @@ template <class Make, class Checks> void every_way(Make&& make, Checks&& checks)
         auto x = make(Way::interpreted);
         checks(x->m);
     }
+    unsigned fallbacks = 0;                                              // of both halves: a check that calls one function needs the interpreter for one of them
     for (const Way way : {Way::run, Way::fallback}) for (const uint32_t first : {0u, 1u}) {
         auto x = make(way);
         x->forget(first);
         checks(x->m);
-        if (way == Way::fallback) CHECK(x->fallbacks > 0);
+        fallbacks += x->fallbacks;
     }
+    CHECK(fallbacks > 0);
     auto x = make(Way::fallback);                                        // nothing is translated, and all of it goes through Host::missing
     x->forget(0);
     x->forget(1);

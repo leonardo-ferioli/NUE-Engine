@@ -82,7 +82,6 @@ private:
 // The instruction is everywhere; loads and stores go to the host.
 struct Bus {
     static constexpr bool big_endian = false, has_devices = true;
-    static constexpr uint32_t code_mask = 0xFFFFFFFFu;
     static constexpr uint32_t fold(uint32_t address) { return address & 4u; }
     static constexpr bool is_device(uint32_t) { return true; }
 };

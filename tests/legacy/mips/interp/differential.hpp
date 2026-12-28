@@ -22,7 +22,8 @@ template <class Env> struct Guest {
     std::string file;                                                    // the program, <name>.nmp
     const CodeModule<typename Env::Context>& module;
     bool counts;                                                         // made with checkpoints: the time must be the same
-    std::set<std::string> left_out = {};                                 // functions whose translation is meant to be something else
+    std::set<std::string> left_out = {};                                 // functions that never end
+    std::set<std::string> different = {};                                // functions whose translation is meant to be something else: these must not come out the same, or the comparison sees nothing
     std::set<std::string> not_called = {};                               // functions that no other one gets as a pointer: they come back elsewhere, and code without checked returns does not look
     bool nearest = false;                                                // starts in the usual rounding mode: in another one, the vector unit's translation is different where a function does not set it (ops_vfpu.md)
     Profile profile = Profile::none;                                     // for the interpreter: the I/O processor says so
@@ -66,6 +67,7 @@ public:
         for (const ProgramSection& s : program_.sections) if (!s.code) windows_.push_back({Memory::fold(s.address), Memory::fold(s.address) + ((s.size + 15) & ~15u)});
         Watched::windows = windows_;
         segment_ = guest.module.sections[0].address & ~Memory::fold(0xFFFFFFFFu);
+        checked_ = guest.module.sections[0].resumable;
         host_one_.memory = one_.data();
         host_other_.memory = other_.data();
         host_other_.table = &table_;
@@ -134,8 +136,9 @@ private:
     }
 
     void function(const std::string& name, uint32_t address) {
-        constexpr unsigned kWanted = 16, kAttempts = 4000;
-        unsigned done = 0;
+        constexpr unsigned kWanted = 48, kAttempts = 4000;
+        const bool other = guest_.different.count(name) != 0;
+        unsigned done = 0, differ = 0;
         for (unsigned attempt = 0; attempt < kAttempts && done < kWanted; ++attempt) {
             Context first{}, second{};
             prepare(first);
@@ -161,8 +164,12 @@ private:
             ++done;
             ++trials_;
             if (!host_one_.events.empty()) ++with_host_;
-            compare(name, first, second, time_one, time_other);
+            const std::string text = compare(first, second, time_one, time_other);
+            if (text.empty()) continue;
+            ++differ;
+            if (!other && ++wrong_ <= 40) std::printf("\n  %s, interpreted / translated: %s\n", name.c_str(), text.c_str());
         }
+        if (other && !differ && ++wrong_) std::printf("\n  %s: should be different, and is not\n", name.c_str());
         if (!done) {
             std::printf("\n  %s: no trial came to its end%s%s\n", name.c_str(), host_one_.unknown.empty() ? "" : ": ", host_one_.unknown.c_str());
             ++unfinished_;
@@ -171,9 +178,10 @@ private:
 
     bool interpret(Context& ctx) {
         interp::Pending pending;
+        bool call = false;                                               // the last jump was one through a register that leaves a way back: that is no return, wherever it goes
         for (unsigned step = 0; step < kSteps; ++step) {
             if (!pending.slot) {
-                if (ctx.pc == kHostReturn) { interpreter_.settle(ctx, pending); return true; }
+                if (ctx.pc == kHostReturn) { interpreter_.settle(ctx, pending); return !call; }
                 if (Function<Context>* f = imports_.find(ctx.pc)) { interpreter_.settle(ctx, pending); f(ctx, one_.data()); continue; }
                 bool code = (ctx.pc & 3) == 0 && !Memory::is_device(ctx.pc);
                 if (code) {
@@ -181,6 +189,7 @@ private:
                     for (const Window& w : host_one_.code) code = code || w.has(Memory::fold(ctx.pc));
                 }
                 if (!code) return false;
+                call = (load_memory<Memory, uint32_t>(one_.data(), ctx.pc) & 0xFC00003Fu) == 0x09;                  // jalr; its slot comes next
             }
             interpreter_.step(ctx, one_.data(), pending);
             if (host_one_.strayed) return false;
@@ -188,7 +197,8 @@ private:
         return false;
     }
 
-    void compare(const std::string& name, const Context& first, const Context& second, const Slice& time_one, const Slice& time_other) {
+    // What is not the same; "" when everything is
+    std::string compare(const Context& first, const Context& second, const Slice& time_one, const Slice& time_other) {
         std::string text = differences(first, second);
         if (host_other_.lost) text += "; the translation got lost";
         if (guest_.counts && time_one.left != time_other.left) text += "; time " + std::to_string(kTime - time_one.left) + " / " + std::to_string(kTime - time_other.left);
@@ -202,8 +212,7 @@ private:
             text += "; what the host was asked, " + std::to_string(k) + ": " + (k < x.size() ? line(x[k]) : "nothing") + " / " + (k < y.size() ? line(y[k]) : "nothing");
             break;
         }
-        if (text.empty()) return;
-        if (++wrong_ <= 40) std::printf("\n  %s, interpreted / translated: %s\n", name.c_str(), text.c_str());
+        return text;
     }
     static std::string line(const typename Recorder<Context, Memory>::Event& e) {
         return std::string(e.what) + " " + digits(&e.at, 4) + " " + digits(&e.next, 4) + " " + digits(&e.value, 8) + " (registers " + digits(&e.registers, 8) + ")";
@@ -212,6 +221,7 @@ private:
     // ---- registers and memory
     uint32_t pointer() { return segment_ | (kData.begin + 0x100 + (random_.below(0x1800) & ~15u)); }
     uint32_t value() {
+        if (checked_ && random_.below(16) == 0) return kHostReturn;      // programs that keep the way back in another register. Without checked returns only ra goes back
         switch (random_.below(10)) {
         case 0: case 1: case 2: case 3: return pointer();
         case 4: return pointer() + random_.below(16);
@@ -295,6 +305,7 @@ private:
     std::map<std::pair<uint32_t, uint32_t>, std::string> names_;
     Numbers random_;
     uint32_t segment_ = 0;
+    bool checked_ = false;                                               // made with checked returns
     unsigned functions_ = 0, trials_ = 0, with_host_ = 0, wrong_ = 0, unfinished_ = 0;
 };
 

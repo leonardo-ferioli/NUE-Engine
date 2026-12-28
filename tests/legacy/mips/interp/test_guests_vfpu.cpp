@@ -11,8 +11,8 @@ namespace {
 struct PspEnv { using Context = AllegrexContext; using Memory = FlatMemory; };
 }  // namespace
 
-TEST_CASE(operations) { compare_both_ways<PspEnv>({"vfpu", NUE_GUEST_DIR_vfpu "/vfpu.nmp", vfpu_module, false, {}, {}, true}); }
-TEST_CASE(prefixes_and_branches) { compare_both_ways<PspEnv>({"vfpu_flow", NUE_GUEST_DIR_vfpu_flow "/vfpu_flow.nmp", vflow_module, true, {}, {}, true}); }
+TEST_CASE(operations) { compare_both_ways<PspEnv>({.name = "vfpu", .file = NUE_GUEST_DIR_vfpu "/vfpu.nmp", .module = vfpu_module, .counts = false, .nearest = true}); }
+TEST_CASE(prefixes_and_branches) { compare_both_ways<PspEnv>({.name = "vfpu_flow", .file = NUE_GUEST_DIR_vfpu_flow "/vfpu_flow.nmp", .module = vflow_module, .counts = true, .nearest = true}); }
 
 TEST_MAIN_BEGIN
 RUN(operations);

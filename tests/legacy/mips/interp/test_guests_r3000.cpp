@@ -13,11 +13,11 @@ struct FlatEnv { using Context = R3000Context; using Memory = FlatMemory; };
 }  // namespace
 
 TEST_CASE(playstation) {
-    // `idle` waits for ever, and the translation of `hooked` has a line of C++ in it that its configuration asked for
-    compare_both_ways<MirroredEnv>({"pipeline_r3000", NUE_GUEST_DIR_pipeline_r3000 "/pipeline_r3000.nmp", r3k_module, true, {"idle", "hooked"}, {"hooked"}});
+    // `idle` waits for ever. The translation of `hooked` has a line of C++ in it that its configuration asked for, so it must come out different, and nobody else may call it
+    compare_both_ways<MirroredEnv>({.name = "pipeline_r3000", .file = NUE_GUEST_DIR_pipeline_r3000 "/pipeline_r3000.nmp", .module = r3k_module, .counts = true, .left_out = {"idle"}, .different = {"hooked"}, .not_called = {"hooked"}});
 }
 TEST_CASE(io_processor) {
-    compare_both_ways<FlatEnv>({"pipeline_iop", NUE_GUEST_DIR_pipeline_iop "/pipeline_iop.nmp", ::module, false, {}, {}, false, Profile::iop});
+    compare_both_ways<FlatEnv>({.name = "pipeline_iop", .file = NUE_GUEST_DIR_pipeline_iop "/pipeline_iop.nmp", .module = ::module, .counts = false, .profile = Profile::iop});
 }
 
 TEST_MAIN_BEGIN

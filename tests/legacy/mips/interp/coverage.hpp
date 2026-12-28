@@ -70,6 +70,7 @@ template <class Context, bool Big = false> void compare_coverage(Profile profile
     std::printf("  %s: %zu instructions; words known to both %u, to neither %u; refused by the decoder and carried out:", profile_name(profile), known.size(), both, neither);
     for (const auto& [group, entry] : lenient) std::printf(" [%s: %u, as %08X]", group.c_str(), entry.first, unsigned(entry.second));
     std::printf("%s\n", lenient.empty() ? " none" : "");
+    CHECK(lenient.empty());
     CHECK_EQ(only_translated, 0u);
     CHECK_EQ(only_interpreted, 0u);
     CHECK_EQ(other_time, 0u);
