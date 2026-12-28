@@ -13,7 +13,7 @@ int main(int argc, char** argv) {
 
     const std::string out = std::string(argv[1]) + "/";
     nue::x64recomp::Image image;
-    std::string toml = "raw = true\nfunctions = [", list;
+    std::string toml = "raw = true\nflags_dead_at_calls = false\nfunctions = [", list;                  // run_cases.cpp compares the flags after the return
     for (const Case& c : cases.all) {
         while (image.memory.size() % 16) image.memory.push_back(0xCC);
         image.memory.insert(image.memory.end(), c.code.begin(), c.code.end());
