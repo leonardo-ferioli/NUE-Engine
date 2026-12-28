@@ -6,6 +6,7 @@
 //   const Id out = m.global(Output, m.t_vec(m.t_float(), 4)); m.decorate(out, {DecLocation, 0});
 //   m.op(OpStore, {out, m.constant(OpConstantComposite, m.t_vec(m.t_float(), 4), {m.f32(1), m.f32(0), m.f32(0), m.f32(1)})});
 //   m.op(OpReturn, {});
+//   m.execution_mode({7});                    // OriginUpperLeft: every fragment shader needs it
 //   std::vector<uint32_t> words = m.finish(kFragment);
 #pragma once
 #include <cstdint>
@@ -23,45 +24,66 @@ enum ExecutionModel : uint32_t { kVertex = 0, kGeometry = 3, kFragment = 4, kCom
 using Id = uint32_t;
 
 enum Opcode : uint32_t {
-    OpName = 5, OpExtension = 10, OpExtInstImport = 11, OpExtInst = 12, OpMemoryModel = 14, OpEntryPoint = 15, OpExecutionMode = 16, OpCapability = 17, OpTypeVoid = 19,
-    OpTypeBool = 20, OpTypeInt = 21, OpTypeFloat = 22, OpTypeVector = 23, OpTypeImage = 25, OpTypeSampler = 26, OpTypeSampledImage = 27, OpTypeArray = 28,
-    OpTypeRuntimeArray = 29, OpTypeStruct = 30, OpTypePointer = 32, OpTypeFunction = 33, OpConstantTrue = 41, OpConstantFalse = 42, OpConstant = 43,
-    OpConstantComposite = 44, OpConstantNull = 46, OpFunction = 54, OpFunctionEnd = 56, OpVariable = 59, OpImageTexelPointer = 60, OpLoad = 61, OpStore = 62,
-    OpAccessChain = 65, OpArrayLength = 68, OpDecorate = 71, OpMemberDecorate = 72, OpVectorShuffle = 79, OpCompositeConstruct = 80, OpCompositeExtract = 81, OpCompositeInsert = 82, OpSampledImage = 86,
-    OpImageSampleImplicitLod = 87, OpImageSampleExplicitLod = 88, OpImageSampleDrefImplicitLod = 89, OpImageSampleDrefExplicitLod = 90, OpImageFetch = 95, OpImageGather = 96,
-    OpImageDrefGather = 97, OpImageRead = 98, OpImageWrite = 99, OpImageQuerySizeLod = 103, OpImageQuerySize = 104, OpImageQueryLod = 105, OpImageQueryLevels = 106,
-    OpImageQuerySamples = 107, OpConvertFToU = 109, OpConvertFToS = 110, OpConvertSToF = 111, OpConvertUToF = 112, OpBitcast = 124, OpSNegate = 126, OpFNegate = 127,
-    OpIAdd = 128, OpFAdd = 129, OpISub = 130, OpFSub = 131, OpIMul = 132, OpFMul = 133, OpUDiv = 134, OpFDiv = 136, OpUMod = 137, OpVectorTimesScalar = 142, OpDot = 148,
-    OpIAddCarry = 149, OpISubBorrow = 150, OpUMulExtended = 151, OpSMulExtended = 152, OpLogicalOr = 166, OpLogicalAnd = 167, OpSelect = 169, OpIEqual = 170, OpINotEqual = 171,
-    OpUGreaterThan = 172, OpSGreaterThan = 173, OpUGreaterThanEqual = 174, OpSGreaterThanEqual = 175, OpULessThan = 176, OpSLessThan = 177, OpFOrdEqual = 180, OpFUnordNotEqual = 183,
-    OpFOrdLessThan = 184, OpFOrdGreaterThanEqual = 190, OpShiftRightLogical = 194, OpShiftRightArithmetic = 195, OpShiftLeftLogical = 196, OpBitwiseOr = 197, OpBitwiseXor = 198,
-    OpBitwiseAnd = 199, OpNot = 200, OpBitFieldInsert = 201, OpBitFieldSExtract = 202, OpBitFieldUExtract = 203, OpBitReverse = 204, OpBitCount = 205, OpDPdx = 207, OpDPdy = 208,
-    OpDPdxFine = 210, OpDPdyFine = 211, OpDPdxCoarse = 213, OpDPdyCoarse = 214, OpEmitVertex = 218, OpEndPrimitive = 219, OpControlBarrier = 224, OpMemoryBarrier = 225,
-    OpAtomicExchange = 229, OpAtomicCompareExchange = 230, OpAtomicIAdd = 234, OpAtomicISub = 235, OpAtomicSMin = 236, OpAtomicUMin = 237, OpAtomicSMax = 238, OpAtomicUMax = 239,
-    OpAtomicAnd = 240, OpAtomicOr = 241, OpAtomicXor = 242, OpLoopMerge = 246, OpSelectionMerge = 247, OpLabel = 248, OpBranch = 249, OpBranchConditional = 250, OpSwitch = 251,
-    OpKill = 252, OpReturn = 253, OpUnreachable = 255, OpDemoteToHelperInvocation = 5380,
+    OpNop = 0, OpUndef = 1, OpSource = 3, OpName = 5, OpMemberName = 6, OpString = 7, OpLine = 8, OpExtension = 10, OpExtInstImport = 11, OpExtInst = 12, OpMemoryModel = 14,
+    OpEntryPoint = 15, OpExecutionMode = 16, OpCapability = 17,
+    OpTypeVoid = 19, OpTypeBool = 20, OpTypeInt = 21, OpTypeFloat = 22, OpTypeVector = 23, OpTypeMatrix = 24, OpTypeImage = 25, OpTypeSampler = 26, OpTypeSampledImage = 27,
+    OpTypeArray = 28, OpTypeRuntimeArray = 29, OpTypeStruct = 30, OpTypePointer = 32, OpTypeFunction = 33,
+    OpConstantTrue = 41, OpConstantFalse = 42, OpConstant = 43, OpConstantComposite = 44, OpConstantNull = 46, OpSpecConstantTrue = 48, OpSpecConstantFalse = 49,
+    OpSpecConstant = 50, OpSpecConstantComposite = 51,
+    OpFunction = 54, OpFunctionParameter = 55, OpFunctionEnd = 56, OpFunctionCall = 57,
+    OpVariable = 59, OpImageTexelPointer = 60, OpLoad = 61, OpStore = 62, OpCopyMemory = 63, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpArrayLength = 68,
+    OpDecorate = 71, OpMemberDecorate = 72,
+    OpVectorExtractDynamic = 77, OpVectorInsertDynamic = 78, OpVectorShuffle = 79, OpCompositeConstruct = 80, OpCompositeExtract = 81, OpCompositeInsert = 82, OpCopyObject = 83,
+    OpTranspose = 84,
+    OpSampledImage = 86, OpImageSampleImplicitLod = 87, OpImageSampleExplicitLod = 88, OpImageSampleDrefImplicitLod = 89, OpImageSampleDrefExplicitLod = 90,
+    OpImageSampleProjImplicitLod = 91, OpImageSampleProjExplicitLod = 92, OpImageSampleProjDrefImplicitLod = 93, OpImageSampleProjDrefExplicitLod = 94, OpImageFetch = 95,
+    OpImageGather = 96, OpImageDrefGather = 97, OpImageRead = 98, OpImageWrite = 99, OpImage = 100, OpImageQuerySizeLod = 103, OpImageQuerySize = 104, OpImageQueryLod = 105,
+    OpImageQueryLevels = 106, OpImageQuerySamples = 107,
+    OpConvertFToU = 109, OpConvertFToS = 110, OpConvertSToF = 111, OpConvertUToF = 112, OpQuantizeToF16 = 116, OpBitcast = 124,
+    OpSNegate = 126, OpFNegate = 127, OpIAdd = 128, OpFAdd = 129, OpISub = 130, OpFSub = 131, OpIMul = 132, OpFMul = 133, OpUDiv = 134, OpSDiv = 135, OpFDiv = 136, OpUMod = 137,
+    OpSRem = 138, OpSMod = 139, OpFRem = 140, OpFMod = 141, OpVectorTimesScalar = 142, OpMatrixTimesScalar = 143, OpVectorTimesMatrix = 144, OpMatrixTimesVector = 145,
+    OpMatrixTimesMatrix = 146, OpOuterProduct = 147, OpDot = 148, OpIAddCarry = 149, OpISubBorrow = 150, OpUMulExtended = 151, OpSMulExtended = 152,
+    OpAny = 154, OpAll = 155, OpIsNan = 156, OpIsInf = 157, OpLogicalEqual = 164, OpLogicalNotEqual = 165, OpLogicalOr = 166, OpLogicalAnd = 167, OpLogicalNot = 168, OpSelect = 169,
+    OpIEqual = 170, OpINotEqual = 171, OpUGreaterThan = 172, OpSGreaterThan = 173, OpUGreaterThanEqual = 174, OpSGreaterThanEqual = 175, OpULessThan = 176, OpSLessThan = 177,
+    OpULessThanEqual = 178, OpSLessThanEqual = 179, OpFOrdEqual = 180, OpFUnordEqual = 181, OpFOrdNotEqual = 182, OpFUnordNotEqual = 183, OpFOrdLessThan = 184,
+    OpFUnordLessThan = 185, OpFOrdGreaterThan = 186, OpFUnordGreaterThan = 187, OpFOrdLessThanEqual = 188, OpFUnordLessThanEqual = 189, OpFOrdGreaterThanEqual = 190,
+    OpFUnordGreaterThanEqual = 191,
+    OpShiftRightLogical = 194, OpShiftRightArithmetic = 195, OpShiftLeftLogical = 196, OpBitwiseOr = 197, OpBitwiseXor = 198, OpBitwiseAnd = 199, OpNot = 200,
+    OpBitFieldInsert = 201, OpBitFieldSExtract = 202, OpBitFieldUExtract = 203, OpBitReverse = 204, OpBitCount = 205,
+    OpDPdx = 207, OpDPdy = 208, OpFwidth = 209, OpDPdxFine = 210, OpDPdyFine = 211, OpFwidthFine = 212, OpDPdxCoarse = 213, OpDPdyCoarse = 214, OpFwidthCoarse = 215,
+    OpEmitVertex = 218, OpEndPrimitive = 219, OpControlBarrier = 224, OpMemoryBarrier = 225,
+    OpAtomicLoad = 227, OpAtomicStore = 228, OpAtomicExchange = 229, OpAtomicCompareExchange = 230, OpAtomicIIncrement = 232, OpAtomicIDecrement = 233, OpAtomicIAdd = 234,
+    OpAtomicISub = 235, OpAtomicSMin = 236, OpAtomicUMin = 237, OpAtomicSMax = 238, OpAtomicUMax = 239, OpAtomicAnd = 240, OpAtomicOr = 241, OpAtomicXor = 242,
+    OpPhi = 245, OpLoopMerge = 246, OpSelectionMerge = 247, OpLabel = 248, OpBranch = 249, OpBranchConditional = 250, OpSwitch = 251, OpKill = 252, OpReturn = 253,
+    OpReturnValue = 254, OpUnreachable = 255, OpNoLine = 317, OpTerminateInvocation = 4416, OpDemoteToHelperInvocation = 5380, OpIsHelperInvocation = 5381,
 };
-enum Storage : uint32_t { UniformConstant = 0, Input = 1, Uniform = 2, Output = 3, Workgroup = 4, Private = 6, Function = 7, Image = 11 };
+enum Storage : uint32_t { UniformConstant = 0, Input = 1, Uniform = 2, Output = 3, Workgroup = 4, Private = 6, Function = 7, PushConstant = 9, Image = 11, StorageBuffer = 12 };
 enum Decoration : uint32_t {
-    DecBlock = 2, DecBufferBlock = 3, DecArrayStride = 6, DecBuiltIn = 11, DecNoPerspective = 13, DecFlat = 14, DecCentroid = 16, DecSample = 17, DecInvariant = 18,
-    DecNonWritable = 24, DecNonReadable = 25, DecLocation = 30, DecBinding = 33, DecDescriptorSet = 34, DecOffset = 35, DecNoContraction = 42,
+    DecRelaxedPrecision = 0, DecSpecId = 1, DecBlock = 2, DecBufferBlock = 3, DecRowMajor = 4, DecColMajor = 5, DecArrayStride = 6, DecMatrixStride = 7, DecBuiltIn = 11,
+    DecNoPerspective = 13, DecFlat = 14, DecCentroid = 16, DecSample = 17, DecInvariant = 18, DecNonWritable = 24, DecNonReadable = 25, DecLocation = 30, DecComponent = 31,
+    DecIndex = 32, DecBinding = 33, DecDescriptorSet = 34, DecOffset = 35, DecNoContraction = 42,
 };
 enum BuiltIn : uint32_t {
-    BiPosition = 0, BiPointSize = 1, BiClipDistance = 3, BiCullDistance = 4, BiPrimitiveId = 7, BiInvocationId = 8, BiLayer = 9, BiViewportIndex = 10, BiFragCoord = 15, BiFrontFacing = 17,
-    BiSampleId = 18, BiSampleMask = 20, BiFragDepth = 22, BiWorkgroupId = 26, BiLocalInvocationId = 27, BiGlobalInvocationId = 28, BiLocalInvocationIndex = 29,
+    BiPosition = 0, BiPointSize = 1, BiClipDistance = 3, BiCullDistance = 4, BiPrimitiveId = 7, BiInvocationId = 8, BiLayer = 9, BiViewportIndex = 10, BiFragCoord = 15, BiPointCoord = 16,
+    BiFrontFacing = 17, BiSampleId = 18, BiSamplePosition = 19, BiSampleMask = 20, BiFragDepth = 22, BiHelperInvocation = 23, BiNumWorkgroups = 24, BiWorkgroupId = 26, BiLocalInvocationId = 27, BiGlobalInvocationId = 28, BiLocalInvocationIndex = 29,
     BiVertexIndex = 42, BiInstanceIndex = 43, BiBaseVertex = 4424, BiBaseInstance = 4425,
 };
 enum Capability : uint32_t {
     CapShader = 1, CapGeometry = 2, CapGeometryPointSize = 24, CapImageGatherExtended = 25, CapStorageImageMultisample = 27, CapClipDistance = 32, CapCullDistance = 33, CapImageCubeArray = 34,
-    CapSampleRateShading = 35, CapSampled1D = 43, CapImage1D = 44, CapSampledCubeArray = 45, CapSampledBuffer = 46, CapImageBuffer = 47, CapImageMSArray = 48,
+    CapSampleRateShading = 35, CapSampledRect = 37, CapSampled1D = 43, CapImage1D = 44, CapSampledCubeArray = 45, CapSampledBuffer = 46, CapImageBuffer = 47, CapImageMSArray = 48,
     CapImageQuery = 50, CapDerivativeControl = 51, CapStorageImageReadWithoutFormat = 55, CapStorageImageWriteWithoutFormat = 56, CapMultiViewport = 57, CapDrawParameters = 4427,
     CapDemoteToHelperInvocation = 5379,
 };
 enum Glsl : uint32_t {
-    GRoundEven = 2, GTrunc = 3, GFAbs = 4, GFloor = 8, GCeil = 9, GSin = 13, GCos = 14, GExp2 = 29, GLog2 = 30, GSqrt = 31, GInverseSqrt = 32, GUMin = 38, GSMin = 39, GUMax = 41,
-    GSMax = 42, GPackHalf2x16 = 58, GUnpackHalf2x16 = 62, GFindILsb = 73, GFindSMsb = 74, GFindUMsb = 75, GNMin = 79, GNMax = 80, GNClamp = 81,
+    GRound = 1, GRoundEven = 2, GTrunc = 3, GFAbs = 4, GSAbs = 5, GFSign = 6, GSSign = 7, GFloor = 8, GCeil = 9, GFract = 10, GRadians = 11, GDegrees = 12, GSin = 13, GCos = 14,
+    GTan = 15, GAsin = 16, GAcos = 17, GAtan = 18, GSinh = 19, GCosh = 20, GTanh = 21, GAsinh = 22, GAcosh = 23, GAtanh = 24, GAtan2 = 25, GPow = 26, GExp = 27, GLog = 28,
+    GExp2 = 29, GLog2 = 30, GSqrt = 31, GInverseSqrt = 32, GDeterminant = 33, GMatrixInverse = 34, GModf = 35, GModfStruct = 36, GFMin = 37, GUMin = 38, GSMin = 39, GFMax = 40,
+    GUMax = 41, GSMax = 42, GFClamp = 43, GUClamp = 44, GSClamp = 45, GFMix = 46, GStep = 48, GSmoothStep = 49, GFma = 50, GFrexp = 51, GFrexpStruct = 52, GLdexp = 53,
+    GPackSnorm4x8 = 54, GPackUnorm4x8 = 55, GPackSnorm2x16 = 56, GPackUnorm2x16 = 57, GPackHalf2x16 = 58, GUnpackSnorm2x16 = 60, GUnpackUnorm2x16 = 61, GUnpackHalf2x16 = 62,
+    GUnpackSnorm4x8 = 63, GUnpackUnorm4x8 = 64, GLength = 66, GDistance = 67, GCross = 68, GNormalize = 69, GFaceForward = 70, GReflect = 71, GRefract = 72, GFindILsb = 73,
+    GFindSMsb = 74, GFindUMsb = 75, GNMin = 79, GNMax = 80, GNClamp = 81,
 };
-enum ImageOperandBits : uint32_t { IoBias = 1, IoLod = 2, IoGrad = 4, IoConstOffset = 8, IoOffset = 16, IoSample = 64 };
+enum ImageOperandBits : uint32_t { IoBias = 1, IoLod = 2, IoGrad = 4, IoConstOffset = 8, IoOffset = 16, IoConstOffsets = 32, IoSample = 64, IoMinLod = 128 };
 
 class Module {
 public:
@@ -93,6 +115,7 @@ public:
     Id t_uint() { return type(OpTypeInt, {32, 0}); }
     Id t_int() { return type(OpTypeInt, {32, 1}); }
     Id t_vec(Id c, uint32_t n) { return n == 1 ? c : type(OpTypeVector, {c, n}); }
+    Id t_mat(Id column, uint32_t n) { return type(OpTypeMatrix, {column, n}); }
     Id t_ptr(uint32_t storage, Id t) { return type(OpTypePointer, {storage, t}); }
     Id t_array(Id t, uint32_t n) { return type(OpTypeArray, {t, u32(n)}); }
     Id u32(uint32_t v) { return constant(OpConstant, t_uint(), {v}); }
@@ -120,6 +143,8 @@ public:
 
     // ---- code
     Words code;
+    // Whole functions besides the main one, from OpFunction to OpFunctionEnd, written with put(). An id from new_id() names one before it is written, so that code calls it.
+    Words functions;
     void op(uint32_t o, const Words& operands) { if (o == OpLabel) block_.clear(); put(code, o, operands); }
     Id op_id(uint32_t o, Id t, const Words& operands) { const Id id = new_id(); Words w{t, id}; w.insert(w.end(), operands.begin(), operands.end()); put(code, o, w); return id; }
     // The same for an operation without side effects: inside a block, the same request returns the same id.
@@ -176,6 +201,7 @@ public:
         put(m, OpLabel, {entry});
         m.insert(m.end(), locals_.begin(), locals_.end()); m.insert(m.end(), code.begin(), code.end());
         put(m, OpFunctionEnd, {});
+        m.insert(m.end(), functions.begin(), functions.end());
         m[3] = next_;
         return m;
     }
