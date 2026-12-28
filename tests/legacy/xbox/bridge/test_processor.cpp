@@ -135,6 +135,96 @@ TEST_CASE(host_time) {
     CHECK_STR(t_trace.c_str(), "xxx");
 }
 
+// ---------------------------------------------------------------------------------------------------- suspension, giving way, calls of the kernel
+static KThread& block(const Thread& t) { return *t_bridge->memory().ptr<KThread>(t.kthread); }
+static uint32_t with_safe_points(X86Context& ctx, uint32_t letter) { for (int n = 0; n < 3; ++n) { t_trace += char(letter); cpu().yield(); cpu().safe_point(ctx); } return 0; }
+static uint32_t stopped_and_not(X86Context&, uint32_t) {
+    CHECK(!cpu().yield());                                                      // nobody else is there
+    const uint32_t f = routine(&host_function<&low>, "low");
+    Thread& s = *cpu().create({.start_routine = f, .start_context = 's', .suspended = true});
+    CHECK(block(s).SuspendCount == 1 && block(s).State == 5 && !cpu().yield());
+    CHECK_EQ(cpu().resume(s), 1u);
+    CHECK(block(s).State == 1 && cpu().yield() && block(s).ContextSwitches == 1);
+    CHECK(cpu().suspend(s) == 0 && cpu().suspend(s) == 1 && !cpu().yield());
+    CHECK(cpu().resume(s) == 2 && !cpu().yield() && cpu().resume(s) == 1 && cpu().resume(s) == 0);
+    t_trace += '.';
+    while (cpu().yield()) {}
+    // Inside a critical region nobody stops it; it stops at its first safe point outside.
+    Thread& r = *cpu().create({.start_routine = routine(&host_function<&with_safe_points>, "with_safe_points"), .start_context = 'r'});
+    block(r).KernelApcDisable = 0xFFFFFFFF;
+    CHECK(cpu().suspend(r) == 0 && block(r).State == 1 && cpu().yield());
+    block(r).KernelApcDisable = 0;
+    CHECK(cpu().yield() && block(r).State == 5 && !cpu().yield());
+    t_trace += '.';
+    CHECK_EQ(cpu().resume(r), 1u);
+    return 0;
+}
+TEST_CASE(suspension) {
+    Bed b;
+    std::string created;
+    cpu().on_create = [&](Thread& t) { created += char('0' + block(t).State); };        // before it is ready
+    CHECK_EQ(b.bridge.run_from(routine(&host_function<&stopped_and_not>, "stopped_and_not")), 0);
+    CHECK_STR(t_trace.c_str(), "s.ssr.rr");
+    CHECK_STR(created.c_str(), "555");
+}
+
+static uint32_t called(X86Context& ctx, uint32_t) {
+    Thread& me = cpu().current();
+    ctx.ebx.u32 = 0x600D;
+    const auto ask = [&] { cpu().request_apc(me); cpu().safe_point(ctx); t_trace += '.'; };
+    ask();
+    CHECK_EQ(ctx.ebx.u32, 0x600Du);
+    cpu().raise_irql(kApcLevel);
+    ask();
+    cpu().lower_irql(kPassiveLevel);
+    t_trace += '.';
+    CHECK(cpu().takes_apcs(me));
+    block(me).KernelApcDisable = 0xFFFFFFFF;
+    CHECK(!cpu().takes_apcs(me));
+    return 0;
+}
+TEST_CASE(kernel_calls) {
+    Bed b;
+    cpu().on_apc = [](Thread& t) {
+        CHECK(&t == &cpu().current() && !cpu().in_interrupt());
+        cpu().interrupt_current([](X86Context& ctx) { ctx.ebx.u32 = 0xBAD; t_trace += 'k'; });
+    };
+    CHECK_EQ(b.bridge.run_from(routine(&host_function<&called>, "called")), 0);
+    CHECK_STR(t_trace.c_str(), "k..k.");
+}
+
+static uint32_t boosted(X86Context& ctx, uint32_t) {
+    Thread& me = cpu().current();
+    cpu().boost(me, 2);
+    CHECK_EQ(me.priority, 8);                                                   // off
+    cpu().boosts = true;
+    cpu().boost(me, 2);
+    cpu().boost(me, 1);                                                         // not on top of it
+    CHECK(me.priority == 10 && block(me).Priority == 10 && block(me).BasePriority == 8);
+    cpu().create({.start_routine = routine(&host_function<&low>, "low"), .start_context = 'n', .priority = 9});
+    const auto compute = [&](uint64_t ms) { for (const uint64_t end = cpu().now() + ms * 1'000'000; cpu().now() < end;) cpu().safe_point(ctx); };
+    compute(19);
+    CHECK_EQ(me.priority, 10);
+    compute(2);
+    CHECK_EQ(me.priority, 9);                                                   // a step for each slice of 20 ms, and the other one has its turn
+    CHECK_STR(t_trace.c_str(), "n");
+    compute(60);
+    CHECK_EQ(me.priority, 8);
+    cpu().boost(me, 20);
+    CHECK_EQ(me.priority, 13);                                                  // never above 13
+    cpu().set_priority(me, 9);
+    compute(50);
+    CHECK_EQ(me.priority, 9);                                                   // what the title sets stays
+    block(me).DisableBoost = 1;
+    cpu().boost(me, 2);
+    CHECK_EQ(me.priority, 9);
+    return 0;
+}
+TEST_CASE(boosts) {
+    Bed b;
+    CHECK_EQ(b.bridge.run_from(routine(&host_function<&boosted>, "boosted")), 0);
+}
+
 static uint32_t missing(X86Context& ctx, uint32_t) { return call_guest(ctx, t_bridge->exports().address(190), {}); }
 TEST_CASE(faults) {
     Bed b;
@@ -150,5 +240,8 @@ TEST_MAIN_BEGIN
     RUN(interrupts);
     RUN(stopping);
     RUN(host_time);
+    RUN(suspension);
+    RUN(kernel_calls);
+    RUN(boosts);
     RUN(faults);
 TEST_MAIN_END

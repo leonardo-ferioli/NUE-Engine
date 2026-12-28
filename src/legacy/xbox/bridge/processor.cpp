@@ -1,12 +1,15 @@
 #include "nue_legacy/x86/resume.hpp"
 #include "nue_legacy/xbox/bridge/bridge.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <thread>
 
 namespace nue::legacy::xbox {
 namespace {
-constexpr uint64_t kSlice = 20'000'000;                 // how long a thread runs while another of its priority is ready
+constexpr uint64_t kMillisecond = 1'000'000;
+constexpr uint64_t kSlice = 20 * kMillisecond;          // how long a thread runs while another of its priority is ready, when no KProcess says it
+constexpr int kNoBoostFrom = 14, kRealTime = 16;        // priorities: such a thread is not boosted; such a one may keep the processor (KProcess::DisableQuantum)
 constexpr uint32_t kInterruptStack = 64u << 10;
 constexpr size_t kHostStack = 8u << 20;                 // address space; pages are used as they are touched
 constexpr uint32_t kStorm = 100'000;                    // interrupt routines in a row without the line going down
@@ -85,7 +88,10 @@ Thread* Processor::create(const ThreadDesc& desc) {
     next_id_ += 4;
     Thread& r = *t;
     threads_.push_back(std::move(t));
-    if (desc.suspended) r.suspended = 1; else put_ready(r, false);
+    enter(r, Thread::State::Suspended);
+    if (on_create) on_create(r);
+    if (desc.suspended) bridge_.memory().ptr<KThread>(r.kthread)->SuspendCount = int8_t(++r.suspended);
+    if (!r.suspended && r.state == Thread::State::Suspended) put_ready(r, false);
     return &r;
 }
 void Processor::release(Thread& t) {
@@ -110,25 +116,57 @@ Thread* Processor::take_ready() {
     ready_[p].pop_front();
     return t;
 }
+void Processor::enter(Thread& t, Thread::State state) {
+    static constexpr uint8_t kSeen[] = {1, 2, 5, 5, 4};     // Ready, Running, Waiting, Terminated: a suspended thread waits for the semaphore of its suspension
+    t.state = state;
+    bridge_.memory().ptr<KThread>(t.kthread)->State = kSeen[size_t(state)];
+}
 void Processor::put_ready(Thread& t, bool front) {
-    t.state = Thread::State::Ready;
+    enter(t, Thread::State::Ready);
     std::deque<Thread*>& list = ready_[t.priority];
     if (front) list.push_front(&t); else list.push_back(&t);
 }
 
-void Processor::set_priority(Thread& t, int priority) {
-    priority = std::clamp(priority, 0, 31);
-    if (t.state == Thread::State::Ready) { std::erase(ready_[t.priority], &t); t.priority = priority; put_ready(t, false); }
+void Processor::change_priority(Thread& t, int priority) {
+    const bool ready = t.state == Thread::State::Ready;
+    if (ready) std::erase(ready_[t.priority], &t);
     t.priority = priority;
+    if (ready) put_ready(t, false);
     bridge_.memory().ptr<KThread>(t.kthread)->Priority = int8_t(priority);
+}
+void Processor::set_priority(Thread& t, int priority) {
+    t.boost = 0;
+    change_priority(t, std::clamp(priority, 0, 31));
     reschedule();
 }
+void Processor::boost(Thread& t, int increment) {
+    if (!boosts || increment <= 0 || t.priority >= kNoBoostFrom || bridge_.memory().ptr<KThread>(t.kthread)->DisableBoost) return;
+    const int base = t.priority - t.boost, to = std::min(base + increment, kNoBoostFrom - 1);
+    if (to <= t.priority) return;
+    t.boost = to - base;
+    change_priority(t, to);
+}
+uint64_t Processor::slice_from_now(Thread& t) {
+    const uint64_t now = clock_.now();
+    const uint32_t process = bridge_.memory().ptr<KThread>(t.kthread)->ApcState.Process;
+    if (!process) return now + kSlice;
+    const KProcess& p = *bridge_.memory().ptr<KProcess>(process);
+    if (p.DisableQuantum && t.priority >= kRealTime) return kForever;
+    return now + std::max(uint64_t(std::max(p.ThreadQuantum, 0)) * kMillisecond / kQuantumPerMillisecond, kMillisecond);
+}
+
 uint32_t Processor::suspend(Thread& t) {
     const uint32_t before = t.suspended++;
     bridge_.memory().ptr<KThread>(t.kthread)->SuspendCount = int8_t(t.suspended);
-    if (before == 0 && t.state == Thread::State::Ready) { std::erase(ready_[t.priority], &t); t.state = Thread::State::Suspended; }
-    if (&t == current_ && !interrupts_) { t.state = Thread::State::Suspended; leave(t); }
-    return before;                                                                      // one that waits stops when its wait is over
+    if (before == 0 && t.state == Thread::State::Ready && takes_apcs(t)) { std::erase(ready_[t.priority], &t); enter(t, Thread::State::Suspended); }
+    if (&t == current_) stop_if_suspended();
+    return before;
+}
+void Processor::stop_if_suspended() {
+    Thread& t = *current_;
+    if (!t.suspended || &t == &idle_ || t.state != Thread::State::Running || interrupts_ || in_later_ || !takes_apcs(t)) return;
+    enter(t, Thread::State::Suspended);
+    leave(t);
 }
 uint32_t Processor::resume(Thread& t) {
     const uint32_t before = t.suspended;
@@ -140,7 +178,7 @@ uint32_t Processor::resume(Thread& t) {
 uint32_t Processor::block(uint64_t until) {
     Thread& t = *current_;
     if (&t == &idle_ || interrupts_ || irql() >= kDispatchLevel) throw x86::GuestFault(t.ctx.eip, "waits in an interrupt routine or at IRQL " + std::to_string(irql()));
-    t.state = Thread::State::Waiting;
+    enter(t, Thread::State::Waiting);
     t.wake_value = kWakeTimeout;
     const uint64_t number = until == kForever ? 0 : at(until, [this, &t] { wake(t, kWakeTimeout); });
     struct Cancel { Processor& p; uint64_t n; ~Cancel() { if (n) p.cancel(n); } } cancel_at_end{*this, number};
@@ -150,22 +188,25 @@ uint32_t Processor::block(uint64_t until) {
 void Processor::wake(Thread& t, uint32_t value) {
     if (t.state != Thread::State::Waiting) return;
     t.wake_value = value;
-    if (t.suspended) t.state = Thread::State::Suspended;
+    if (t.suspended && takes_apcs(t)) enter(t, Thread::State::Suspended);
     else put_ready(t, false);
 }
+// Not in the middle of a function of run_later(): the thread would take the rest of them with it.
+bool Processor::may_switch() { return current_ != &idle_ && !interrupts_ && !in_later_ && irql() < kDispatchLevel && current_->state == Thread::State::Running; }
 void Processor::reschedule() {
-    if (current_ == &idle_ || interrupts_ || irql() >= kDispatchLevel || current_->state != Thread::State::Running || highest_ready() <= current_->priority) return;
+    if (!may_switch() || highest_ready() <= current_->priority) return;
     put_ready(*current_, true);
     leave(*current_);
 }
-void Processor::yield() {
-    if (current_ == &idle_ || interrupts_ || irql() >= kDispatchLevel || current_->state != Thread::State::Running || highest_ready() < current_->priority) return;
+bool Processor::yield() {
+    if (!may_switch() || highest_ready() < current_->priority) return false;
     put_ready(*current_, false);
     leave(*current_);
+    return true;
 }
 
 void Processor::leave(Thread& t) {
-    if (t.ending) { t.state = Thread::State::Running; throw ThreadExit{0}; }
+    if (t.ending) { enter(t, Thread::State::Running); throw ThreadExit{0}; }
     x86::fiber_switch(t.fiber, main_);
     if (t.ending) throw ThreadExit{0};
 }
@@ -173,27 +214,38 @@ void Processor::thread_entry(void* thread) {
     Thread& t = *static_cast<Thread*>(thread);
     Processor& p = Bridge::of(t.ctx).processor();
     p.run_thread(t);
-    t.state = Thread::State::Ended;
+    p.enter(t, Thread::State::Ended);
     x86::fiber_switch(t.fiber, p.main_);                                                // never comes back
 }
 void Processor::run_thread(Thread& t) {
-    try {
-        if (!t.ending) {
-            const ThreadDesc& s = t.start;
-            if (s.system_routine) x86::call_guest(t.ctx, s.system_routine, {s.start_routine, s.start_context});
-            else x86::call_guest(t.ctx, s.start_routine, {s.start_context});
+    const auto guarded = [&](const auto& f) {
+        try {
+            f();
+        } catch (const ThreadExit& e) {
+            t.exit_status = e.status;
+        } catch (const EndOfRun&) {
+        } catch (...) {
+            fault_ = std::current_exception();
+            stopping_ = true;
         }
-    } catch (const ThreadExit& e) {
-        t.exit_status = e.status;
-    } catch (const EndOfRun&) {
-    } catch (...) {
-        fault_ = std::current_exception();
-        stopping_ = true;
-    }
+    };
+    const uint32_t first_frame = t.ctx.esp.u32;
+    guarded([&] {
+        if (t.ending) return;
+        const ThreadDesc& s = t.start;
+        if (s.system_routine) x86::call_guest(t.ctx, s.system_routine, {s.start_routine, s.start_context});
+        else x86::call_guest(t.ctx, s.start_routine, {s.start_context});
+    });
     if (stopping_ || t.ending) return;
+    // What the kernel does at the end it does on the thread's stack, and it calls routines of the title: from the top again, wherever PsTerminateSystemThread was called.
+    t.ctx.esp.u32 = first_frame;
+    t.ctx.eflags &= ~uint32_t(x86::X86_DF);
+    t.ctx.ftop = 0;
+    t.ctx.fempty = 0xFF;
+    block_of(t).Irql = kPassiveLevel;
     bridge_.memory().ptr<EThread>(t.kthread)->ExitStatus = t.exit_status;
     bridge_.memory().ptr<KThread>(t.kthread)->HasTerminated = 1;
-    if (on_end) on_end(t); else release(t);
+    guarded([&] { if (on_end) on_end(t); else release(t); });
 }
 
 // ---------------------------------------------------------------------------------------------------- interrupts
@@ -206,8 +258,18 @@ uint8_t Processor::raise_irql(uint8_t level) {
 }
 void Processor::lower_irql(uint8_t level) {
     block_of(*current_).Irql = level;
-    if (attention_ || lines_ || !dpcs_.empty()) deliver();
+    if (attention_ || lines_ || !dpcs_.empty() || current_->apc || (clock_.stepped() && next_time_ <= clock_.now())) deliver();
+    if (current_->suspended) stop_if_suspended();
     reschedule();
+}
+
+void Processor::request_apc(Thread& t) {
+    t.apc = true;
+    if (&t == current_) t.ctx.pending.store(1);
+}
+bool Processor::takes_apcs(Thread& t) {
+    const KThread& k = *bridge_.memory().ptr<KThread>(t.kthread);
+    return block_of(t).Irql < kApcLevel && !k.KernelApcDisable && !k.ApcState.KernelApcInProgress;
 }
 
 void Processor::connect(uint32_t line, uint32_t kinterrupt) { connected_[line & 31] = kinterrupt; if (lines_ >> (line & 31) & 1) attention(); }
@@ -236,33 +298,49 @@ bool Processor::remove_dpc(uint32_t kdpc) {
     return true;
 }
 
-// The routine runs on the interrupted thread's context, as on the console, but on a stack of its own; everything of the context is put back.
+// The state of the current thread, for something that comes in between two of its instructions; everything is put back at the end, whatever happened.
+struct Processor::Saved {
+    Processor& p;
+    Thread& thread;
+    uint8_t irql;
+    uint32_t dpc_active;
+    alignas(x86::X86Context) unsigned char bytes[sizeof(x86::X86Context)];
+
+    explicit Saved(Processor& processor) : p(processor), thread(*processor.current_), irql(processor.irql()), dpc_active(processor.block_of(thread).DpcRoutineActive) {
+        std::memcpy(bytes, static_cast<const void*>(&thread.ctx), sizeof(bytes));
+        thread.ctx.eflags &= ~uint32_t(x86::X86_DF);
+        thread.ctx.ftop = 0;
+        thread.ctx.fempty = 0xFF;
+    }
+    ~Saved() {
+        x86::SetjmpRecords* const notes = thread.ctx.setjmps;                           // they may have been made in between
+        const uint32_t mxcsr = thread.ctx.mxcsr;
+        std::memcpy(static_cast<void*>(&thread.ctx), bytes, sizeof(bytes));
+        thread.ctx.setjmps = notes;
+        if (thread.ctx.mxcsr != mxcsr) x86::x86_host_float(thread.ctx.mxcsr);           // the routine rounded another way, and the host with it
+        thread.ctx.pending.store(p.attention_ || p.clock_.stepped() || thread.apc || thread.suspended ? 1u : 0u);
+        p.block_of(thread).Irql = irql;
+        p.block_of(thread).DpcRoutineActive = dpc_active;
+    }
+    Saved(const Saved&) = delete;
+};
+
+// The routine runs on the interrupted thread's context, as on the console, but on a stack of its own.
 void Processor::call_in_interrupt(uint8_t level, bool dpc, uint32_t routine, std::initializer_list<uint32_t> arguments) {
-    struct Restore {
-        Processor& p;
-        x86::X86Context& ctx;
-        Kpcr& block;
-        uint8_t irql;
-        uint32_t dpc_active;
-        alignas(x86::X86Context) unsigned char saved[sizeof(x86::X86Context)];
-        ~Restore() {
-            std::memcpy(static_cast<void*>(&ctx), saved, sizeof(saved));
-            ctx.pending.store(p.attention_ || p.clock_.stepped() ? 1u : 0u);
-            block.Irql = irql;
-            block.DpcRoutineActive = dpc_active;
-            --p.interrupts_;
-        }
-    } restore{*this, current_->ctx, block_of(*current_), irql(), block_of(*current_).DpcRoutineActive, {}};
+    const Saved saved(*this);
+    struct Nested { uint32_t& n; explicit Nested(uint32_t& x) : n(x) { ++n; } ~Nested() { --n; } };
     x86::X86Context& ctx = current_->ctx;
-    std::memcpy(restore.saved, static_cast<const void*>(&ctx), sizeof(restore.saved));
     ctx.esp.u32 = interrupts_ ? (ctx.esp.u32 - 256) & ~15u : interrupt_stack_ + kInterruptStack - 64;
-    ++interrupts_;
-    ctx.eflags &= ~uint32_t(x86::X86_DF);
-    ctx.ftop = 0;
-    ctx.fempty = 0xFF;
-    restore.block.Irql = level;
-    if (dpc) restore.block.DpcRoutineActive = 1;
+    const Nested nested(interrupts_);
+    block_of(*current_).Irql = level;
+    if (dpc) block_of(*current_).DpcRoutineActive = 1;
     x86::call_guest(ctx, routine, arguments.begin(), uint32_t(arguments.size()));
+}
+void Processor::interrupt_current(const std::function<void(x86::X86Context&)>& f) {
+    const Saved saved(*this);
+    x86::X86Context& ctx = current_->ctx;
+    ctx.esp.u32 = (ctx.esp.u32 - 256) & ~15u;
+    f(ctx);
 }
 
 bool Processor::deliver_one() {
@@ -282,6 +360,11 @@ bool Processor::deliver_one() {
         KDpc& d = *bridge_.memory().ptr<KDpc>(kdpc);
         d.Inserted = 0;                                                                 // the routine may queue it again
         call_in_interrupt(kDispatchLevel, true, d.DeferredRoutine, {kdpc, d.DeferredContext, d.SystemArgument1, d.SystemArgument2});
+        return true;
+    }
+    if (current_->apc && level < kApcLevel && !interrupts_ && !in_later_ && current_->state == Thread::State::Running) {
+        current_->apc = false;
+        if (on_apc) on_apc(*current_);
         return true;
     }
     return false;
@@ -316,8 +399,13 @@ void Processor::safe_point(x86::X86Context& ctx) {
     ctx.pending.store(stepped ? 1u : 0u);
     if (stopping_) throw EndOfRun{};
     if (&ctx != &current_->ctx) return;
-    if (attention_ || next_time_ <= clock_.now() || lines_ || !dpcs_.empty()) deliver();
-    if (clock_.now() >= slice_end_) { slice_end_ = clock_.now() + kSlice; yield(); }
+    if (attention_ || next_time_ <= clock_.now() || lines_ || !dpcs_.empty() || current_->apc) deliver();
+    if (current_->suspended) stop_if_suspended();
+    if (clock_.now() >= slice_end_ && may_switch()) {
+        if (current_->boost) { --current_->boost; change_priority(*current_, current_->priority - 1); }
+        slice_end_ = slice_from_now(*current_);
+        yield();
+    }
     reschedule();
 }
 
@@ -362,7 +450,7 @@ void Processor::ticker() {
 void Processor::set_active(Thread& t) {
     current_ = &t;
     active_ = &t.ctx;
-    if (attention_ || clock_.stepped()) t.ctx.pending.store(1);
+    if (attention_ || clock_.stepped() || t.apc || t.suspended) t.ctx.pending.store(1);
 }
 void Processor::main_loop() {
     unsigned quiet = 0;
@@ -374,8 +462,9 @@ void Processor::main_loop() {
         if (Thread* t = take_ready()) {
             quiet = 0;
             if (!t->fiber && !(t->fiber = x86::fiber_create(kHostStack, &thread_entry, t))) throw std::runtime_error("xbox: no memory for a thread's stack");
-            t->state = Thread::State::Running;
-            slice_end_ = clock_.now() + kSlice;
+            enter(*t, Thread::State::Running);
+            ++bridge_.memory().ptr<KThread>(t->kthread)->ContextSwitches;
+            slice_end_ = slice_from_now(*t);
             set_active(*t);
             x86::fiber_switch(main_, t->fiber);
             set_active(idle_);
@@ -398,11 +487,12 @@ void Processor::main_loop() {
 }
 // Threads that began and did not end have host frames with objects: they go through them once more.
 void Processor::unwind_threads() {
-    for (size_t n = 0; n < threads_.size(); ++n) {
-        Thread& t = *threads_[n];
-        if (!t.fiber) continue;
+    for (;;) {                                                                          // what goes with those frames may forget other threads: from the beginning each time
+        const auto next = std::find_if(threads_.begin(), threads_.end(), [](const auto& p) { return p->fiber != nullptr; });
+        if (next == threads_.end()) break;
+        Thread& t = **next;
         t.ending = true;
-        t.state = Thread::State::Running;
+        enter(t, Thread::State::Running);
         set_active(t);
         x86::fiber_switch(main_, t.fiber);
         x86::fiber_destroy(t.fiber);

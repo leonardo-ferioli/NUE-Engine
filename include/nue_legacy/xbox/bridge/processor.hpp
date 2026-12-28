@@ -27,6 +27,11 @@ class Processor;
 
 enum : uint8_t { kPassiveLevel = 0, kApcLevel = 1, kDispatchLevel = 2, kHighLevel = 31 };
 
+// The console has one process, and every KThread names it. Titles write ThreadQuantum here to say how long a thread runs while another of its priority is ready.
+struct KProcess { ListEntry ReadyListHead, ThreadListHead; uint32_t StackCount; int32_t ThreadQuantum; int8_t BasePriority; uint8_t DisableBoost, DisableQuantum, Padding; };
+inline constexpr int32_t kQuantumPerMillisecond = 3;
+static_assert(sizeof(KProcess) == 28 && offsetof(KProcess, ThreadQuantum) == 0x14 && offsetof(KProcess, BasePriority) == 0x18);
+
 // Thrown through the guest's frames to end a thread (PsTerminateSystemThread). Host functions let it pass.
 struct ThreadExit { NtStatus status; };
 
@@ -59,8 +64,9 @@ private:
     ThreadDesc start;
     x86::HostFiber* fiber = nullptr;
     uint32_t wake_value = 0;
-    bool ending = false, released = false;
+    bool ending = false, released = false, apc = false;
     uint32_t suspended = 0;
+    int boost = 0;                                      // how much of `priority` is only for a while
 };
 
 class Processor {
@@ -75,14 +81,21 @@ public:
     Thread& current();                                  // in an interrupt routine: the interrupted one. While nothing runs: the idle thread
     Thread* find(uint32_t kthread);                     // by guest address
     void set_priority(Thread& t, int priority);         // 0 to 31. May switch
-    uint32_t suspend(Thread& t);                        // the count before
+    // The count before. A thread that runs or is ready stops as soon as takes_apcs() says yes: on the console it is an APC of the kernel that stops it, so whoever holds a lock
+    // inside a critical region is not stopped with it. One that waits stops when its wait is over.
+    uint32_t suspend(Thread& t);
     uint32_t resume(Thread& t);
     [[noreturn]] void exit(NtStatus status) { throw ThreadExit{status}; }
     // Waits until wake() or the time; the value given to wake(), or kWakeTimeout. IRQL below 2 only.
     uint32_t block(uint64_t until = kForever);
     void wake(Thread& t, uint32_t value);               // a thread that is not waiting is left alone. Never switches by itself: reschedule() does
     void reschedule();                                  // a thread of higher priority that is ready gets the processor now, if the IRQL allows
-    void yield();                                       // also one of the same priority
+    bool yield();                                       // also one of the same priority. False: there was none
+    // More priority for a while, as the console gives it to a thread whose wait is over: a step of it goes with each slice the thread uses up. Off: then nothing happens here,
+    // and the order of the threads follows from the priorities that the title set.
+    bool boosts = false;
+    void boost(Thread& t, int increment);
+    std::function<void(Thread&)> on_create;             // a new thread, which has not run yet: also the title's first one, which the bridge makes
     std::function<void(Thread&)> on_end;                // the thread's code is over; its guest memory is still there. The kernel signals and frees it
     void release(Thread& t);                            // forgets an ended thread and frees its guest memory
 
@@ -90,6 +103,13 @@ public:
     uint8_t irql();
     uint8_t raise_irql(uint8_t level);                  // the level before
     void lower_irql(uint8_t level);                     // what was held back runs before it returns
+
+    // ---- asynchronous procedure calls of the kernel: they run in their thread, between two of its instructions, at IRQL 0 or 1. The queue is the kernel's
+    void request_apc(Thread& t);                        // on_apc will be called as soon as t runs with its IRQL at 0
+    std::function<void(Thread&)> on_apc;                // on the thread's own stack: what it calls may wait
+    bool takes_apcs(Thread& t);                         // IRQL 0, not in a critical region, and not in such a call already
+    // Runs f on the stack of the current thread, below what is there. Registers and IRQL are put back afterwards.
+    void interrupt_current(const std::function<void(x86::X86Context&)>& f);
 
     // ---- interrupts and DPCs
     void connect(uint32_t line, uint32_t kinterrupt);   // guest address of the game's KInterrupt, which has the routine
@@ -114,6 +134,7 @@ public:
 private:
     struct Later { uint64_t number; std::function<void()> f; };
     struct EndOfRun {};
+    struct Saved;
     void main_loop();
     void unwind_threads();
     void deliver();                                     // whatever may come in now, all of it
@@ -123,6 +144,11 @@ private:
     Thread* take_ready();
     int highest_ready() const;                          // -1: none
     void put_ready(Thread& t, bool front);
+    void enter(Thread& t, Thread::State state);         // also where the guest sees it
+    void change_priority(Thread& t, int priority);
+    void stop_if_suspended();
+    bool may_switch();
+    uint64_t slice_from_now(Thread& t);                 // when its turn is over
     void leave(Thread& t);                              // from the thread's stack to the main loop's, until it runs again
     void run_thread(Thread& t);
     static void thread_entry(void* thread);
