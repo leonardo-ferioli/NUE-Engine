@@ -1,0 +1,2 @@
+# Without landings: where the guest comes back to the middle of a function, there is nobody but the interpreter.
+landings = "none"
