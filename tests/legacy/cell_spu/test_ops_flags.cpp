@@ -1,5 +1,5 @@
-// The flags that single precision leaves in FPSCR, one by one: rows worked out by hand from section 9.1 of the document, each in all four words. The comparison with the reference
-// over many operands is in test_ops.cpp; here is also whether those operands would notice a flag that is missing.
+// The flags that single precision leaves in FPSCR, one by one: rows with what section 9.1 of the document makes of them, computed outside in exact fractions, each in all four
+// words. The comparison with the reference over many operands is in test_ops.cpp; here is also whether such operands would notice a flag that is missing.
 #include "nue_test.h"
 #include "reference_cases.hpp"
 
