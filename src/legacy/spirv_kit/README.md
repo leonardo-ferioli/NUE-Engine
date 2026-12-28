@@ -61,7 +61,8 @@ GLSL.std.450 there. The table of `isa/` has 266 instructions, those of the gramm
 Accepted and without effect: names, lines, `OpSource`; `RelaxedPrecision`, `Invariant`, `NoContraction`, interpolation; `OpControlBarrier` and `OpMemoryBarrier` (one
 invocation runs alone); sets named `NonSemantic.*`.
 
-**Not known.** Each of these is refused with its name and "is not known to the evaluator":
+**Not known.** Each of these is refused by its name, with "is not known to the evaluator" (widths and addresses with "the evaluator knows numbers of 32 bits" and "the addressing
+model is not Logical"):
 
 | | When |
 |---|---|
@@ -120,4 +121,8 @@ memory. The evaluator holds no texture: it works out coordinates, level, offsets
 | `test_kit` | the helpers notice a wrong result |
 | `translated/` | nine shaders of Direct3D 11 (`tests/legacy/d3d11x/shaders`), compiled by Microsoft's compiler and translated by `legacy_d3d11x`: all are accepted, and seven run against the same HLSL written again in C++: matrices, loops, a switch, every way to read a texture. Built where that layer is built |
 
-`translated/` is the only part that does not come from the same hand as the evaluator. Nothing here was compared with `spirv-val` or with a graphics card.
+They ran in CI (`legacy-ppc`, run 52410689916): all sixteen programs on Linux x64, Linux ARM64 and Windows x64, and all but `translated/` with this module built alone. For
+Android ARM64 the module is compiled and not run.
+
+`translated/` is the only part that does not come from the same hand as the evaluator. Nothing here was compared with `spirv-val` or with a graphics card, and the damaged
+modules did not run under a sanitizer: an access outside an array that does no visible harm would have passed.
