@@ -14,7 +14,10 @@ namespace {
 
 class Builder {
 public:
-    explicit Builder(Program& program) : p_(program), image_(program.image) { if (p_.code.empty()) p_.code.reset(image_); }
+    explicit Builder(Program& program) : p_(program), image_(program.image) {
+        if (p_.code.empty()) p_.code.reset(image_);
+        setjmp_ = std::any_of(image_.imports.begin(), image_.imports.end(), [&](const Import& i) { return names_setjmp(i); });
+    }
 
     void queue(uint64_t rva) { queue_.insert(rva); }
 
@@ -120,16 +123,42 @@ private:
         return false;
     }
 
-    // setjmp returns once more, through longjmp: the place behind the call is one the function can be entered at.
-    bool is_setjmp(const Step& call) const {
-        const Import* import = call.import;
-        if (call.flow == Flow::Call)
-            if (const Function* f = p_.function_at(call.target)) import = f->thunk;
-        if (!import) return false;
+    bool names_setjmp(const Import& import) const {
         const auto& more = p_.config.setjmp_names;
         for (const char* name : {"setjmp", "_setjmp", "sigsetjmp", "__sigsetjmp", "_setjmpex", "__intrinsic_setjmp", "__intrinsic_setjmpex"})
-            if (import->name == name) return true;
-        return std::find(more.begin(), more.end(), import->name) != more.end();
+            if (import.name == name) return true;
+        return std::find(more.begin(), more.end(), import.name) != more.end();
+    }
+
+    // The import whose address was put in a register a few instructions before the call of that register, which is the last step: so does a compiler that does
+    // not optimise, and one that calls the same import several times. Only for what a wrong answer does not hurt: one place more to enter at.
+    const Import* loaded_import() const {
+        if (code_.operands[0].type != ZYDIS_OPERAND_TYPE_REGISTER) return nullptr;
+        const ZydisRegister called = code_.operands[0].reg.value;
+        Decoded d;
+        for (size_t i = steps_.size() - 1, left = 32; i > 0 && left > 0; --i, --left) {
+            const Step& s = steps_[i - 1];
+            if (s.next() != steps_[i].rva || !s.falls_through() || !decode(image_, s.rva, d)) return nullptr;
+            for (unsigned o = 0; o < d.info.operand_count; ++o) {
+                const ZydisDecodedOperand& to = d.operands[o];
+                if (to.type != ZYDIS_OPERAND_TYPE_REGISTER || !(to.actions & ZYDIS_OPERAND_ACTION_MASK_WRITE)) continue;
+                if (ZydisRegisterGetLargestEnclosing(ZYDIS_MACHINE_MODE_LONG_64, to.reg.value) == called)
+                    return d.is(ZYDIS_MNEMONIC_MOV) ? import_of(image_, d, 1) : nullptr;
+            }
+        }
+        return nullptr;
+    }
+
+    // setjmp returns once more, through longjmp: the place behind the call is one the function can be entered at.
+    bool is_setjmp(const Step& call) const {
+        if (!setjmp_) return false;
+        const Import* import = call.import;
+        if (call.flow == Flow::Call) {
+            if (const Function* f = p_.function_at(call.target)) import = f->thunk;
+        } else if (!import) {
+            import = loaded_import();
+        }
+        return import && names_setjmp(*import);
     }
 
     void enter(const Function& f, uint64_t rva) { if (inside(p_, f, rva) && resume_.insert(rva).second) work_.push_back(rva); }
@@ -268,6 +297,7 @@ private:
 
     Program& p_;
     const Image& image_;
+    bool setjmp_ = false;                                                  // the image has an import that returns twice
     std::set<uint64_t> queue_;
     // of the function being decoded
     std::vector<Step> steps_;

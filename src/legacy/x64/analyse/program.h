@@ -179,8 +179,8 @@ bool decode(const Image& image, uint64_t rva, Decoded& out);
 std::string text_of(const Decoded& code);
 // The address a direct branch or call goes to, or the address a RIP-relative memory operand names; kNone when the operand is neither.
 uint64_t target_of(const Decoded& code, unsigned operand);
-// The import whose slot the first operand names, as in `call [rip + slot]`; null: none.
-const Import* import_of(const Image& image, const Decoded& code);
+// The import whose slot an operand names, the first one as in `call [rip + slot]`; null: none.
+const Import* import_of(const Image& image, const Decoded& code, unsigned operand = 0);
 
 // ---- the stages
 // Fills Program::functions with an empty Function per start that the image or the configuration names, `parts` set where the unwind data gives the extent.

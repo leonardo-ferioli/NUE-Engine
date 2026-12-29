@@ -28,7 +28,8 @@ another (Windows) are parts of that function: a jump there stays inside. A `size
 **Blocks.** Recursive descent. A function is decoded again, from nothing, when a start turns up inside it, when bytes it had read as code are a jump table, or when a call of
 it turns out not to come back. Where the end of a function is not known it reaches to the next start, and a jump over filler (`0xCC`) to a multiple of 16 leaves it. What
 follows a call and is no code, or is outside the function's extent, says that the call does not come back. Two streams of instructions over the same bytes are both kept.
-The places behind `setjmp` and its kin, landing pads and catch continuations are resume points. A path that runs into something that is not an instruction is a problem.
+The places behind `setjmp` and its kin (also when the import is loaded into a register just before the call, as at `-O0`), landing pads and catch continuations are resume
+points. A path that runs into something that is not an instruction is a problem.
 
 **Jump tables.** From the jump backwards through copies of registers, words on the stack and all predecessor blocks:
 
