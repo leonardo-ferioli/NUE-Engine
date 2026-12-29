@@ -69,7 +69,7 @@ inline Asked questions(uint32_t word) {
     const Kind k = kind(word);
     Random r(word * 0x9E3779B97F4A7C15ull | 1);
     const uint32_t behind = k != Kind::Integers && shifts_by_number(word) ? (bits(word, 22, 22) ? 128 : 64) - bits(word, 22, 16) : 0;
-    const uint32_t count = k == Kind::Integers ? 240 : k == Kind::Halves ? 8192 + 64 : k == Kind::FromIntegers ? 300 : 600;
+    const uint32_t count = k == Kind::Integers || k == Kind::FromIntegers ? 600 : k == Kind::Halves ? 8192 + 64 : 1500;
     for (uint32_t n = 0; n < count; ++n) {
         State s{};
         if (k == Kind::Singles) numbers<uint32_t>(r, s, behind);

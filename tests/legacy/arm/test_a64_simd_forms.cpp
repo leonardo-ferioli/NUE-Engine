@@ -10,7 +10,7 @@
 #include <set>
 
 using namespace vector_test;
-using nue::legacy::arm::A64Context;
+using namespace nue::legacy::arm;
 using nue::legacy::arm::tool::a64::A64Op;
 
 static std::set<A64Op> reached;                                             // rows whose instruction some encoding below is, and the guest of `vector` runs

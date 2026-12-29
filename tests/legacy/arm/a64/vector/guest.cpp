@@ -104,13 +104,15 @@ void bytes(A64Asm& a, Vectors v) {
     a.sub(0, 0, 16);
     a.add_reg(0, 0, 3);
     a.ret();
-    a.label("over_the_stack");                                              // 64 bytes at x0 to x1, taken apart in memory below the stack pointer
+    a.label("over_the_stack");                                              // 64 bytes at x0 to x1, taken apart in memory below the stack pointer. Gives back how far that has moved
     v.load(4, B, 0, 0);
+    a.add(3, 31, 0);
     a.sub(31, 31, 64);
     v.move(false, true, 4, B, 0, 31);
     v.load(4, B, 4, 31, 31);
     v.store(4, B, 4, 1);
     a.add(0, 31, 0);
+    a.sub_reg(0, 0, 3);
     a.ret();
 }
 void ciphers(A64Asm& a, Vectors v) {

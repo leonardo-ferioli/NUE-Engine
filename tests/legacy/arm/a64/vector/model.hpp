@@ -579,7 +579,9 @@ private:
                     case 13: return u ? compared<W>(exact::GreaterOrEqual, false, 0, v) : compared<W>(exact::Equal, false, v, 0);
                     case 14: return compared<W>(exact::Greater, false, 0, v);
                     case 15: return u ? exact::negated(v) : W(v & W(~exact::Bits<W>::kSign));
-                    case 29: if (a) return u ? alone<W>(v, exact::rsqrte<W>) : alone<W>(v, exact::recpe<W>); r = exact::from_integer<W>(v, 0, uint32_t(width), u, s.fpcr, raised); break;
+                    case 29:
+                        if (a) return u ? alone<W>(v, exact::rsqrte<W>) : alone<W>(v, exact::recpe<W>);
+                        r = exact::from_integer<W>(v, 0, uint32_t(width), u, s.fpcr, raised); break;
                     default: return u ? alone<W>(v, exact::sqrt<W>) : alone<W>(v, exact::recpx<W>);
                 }
                 s.fpsr |= raised;

@@ -74,8 +74,7 @@ void of_bytes(Guest& g) {
 
     uint8_t from[64], to[64];
     for (uint8_t& v : from) v = uint8_t(r());
-    const uint64_t stack = g.c.x[31];
-    CHECK_EQ(g.call<uint64_t>("over_the_stack", from, to), stack);                                   // ld1 has given the stack back
+    CHECK_EQ(g.call<uint64_t>("over_the_stack", from, to), 0u);                                      // ld1 has given back what sub took of the stack
     same = true;
     for (int i = 0; i < 64; ++i) same = same && to[i] == from[16 * (i & 3) + i / 4];
     CHECK(same);
