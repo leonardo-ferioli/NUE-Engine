@@ -177,7 +177,7 @@ TEST_CASE(cut_off) {
         size_t quiet = 0;
         for (size_t n = 0; n < whole; ++n) {
             const Found r = analysed(g.made({index, false, false}, n));
-            if (r.unit.problems.empty()) { ++quiet; std::printf("  %zu of %zu bytes, and no problem\n", n, whole); }
+            if (r.unit.problems.empty() && !r.note("the file may be cut there")) { ++quiet; std::printf("  %zu of %zu bytes, and no problem\n", n, whole); }
             for (const auto& [o, f] : r.analysis.functions) {
                 const bool real = o == g.offset("throws") || o == g.offset("f") || o == g.offset("raise") || o == g.offset("resume") || f.guess;
                 CHECK(real);

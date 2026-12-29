@@ -16,6 +16,16 @@ static void show(const a64::Image& image, uint32_t offset, uint32_t size) {
     for (uint32_t o = offset; o < offset + std::min(size, 400u); o += 4) std::printf("    %X %s\n", o, a64::format(image.instruction(o)).c_str());
 }
 
+// Everything in it has to become C++ as well.
+static void translated(const a64_test::Compiled& c) {
+    Unit unit;
+    unit.program = c.program;
+    a64::translate(unit);
+    for (size_t k = 0; k < std::min<size_t>(unit.problems.size(), 12); ++k) std::printf("  %s\n", unit.problems[k].c_str());
+    CHECK(unit.problems.empty());
+    CHECK(!unit.code.empty());
+}
+
 static void against_the_symbols(const a64_test::Compiled& c, bool tables) {
     Unit unit;
     unit.program = c.program;
@@ -62,7 +72,7 @@ static void against_the_symbols(const a64_test::Compiled& c, bool tables) {
     CHECK_EQ(sizes, size_t(0));
     CHECK_EQ(jumps, size_t(0));
     CHECK_EQ(wrong, size_t(0));
-    CHECK(switches >= 5);
+    CHECK(switches >= (c.program.name.rfind("O0", 0) == 0 ? 3u : 5u));    // without optimization only the ones with few holes get a table
     std::printf("  %zu functions, %zu with symbols, %zu switches\n", found.functions.size(), c.truth.functions.size(), switches);
 }
 
@@ -79,6 +89,7 @@ int main() {
         CHECK(c.program.eh_frame_header != nue::legacy::arm::kNowhere);
         if (!tables) c.program.eh_frame_header = nue::legacy::arm::kNowhere;
         against_the_symbols(c, tables);
+        translated(c);
     }
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() ? 1 : 0;

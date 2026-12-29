@@ -39,6 +39,7 @@ void expect(Guest& g, const std::vector<std::string>& to, const char* file, int 
 // ---- tables of distances: clang
 TEST_CASE(bytes_from_a_place_in_the_code) {
     Switch g;
+    g.cbz(1, "c4");                                                         // the only way to c4
     g.cmp_w(0, 5);
     g.b_cond("default", HI);
     g.mov_w(8, 0);

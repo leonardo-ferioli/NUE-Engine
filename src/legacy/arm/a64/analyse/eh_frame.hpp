@@ -7,7 +7,7 @@ namespace nue::legacy::arm::tool::a64::find {
 struct Unwound { uint32_t start = 0, size = 0; std::vector<Pad> pads; };       // pads: from the table of the function's language, all offsets from the start of the image
 struct UnwindTables {
     std::vector<Unwound> functions;                                             // by address, each start once
-    std::vector<std::string> problems;                                          // what is damaged, with its place; the rest was read
+    std::vector<std::string> problems, notes;                                   // what is damaged, with its place; the rest was read
 };
 // Program::eh_frame_header names .eh_frame_hdr (LSB, "Exception Frames"), which names .eh_frame. Empty when the program has none.
 UnwindTables read_unwind_tables(const Program& program);

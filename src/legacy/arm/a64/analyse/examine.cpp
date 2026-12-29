@@ -99,6 +99,7 @@ Found examine(const Module& module, const Task& task, Pool& pool) {
     for (const Graph::Block& b : graph.blocks) {
         if (roots.count(b.first) || std::any_of(b.in.begin(), b.in.end(), [&](const Graph::In& i) { return i.way == Graph::Taken || (i.way == Graph::Always && graph.blocks[i.block].last + 4 != b.first); }))
             out.labels.insert(b.first);
+        if (module.code.flow(b.last) == Flow::Branch) if (const int64_t to = branch_target(b.last, module.code.word(b.last)); to <= int64_t(b.last) && graph.reaches(to)) out.turns = true;
         out.words += (b.last - b.first) / 4 + 1;
         if (!out.runs.empty() && out.runs.back().second == b.first) out.runs.back().second = b.last + 4;
         else out.runs.emplace_back(b.first, b.last + 4);

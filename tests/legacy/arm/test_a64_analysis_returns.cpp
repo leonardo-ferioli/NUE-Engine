@@ -54,8 +54,13 @@ TEST_CASE(plain) {
     g.ret();
     g.label("by x9");
     g.mov(9, 30);
-    g.bl("leaf");
+    g.movz(30, 0);
     g.label("by x9 ret");
+    g.ret(9);
+    g.label("by x9 over a call");                                           // which may use x9: whoever wrote this knows that it does not, and the running code looks
+    g.mov(9, 30);
+    g.bl("leaf");
+    g.label("by x9 over a call ret");
     g.ret(9);
     g.label("by br");                                                       // `br x30` is a return as well
     g.label("by br ret");
@@ -65,15 +70,16 @@ TEST_CASE(plain) {
     g.label("who knows ret");
     g.ret(9);
     g.label("end");
-    const Found r = analysed(g.program({{"leaf", ""}, {"frame", ""}, {"any size", ""}, {"by x9", ""}, {"by br", ""}, {"who knows", ""}}));
+    const Found r = analysed(g.program({{"leaf", ""}, {"frame", ""}, {"any size", ""}, {"by x9", ""}, {"by x9 over a call", ""}, {"by br", ""}, {"who knows", ""}}));
     CHECK(r.clean());
     CHECK(r.way(g.offset("leaf"), g.offset("leaf")) == Way::Return);
     CHECK(r.way(g.offset("frame"), g.offset("frame ret")) == Way::Return);
     CHECK(r.way(g.offset("any size"), g.offset("any size ret")) == Way::Return);
     CHECK(r.way(g.offset("by x9"), g.offset("by x9 ret")) == Way::Return);
+    CHECK(r.way(g.offset("by x9 over a call"), g.offset("by x9 over a call ret")) == Way::ReturnOrGo);
     CHECK(r.way(g.offset("by br"), g.offset("by br ret")) == Way::Return);
     CHECK(r.way(g.offset("who knows"), g.offset("who knows ret")) == Way::ReturnOrGo);
-    CHECK_EQ(r.analysis.functions.size(), size_t(6));
+    CHECK_EQ(r.analysis.functions.size(), size_t(7));
     for (const auto& [o, f] : r.analysis.functions) CHECK(f.returns && !f.part && !f.guess && f.resumes.empty());
 }
 

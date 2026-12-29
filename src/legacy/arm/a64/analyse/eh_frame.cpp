@@ -125,6 +125,7 @@ private:
             if (next <= at || next > end) throw Damaged(fmt::format("the unwind record at {:X} goes on until {:X}, past the end of its segment", at, next));
             at = next;
         }
+        out_.notes.push_back(fmt::format("the records go on to the end of their segment at {:X}, without the 0 that ends them: the file may be cut there", end));
     }
     // One CIE or FDE; where the next one begins, or 0 at the end.
     uint64_t record(uint64_t at, uint64_t named = kNowhere) {                   // named: the start that the index gives
@@ -158,6 +159,7 @@ private:
         out_.functions.push_back(std::move(f));
         return end;
     }
+
     const Common& cie(uint64_t at) {
         const auto it = commons_.find(at);
         if (it != commons_.end()) return it->second;

@@ -38,6 +38,7 @@ void Finder::gather() {
     };
     UnwindTables unwound = read_unwind_tables(p);                       // first: their sizes are the compiler's own
     for (std::string& text : unwound.problems) unit_.problems.push_back("unwind tables: " + std::move(text));
+    for (std::string& text : unwound.notes) unit_.notes.push_back("unwind tables: " + std::move(text));
     for (Unwound& f : unwound.functions) {
         if (!module_.code.runs(f.start)) { unit_.note("unwind tables: a function at {:X}, where there is no instruction", f.start); continue; }
         add(f.start, f.size, true, false, Source::Unwound);

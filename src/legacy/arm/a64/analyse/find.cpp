@@ -65,22 +65,22 @@ Task Finder::task(uint32_t offset, const Start& s) const {
 }
 
 // Is this a function? Everything in it has to be an instruction, and its ways have to lead somewhere. strict: for a place that nothing points to. Data is full of words that
-// happen to be instructions; that they end in a return, or in a branch to exactly the beginning of a function, does not happen.
+// happen to be instructions; that they end in a return, in a branch to exactly the beginning of a function, or in one back to where they were, does not happen.
 bool Finder::plausible(const Found& f, bool strict) const {
     if (!f.data.empty() || std::any_of(f.bad.begin(), f.bad.end(), [](const Found::Word& w) { return !w.behind_call; })) return false;
     for (const uint32_t c : f.calls) if (!module_.code.runs(branch_target(c, module_.code.word(c)))) return false;
     for (const int64_t t : f.leaves) if (!module_.code.runs(t) || (strict && !starts_.count(uint32_t(t)) && !module_.marked(t, Module::Reached))) return false;
     if (!strict) return true;
-    return f.bad.empty() && f.tables.unresolved.empty() && (f.returns.comes_back || f.returns.goes || !f.jumps.empty() || f.leaves.size() > size_t(f.falls));
+    return f.bad.empty() && f.tables.unresolved.empty() && (f.returns.comes_back || f.returns.goes || f.turns || !f.jumps.empty() || f.leaves.size() > size_t(f.falls));
 }
 
 void Finder::take(uint32_t offset, Found found) {
     const auto it = starts_.find(offset);
     Start& s = it->second;
     s.again = false;
-    if (s.guess && !plausible(found, false)) {
-        rejected_.insert(offset);
-        starts_.erase(it);
+    if (s.guess && !plausible(found, false)) {                          // sweep() takes it back, unless
+        for (const uint32_t c : found.calls) if (const int64_t t = branch_target(c, module_.code.word(c)); module_.code.runs(t)) add(uint32_t(t), 0, false, true);
+        s.found = std::make_unique<Found>(std::move(found));            // what is wrong stands behind a call of something that does not come back, and nobody knew yet
         return;
     }
     if (!s.found || s.found->tables.targets != found.tables.targets)    // its parts have the same jumps

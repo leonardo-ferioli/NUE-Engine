@@ -35,6 +35,7 @@ struct Found {
     std::vector<Word> bad;                              // reached, and no instruction; or a word of zeros
     std::vector<uint32_t> data;                         // reached, and declared to be data
     int64_t through = -1;                               // it does nothing but go there: a thunk, a veneer
+    bool turns = false;                                 // a `b` back into itself: an endless loop, or one that is left in the middle
 };
 Found examine(const Module& module, const Task& task, Pool& pool);
 
