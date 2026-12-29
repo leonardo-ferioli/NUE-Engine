@@ -1,3 +1,4 @@
+#include "cache.hpp"
 #include "find.hpp"
 #include "host_functions.hpp"
 #include "places.hpp"
@@ -5,16 +6,20 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <mutex>
 
 namespace nue::legacy::arm {
 using namespace a64_run;
 
+thread_local constinit Cache a64_run::t_cache{};
+
 struct A64Code::Impl {
-    // These two are read by any thread at any time.
+    // These three are read by any thread at any time.
     Places places;
     HostFunctions host;
+    Number number;
     // The rest belongs to whoever has the lock.
     std::mutex mutex;
     std::vector<Place> now;                                                 // by address
@@ -31,6 +36,20 @@ struct A64Code::Impl {
         return places;
     }
     A64Function find(uint64_t address) const {
+        Cache& cache = t_cache;
+        const uint64_t before = number.now();
+        Cache::Slot& slot = cache.slot(address);
+        if (cache.number == before && slot.address == address && slot.function) [[likely]] return slot.function;
+        return look(address, before);
+    }
+    [[gnu::noinline]] A64Function look(uint64_t address, uint64_t before) const {
+        const A64Function f = search(address);
+        Cache& cache = t_cache;
+        if (cache.number != before) { std::memset(&cache, 0, sizeof cache); cache.number = before; }
+        if (f) cache.slot(address) = {address, f};                          // that nothing is there is not kept: who asks for such a place is about to stop
+        return f;
+    }
+    A64Function search(uint64_t address) const {
         Place p;
         if (!places.at(address, p)) return host.at(address);
         if (p.table->replaced.load(std::memory_order_acquire)) [[unlikely]] if (const A64Function f = host.at(address)) return f;
@@ -59,6 +78,7 @@ void A64Code::attach(const A64Module& module, uint64_t image) {
     const bool moves = next.size() == impl_->now.size(), replaced = impl_->host.any(image, module.image_bytes);
     if (replaced || !moves) table.replaced.store(replaced, std::memory_order_release);
     impl_->places.replace(next);
+    impl_->number.change();
     impl_->now = std::move(next);
 }
 void A64Code::detach(const A64Module& module) {
@@ -66,6 +86,7 @@ void A64Code::detach(const A64Module& module) {
     std::vector<Place> next = Impl::without(module, impl_->now);
     if (next.size() == impl_->now.size()) return;
     impl_->places.replace(next);
+    impl_->number.change();
     impl_->now = std::move(next);
 }
 void A64Code::set(uint64_t address, A64Function function) {
@@ -74,6 +95,7 @@ void A64Code::set(uint64_t address, A64Function function) {
     impl_->host.set(address, function);
     for (const Place& p : impl_->now)
         if (Impl::holds(p, address)) p.table->replaced.store(function || impl_->host.any(p.image, p.bytes), std::memory_order_release);
+    impl_->number.change();
 }
 void A64Code::name(uint64_t address, std::string_view text) {
     const std::lock_guard<std::mutex> lock(impl_->mutex);

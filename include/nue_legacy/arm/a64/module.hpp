@@ -33,7 +33,8 @@ struct A64Module {
 // The functions of a process: those of its modules, each where the loader put it, and those that the host gives it.
 //
 // Any thread may ask at any time: find(), resume_point() and module_at() take no lock and wait for nobody, also while another thread attaches, detaches or sets something.
-// They answer as things were before that or as they are after it, never a mixture. What detach() cannot see to is a thread that is still in the code of the module, or on
+// They answer as things were before that or as they are after it, never a mixture. Each thread keeps the answers of find() that it had last, until something changes: so
+// change nothing in the middle of a frame that need not be. What detach() cannot see to is a thread that is still in the code of the module, or on
 // its way there with an answer from before: as on the console, whoever unloads a module knows that nobody uses it.
 //
 // One module is at one address at a time, in the whole program: its code has one <name>_image.

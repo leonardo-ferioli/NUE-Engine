@@ -2,6 +2,8 @@
 // what stops and with which words.
 #include "a64/landing/hand.hpp"
 
+#include <memory>
+
 using namespace hand;
 
 template <uint32_t n> static void f(A64Context& c) { c.x[0] = n; }
@@ -46,6 +48,46 @@ TEST_CASE(modules_and_host_functions) {
     A64Code another;                                                        // a second process: the tables have nothing in common
     another.attach(second, 0x10000);
     CHECK(another.find(0x10024) == &f<6> && code.find(0x10024) == nullptr);
+}
+
+// A thread keeps what it found. Here every address was asked for before the table changed under it.
+TEST_CASE(what_a_thread_remembers) {
+    static const A64Entry rows[] = {{0x0, &f<1>}, {0x10, &f<2>}}, others[] = {{0x0, &f<3>}, {0x10, &f<4>}};
+    static const A64Module a = module_of("a", rows, 0x1000), b = module_of("b", others, 0x1000);
+    A64Code code, second;
+    second.attach(b, 0x10000);                                              // another table with the same addresses, asked in turns
+    const auto both = [&](A64Function x, A64Function y) {
+        for (int n = 0; n < 3; ++n) CHECK(code.find(0x10000) == x && code.find(0x10010) == y && second.find(0x10000) == &f<3> && second.find(0x10010) == &f<4>);
+    };
+    both(nullptr, nullptr);
+    code.attach(a, 0x10000);
+    both(&f<1>, &f<2>);
+    code.set(0x10010, &f<8>);
+    both(&f<1>, &f<8>);
+    code.set(0x10010, &f<9>);
+    both(&f<1>, &f<9>);
+    code.set(0x10010, nullptr);
+    both(&f<1>, &f<2>);
+    code.detach(a);
+    both(nullptr, nullptr);
+    code.attach(b, 0x10000);
+    both(&f<3>, &f<4>);
+    // Tables that come and go in one piece of memory.
+    for (int n = 0; n < 100; ++n) {
+        const auto one = std::make_unique<A64Code>();
+        CHECK(one->find(0x10010) == nullptr);
+        one->attach(n % 2 ? a : b, 0x10000);
+        CHECK(one->find(0x10010) == (n % 2 ? &f<2> : &f<4>));
+    }
+    // More addresses than there is room for, among them those that share a slot.
+    std::vector<A64Entry> long_rows;
+    for (uint32_t n = 0; n < 0x40000; ++n) long_rows.push_back({n * 4, n % 7 ? &f<1> : &f<2>});
+    const A64Module large = {kA64CodeVersion, "large", 0, nullptr, 0, 0x100000, long_rows.data(), uint32_t(long_rows.size()), nullptr, 0, nullptr};
+    code.attach(large, 0x7100000000);
+    uint32_t wrong = 0;
+    for (int again = 0; again < 2; ++again) for (const uint32_t step : {1u, 1024u, 1025u, 4099u}) for (uint32_t k = 0, n = 0; k < 0x40000; ++k, n = (n + step) % 0x40000)
+        wrong += code.find(0x7100000000 + n * 4) != long_rows[n].function;
+    CHECK_EQ(wrong, 0u);
 }
 
 TEST_CASE(many) {
@@ -270,6 +312,7 @@ TEST_CASE(the_consoles_own_stop) {
 
 TEST_MAIN_BEGIN
 RUN(modules_and_host_functions);
+RUN(what_a_thread_remembers);
 RUN(many);
 RUN(every_place);
 RUN(what_cannot_be);

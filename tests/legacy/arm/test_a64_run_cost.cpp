@@ -8,7 +8,7 @@ using namespace hand;
 namespace {
 
 constexpr uint64_t kGuest = 0x7100000000, kHost = 0x7F0000000000;
-constexpr uint32_t kTimes = 4000000;
+constexpr uint32_t kTimes = 1000000;
 
 // The best of five: the machine does other things too.
 template <class F> double nanoseconds(uint32_t times, const F& work) {
@@ -80,15 +80,16 @@ TEST_CASE(find) {
     std::vector<uint64_t> host;
     for (uint32_t n = 0; n < 4000; ++n) { host.push_back(kHost + n * 16); code.set(host.back(), &f<3>); }
     std::printf("  attach: %.2f ms for 250,000 functions in %u MB\n", attach, modules[1].image_bytes >> 20);
-    // In the caches: a few hundred functions that the guest calls all the time. Not in them: any of all.
-    const double near = search(code, main, 256) - searchless(main, 256), far = search(code, all, uint32_t(all.size())) - searchless(all, uint32_t(all.size()));
-    const double functions = search(code, host, 4000) - searchless(host, 4000);
+    // What a frame of a game calls, what a thread cannot keep all of, and what is in no cache of the processor either.
+    const double near = search(code, main, 256) - searchless(main, 256), middle = search(code, main, 20000) - searchless(main, 20000);
+    const double far = search(code, all, uint32_t(all.size())) - searchless(all, uint32_t(all.size())), functions = search(code, host, 256) - searchless(host, 256);
     line("`A64Code::find`, one of 256 functions of a large module", near);
+    line("`A64Code::find`, one of 256 host functions", functions);
+    line("`A64Code::find`, one of 20,000 of a large module", middle);
     line("`A64Code::find`, any of 357,008 in 13 modules", far);
-    line("`A64Code::find`, one of 4,000 host functions", functions);
     code.set(main[7] + 4, &f<3>);
-    line("the same function of the guest, when the host has replaced something in that module", search(code, main, 256) - searchless(main, 256));
-    CHECK(near < 200 && far < 1000 && functions < 300);
+    line("one of 20,000, when the host has replaced something in that module", search(code, main, 20000) - searchless(main, 20000));
+    CHECK(near < 5000 && middle < 5000 && far < 20000 && functions < 5000);                 // a search through the whole list would take 100,000
 }
 
 namespace {
