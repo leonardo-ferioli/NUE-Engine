@@ -12,8 +12,8 @@ two interpreters by another author, and test images for the Game Boy Advance. Th
 
 ## Where it ran
 
-In CI (`legacy-arm`), on Linux (x64 and arm64) and on Windows. The two images of gba-tests ran on all three while the build fetched them by itself (commits
-eb532e8 to 4697040): every test in both passes. Until the workflow fetches them their two tests are skipped.
+In CI (`legacy-arm`), on Linux (x64 and arm64) and on Windows. Every job that runs tests fetches the two images of gba-tests first (`a32/roms/fetch.cmake`), and every test in both passes
+on all three. A build that was given no images skips their two tests.
 On the CI's Linux machine, with four processors, all of it compiles in about 25 seconds and runs in less than one.
 
 | ctest, `nue_test_legacy_arm_a32_...` | What | Result |
@@ -101,7 +101,7 @@ cmake -DTO=<folder> -P tests/legacy/arm/a32/roms/fetch.cmake       # the two fil
 NUE_ARM_TEST_ROMS=<folder> cmake --preset ...                      # or -DNUE_ARM_TEST_ROMS=<folder>
 ```
 
-As a step of a workflow, before the one that configures (Windows gives its folder with backslashes):
+As a step of a workflow, before the one that configures (Windows gives its folder with backslashes); `legacy-arm.yml` has it like this and tries again when the network fails:
 
 ```yaml
 - name: Test images for the 32-bit recompiler
