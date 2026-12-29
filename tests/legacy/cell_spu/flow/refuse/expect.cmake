@@ -1,0 +1,10 @@
+# TOOL CONFIG EXPECTED: the tool fails on this configuration and says this.
+execute_process(COMMAND "${TOOL}" "${CONFIG}" RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err)
+message("${out}${err}exit code ${code}")
+if(NOT code STREQUAL "1")
+    message(FATAL_ERROR "the exit code is ${code}, and not 1")
+endif()
+string(FIND "${err}" "${EXPECTED}" at)
+if(at EQUAL -1)
+    message(FATAL_ERROR "it does not say: ${EXPECTED}")
+endif()
