@@ -134,3 +134,6 @@ one of OSSaveContext, under the same address, so `ppc::ppc_resume` goes on with 
 | `taken`, `taken_passes` | recompiled, with handlers in recompiled code: only with EE, at a loop's edge, a spinning loop that the handler ends (both clocks), code with numbers in every register interrupted at each look, never one inside another, the decrementer, `stop()` in a loop without end |
 
 The `_passes` ones are the same guests with registers in locals.
+
+All of them, and `contract`, pass in CI (`legacy-ppc`) on Linux x64, Windows x64 and Linux ARM64, and on Linux x64 with this module alone. For Android ARM64 the module is compiled
+there, without tests.
