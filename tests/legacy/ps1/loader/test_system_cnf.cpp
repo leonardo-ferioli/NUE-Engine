@@ -41,12 +41,13 @@ TEST_CASE(lengths) {
 }
 
 TEST_CASE(paths) {
-    CHECK_STR(disc_path("cdrom:\\SLUS_123.45;1").c_str(), "SLUS_123.45;1");
-    CHECK_STR(disc_path("cdrom:PSX.EXE;1").c_str(), "PSX.EXE;1");
-    CHECK_STR(disc_path("cdrom:\\\\EXE\\MAIN.EXE;1").c_str(), "EXE/MAIN.EXE;1");
-    CHECK_STR(disc_path("cdrom0:/A/B").c_str(), "A/B");
-    CHECK_STR(disc_path("DATA\\A.BIN").c_str(), "DATA/A.BIN");
-    CHECK_STR(disc_path("cdrom:").c_str(), "");
+    const auto gives = [](const char* path, const char* wanted) { const std::string got = disc_path(path); CHECK_STR(got.c_str(), wanted); };
+    gives("cdrom:\\SLUS_123.45;1", "SLUS_123.45;1");
+    gives("cdrom:PSX.EXE;1", "PSX.EXE;1");
+    gives("cdrom:\\\\EXE\\MAIN.EXE;1", "EXE/MAIN.EXE;1");
+    gives("cdrom0:/A/B", "A/B");
+    gives("DATA\\A.BIN", "DATA/A.BIN");
+    gives("cdrom:", "");
 }
 
 TEST_MAIN_BEGIN
