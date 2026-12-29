@@ -1,4 +1,5 @@
-// What a call of each kind costs: printed, for the README of src/legacy/arm/run/a64, and held against limits that only a mistake reaches.
+// What a call of each kind costs: printed, for the README of src/legacy/arm/run/a64, and held against limits that only a mistake reaches. ctest shows what a test printed
+// only when it fails: to read the numbers in CI, let this one fail for one run.
 #include "a64/landing/hand.hpp"
 
 #include <chrono>
@@ -162,5 +163,4 @@ TEST_MAIN_BEGIN
 RUN(find);
 RUN(calls);
 RUN(resuming);
-status_ = 1;                                                                // for one run: ctest shows what a test printed when it fails
 TEST_MAIN_END

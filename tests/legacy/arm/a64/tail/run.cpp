@@ -52,5 +52,5 @@ int main(int argc, char** argv) {
     g_folder = argv[1];
     RUN(ten_million_of_each);
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
-    return 1;                                                               // for one run: ctest shows what a test printed when it fails
+    return nue_test::failures() ? 1 : 0;
 }
