@@ -28,6 +28,12 @@ struct Env { using Context = ps1::Context; using Memory = ps1::Memory; static co
 // Interrupt lines: bits of I_STAT (0x1F801070).
 enum Irq : unsigned { kIrqVBlank = 0, kIrqGpu = 1, kIrqCdrom = 2, kIrqDma = 3, kIrqTimer0 = 4, kIrqTimer1 = 5, kIrqTimer2 = 6, kIrqController = 7, kIrqSerial = 8, kIrqSpu = 9, kIrqLightpen = 10 };
 
+// The status register of coprocessor 0 (Context::cop0_status), as far as a console without address translation uses it. Bits 0-5 are three pairs (interrupts on, user mode): the present one, the one before the last
+// exception, and the one before that. An exception moves them up and turns interrupts off; `rfe` moves them down.
+inline constexpr uint32_t kStatusEnabled = 1u << 0, kStatusLine = 1u << 10, kStatusIsolate = 1u << 16;        // interrupts on; the one line that all of them share; stores go to the cache only
+inline constexpr uint32_t status_pushed(uint32_t status) { return (status & ~0x3Fu) | (status << 2 & 0x3Cu); }
+inline constexpr uint32_t status_popped(uint32_t status) { return (status & ~0x0Fu) | (status >> 2 & 0x0Fu); }
+
 // Objects that host functions find through ctx.services (mips::service<T>(ctx, kKernel)).
 enum Service : unsigned { kMachine, kKernel, kUserService = 8, kServiceCount = 16 };
 
