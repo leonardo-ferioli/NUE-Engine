@@ -4,6 +4,7 @@
 //   uint64_t integers(uint32_t* words /*1024*/, uint64_t passes)            a hash over an array that it changes: loads, stores, multiplications, a branch
 //   void floats(float (*vectors)[4] /*256*/, const float* matrix, uint64_t passes)       a matrix by vectors
 //   uint64_t calls(uint64_t n)                                              Fibonacci's numbers the slow way: calls, saved registers, the stack
+//   uint64_t jumps(uint64_t n)                                              two functions that jump to each other n times and return once
 #include "support/assembler.hpp"
 
 #include <string>
@@ -22,9 +23,10 @@ int main(int argc, char** argv) {
     const Operand eax = gpr(32, 0), ecx = gpr(32, 1), edx = gpr(32, 2), r8d = gpr(32, 8), r9d = gpr(32, 9);
     Assembler a;
     std::string places = "#pragma once\n#include <cstdint>\n", starts;
-    const auto function = [&](const char* name) {
+    const auto function = [&](const char* name, Label l = kNoLabel) {
         a.align(16);
-        const Label l = a.here();
+        if (l == kNoLabel) l = a.label();
+        a.bind(l);
         char text[128];
         std::snprintf(text, sizeof text, "inline constexpr uint64_t k_%s = 0x%zx;\n", name, a.place(l));
         places += text;
@@ -107,6 +109,18 @@ int main(int argc, char** argv) {
         a.op(ZYDIS_MNEMONIC_POP, {rbx});
         a.op(ZYDIS_MNEMONIC_POP, {rbp});
         a.ret();
+    }
+
+    {
+        const Label other = a.label();
+        const Label jumps = function("jumps");
+        a.op(ZYDIS_MNEMONIC_ADD, {rax, rdi});
+        a.op(ZYDIS_MNEMONIC_DEC, {rdi});
+        a.jump_if(kNotZero, other);
+        a.ret();
+        function("jumps_other", other);
+        a.op(ZYDIS_MNEMONIC_XOR, {rax, imm(0x55)});
+        a.jump(jumps);
     }
 
     a.finish();

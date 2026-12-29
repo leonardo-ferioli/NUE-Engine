@@ -79,6 +79,7 @@ int main() {
     compare("integers", k_integers, true, [](Work& w, unsigned i) -> uint64_t { return i == 0 ? of(w.words) : 8000; });
     compare("floats", k_floats, false, [](Work& w, unsigned i) -> uint64_t { return i == 0 ? of(w.vectors) : i == 1 ? of(w.matrix) : 20000; });
     compare("calls", k_calls, true, [](Work&, unsigned) -> uint64_t { return 30; });
+    compare("jumps", k_jumps, true, [](Work&, unsigned) -> uint64_t { return 10000000; });       // it would not end if each kept a frame of the host's stack
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() != 0;
 }

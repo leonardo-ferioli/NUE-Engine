@@ -1,4 +1,5 @@
-// Writes a guest of random functions for test_sequences.cpp, the same one every time: make_sequences <folder> sysv|win64.
+// Writes a guest of random functions for test_sequences.cpp: make_sequences <folder> sysv|win64. The same one every time on a machine; compilers take the random
+// numbers of one call in different orders, so those of Windows are other functions than those of Linux.
 //
 // What the cases of instructions/ cannot show is what one instruction leaves for the next, and that is what --fast is about: registers that are newer in a variable
 // than in the context when a helper, a call, a trap or a return comes; ways that join; loops; a register that a callee keeps, saves in one of several ways, or,
