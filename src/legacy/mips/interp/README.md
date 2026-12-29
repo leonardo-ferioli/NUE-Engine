@@ -96,9 +96,8 @@ Speed: it decodes each word every time it meets it. That is enough for tests and
 
 - **No difference in translated code.** Every function of the family's guests but the one that waits for ever, 48 times each, and 1361 functions made of every instruction that has a translation, came out the same both ways:
   registers, memory, guest time, and what the host was asked with the registers at that moment. On x64 with Linux and Windows and on ARM64 with Linux, trial by trial.
-- **The decoder does not name the register that `sc` and `scd` write.** They leave in rt whether they stored; rabbitizer's tables say that rt is only read, and `Instruction::writes()` (`decode/`) passes that on.
-  `emit/flow_constants.cpp` knows better and says so. The analysis (`analyse/state.cpp`) does not: a register that held an address counts as holding it after an `sc` of the same register. It would take a program in
-  assembly language that jumps or loads through that register to notice. The place to mend it is `decode/instruction.cpp`, beside the other exceptions to the tables.
+- **The decoder did not name the register that `sc` and `scd` write.** They leave in rt whether they stored; rabbitizer's tables say that rt is only read, and `Instruction::writes()` (`decode/`) passed that on, so the
+  analysis went on believing an address that was in the register. It is mended in `decode/instruction.cpp`, beside the other exceptions to the tables, and `registers` makes none for them any more.
 - **The recompiler refuses `syscall` with a code above 1023.** rabbitizer gives the field ten bits; it has twenty, and `Host::syscall` hands all of them over. The tool says that such a word is no instruction.
 - **The recompiler refuses instructions with bits outside their fields**, which the processors run. As a rule that is right, because such words are nearly always data; a program that does contain one stops the tool with its
   address.

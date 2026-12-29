@@ -72,6 +72,9 @@ static bool mflo1(const Instruction& i) { return i.id == RABBITIZER_INSTR_ID_r59
 static bool vector_store(const Instruction& i) { return i.id == RABBITIZER_INSTR_ID_r4000allegrex_sv_s || i.id == RABBITIZER_INSTR_ID_r4000allegrex_sv_q; }
 static bool ins(const Instruction& i) { return i.id == RABBITIZER_INSTR_ID_r4000allegrex_ins; }
 
+// And one of every processor that has them: sc and scd leave in rt whether they stored. There rt is only read, and an address that was in it would go on being believed.
+static bool store_conditional(const Instruction& i) { return i.id == RABBITIZER_INSTR_ID_cpu_sc || i.id == RABBITIZER_INSTR_ID_cpu_scd; }
+
 Instruction decode(Profile profile, uint32_t address, uint32_t word) {
     static const bool configured = (configure(), true);
     (void)configured;
@@ -116,7 +119,7 @@ uint32_t Instruction::reads() const {
 uint32_t Instruction::writes() const {
     uint32_t mask = 0;
     if (descriptor->modifiesRs && !vector_store(*this)) mask |= 1u << rs();
-    if (descriptor->modifiesRt) mask |= 1u << rt();
+    if (descriptor->modifiesRt || store_conditional(*this)) mask |= 1u << rt();
     if (descriptor->modifiesRd || mflo1(*this) || multu_to_rd(*this)) mask |= 1u << rd();
     if (links() && !jump_register()) mask |= 1u << 31;
     return mask & ~1u;

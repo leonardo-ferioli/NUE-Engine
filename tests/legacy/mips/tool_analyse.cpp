@@ -2,6 +2,7 @@
 #include "analyse_functions.hpp"
 #include "analyse_random.hpp"
 #include "analyse_report.hpp"
+#include "analyse_state.hpp"
 #include "analyse_tables.hpp"
 
 using namespace nue::legacy::mips::test;
@@ -19,6 +20,7 @@ RUN(landings);
 RUN(overlays);
 RUN(pointer_with_a_relocation);
 RUN(names_without_a_type);
+RUN(address_before_a_store_conditional);
 RUN(problems);
 RUN(not_code);
 RUN(imports);

@@ -43,9 +43,6 @@ inline bool reaches_memory(Profile profile, uint32_t op) {
     }
 }
 
-// sc and scd leave in rt whether they stored; the decoder does not name rt among the registers that they write.
-inline bool conditional(Profile profile, uint32_t op) { return (op == 0x38 && (profile == Profile::vr4300 || profile == Profile::allegrex)) || (op == 0x3C && profile == Profile::vr4300); }
-
 inline int make_every(const std::string& folder, const std::string& name, Profile profile, const std::string& settings) {
     constexpr size_t kEach = 8, kTogether = 6, kMemory = 2;              // words of each instruction; instructions in a function; of these, how many may reach memory: each has to meet a pointer
     Translator translator(profile);
@@ -56,7 +53,6 @@ inline int make_every(const std::string& folder, const std::string& name, Profil
         recomp::Instruction i = translator.decode(word);
         if (!i.valid) i = translator.decode(word = translator.plain(word));
         if (!i.valid || i.nop() || i.transfers() || i.id == RABBITIZER_INSTR_ID_cpu_eret || i.writes() >> 31 || !translator.translates(i)) return;
-        if (conditional(profile, i.op()) && i.rt() == 31) return;
         Kept& kept = all[i.id];
         ++kept.seen;                                                     // each word that there is has the same chance to be among the kEach
         if (kept.words.size() < kEach) kept.words.push_back(word);
@@ -97,7 +93,7 @@ inline int make_every(const std::string& folder, const std::string& name, Profil
                 if (memory == kMemory || (written >> i.rs() & 1)) return false;
                 ++memory;
             }
-            written |= i.writes() | (conditional(profile, i.op()) ? 1u << i.rt() : 0) | (i.id == RABBITIZER_INSTR_ID_cpu_syscall ? 1u << 2 : 0);       // the test's host answers a system call in v0
+            written |= i.writes() | (i.id == RABBITIZER_INSTR_ID_cpu_syscall ? 1u << 2 : 0);       // the test's host answers a system call in v0
             a.word(word);
             ++together;
             return true;

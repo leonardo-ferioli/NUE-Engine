@@ -35,7 +35,6 @@ void Constants::after(const Instruction& i, bool moved) {
     default: followed = false; break;
     }
     uint32_t lost = i.writes();
-    if (i.op() == 0x38 || i.op() == 0x3C) lost |= 1u << i.rt();                                       // sc, scd: the decoder's table does not say that they write rt
     if (i.id >= RABBITIZER_INSTR_ID_cpu_MAX) lost |= 1u << i.rs() | 1u << i.rt() | 1u << i.rd();      // the instructions of one processor: whatever they name
     for (unsigned n = 1; n < 32; ++n) if (lost >> n & 1) known_[n] = {};
     if (followed && to) known_[to] = result;

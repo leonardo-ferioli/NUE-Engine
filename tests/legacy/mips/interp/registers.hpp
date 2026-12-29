@@ -60,8 +60,7 @@ template <class Context, bool Big = false> void compare_registers(Profile profil
             std::memcpy(other.ctx.r, one.ctx.r, sizeof one.ctx.r);
             if (!equal || !differences(one.ctx, other.ctx).empty()) reads_more = word;
         }
-        // sc and scd leave in rt whether they stored. The decoder does not say it (README.md of the module, "What the comparison found")
-        if (writes_more && id != RABBITIZER_INSTR_ID_cpu_sc && id != RABBITIZER_INSTR_ID_cpu_scd) complain("writes a register that it does not name", writes_more);
+        if (writes_more) complain("writes a register that it does not name", writes_more);
         if (reads_more) complain("reads a register that it does not name", reads_more);
         if (says >= 8 && !does) complain("names a register as written and never writes it", seen.words[0]);
     }

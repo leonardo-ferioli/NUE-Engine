@@ -97,6 +97,21 @@ TEST_CASE(allegrex_stores_and_fields) {
     CHECK_EQ(ins.writes(), 1u << 2);
 }
 
+// They leave in rt whether they stored.
+TEST_CASE(store_conditional) {
+    for (const Profile profile : {Profile::vr4300, Profile::allegrex}) {
+        const Instruction sc = decode(profile, 0, 0xE0820000);                              // sc v0, 0(a0)
+        CHECK(sc.valid && sc.id == RABBITIZER_INSTR_ID_cpu_sc);
+        CHECK_EQ(sc.reads(), 1u << 4 | 1u << 2);
+        CHECK_EQ(sc.writes(), 1u << 2);
+        CHECK_EQ(decode(profile, 0, 0xE0800000).writes(), 0u);                              // sc zero, 0(a0)
+        CHECK_EQ(decode(profile, 0, 0xAC820000).writes(), 0u);                              // sw v0, 0(a0)
+    }
+    const Instruction scd = decode(Profile::vr4300, 0, 0xF0820000);                         // scd v0, 0(a0)
+    CHECK(scd.valid && scd.id == RABBITIZER_INSTR_ID_cpu_scd);
+    CHECK_EQ(scd.writes(), 1u << 2);
+}
+
 TEST_MAIN_BEGIN
 RUN(fields);
 RUN(control);
@@ -104,4 +119,5 @@ RUN(load_delay);
 RUN(only_its_own_instructions);
 RUN(r5900_results_in_rd);
 RUN(allegrex_stores_and_fields);
+RUN(store_conditional);
 TEST_MAIN_END

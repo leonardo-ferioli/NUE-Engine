@@ -148,6 +148,9 @@ TEST_CASE(constants) {
     run(0x0000000C);                                                     // syscall: the host may change any register
     CHECK(c.of(10).kind == Kind::unknown && c.of(11).kind == Kind::unknown);
     CHECK(c.of(0).kind == Kind::number && c.of(0).value == 0);
+    c.after(decode(Profile::vr4300, 0, 0x3C081F80), false);              // lui t0, 0x1F80
+    c.after(decode(Profile::vr4300, 0, 0xE0880000), false);              // sc t0, 0(a0): t0 says whether it stored
+    CHECK(c.of(8).kind == Kind::unknown);
 }
 
 // The shape that recomp.h describes, word for word.
