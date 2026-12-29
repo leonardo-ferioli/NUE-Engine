@@ -7,9 +7,9 @@ using namespace rsx_asm;
 namespace {
 
 // `write` finds its sources in R1, R2 and R3 and leaves its result in R0.
-Vec4 fragment_op(const std::function<void(FragmentProgram&)>& write, const std::array<Vec4, 3>& sources) {
+Vec4 fragment_op(const std::function<void(FragmentCode&)>& write, const std::array<Vec4, 3>& sources) {
     FragmentRun r;
-    FragmentProgram f;
+    FragmentCode f;
     for (uint32_t i = 0; i < 3; ++i) {
         r.tex(i, sources[i]);
         f.op(fp::MOV, R(i + 1), f_in(fp::TEX0 + i));
@@ -19,7 +19,7 @@ Vec4 fragment_op(const std::function<void(FragmentProgram&)>& write, const std::
     return r.run(f) ? r.color() : Vec4{kNaN, kNaN, kNaN, kNaN};
 }
 Vec4 op(uint32_t what, const Vec4& a, const Vec4& b = {}, const Vec4& third = {}) {
-    return fragment_op([&](FragmentProgram& f) { f.op(what, R(0), R(1), R(2), R(3)); }, {a, b, third});
+    return fragment_op([&](FragmentCode& f) { f.op(what, R(0), R(1), R(2), R(3)); }, {a, b, third});
 }
 Vec4 each(const Vec4& a, const Vec4& b, const std::function<float(float, float)>& f) { return {f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2]), f(a[3], b[3])}; }
 Vec4 all(float v) { return {v, v, v, v}; }
@@ -86,7 +86,7 @@ TEST_CASE(not_a_number) {
     CHECK_VEC(op(fp::MAX, {kNaN, 1, kNaN, 2}, {3, kNaN, kNaN, 2}), {3, 1, kNaN, 2});
     CHECK_VEC(op(fp::SNE, {kNaN, 1, kNaN, 2}, {3, kNaN, kNaN, 2}), {1, 1, 1, 0});
     CHECK_VEC(op(fp::SGE, {kNaN, 1, kNaN, 2}, {3, kNaN, kNaN, 2}), {0, 0, 0, 1});
-    CHECK_VEC(fragment_op([](FragmentProgram& f) { f.op(fp::MOV, R(0), R(1)).sat(); }, {Vec4{kNaN, 2, -1, 0.5f}, {}, {}}), {0, 1, 0, 0.5f});
+    CHECK_VEC(fragment_op([](FragmentCode& f) { f.op(fp::MOV, R(0), R(1)).sat(); }, {Vec4{kNaN, 2, -1, 0.5f}, {}, {}}), {0, 1, 0, 0.5f});
 }
 
 TEST_CASE(light_and_vectors) {
@@ -101,7 +101,7 @@ TEST_CASE(light_and_vectors) {
 }
 
 TEST_CASE(derivatives) {
-    FragmentProgram f;
+    FragmentCode f;
     f.op(fp::MOV, R(1), f_in(fp::TEX0));
     f.op(fp::MUL, R(1), R(1), R(1));
     f.op(fp::DDX, R(0, "xy"), R(1).sw("xyxy"));
@@ -113,7 +113,7 @@ TEST_CASE(derivatives) {
 }
 
 TEST_CASE(packed_numbers) {
-    const auto packed = [](uint32_t what, const Vec4& v) { return bits(fragment_op([&](FragmentProgram& f) { f.op(what, R(0), R(1)); }, {v, Vec4{}, Vec4{}})[0]); };
+    const auto packed = [](uint32_t what, const Vec4& v) { return bits(fragment_op([&](FragmentCode& f) { f.op(what, R(0), R(1)); }, {v, Vec4{}, Vec4{}})[0]); };
     CHECK_EQ(packed(fp::PK2, {1, -2, 9, 9}), 0xC0003C00u);
     CHECK_EQ(packed(fp::PK16, {1, 0.5f, 9, 9}), 0x8000FFFFu);
     CHECK_EQ(packed(fp::PKB, {1, 0, 0.2f, 0.4f}), 0x663300FFu);
@@ -123,7 +123,7 @@ TEST_CASE(packed_numbers) {
 
     // Out again, from any component of the register, and through bits that are no number.
     const auto there_and_back = [](uint32_t in, uint32_t out, const Vec4& v) {
-        return fragment_op([&](FragmentProgram& f) { f.op(in, R(4, "z"), R(1)); f.op(out, R(0), R(4).z()); }, {v, Vec4{}, Vec4{}});
+        return fragment_op([&](FragmentCode& f) { f.op(in, R(4, "z"), R(1)); f.op(out, R(0), R(4).z()); }, {v, Vec4{}, Vec4{}});
     };
     CHECK_VEC(there_and_back(fp::PK2, fp::UP2, {1.5f, -2, 9, 9}), {1.5f, -2, 1.5f, -2});
     CHECK_VEC(there_and_back(fp::PK16, fp::UP16, {0.25f, 1, 9, 9}), {16384 / 65535.0f, 1, 16384 / 65535.0f, 1});
@@ -134,7 +134,7 @@ TEST_CASE(packed_numbers) {
 
 TEST_CASE(what_is_not_known) {
     const auto error = [](uint32_t what) {
-        FragmentProgram f;
+        FragmentCode f;
         f.op(what, R(0), R(1), R(2), R(3)).end();
         FragmentKey key;
         FragmentSource source;
@@ -143,9 +143,9 @@ TEST_CASE(what_is_not_known) {
         CHECK(t.shader.spirv.empty());
         return t.error;
     };
-    CHECK_STR(error(0x30).c_str(), "fragment program: operation 48 in slot 0");
-    CHECK_STR(error(fp::TIMESWTEX).c_str(), "fragment program: operation TIMESWTEX in slot 0");
-    CHECK_STR(error(fp::BEMLUM).c_str(), "fragment program: operation BEMLUM in slot 0");
+    CHECK_TEXT(error(0x30), "fragment program: operation 48 in slot 0");
+    CHECK_TEXT(error(fp::TIMESWTEX), "fragment program: operation TIMESWTEX in slot 0");
+    CHECK_TEXT(error(fp::BEMLUM), "fragment program: operation BEMLUM in slot 0");
 }
 
 TEST_MAIN_BEGIN

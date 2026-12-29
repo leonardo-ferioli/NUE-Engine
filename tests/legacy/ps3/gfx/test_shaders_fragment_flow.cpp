@@ -6,7 +6,7 @@ using namespace rsx_asm;
 
 namespace {
 struct Result { Vec4 color{}; bool dropped = false; };
-Result with(const FragmentProgram& f, const Vec4& input, const std::function<void(FragmentRun&)>& prepare = {}) {
+Result with(const FragmentCode& f, const Vec4& input, const std::function<void(FragmentRun&)>& prepare = {}) {
     FragmentRun r;
     r.tex(0, input);
     if (prepare) prepare(r);
@@ -16,7 +16,7 @@ Result with(const FragmentProgram& f, const Vec4& input, const std::function<voi
 }  // namespace
 
 TEST_CASE(choices) {
-    FragmentProgram f;
+    FragmentCode f;
     f.op(fp::MOV, R(1), f_in(fp::TEX0)).cc();
     f.ife("not x", "end x").when(GT, "x");
     f.op(fp::MOV, R(0), k(1));
@@ -33,7 +33,7 @@ TEST_CASE(choices) {
 }
 
 TEST_CASE(a_loop_with_a_break) {
-    FragmentProgram f;
+    FragmentCode f;
     f.op(fp::MOV, R(0), k(0));
     f.loop(10, 0, 1, "after");
     f.op(fp::ADD, R(0, "xy"), R(0), k(1, 3, 0, 0));
@@ -48,7 +48,7 @@ TEST_CASE(a_loop_with_a_break) {
 }
 
 TEST_CASE(repeats) {
-    FragmentProgram f;
+    FragmentCode f;
     f.op(fp::MOV, R(0), k(0));
     f.rep(3, "outer");
     f.rep(4, "inner");
@@ -67,7 +67,7 @@ TEST_CASE(repeats) {
 
 // The loop's counter chooses the coordinate: with a first value, a step and a displacement in the instruction.
 TEST_CASE(coordinates_by_the_loop_counter) {
-    FragmentProgram f;
+    FragmentCode f;
     f.op(fp::MOV, R(0), k(0));
     f.loop(3, 6, -2, "after");                                                 // 6, 4, 2
     f.op(fp::MAD, R(0), R(0), k(10), f_tex_at(1));                             // 7, 5, 3
@@ -78,7 +78,7 @@ TEST_CASE(coordinates_by_the_loop_counter) {
     CHECK(r.run(f));
     CHECK_VEC(r.color(), {753, 808.5f, 111, 175 + 12.5f + 0.75f + 2.25f});
 
-    FragmentProgram g;
+    FragmentCode g;
     g.op(fp::MOV, R(0), f_tex_at(-1)).end();
     FragmentRun s;
     for (uint32_t i = 0; i < 10; ++i) s.tex(i, {1, 1, 1, 1});
@@ -87,7 +87,7 @@ TEST_CASE(coordinates_by_the_loop_counter) {
 }
 
 TEST_CASE(subroutines) {
-    FragmentProgram f;
+    FragmentCode f;
     f.op(fp::MOV, R(0), k(0));
     f.op(fp::MOV, R(1), f_in(fp::TEX0)).cc();
     f.cal("add");
@@ -112,7 +112,7 @@ TEST_CASE(subroutines) {
 
 // The end bit inside a subroutine ends the program, not only the subroutine.
 TEST_CASE(an_end_in_a_subroutine) {
-    FragmentProgram f;
+    FragmentCode f;
     f.op(fp::MOV, R(0), k(1));
     f.op(fp::MOV, R(1), f_in(fp::TEX0)).cc();
     f.cal("sub");
@@ -127,14 +127,14 @@ TEST_CASE(an_end_in_a_subroutine) {
 }
 
 TEST_CASE(dropped_pixels) {
-    FragmentProgram f;
+    FragmentCode f;
     f.op(fp::MOV, R(0), k(1));
     f.op(fp::MOV, RC(), f_in(fp::TEX0)).cc();
     f.kil().when(LT, "xyzz").end();
     CHECK(!with(f, {1, 0, 2, -5}).dropped);
     CHECK(with(f, {1, 0, -2, 5}).dropped);
     CHECK(with(f, {-1, 0, 2, 5}).dropped);
-    FragmentProgram g;
+    FragmentCode g;
     g.kil();
     g.op(fp::MOV, R(0), k(1)).end();
     CHECK(with(g, {}).dropped);
@@ -144,22 +144,22 @@ TEST_CASE(dropped_pixels) {
 }
 
 TEST_CASE(what_does_not_nest) {
-    const auto error = [](const FragmentProgram& f) {
+    const auto error = [](const FragmentCode& f) {
         FragmentKey key;
         FragmentSource source;
         CHECK(scan_fragment_program(f.bytes(), source, key.program));
         return translate_fragment(key, source).error;
     };
-    FragmentProgram a;
+    FragmentCode a;
     a.brk();
     a.op(fp::MOV, R(0), k(1)).end();
-    CHECK_STR(error(a).c_str(), "fragment program: BRK in slot 0 is in no loop");
-    FragmentProgram b;
+    CHECK_TEXT(error(a), "fragment program: BRK in slot 0 is in no loop");
+    FragmentCode b;
     b.label("self");
     b.op(fp::MOV, R(0), k(1));
     b.cal("self").end();
-    CHECK_STR(error(b).c_str(), "fragment program: the subroutine in slot 0 calls itself");
-    FragmentProgram c1;
+    CHECK_TEXT(error(b), "fragment program: the subroutine in slot 0 calls itself");
+    FragmentCode c1;
     c1.rep(2, "end");
     c1.ife("other", "far").when(NE);
     c1.op(fp::MOV, R(0), R(1));
@@ -168,7 +168,7 @@ TEST_CASE(what_does_not_nest) {
     c1.op(fp::MOV, R(0), R(1));
     c1.label("far");
     c1.op(fp::MOV, R(0), R(1)).end();
-    CHECK_STR(error(c1).c_str(), "fragment program: IFE in slot 1 goes to slots 3 and 4");
+    CHECK_TEXT(error(c1), "fragment program: IFE in slot 1 goes to slots 3 and 4");
 }
 
 TEST_MAIN_BEGIN

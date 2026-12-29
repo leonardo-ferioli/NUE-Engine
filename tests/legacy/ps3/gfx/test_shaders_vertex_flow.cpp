@@ -13,14 +13,14 @@ bool has_switch(const TranslatedShader& shader) {
     return false;
 }
 // a < b in the condition register's x, for the attributes 0 and 1.
-void compare(VertexProgram& p) {
+void compare(VertexCode& p) {
     p.vec(vp::MOV, R(0), v(0));
     p.vec(vp::SLT, RC("x"), R(0), c(0));
 }
 }  // namespace
 
 TEST_CASE(a_choice) {
-    VertexProgram p;
+    VertexCode p;
     compare(p);
     p.vec(vp::MOV, R(1), c(1));
     p.jump(vp::BRI, "end").when(EQ, "x");                                      // round it when a >= 5
@@ -40,7 +40,7 @@ TEST_CASE(a_choice) {
 }
 
 TEST_CASE(a_choice_between_two) {
-    VertexProgram p;
+    VertexCode p;
     compare(p);
     p.jump(vp::BRI, "other").when(EQ, "x");
     p.vec(vp::MOV, R(1), c(1));
@@ -63,7 +63,7 @@ TEST_CASE(a_choice_between_two) {
 
 // for (;;) { sum += i; if (++i > n) break; if (sum > limit) break; }
 TEST_CASE(a_loop_with_a_break) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::MOV, R(1), c(0));                                                // sum, i: 0
     p.label("again");
     p.vec(vp::ADD, R(1, "x"), R(1), R(1).y());
@@ -89,7 +89,7 @@ TEST_CASE(a_loop_with_a_break) {
 }
 
 TEST_CASE(loops_in_loops) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::MOV, R(1), c(0));
     p.label("outer");
     p.vec(vp::MOV, R(1, "z"), c(0));
@@ -110,7 +110,7 @@ TEST_CASE(loops_in_loops) {
 }
 
 TEST_CASE(subroutines) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::MOV, R(1), v(0));
     p.jump(vp::CLI, "twice");
     p.jump(vp::CLI, "more");
@@ -140,7 +140,7 @@ TEST_CASE(subroutines) {
 }
 
 TEST_CASE(branches_on_booleans) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::MOV, R(1), c(0));
     p.jump(vp::BRB, "next").boolean(5, true);
     p.vec(vp::ADD, R(1, "x"), R(1), c(1));
@@ -161,7 +161,7 @@ TEST_CASE(branches_on_booleans) {
 
 // A branch from one loop into the middle of a choice: SPIR-V has nothing like it.
 TEST_CASE(tangled_branches) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::MOV, R(1), c(0));
     p.vec(vp::SLT, RC("x"), v(0), c(1));
     p.jump(vp::BRI, "middle").when(NE, "x");                                   // into the loop
@@ -188,7 +188,7 @@ TEST_CASE(tangled_branches) {
 }
 
 TEST_CASE(a_routine_that_calls_itself) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::MOV, R(1), c(0));
     p.jump(vp::CLI, "down");
     p.vec(vp::MOV, O(vp::TEX0), R(1)).end();
@@ -206,7 +206,7 @@ TEST_CASE(a_routine_that_calls_itself) {
 }
 
 TEST_CASE(a_branch_by_address) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::ARL, A(1, "y"), v(0));
     p.jump(vp::BRA).address(1, 'y');
     for (uint32_t i = 0; i < 3; ++i) {
@@ -226,7 +226,7 @@ TEST_CASE(a_branch_by_address) {
 
 // The operation beside a branch is carried out either way, and the branch looks at the condition from before it.
 TEST_CASE(an_operation_beside_a_branch) {
-    VertexProgram p;
+    VertexCode p;
     compare(p);
     p.vec(vp::MOV, R(1), c(1)).cc();                                           // sets the condition register too: all 1
     p.vec(vp::MOV, R(1, "x"), c(0)).cc().branch(vp::BRI, "end").when(NE, "x");
@@ -240,7 +240,7 @@ TEST_CASE(an_operation_beside_a_branch) {
 }
 
 TEST_CASE(conditional_writes) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::MOV, R(1), v(0)).cc(1);                                          // the second condition register
     p.vec(vp::MOV, R(2), c(2));
     p.vec(vp::MOV, R(2, "xyz"), c(1)).when(LT, "xyzw", 1);
@@ -262,7 +262,7 @@ TEST_CASE(conditional_writes) {
 }
 
 TEST_CASE(address_registers) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::ARL, A(0), v(0));                                                // 2, -3, 1, 470
     p.vec(vp::ARR, A(1), v(1));                                                // 3, 2, 600, -1
     p.vec(vp::MOV, O(vp::TEX0, "x"), c(10).by(0, 'x'));
@@ -285,7 +285,7 @@ TEST_CASE(address_registers) {
 }
 
 TEST_CASE(the_address_stack) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::ARL, A(0), v(0));
     p.sca(vp::PSH, RC()).address(0);
     p.vec(vp::ARL, A(0), v(1));
@@ -305,15 +305,15 @@ TEST_CASE(the_address_stack) {
 
 TEST_CASE(branches_to_nowhere) {
     VertexKey key;
-    VertexProgram p;
+    VertexCode p;
     p.jump(vp::BRI, "end").when(NE);
     p.vec(vp::MOV, R(0), v(0)).end();
     p.label("end");
     p.vec(vp::MOV, R(0), v(0)).end();
     key.program = p.words();
     key.program.pop_back();
-    CHECK_STR(translate_vertex(key).error.c_str(), "vertex program: slot 0 leads to slot 2, which the program does not have");
-    CHECK_STR(translate_vertex(VertexKey()).error.c_str(), "vertex program: the program does not have its first slot, 0");
+    CHECK_TEXT(translate_vertex(key).error, "vertex program: slot 0 leads to slot 2, which the program does not have");
+    CHECK_TEXT(translate_vertex(VertexKey()).error, "vertex program: the program does not have its first slot, 0");
 }
 
 TEST_MAIN_BEGIN

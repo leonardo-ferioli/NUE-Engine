@@ -21,8 +21,8 @@ struct Lookup {
         r.sampler([this](const SampleRequest& q) { asked = q; return texel; });
     }
     Lookup(const Lookup&) = delete;
-    bool operator()(uint32_t op, uint32_t unit = 0, const std::function<void(FragmentProgram&)>& more = {}) {
-        FragmentProgram f;
+    bool operator()(uint32_t op, uint32_t unit = 0, const std::function<void(FragmentCode&)>& more = {}) {
+        FragmentCode f;
         for (uint32_t i = 0; i < 3; ++i) f.op(fp::MOV, R(i + 1), f_in(fp::TEX0 + i));
         f.op(op, R(0), R(1), R(2), R(3)).unit(unit);
         if (more) more(f);
@@ -114,10 +114,10 @@ TEST_CASE(shadows) {
 
 TEST_CASE(the_result) {
     Lookup a;
-    CHECK(a(fp::TEX, 0, [](FragmentProgram& f) { f.bx2(); }));
+    CHECK(a(fp::TEX, 0, [](FragmentCode& f) { f.bx2(); }));
     CHECK_VEC(a.color, {-0.5f, 0, 0.5f, 1});
     Lookup b;
-    CHECK(b(fp::TEX, 0, [](FragmentProgram& f) { f.scale(fp::Times4).sat(); }));
+    CHECK(b(fp::TEX, 0, [](FragmentCode& f) { f.scale(fp::Times4).sat(); }));
     CHECK_VEC(b.color, {1, 1, 1, 1});
 }
 

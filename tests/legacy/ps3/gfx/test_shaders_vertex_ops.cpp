@@ -13,13 +13,13 @@ const Vec4 kNumbers[][3] = {
 };
 
 Vec4 vector_op(uint32_t op, const Vec4 (&n)[3]) {
-    return vertex_op([&](VertexProgram& p) {
+    return vertex_op([&](VertexCode& p) {
         for (uint32_t i = 0; i < 3; ++i) p.vec(vp::MOV, R(i), v(i));
         p.vec(op, O(vp::TEX0), R(0), R(1), op == vp::MAD ? R(2) : Operand{});
     }, {n[0], n[1], n[2]});
 }
 Vec4 scalar_op(uint32_t op, const Vec4& a) {
-    return vertex_op([&](VertexProgram& p) { p.sca(op, O(vp::TEX0), v(0)); }, {a});
+    return vertex_op([&](VertexCode& p) { p.sca(op, O(vp::TEX0), v(0)); }, {a});
 }
 Vec4 each(const Vec4& a, const Vec4& b, const std::function<float(float, float)>& f) { return {f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2]), f(a[3], b[3])}; }
 Vec4 all(float v) { return {v, v, v, v}; }
@@ -97,7 +97,7 @@ TEST_CASE(light) {
 
 TEST_CASE(sources) {
     const std::vector<Vec4> in = {{1, -2, 3, -4}, {10, 20, 30, 40}};
-    const auto moved = [&](const Operand& o) { return vertex_op([&](VertexProgram& p) { p.vec(vp::MOV, R(4), v(0)); p.vec(vp::MOV, O(vp::TEX0), o); }, in); };
+    const auto moved = [&](const Operand& o) { return vertex_op([&](VertexCode& p) { p.vec(vp::MOV, R(4), v(0)); p.vec(vp::MOV, O(vp::TEX0), o); }, in); };
     CHECK_VEC(moved(R(4)), {1, -2, 3, -4});
     CHECK_VEC(moved(R(4).sw("wzyx")), {-4, 3, -2, 1});
     CHECK_VEC(moved(R(4).y()), {-2, -2, -2, -2});
@@ -106,7 +106,7 @@ TEST_CASE(sources) {
     CHECK_VEC(moved(-abs(R(4).sw("yyxw"))), {-2, -2, -1, -4});
     CHECK_VEC(moved(v(1).sw("xxyz")), {10, 10, 20, 30});
     // The same modifiers on the second and the third source, whose bits lie elsewhere.
-    CHECK_VEC(vertex_op([](VertexProgram& p) {
+    CHECK_VEC(vertex_op([](VertexCode& p) {
         p.vec(vp::MOV, R(0), v(0));
         p.vec(vp::MOV, R(1), v(1));
         p.vec(vp::MAD, O(vp::TEX0), R(0), -abs(R(0).sw("yxwz")), R(1).sw("wwxy"));
@@ -114,7 +114,7 @@ TEST_CASE(sources) {
 }
 
 TEST_CASE(masks_and_saturation) {
-    CHECK_VEC(vertex_op([](VertexProgram& p) {
+    CHECK_VEC(vertex_op([](VertexCode& p) {
         p.vec(vp::MOV, R(1), v(1));
         p.vec(vp::MOV, R(1, "yw"), v(0));
         p.vec(vp::MOV, O(vp::TEX0, "xyz"), R(1));
@@ -124,12 +124,12 @@ TEST_CASE(masks_and_saturation) {
 
 // Both units read before either writes, and an instruction may write a register and an output.
 TEST_CASE(two_units_in_one_slot) {
-    CHECK_VEC(vertex_op([](VertexProgram& p) {
+    CHECK_VEC(vertex_op([](VertexCode& p) {
         p.vec(vp::MOV, R(1), v(0));
         p.vec(vp::MUL, R(1, "xyz"), R(1), R(1)).with(vp::RCP, R(1, "w"), R(1).x());       // the old R1.x
         p.vec(vp::MOV, O(vp::TEX0), R(1));
     }, {{4, 5, 6, 7}}), {16, 25, 36, 0.25f});
-    CHECK_VEC(vertex_op([](VertexProgram& p) {
+    CHECK_VEC(vertex_op([](VertexCode& p) {
         p.vec(vp::MOV, R(1), v(0));
         p.vec(vp::MUL, O(vp::TEX0, "xyz"), R(1), R(1)).with(vp::SMOV, R(1, "x"), R(1).y());
         p.vec(vp::MOV, O(vp::TEX0, "w"), R(1).x());
@@ -137,7 +137,7 @@ TEST_CASE(two_units_in_one_slot) {
 }
 
 TEST_CASE(unknown_operations_are_named) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(30, R(0), v(0)).end();
     VertexKey key;
     CHECK(scan_vertex_program(p.words(), 0, key));

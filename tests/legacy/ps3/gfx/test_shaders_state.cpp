@@ -13,7 +13,7 @@ void set(State& s, uint32_t method, float value) { set(s, method, bits(value)); 
 
 TEST_CASE(vertex_key) {
     const auto state = std::make_unique<State>();
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::MOV, O(vp::HPOS), v(0));
     p.vec(vp::ADD, O(vp::TEX0), v(8), c(3)).end();
     const auto words = p.words(20);
@@ -132,7 +132,7 @@ TEST_CASE(uniforms) {
 TEST_CASE(from_registers_to_a_colour) {
     const auto state = std::make_unique<State>();
     State& s = *state;
-    VertexProgram p;
+    VertexCode p;
     for (uint32_t i = 0; i < 4; ++i) p.vec(vp::DP4, O(vp::HPOS, std::string(1, "xyzw"[i])), v(0), c(i));
     p.vec(vp::MOV, O(vp::COL0), v(3));
     p.vec(vp::MOV, O(vp::TEX0, "xy"), v(8)).end();
@@ -171,7 +171,7 @@ TEST_CASE(from_registers_to_a_colour) {
     CHECK_VEC(vertex.at(kVaryingFrontColor), {1, 0, 0, 128 / 255.0f});
     CHECK_VEC(vertex.tex(0), {0.25f, 1, 0, 1});
 
-    FragmentProgram f;
+    FragmentCode f;
     f.op(fp::TEX, H(0), f_in(fp::TEX0)).unit(2);
     f.op(fp::MUL, H(0), H(0), f_in(fp::COL0)).end();
     FragmentRun fragment;

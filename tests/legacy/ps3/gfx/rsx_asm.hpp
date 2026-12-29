@@ -2,14 +2,14 @@
 // decoders of src/legacy/ps3/gfx/shaders: what both get wrong they would have to get wrong twice.
 //
 //   using namespace rsx_asm;
-//   VertexProgram p;
+//   VertexCode p;
 //   p.vec(vp::DP4, O(vp::HPOS, "x"), v(0), c(0));
 //   p.vec(vp::MUL, R(1, "xyz"), v(0), c(4).x()).with(vp::RSQ, R(3, "w"), abs(R(3).x()));     // one slot, both units
 //   p.jump(vp::BRI, "again").when(NE, "x");
 //   p.end();                                                       // the last slot is the program's last
 //   std::vector<std::array<uint32_t, 4>> words = p.words();
 //
-//   FragmentProgram f;
+//   FragmentCode f;
 //   f.op(fp::TEX, H(0), f_in(fp::TEX0)).unit(3);
 //   f.op(fp::MUL, H(0, "xyz"), H(0), k(1, 0.5f, 0, 1)).sat();     // the constant lies behind the instruction
 //   f.end();
@@ -94,16 +94,16 @@ inline Operand f_tex_at(int32_t displacement) { Operand o = make(Operand::Input,
 inline Operand k(float x, float y, float z, float w) { Operand o = make(Operand::Constant, 0); o.value = {x, y, z, w}; return o; }
 inline Operand k(float x) { return k(x, x, x, x); }
 
-class VertexProgram {
+class VertexCode {
 public:
     using Slot = std::array<uint32_t, 4>;
 
     // The vector unit's operation, in a slot of its own.
-    VertexProgram& vec(uint32_t op, const Operand& to, const Operand& a = {}, const Operand& b = {}, const Operand& third = {}) { fresh(); return vector(op, to, a, b, third); }
+    VertexCode& vec(uint32_t op, const Operand& to, const Operand& a = {}, const Operand& b = {}, const Operand& third = {}) { fresh(); return vector(op, to, a, b, third); }
     // The scalar unit's in a slot of its own; with() puts it beside the vector operation of the last slot. It reads the slot's third
     // source, which ADD and MAD need themselves: beside one of them both read the same.
-    VertexProgram& sca(uint32_t op, const Operand& to, const Operand& a = {}) { fresh(); return with(op, to, a); }
-    VertexProgram& with(uint32_t op, const Operand& to, const Operand& a = {}) {
+    VertexCode& sca(uint32_t op, const Operand& to, const Operand& a = {}) { fresh(); return with(op, to, a); }
+    VertexCode& with(uint32_t op, const Operand& to, const Operand& a = {}) {
         Slot& s = slots_.back();
         s[1] |= op << 27;
         if (a.what != Operand::Nothing) source(2, a);
@@ -113,16 +113,16 @@ public:
         return *this;
     }
     // A branch, a call (to a label) or a return, in a slot of its own; branch() puts it beside the vector operation before it.
-    VertexProgram& jump(uint32_t op, const std::string& label = "") { fresh(); return branch(op, label); }
-    VertexProgram& branch(uint32_t op, const std::string& label = "") {
+    VertexCode& jump(uint32_t op, const std::string& label = "") { fresh(); return branch(op, label); }
+    VertexCode& branch(uint32_t op, const std::string& label = "") {
         slots_.back()[1] |= op << 27;
         if (!label.empty()) jumps_[slots_.size() - 1] = label;
         else if (op != vp::BRA) aim(slots_.back(), 0);
         return *this;
     }
-    VertexProgram& label(const std::string& name) { labels_[name] = uint32_t(slots_.size()); return *this; }
+    VertexCode& label(const std::string& name) { labels_[name] = uint32_t(slots_.size()); return *this; }
     // ---- about the last slot
-    VertexProgram& when(uint32_t condition, const std::string& swizzle = "xyzw", uint32_t reg = 0) {
+    VertexCode& when(uint32_t condition, const std::string& swizzle = "xyzw", uint32_t reg = 0) {
         Slot& s = slots_.back();
         const auto parts = swizzle_of(swizzle);
         put(s[0], 10, 3, condition);
@@ -131,12 +131,12 @@ public:
         put(s[0], 25, 1, reg);
         return *this;
     }
-    VertexProgram& cc(uint32_t reg = 0) { slots_.back()[0] |= 1u << 14; put(slots_.back()[0], 25, 1, reg); return *this; }          // sets the condition register
-    VertexProgram& sat() { slots_.back()[0] |= 1u << 26; return *this; }
-    VertexProgram& address(uint32_t reg, char part = 'x') { put(slots_.back()[0], 24, 1, reg); put(slots_.back()[0], 0, 2, component(part)); return *this; }     // of ARA, PSH, POP, BRA
-    VertexProgram& boolean(uint32_t bit, bool sense) { put(slots_.back()[3], 23, 5, bit); put(slots_.back()[3], 28, 1, sense); return *this; }                      // of BRB, CLB
-    VertexProgram& unit(uint32_t n) { put(slots_.back()[2], 8, 2, n); return *this; }                                                                              // of TXL
-    VertexProgram& end() { slots_.back()[3] |= 1; return *this; }
+    VertexCode& cc(uint32_t reg = 0) { slots_.back()[0] |= 1u << 14; put(slots_.back()[0], 25, 1, reg); return *this; }          // sets the condition register
+    VertexCode& sat() { slots_.back()[0] |= 1u << 26; return *this; }
+    VertexCode& address(uint32_t reg, char part = 'x') { put(slots_.back()[0], 24, 1, reg); put(slots_.back()[0], 0, 2, component(part)); return *this; }     // of ARA, PSH, POP, BRA
+    VertexCode& boolean(uint32_t bit, bool sense) { put(slots_.back()[3], 23, 5, bit); put(slots_.back()[3], 28, 1, sense); return *this; }                      // of BRB, CLB
+    VertexCode& unit(uint32_t n) { put(slots_.back()[2], 8, 2, n); return *this; }                                                                              // of TXL
+    VertexCode& end() { slots_.back()[3] |= 1; return *this; }
 
     uint32_t size() const { return uint32_t(slots_.size()); }
     uint32_t place(const std::string& name) const { return labels_.at(name); }
@@ -155,7 +155,7 @@ private:
         constexpr uint32_t kIdle = 0x1B02;                                    // attribute 0, as compilers leave it
         slots_.push_back({63u << 15 | 7u << 10 | 1u << 6 | 2u << 4 | 3u << 2, kIdle >> 9, (kIdle & 0x1FF) << 23 | kIdle << 6 | kIdle >> 11, (kIdle & 0x7FF) << 21 | 63u << 7 | 31u << 2});
     }
-    VertexProgram& vector(uint32_t op, const Operand& to, const Operand& a, const Operand& b, const Operand& third) {
+    VertexCode& vector(uint32_t op, const Operand& to, const Operand& a, const Operand& b, const Operand& third) {
         Slot& s = slots_.back();
         s[1] |= op << 22;
         if (a.what != Operand::Nothing) source(0, a);
@@ -186,11 +186,11 @@ private:
     std::map<size_t, std::string> jumps_;
 };
 
-class FragmentProgram {
+class FragmentCode {
 public:
     using Slot = std::array<uint32_t, 4>;
 
-    FragmentProgram& op(uint32_t what, const Operand& to, const Operand& a = {}, const Operand& b = {}, const Operand& third = {}) {
+    FragmentCode& op(uint32_t what, const Operand& to, const Operand& a = {}, const Operand& b = {}, const Operand& third = {}) {
         begin(what);
         Slot& s = slots_[at_];
         if (to.what == Operand::Nothing) s[0] |= 1u << 30 | 0x3Fu << 1;
@@ -207,35 +207,35 @@ public:
         return *this;
     }
     // ---- flow
-    FragmentProgram& kil() { begin(fp::KIL); slots_[at_][0] |= 1u << 30 | 0x3Fu << 1; return *this; }
-    FragmentProgram& ife(const std::string& other, const std::string& after) { begin(fp::IFE); goals_.push_back({at_, 2, other}); goals_.push_back({at_, 3, after}); return *this; }
-    FragmentProgram& loop(uint32_t count, uint32_t initial, int32_t step, const std::string& after) {
+    FragmentCode& kil() { begin(fp::KIL); slots_[at_][0] |= 1u << 30 | 0x3Fu << 1; return *this; }
+    FragmentCode& ife(const std::string& other, const std::string& after) { begin(fp::IFE); goals_.push_back({at_, 2, other}); goals_.push_back({at_, 3, after}); return *this; }
+    FragmentCode& loop(uint32_t count, uint32_t initial, int32_t step, const std::string& after) {
         begin(fp::LOOP);
         slots_[at_][2] |= count << 2 | initial << 10 | (uint32_t(step) & 0xFF) << 19;
         goals_.push_back({at_, 3, after});
         return *this;
     }
-    FragmentProgram& rep(uint32_t count, const std::string& after) { begin(fp::REP); slots_[at_][2] |= count << 2; goals_.push_back({at_, 3, after}); return *this; }
-    FragmentProgram& brk() { begin(fp::BRK); return *this; }
-    FragmentProgram& cal(const std::string& where) { begin(fp::CAL); goals_.push_back({at_, 2, where}); return *this; }
-    FragmentProgram& ret() { begin(fp::RET); return *this; }
-    FragmentProgram& label(const std::string& name) { labels_[name] = uint32_t(slots_.size()); return *this; }
+    FragmentCode& rep(uint32_t count, const std::string& after) { begin(fp::REP); slots_[at_][2] |= count << 2; goals_.push_back({at_, 3, after}); return *this; }
+    FragmentCode& brk() { begin(fp::BRK); return *this; }
+    FragmentCode& cal(const std::string& where) { begin(fp::CAL); goals_.push_back({at_, 2, where}); return *this; }
+    FragmentCode& ret() { begin(fp::RET); return *this; }
+    FragmentCode& label(const std::string& name) { labels_[name] = uint32_t(slots_.size()); return *this; }
     // ---- about the last instruction
-    FragmentProgram& when(uint32_t condition, const std::string& swizzle = "xyzw", uint32_t reg = 0) {
+    FragmentCode& when(uint32_t condition, const std::string& swizzle = "xyzw", uint32_t reg = 0) {
         Slot& s = slots_[at_];
         const auto parts = swizzle_of(swizzle);
         s[1] = (s[1] & ~(0x7FFu << 18 | 1u << 31)) | condition << 18 | reg << 31;
         for (uint32_t i = 0; i < 4; ++i) s[1] |= parts[i] << (21 + 2 * i);
         return *this;
     }
-    FragmentProgram& cc(uint32_t reg = 0) { slots_[at_][0] |= 1u << 8; slots_[at_][1] |= reg << 30; return *this; }        // sets the condition register
-    FragmentProgram& sat() { slots_[at_][0] |= 1u << 31; return *this; }
-    FragmentProgram& bx2() { slots_[at_][0] |= 1u << 21; return *this; }
-    FragmentProgram& precision(uint32_t p) { slots_[at_][0] |= p << 22; return *this; }
-    FragmentProgram& scale(uint32_t s) { slots_[at_][2] |= s << 28; return *this; }
-    FragmentProgram& unit(uint32_t n) { slots_[at_][0] |= n << 17; return *this; }
-    FragmentProgram& flat() { slots_[at_][3] |= 1u << 31; return *this; }      // the input is not divided by the interpolated 1/w
-    FragmentProgram& end() { slots_[at_][0] |= 1; return *this; }
+    FragmentCode& cc(uint32_t reg = 0) { slots_[at_][0] |= 1u << 8; slots_[at_][1] |= reg << 30; return *this; }        // sets the condition register
+    FragmentCode& sat() { slots_[at_][0] |= 1u << 31; return *this; }
+    FragmentCode& bx2() { slots_[at_][0] |= 1u << 21; return *this; }
+    FragmentCode& precision(uint32_t p) { slots_[at_][0] |= p << 22; return *this; }
+    FragmentCode& scale(uint32_t s) { slots_[at_][2] |= s << 28; return *this; }
+    FragmentCode& unit(uint32_t n) { slots_[at_][0] |= n << 17; return *this; }
+    FragmentCode& flat() { slots_[at_][3] |= 1u << 31; return *this; }      // the input is not divided by the interpolated 1/w
+    FragmentCode& end() { slots_[at_][0] |= 1; return *this; }
 
     uint32_t size() const { return uint32_t(slots_.size()); }
     std::vector<Slot> words() const {                                          // as the instructions number their bits

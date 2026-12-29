@@ -5,8 +5,8 @@ using namespace shaders_kit;
 using namespace rsx_asm;
 
 namespace {
-FragmentProgram two_constants(float first, float second) {
-    FragmentProgram f;
+FragmentCode two_constants(float first, float second) {
+    FragmentCode f;
     f.op(fp::MUL, R(0), f_in(fp::COL0), k(first, 2, 3, 4));
     f.op(fp::ADD, R(0), R(0), k(second));
     f.end();
@@ -42,7 +42,7 @@ TEST_CASE(programs_that_differ_in_constants_share_a_key) {
     CHECK(scan_fragment_program(two_constants(1, 5).bytes(), source, a.program));
     CHECK(scan_fragment_program(two_constants(-3, 0.125f).bytes(), source, b.program));
     CHECK(a == b);
-    FragmentProgram f = two_constants(1, 5);
+    FragmentCode f = two_constants(1, 5);
     f.sat();
     CHECK(scan_fragment_program(f.bytes(), source, other.program));
     CHECK(a != other);
@@ -70,7 +70,7 @@ TEST_CASE(patched_constants) {
 TEST_CASE(fragment_ends) {
     FragmentSource source;
     std::vector<uint32_t> masked;
-    FragmentProgram open;
+    FragmentCode open;
     open.op(fp::MOV, R(0), f_in(fp::COL0));
     CHECK(!scan_fragment_program(open.bytes(), source, masked));
     CHECK(!scan_fragment_program({}, source, masked));
@@ -79,7 +79,7 @@ TEST_CASE(fragment_ends) {
     CHECK(!scan_fragment_program(cut, source, masked));
 
     // The end bit in the middle, where a branch goes round it, and a subroutine behind it.
-    FragmentProgram f;
+    FragmentCode f;
     f.cal("sub");
     f.op(fp::MOV, R(0), R(1)).end();
     f.label("sub");
@@ -92,7 +92,7 @@ TEST_CASE(fragment_ends) {
 }
 
 TEST_CASE(vertex_programs_are_followed) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::MOV, O(vp::HPOS), v(0));
     p.jump(vp::CLI, "sub");
     p.vec(vp::MOV, O(vp::COL0), R(1)).end();
@@ -113,7 +113,7 @@ TEST_CASE(vertex_programs_are_followed) {
     CHECK((key.program[3] == std::array<uint32_t, 4>{}));
 
     // A program may begin behind its subroutine.
-    VertexProgram q;
+    VertexCode q;
     q.label("sub");
     q.vec(vp::MOV, R(1), v(3));
     q.jump(vp::RET);
@@ -122,7 +122,7 @@ TEST_CASE(vertex_programs_are_followed) {
     CHECK(scan_vertex_program(q.words(), 2, key));
     CHECK(key.start == 2 && key.first == 0 && key.program.size() == 4);
 
-    VertexProgram open;
+    VertexCode open;
     open.vec(vp::MOV, O(vp::HPOS), v(0));
     CHECK(!scan_vertex_program(open.words(), 0, key));
     CHECK(key.program.empty());
@@ -130,7 +130,7 @@ TEST_CASE(vertex_programs_are_followed) {
 }
 
 TEST_CASE(vertex_text) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::MUL, R(1, "xyz"), v(0), c(12).x()).with(vp::RSQ, O(vp::TEX0, "w"), abs(R(2).x()));
     p.vec(vp::MAD, R(1, "xyz"), v(0), c(12).x(), -R(2));
     p.vec(vp::DP4, O(vp::HPOS, "x"), v(0), c(4).by(1, 'y')).sat().when(GT, "z", 0);
@@ -139,7 +139,7 @@ TEST_CASE(vertex_text) {
     p.vec(vp::SLT, RC("x"), R(0), R(3)).cc(1);
     p.label("end");
     p.sca(vp::RCP, R(5, "y"), R(5).w()).end();
-    CHECK_STR(disassemble_vertex(p.words()).c_str(),
+    CHECK_TEXT(disassemble_vertex(p.words()),
         "0: MUL R1.xyz, v[0], c[12].x | RSQ o[TEX0].w, |R2.x|\n"
         "1: MAD R1.xyz, v[0], c[12].x, -R2\n"
         "2: DP4_SAT o[HPOS].x (GT0.z), v[0], c[A1.y + 4]\n"
@@ -150,7 +150,7 @@ TEST_CASE(vertex_text) {
 }
 
 TEST_CASE(fragment_text) {
-    FragmentProgram f;
+    FragmentCode f;
     f.op(fp::TEX, H(0), f_in(fp::TEX0 + 1)).unit(3).precision(fp::Half);
     f.op(fp::MAD, R(1, "xyz"), -H(0), k(1, 0.5f, 0, -2).y(), abs(R(2).sw("wzyx"))).sat().scale(fp::Times2).when(LT, "x", 1).cc();
     f.ife("else", "end").when(EQ, "y");
@@ -160,7 +160,7 @@ TEST_CASE(fragment_text) {
     f.op(fp::MOV, R(0), f_tex_at(-4));
     f.label("after");
     f.op(fp::MOV, H(63, "w"), R(0).x()).end();
-    CHECK_STR(disassemble_fragment(f.bytes()).c_str(),
+    CHECK_TEXT(disassemble_fragment(f.bytes()),
         "0: TEXH H0, f[TEX1], texture[3]\n"
         "1: MADRC_m2_SAT R1.xyz (LT1.x), -H0, {1, 0.5, 0, -2}.y, |R2.wzyx|\n"
         "3: IFE (EQ0.y) else 4 end 4\n"

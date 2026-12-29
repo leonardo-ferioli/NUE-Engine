@@ -63,7 +63,7 @@ Unknown values in the registers (fog mode, alpha function, set of targets) make 
 
 ## Tests
 
-`tests/legacy/ps3/gfx/test_shaders_*.cpp` assemble programs with `rsx_asm.hpp`, which has its own encoder, translate them and run the module with `spirv_kit`'s evaluator,
+`tests/legacy/ps3/gfx/test_shaders_*.cpp` assemble programs with `rsx_asm.hpp` (classes `VertexCode` and `FragmentCode`), which has its own encoder, translate them and run the module with `spirv_kit`'s evaluator,
 which also checks every module's structure. They compare each operation with the same thing in C++, and cover swizzles and masks, both units in one slot, conditions, loops with
 breaks, subroutines, tangled branches, attribute formats, outputs, planes, register halves, precisions, packing, texture lookups, inputs, fog, alpha test, sRGB, constants
 patched in memory, and one draw from registers to a colour.

@@ -48,6 +48,8 @@ inline bool alike(const char* file, int line, const Vec4& got, const Vec4& want,
         double(want[1]), double(want[2]), double(want[3]));
     return false;
 }
+// CHECK_STR for a text that is made in its place: it lives until both were compared.
+#define CHECK_TEXT(got, want) do { const std::string text_ = (got); CHECK_STR(text_.c_str(), want); } while (0)
 #define CHECK_VEC(got, ...) shaders_kit::alike(__FILE__, __LINE__, (got), shaders_kit::Vec4 __VA_ARGS__, 1e-5f, #got)
 #define CHECK_VEC_OF(what, got, want) shaders_kit::alike(__FILE__, __LINE__, (got), (want), 1e-5f, (what))
 
@@ -80,7 +82,7 @@ struct VertexRun {
     void constant(uint32_t n, const Vec4& v) { std::copy(v.begin(), v.end(), uniforms.constants[n]); }
     void attribute(uint32_t n, const Vec4& v) { std::copy(v.begin(), v.end(), uniforms.attributes[n]); }
 
-    bool translate(const rsx_asm::VertexProgram& program, uint32_t base = 0) {
+    bool translate(const rsx_asm::VertexCode& program, uint32_t base = 0) {
         std::vector<std::array<uint32_t, 4>> memory(base);
         const auto words = program.words(base);
         memory.insert(memory.end(), words.begin(), words.end());
@@ -99,7 +101,7 @@ struct VertexRun {
         position = in.position;
         return true;
     }
-    bool run(const rsx_asm::VertexProgram& program) { return translate(program) && run(); }
+    bool run(const rsx_asm::VertexCode& program) { return translate(program) && run(); }
     Vec4 at(uint32_t location) const { const auto it = in.outputs.find(location); return it == in.outputs.end() ? Vec4{kNaN, kNaN, kNaN, kNaN} : floats(it->second); }
     Vec4 tex(uint32_t n) const { return at(kVaryingCoordinate + n); }
 };
@@ -119,7 +121,7 @@ struct FragmentRun {
     void input(uint32_t location, const Vec4& v) { for (Invocation& p : quad) p.inputs[location] = bits(v); }
     void tex(uint32_t n, const Vec4& v) { input(kVaryingCoordinate + n, v); }
 
-    bool translate(const rsx_asm::FragmentProgram& program) {
+    bool translate(const rsx_asm::FragmentCode& program) {
         memory = program.bytes();
         if (!scan_fragment_program(memory, source, key.program)) return failed("the fragment program has no end", disassemble_fragment(memory));
         Translated t = translate_fragment(key, source);
@@ -140,7 +142,7 @@ struct FragmentRun {
         if (!(four ? evaluator.run_quad(quad, &error) : evaluator.run(in, &error))) return failed(error, text());
         return true;
     }
-    bool run(const rsx_asm::FragmentProgram& program, bool four = false) { return translate(program) && run(four); }
+    bool run(const rsx_asm::FragmentCode& program, bool four = false) { return translate(program) && run(four); }
     Vec4 color(uint32_t n = 0, uint32_t pixel = 0) const {
         const auto it = quad[pixel].outputs.find(n);
         return it == quad[pixel].outputs.end() ? Vec4{kNaN, kNaN, kNaN, kNaN} : floats(it->second);
@@ -149,10 +151,10 @@ struct FragmentRun {
 };
 
 // What one operation of each kind makes of its sources: the result comes out as it stands in a whole register.
-inline Vec4 vertex_op(const std::function<void(rsx_asm::VertexProgram&)>& write, const std::vector<Vec4>& attributes) {
+inline Vec4 vertex_op(const std::function<void(rsx_asm::VertexCode&)>& write, const std::vector<Vec4>& attributes) {
     VertexRun r;
     for (uint32_t i = 0; i < attributes.size(); ++i) r.attribute(i, attributes[i]);
-    rsx_asm::VertexProgram p;
+    rsx_asm::VertexCode p;
     write(p);
     p.end();
     return r.run(p) ? r.tex(0) : Vec4{kNaN, kNaN, kNaN, kNaN};

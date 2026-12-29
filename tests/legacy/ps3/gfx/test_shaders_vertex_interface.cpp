@@ -6,8 +6,8 @@ using namespace rsx_asm;
 
 namespace {
 
-VertexProgram copy() {
-    VertexProgram p;
+VertexCode copy() {
+    VertexCode p;
     p.vec(vp::MOV, O(vp::HPOS), v(0));
     p.vec(vp::MOV, O(vp::TEX0), v(1)).end();
     return p;
@@ -68,7 +68,7 @@ TEST_CASE(unknown_attribute_format) {
     key.program = copy().words();
     key.inputs = 2;
     key.formats[1] = 0x48;
-    CHECK_STR(translate_vertex(key).error.c_str(), "vertex program: attribute format 8");
+    CHECK_TEXT(translate_vertex(key).error, "vertex program: attribute format 8");
 }
 
 TEST_CASE(the_position_in_the_host_s_space) {
@@ -82,7 +82,7 @@ TEST_CASE(the_position_in_the_host_s_space) {
 }
 
 TEST_CASE(outputs_and_their_mask) {
-    VertexProgram p;
+    VertexCode p;
     for (uint32_t n = 1; n < 16; ++n) p.vec(vp::MOV, O(n), c(n));
     p.vec(vp::MOV, O(vp::HPOS), v(0)).end();
     // The bit of 0x1FF4, the output register and where the fragment program finds it.
@@ -106,7 +106,7 @@ TEST_CASE(outputs_and_their_mask) {
 }
 
 TEST_CASE(fog_and_point_size) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::MOV, O(vp::FOGC, "x"), c(0));
     p.vec(vp::MOV, O(vp::PSIZ, "x"), c(1)).end();
     VertexRun r;
@@ -124,7 +124,7 @@ TEST_CASE(fog_and_point_size) {
 }
 
 TEST_CASE(clip_planes) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::MOV, O(vp::HPOS), v(0));
     p.vec(vp::MOV, O(vp::FOGC), c(0));
     p.vec(vp::MOV, O(vp::PSIZ), c(1)).end();
@@ -153,7 +153,7 @@ TEST_CASE(clip_planes) {
 }
 
 TEST_CASE(textures) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::TXL, O(vp::TEX0), v(0)).unit(2);
     p.vec(vp::TXL, O(vp::TEX0 + 1), v(1)).unit(0).end();
     VertexRun r;
@@ -179,7 +179,7 @@ TEST_CASE(textures) {
 }
 
 TEST_CASE(constants_behind_the_last) {
-    VertexProgram p;
+    VertexCode p;
     p.vec(vp::MOV, O(vp::TEX0), c(467));
     p.vec(vp::MOV, O(vp::TEX0 + 1), c(468)).end();
     VertexRun r;

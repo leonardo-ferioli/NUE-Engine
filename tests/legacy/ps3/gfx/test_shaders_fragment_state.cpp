@@ -6,8 +6,8 @@ using namespace rsx_asm;
 
 namespace {
 
-FragmentProgram copy(uint32_t input) {
-    FragmentProgram f;
+FragmentCode copy(uint32_t input) {
+    FragmentCode f;
     f.op(fp::MOV, R(0), f_in(input)).end();
     return f;
 }
@@ -87,7 +87,7 @@ TEST_CASE(fog) {
     FragmentSource source;
     key.fog = 0x1234;
     CHECK(scan_fragment_program(copy(fp::FOGC).bytes(), source, key.program));
-    CHECK_STR(translate_fragment(key, source).error.c_str(), "fragment program: fog mode 4660");
+    CHECK_TEXT(translate_fragment(key, source).error, "fragment program: fog mode 4660");
 }
 
 TEST_CASE(coordinates) {
@@ -101,7 +101,7 @@ TEST_CASE(coordinates) {
         FragmentRun r;                                                         // without the division by the interpolated 1/w
         r.tex(1, {1, 2, 3, 4});
         place(r, {0.5f, 0.5f, 0, 0.25f});
-        FragmentProgram f;
+        FragmentCode f;
         f.op(fp::MOV, R(0), f_in(fp::TEX0 + 1)).flat().end();
         CHECK(r.run(f));
         CHECK_VEC(r.color(), {0.25f, 0.5f, 0.75f, 1});
@@ -179,13 +179,13 @@ TEST_CASE(srgb) {
 
 // The constants of another program: the translation says so instead of reading them.
 TEST_CASE(a_source_that_does_not_fit) {
-    FragmentProgram f;
+    FragmentCode f;
     f.op(fp::MOV, R(0), k(1)).end();
     FragmentKey key;
     FragmentSource source;
     CHECK(scan_fragment_program(f.bytes(), source, key.program));
     source.constant_offsets.clear();
-    CHECK_STR(translate_fragment(key, source).error.c_str(), "fragment program: the places of the constants are those of another program");
+    CHECK_TEXT(translate_fragment(key, source).error, "fragment program: the places of the constants are those of another program");
 }
 
 TEST_MAIN_BEGIN
