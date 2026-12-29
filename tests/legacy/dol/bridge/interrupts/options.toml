@@ -1,0 +1,3 @@
+slow_above = 0xC0000000
+gather_pipe = 0xCC008000
+poll_loops = true

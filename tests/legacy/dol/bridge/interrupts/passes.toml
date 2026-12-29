@@ -1,0 +1,9 @@
+slow_above = 0xC0000000
+gather_pipe = 0xCC008000
+poll_loops = true
+volatile_as_local = true
+non_volatile_as_local = true
+cr_as_local = true
+xer_as_local = true
+ctr_as_local = true
+elide_return_lr = true
