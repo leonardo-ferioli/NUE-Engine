@@ -281,7 +281,12 @@ TEST_CASE(order_of_the_end) {
 TEST_CASE(keys) {
     // a destructor that sets its value again is called four times and no more
     g_count = 0;
-    const uint64_t stubborn = guest::function<[](X64Context& c) { const uint64_t v = c.r[RDI]; ++g_count; sce<"scePthreadSetspecific">(g_first_key, v + 1); EXPECT_EQ(v, g_count.load()); }>();
+    const uint64_t stubborn = guest::function<[](X64Context& c) {
+        const uint64_t v = c.r[RDI];
+        ++g_count;
+        sce<"scePthreadSetspecific">(g_first_key, v + 1);
+        EXPECT_EQ(v, g_count.load());
+    }>();
     const uint64_t never = guest::function<[](X64Context&) { note('!'); }>();
     CHECK(posix<"pthread_key_create">(&g_first_key, stubborn) == 0 && posix<"pthread_key_create">(&g_second_key, never) == 0);
     const uint64_t uses = guest::function<[](X64Context& c) {

@@ -21,7 +21,7 @@ public:
     template <class Predicate> bool wait_for(std::unique_lock<std::mutex>& lock, std::chrono::nanoseconds time, Predicate&& come) {
         return condition_.wait_for(lock, time, std::forward<Predicate>(come));
     }
-    // Only one thread may do this, always the same. It may come back early; not much later than half a millisecond too late if a processor is free.
+    // Only one thread may do this, always the same. It may come back early. On Windows it uses the timer that nue_sleep_ns uses.
     void sleep_for(std::unique_lock<std::mutex>& lock, int64_t nanoseconds);
 private:
     std::condition_variable condition_;

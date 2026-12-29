@@ -169,8 +169,11 @@ TEST_CASE(mutex_with_eight) {
         const uint64_t me = c.r[RDI];
         meet();
         for (int i = 0; i < kTimes; ++i) {
-            if (me & 1) { while (sce<"scePthreadMutexTrylock">(&g_mutex) != 0) EXPECT_EQ(sce<"scePthreadMutexTimedlock">(&g_mutex, 20'000'000) == 0 ? sce<"scePthreadMutexUnlock">(&g_mutex) : -1, 0); }
-            else EXPECT_EQ(sce<"scePthreadMutexLock">(&g_mutex), 0);
+            if (!(me & 1)) EXPECT_EQ(sce<"scePthreadMutexLock">(&g_mutex), 0);
+            else while (sce<"scePthreadMutexTrylock">(&g_mutex) != 0) {                // half of them try, and wait with a limit in between
+                EXPECT_EQ(sce<"scePthreadMutexTimedlock">(&g_mutex, 20'000'000), 0);
+                EXPECT_EQ(sce<"scePthreadMutexUnlock">(&g_mutex), 0);
+            }
             ++g_counter;
             EXPECT_EQ(sce<"scePthreadMutexUnlock">(&g_mutex), 0);
         }

@@ -76,8 +76,8 @@ Scheduling:
 
 Waiting:
 
-- The time of day is only right to a millisecond here, so waits until such a moment take up to a millisecond more. Other waits are never too short, and about as late as the host's
-  timers: a tenth of a millisecond on Linux and half of one on Windows, if a processor is free. Before Windows 10 1803 it is a tick of the system's clock, up to 15.6 ms.
+- The time of day is only right to a millisecond here, so waits until such a moment take up to a millisecond more. Other waits are never too short, and as late as
+  the host's timers make them; how much that is has not been measured beyond what the test asks. Before Windows 10 1803 it is a tick of the system's clock, up to 15.6 ms.
 - A mutex tries for a moment before its thread sleeps, also those whose type does not say so.
 - A lock that is destroyed while threads wait for it leaves them waiting, and its memory is not used again. On the console it is.
 
@@ -88,14 +88,15 @@ Small things: threads without a name are called `Thread1`, `Thread2` ...; a stac
 Both call the functions as a title does, by NID through the tables, and run everything a hundred times in one process.
 
 `tests/legacy/ps4/system/test_pthread.cpp`: results and errors of joining, with two threads that want the same one; detaching before and after the end; stacks of the system and of the title;
-every attribute; the order of a thread's end; keys that are deleted and made again while a thread holds a value; cancellation in a wait, before one, forbidden, while joining and
+the attributes; the order of a thread's end; keys that are deleted and made again while a thread holds a value; cancellation in a wait, before one, forbidden, while joining and
 asynchronous; a thread that ends with a lock, and one that ends inside `pthread_once` while others wait; priorities, cores and names; suspension; a handler run three times in threads that
 wait for a mutex, a condition, both sides of a reader-writer lock, a barrier and a thread, while the handler itself has to wait; threads of the host. Once, at the end, a whole title whose
 main thread leaves with `pthread_exit` and is joined by its worker.
 
-`tests/legacy/ps4/system/test_pthread_sync.cpp`: the rules and errors of every lock with one thread at a time; eight threads on mutexes of every type, on reader-writer locks, barriers and
-spin locks; eight that use the same static initialisers first at the same moment; four that make and four that take; the order of wake-ups; timeouts by both clocks; waits of a millisecond, which must not take a tick of Windows' clock. In the runs with eight,
-some give up after next to no time and all are interrupted all the time, and none that waits for ever may be forgotten. The end of its log says what an uncontended lock and unlock cost.
+`tests/legacy/ps4/system/test_pthread_sync.cpp`: the rules and errors of every lock with one thread at a time; eight threads on mutexes of every type, on reader-writer locks,
+barriers and spin locks; eight that use the same static initialisers first at the same moment; four that make and four that take; the order of wake-ups; timeouts by both clocks;
+waits of a millisecond, which must not take a tick of Windows' clock. In the runs with eight, some give up after next to no time and all are interrupted all the time, and none that
+waits for ever may be forgotten. It prints how long those waits took and what an uncontended lock and unlock cost (`ctest -V` shows it).
 
 They cannot say whether the model is right about the console. The rules come from the source of FreeBSD 9 (libthr), whose library the console's descends from, and from published research; no
 console has been asked.
