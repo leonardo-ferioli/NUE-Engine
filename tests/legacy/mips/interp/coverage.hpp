@@ -57,46 +57,20 @@ private:
     alignas(16) uint8_t memory_[512] = {};
 };
 
-// The words that the decoder refuses and the interpreter carries out. The decoder refuses an instruction with bits in a place where it has no field; the processors do not look there, and neither does the interpreter. So
-// each of these words must be an instruction with such bits, and do what it does without them.
-class Reserved {
-public:
-    explicit Reserved(const Translator& translator, Profile profile) : translator_(translator), mips1_(profile == Profile::r3000a || profile == Profile::iop) {}
-    void saw(const recomp::Instruction& i) { example_.emplace(i.id, i.word); }                      // an instruction as it should be
-    uint32_t without(const recomp::Instruction& i) {
-        if (mips1_ && i.op() == 0x01) return (i.word & 0xFFE0FFFFu) | ((i.rt() & 0x1E) == 0x10 ? 0x10u | (i.rt() & 1) : i.rt() & 1) << 16;       // the R3000A has four of these: flow.hpp
-        if (mips1_ && i.op() == 0x10 && i.rs() >= 0x10 && i.function() == 0x10) return 0x42000010;                                            // rfe
-        const auto example = example_.find(i.id);
-        if (example == example_.end()) return i.word;
-        const auto [entry, fresh] = outside_.emplace(i.id, 0u);
-        if (fresh) for (uint32_t bit = 1; bit < 1u << 26; bit <<= 1) {
-            if (example->second & bit) continue;
-            const recomp::Instruction other = translator_.decode(example->second | bit);
-            if (other.id == i.id && !other.valid) entry->second |= bit;
-        }
-        return i.word & ~entry->second;
-    }
-private:
-    const Translator& translator_;
-    const bool mips1_;
-    std::map<RabbitizerInstrId, uint32_t> example_, outside_;
-};
-
 template <class Context, bool Big = false> void compare_coverage(Profile profile) {
     using Memory = Nowhere<Big>;
     Translator translator(profile);
     Stepper<Context, Memory> one(profile), other(profile);
-    Reserved reserved(translator, profile);
     uint64_t state = 7;
     const auto random = [&state] { state += 0x9E3779B97F4A7C15ull; return uint32_t(mixed(state)); };
 
     unsigned both = 0, neither = 0, only_translated = 0, only_interpreted = 0, other_time = 0, not_the_same = 0;
     std::vector<uint32_t> refused;                                       // by the decoder, and the interpreter carries them out
     std::map<RabbitizerInstrId, unsigned> known;
-    every_word(random, [&](uint32_t word) {
-        const recomp::Instruction i = translator.decode(word);
+    const auto look = [&](const recomp::Instruction& i) {
+        const uint32_t word = i.word;
         const bool translated = translator.translates(i), interpreted = one.step(word, 0);
-        if (translated) { ++known[i.id]; reserved.saw(i); }
+        if (translated) ++known[i.id];
         if (translated && interpreted) ++both;
         if (!translated && !interpreted) ++neither;
         if (translated && recomp::cycles(i) != interp::cost(profile, interp::Word{word}) && ++other_time <= 20) std::printf("  another time: %08X %s\n", unsigned(word), i.text().c_str());
@@ -105,13 +79,21 @@ template <class Context, bool Big = false> void compare_coverage(Profile profile
             if (!i.valid) refused.push_back(word);
             else if (++only_interpreted <= 40) std::printf("  no translation: %08X %s\n", unsigned(word), i.text().c_str());
         }
+    };
+    every_word(random, [&](uint32_t word) {
+        const recomp::Instruction i = translator.decode(word);
+        look(i);
+        if (i.valid) return;
+        if (const uint32_t plain = translator.plain(word); plain != word) if (const recomp::Instruction other = translator.decode(plain); other.valid) look(other);
     });
+    // The decoder refuses an instruction with bits in a place where it has no field; the processors do not look there, and neither does the interpreter. So each of these words must be an instruction with such bits, and do
+    // what it does without them.
     std::map<RabbitizerInstrId, unsigned> shown;
     unsigned long_codes = 0;
     for (const uint32_t word : refused) {
         const recomp::Instruction i = translator.decode(word);
         if (i.id == RABBITIZER_INSTR_ID_cpu_syscall) { ++long_codes; continue; }                       // the decoder gives its code ten bits; it has twenty, and the host gets all of them (host.hpp)
-        const uint32_t plain = reserved.without(i);
+        const uint32_t plain = translator.plain(word);
         std::string text;
         if (!translator.decode(plain).valid) text = "no instruction with other bits either";
         else {

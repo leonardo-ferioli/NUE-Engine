@@ -50,7 +50,8 @@ inline int make_every(const std::string& folder, const std::string& name, Profil
     struct Kept { std::vector<uint32_t> words; uint32_t seen = 0; };
     std::map<RabbitizerInstrId, Kept> all;
     every_word([&] { return random.next(); }, [&](uint32_t word) {
-        const recomp::Instruction i = translator.decode(word);
+        recomp::Instruction i = translator.decode(word);
+        if (!i.valid) i = translator.decode(word = translator.plain(word));
         if (!i.valid || i.nop() || i.transfers() || i.id == RABBITIZER_INSTR_ID_cpu_eret || i.writes() >> 31 || !translator.translates(i)) return;
         Kept& kept = all[i.id];
         ++kept.seen;                                                     // each word that there is has the same chance to be among the kEach

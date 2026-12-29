@@ -6,6 +6,13 @@
 
 #include <string>
 
+extern "C" {
+#include "instructions/RabbitizerInstruction.h"
+#include "instructions/RabbitizerInstructionR3000GTE.h"
+#include "instructions/RabbitizerInstructionR4000Allegrex.h"
+#include "instructions/RabbitizerInstructionR5900.h"
+}
+
 namespace nue::legacy::mips::test {
 
 class Translator {
@@ -34,6 +41,27 @@ public:
         translate(unit, i);
         return problems.list().empty();
     }
+    // The word without the bits that are in no field of its instruction. The decoder refuses an instruction that has such bits (decode, valid); the processors do not look at them.
+    uint32_t plain(uint32_t word) const {
+        const recomp::Instruction i = decode(word);
+        if (i.valid) return word;
+        if (program_.profile == Profile::r3000a || program_.profile == Profile::iop) {
+            if (i.op() == 0x01) return (word & 0xFFE0FFFFu) | ((i.rt() & 0x1E) == 0x10 ? 0x10u | (i.rt() & 1) : i.rt() & 1) << 16;      // bltz, bgez, bltzal, bgezal for every number in rt
+            if (i.op() == 0x10 && i.rs() >= 0x10 && i.function() == 0x10) return 0x42000010;                                       // rfe
+        }
+        if (i.id == RABBITIZER_INSTR_ID_cpu_syscall) return word;        // its code has twenty bits; the decoder gives it ten
+        if (program_.profile == Profile::r5900 && i.id == RABBITIZER_INSTR_ID_cpu_multu) return word & ~0x7C0u;                        // it writes rd, which the decoder does not know
+        RabbitizerInstruction r;
+        switch (program_.profile) {
+        case Profile::r3000a: RabbitizerInstructionR3000GTE_init(&r, word, kAddress); RabbitizerInstructionR3000GTE_processUniqueId(&r); break;
+        case Profile::r5900: RabbitizerInstructionR5900_init(&r, word, kAddress); RabbitizerInstructionR5900_processUniqueId(&r); break;
+        case Profile::allegrex: RabbitizerInstructionR4000Allegrex_init(&r, word, kAddress); RabbitizerInstructionR4000Allegrex_processUniqueId(&r); break;
+        default: RabbitizerInstruction_init(&r, word, kAddress); RabbitizerInstruction_processUniqueId(&r); break;
+        }
+        const uint32_t named = word & RabbitizerInstruction_getValidBits(&r);
+        RabbitizerInstructionR3000GTE_destroy(&r);
+        return named;
+    }
 
 private:
     Program program_;
@@ -44,6 +72,7 @@ private:
 
 // Words of all opcodes. Where bits outside of the opcode say which instruction it is (coprocessors, SPECIAL, REGIMM, MMI, the PSP's vector unit): every value of the lower half, and every value of the ten bits between the
 // opcode and it, each with a few different numbers in the rest. Elsewhere registers and numbers are all that is left, and a few do. random() gives 32 bits.
+// Instructions with few fields hardly come up this way without a bit too many (vone, vmzero, vsqrt, vnop): whoever wants all of them looks at Translator::plain(word) too, when the decoder refuses the word.
 template <class Random, class Each> void every_word(Random&& random, Each&& each) {
     constexpr uint32_t with_functions[] = {0x00, 0x01, 0x10, 0x11, 0x12, 0x18, 0x19, 0x1B, 0x1C, 0x1F, 0x34, 0x37, 0x3C, 0x3F};
     for (uint32_t op = 0; op < 64; ++op) {
