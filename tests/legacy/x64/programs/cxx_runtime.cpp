@@ -75,7 +75,7 @@ bool __pointer_type_info::takes(const std::type_info* thrown, void*& object) con
 
 namespace {
 
-constexpr u64 kClass = 0x4E55455443505000;                                                                 // the language and the library of an exception: "NUETCPP"
+constexpr u64 kClass = 0x4E55455443505000;             // the language and the library of an exception: "NUETCPP"
 constexpr usize kObjectBytes = 256, kObjects = 24;
 struct Thrown {
     const std::type_info* type;

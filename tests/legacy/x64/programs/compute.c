@@ -91,7 +91,7 @@ static void loops(void) {
     }
     put("collatz", longest);
     u64 h = 0;
-    for (int i = 0; i < 500; ++i) h = mix(h, compute_gcd(next() >> 20, next() >> 30 | 1));
+    for (int i = 0; i < 500; ++i) { const u64 a = next() >> 20, b = next() >> 30 | 1; h = mix(h, compute_gcd(a, b)); }
     put("gcd", h);
     put("queens", compute_queens(0xFF, 0, 0, 0));
     put("ackermann", compute_ackermann(2, 300));
@@ -183,7 +183,8 @@ API s32 compute_classes(s32 kind, s32 v) {                                      
 }
 static void switches(void) {
     static const u8 program[] = {11, 1, 2, 3, 4, 5, 7, 6, 10, 8, 3, 7, 0, 1, 9, 16, 0};
-    u64 h = compute_execute(program, next(), next());
+    const u64 a = next(), b = next();                  // not in the call: which of two arguments comes first is not the same for the two consoles
+    u64 h = compute_execute(program, a, b);
     put("execute", h);
     static const u8 stray[] = {1, 12};
     put("stray", compute_execute(stray, 1, 2));
@@ -329,11 +330,12 @@ API u128 compute_divide(u128 n, u128 d, u128* rest) {
     *rest = r;
     return q;
 }
+static u128 next_wide(void) { const u64 high = next(), low = next(); return (u128)high << 64 | low; }
 static void wide(void) {
-    u128 v = (u128)next() << 64 | next();
+    u128 v = next_wide();
     u64 h = 0;
     for (u32 i = 0; i < 200; ++i) {
-        const u128 w = (u128)next() << 64 | next(), sum = v + w, difference = v - w, product = compute_multiply(v, w), moved = compute_shift(w, i);
+        const u128 w = next_wide(), sum = v + w, difference = v - w, product = compute_multiply(v, w), moved = compute_shift(w, i);
         h = mix(h, (u64)sum); h = mix(h, (u64)(sum >> 64)); h = mix(h, (u64)difference); h = mix(h, (u64)(difference >> 64));
         h = mix(h, (u64)product); h = mix(h, (u64)(product >> 64)); h = mix(h, (u64)moved); h = mix(h, (u64)(moved >> 64));
         h = mix(h, (u64)((v < w) + ((s128)v < (s128)w) * 2 + (v == w) * 4 + ((u64)v == (u64)w) * 8));

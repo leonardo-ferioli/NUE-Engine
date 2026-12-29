@@ -14,7 +14,8 @@ typedef __UINT64_TYPE__ u64;
 typedef __INT64_TYPE__ s64;
 typedef __SIZE_TYPE__ usize;
 
-#if defined(GUEST) && defined(_WIN32)
+// The console's compiler has __declspec as well, and goes by it alone: what it does not name stays inside the module.
+#if defined(GUEST) && (defined(_WIN32) || defined(__SCE__) || defined(__ORBIS__))
 #define IMPORT extern __declspec(dllimport)
 #define EXPORT __declspec(dllexport)
 #elif defined(GUEST)

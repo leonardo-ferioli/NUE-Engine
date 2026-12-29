@@ -121,6 +121,7 @@ API void compute_matrix(double* restrict to, const double* restrict a, const dou
     }
 }
 static void arrays(void) {
+    memset(c32, 0, sizeof c32); memset(c64, 0, sizeof c64); memset(b_int, 0, sizeof b_int); memset(c_byte, 0, sizeof c_byte);      // as in the first run
     for (int i = 0; i < N; ++i) {
         const u64 r = next();
         a32[i] = small_float(); b32[i] = small_float(); a64[i] = small_double(); b64[i] = small_double();

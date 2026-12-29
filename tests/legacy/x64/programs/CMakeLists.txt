@@ -37,7 +37,7 @@ execute_process(COMMAND "${NUE_X64_CLANG}" --target=x86_64-scei-ps4 -nostdinc -W
 if(_failed)
     set(_ps4_target --target=x86_64-unknown-freebsd -march=btver2)
 else()
-    set(_ps4_target --target=x86_64-scei-ps4)
+    set(_ps4_target --target=x86_64-scei-ps4 -fdeclspec)
 endif()
 message(STATUS "legacy_x64: the PlayStation 4 programs are compiled with ${_ps4_target}")
 set(_ps4 "${NUE_X64_CLANG}" ${_ps4_target} -fPIC -fvisibility=hidden ${_common})
@@ -119,3 +119,6 @@ nue_x64_programs(win64_O2 win64 "Windows -O2" -O2)
 nue_x64_programs(win64_jaguar win64 "Windows -O2 -march=btver2" -O2 -march=btver2)
 nue_x64_programs(ps4_O0 ps4 "PlayStation 4 -O0" -O0)
 nue_x64_programs(ps4_O2 ps4 "PlayStation 4 -O2" -O2)
+
+# ---- Xbox One's own programs, which ask for the console
+add_subdirectory(xone)
