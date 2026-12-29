@@ -24,7 +24,7 @@ std::vector<uint32_t> words_of(const std::vector<std::byte>& from) { std::vector
 ShaderKey stream_key(uint32_t stride, uint32_t offset) {
     Program p;
     p.flow(CALL_FS);
-    p.alu({{op(op2::ADD, x(3), r(1, 0), r(1, 0)), op(op2::ADD, y(3), r(1, 1), r(1, 1)), mov(x(4), r(0, 0)), mov(y(4), r(2, 0)), mov(z(4), r(0, 3))}});
+    p.alu({{op(op2::ADD, x(3), r(1, 0), r(1, 0)), op(op2::ADD, y(3), r(1, 1), r(1, 1))}, {mov(x(4), r(0, 0)), mov(y(4), r(2, 0)), mov(z(4), r(0, 3))}});
     p.memory(STREAM0, 0, 3, 3).memory(STREAM2, 1, 4, 7).memory(STREAM1, 0, 4, 15).export_position(3);
     ShaderKey k = vertex_key(p);
     k.stage = d3d11x::Stage::Compute;
@@ -82,7 +82,7 @@ TEST_CASE(vertices_to_memory) {
 TEST_CASE(places_with_an_index) {
     // WRITE_IND: a register says how many elements further. And two registers one after the other.
     Program p;
-    p.alu({{mov(x(5), lit(2u)), mov(x(1), lit(1.0f)), mov(x(2), lit(2.0f))}});
+    p.alu({{mov(x(5), lit(2u))}, {mov(x(1), lit(1.0f))}, {mov(x(2), lit(2.0f))}});
     p.memory(STREAM3, 1, 1, 1, 2, 5, 2);
     ShaderKey k = vertex_key(p);
     k.stage = d3d11x::Stage::Compute;
