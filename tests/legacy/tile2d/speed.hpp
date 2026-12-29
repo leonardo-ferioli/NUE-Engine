@@ -1,5 +1,5 @@
-// What a line costs that has everything: four text layers, 128 objects all of which meet it, windows and blending. ctest shows no output of a test that passes, but how long
-// it took: each test_speed_* does its part for 200,000 lines, so its seconds times five are the microseconds of a line.
+// What a line costs that has everything: four text layers, 128 objects all of which meet it, windows and blending. Half of all pixels are holes, at random: titles are kinder.
+// ctest shows no output of a test that passes, but how long it took: each test_speed_* does its part for 200,000 lines, so its seconds times five are the microseconds of a line.
 #pragma once
 #include "world.hpp"
 
@@ -10,13 +10,17 @@
 namespace speed {
 using namespace world;
 
+// Large: 128 objects of 32 pixels and no limit of time, 4,096 pixels a line. Small: 128 of 8 pixels, about as much as a Game Boy Advance has time for.
+enum class Sprites { Large, Small };
+
 struct Scene {
-    Scene() : background(8), sprites(2), rules(nintendo_ds_objects()) {             // no limit of time: all 128 are drawn
+    explicit Scene(Sprites size = Sprites::Large) : background(8), sprites(2), rules(size == Sprites::Large ? nintendo_ds_objects() : ObjectRules{}) {
         Random random(5);
         random.fill(background.bytes);
         random.fill(sprites.bytes);
-        for (uint32_t n = 0; n < 128; ++n)                                          // 32 x 64 pixels on lines 0 to 63, 4,096 pixels a line
-            objects.place(n, int32_t(n * 12 % 256) - 8, 0, kTall, 3, random.below(1024), n % 5 == 0 ? kBlended : 0, 0, priority(n % 4) | palette(n % 16));
+        for (uint32_t n = 0; n < 128; ++n)                                          // all of them on lines 0 to 31
+            objects.place(n, int32_t(n * 12 % 256) - 8, 0, kTall, size == Sprites::Large ? 3 : 1, random.below(1024), n % 5 == 0 ? kBlended : 0, 0,
+                          priority(n % 4) | palette(n % 16));
         for (uint32_t i = 0; i < 4; ++i) {
             layers[i].tiles = i * 0x4000;
             layers[i].map = 0x18000 + i * 0x2000;
@@ -63,7 +67,7 @@ template <class One> double measure(const char* what, One&& one) {
     double fastest = 1e9;
     for (uint32_t part = 0; part < kParts; ++part) {
         const Clock::time_point start = Clock::now();
-        for (uint32_t i = 0; i < kLines; ++i) one(i & 63);
+        for (uint32_t i = 0; i < kLines; ++i) one(i & 31);
         fastest = std::min(fastest, std::chrono::duration<double, std::micro>(Clock::now() - start).count() / kLines);
     }
     std::printf("         %s: %.2f microseconds a line\n", what, fastest);
