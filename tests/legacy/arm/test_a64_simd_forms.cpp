@@ -101,18 +101,18 @@ TEST_CASE(without_rows) {
     uint32_t forms = 0, shown = 0;
     every_encoding([&](uint32_t word) {
         if (!allocated(word)) return;
-        bool here = false;
+        U128 nothing;
+        if (!without_a_row(c, word, 0, 0, 0, nothing)) return;
+        ++forms;
         for (const State& before : questions(word).states) {
             State wanted = before, got = before;
             c.fpsr = uint32_t(before.fpsr);
-            here = without_a_row(c, word, before.v[0], before.v[1], before.v[2], got.v[0]);
-            if (!here) break;
+            without_a_row(c, word, before.v[0], before.v[1], before.v[2], got.v[0]);
             step(word, wanted);
             got.fpsr = c.fpsr;
             if (wanted == got || ++shown > 8) continue;
             std::printf("  %08x\n  asked %s\n  to be %s\n  is    %s\n", word, text(before).c_str(), text(wanted).c_str(), text(got).c_str());
         }
-        forms += here;
     });
     CHECK_EQ(shown, 0u);
     CHECK_EQ(forms, 22u + 168 + 2 + 12 + 72);                               // sqrshl and uqrshl, the three narrow shifts, sqdmull, and sqdmlal and sqdmlsl with a register and with a lane
@@ -133,9 +133,9 @@ TEST_CASE(rows) {
         const Emitted e = emitted(w.word);
         CHECK(e.taken);
         const bool later = e.problem.find("came with") != std::string::npos;
-        CHECK(e.translated() || later);
-        CHECK(reached.contains(w.op) == !later);
-        if (!e.taken || e.translated() == later || reached.contains(w.op) == later) std::printf("  %08x %s: %s %s\n", w.word, w.text, e.text.c_str(), e.problem.c_str());
+        const bool right = e.translated() != later && (reached.contains(w.op) || later);                    // the row of a reached one may have words of halves too, and this may be one
+        CHECK(right);
+        if (!right) std::printf("  %08x %s: %s %s\n", w.word, w.text, e.text.c_str(), e.problem.c_str());
         if (reached.contains(w.op)) continue;
         if (!newer++) std::printf("Rows that no test reaches, all of them refused:\n");
         std::printf("  %08x %-44s %s\n", w.word, w.text, later ? e.problem.substr(e.problem.rfind(": ") + 2).c_str() : "WHY?");

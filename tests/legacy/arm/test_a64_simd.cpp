@@ -59,6 +59,7 @@ TEST_CASE(products_that_stop_twice) {
     KNOWN_STOPS(three(0x0E60D000), (Operands{0, q(0x7FFF80007FFF8000), q(0x7FFF7FFF80008000)}), w4(0x7FFFFFFF, 0x80010000, 0x80010000, 0x7FFE0002), a64_qdmull<int16_t>(c, N, M));
     KNOWN(three(0x4EA0D000), (Operands{0, w4(0x80000000, 0x80000000, 3, 0xFFFFFFFF), w4(0x80000000, 0x80000000, 5, 0x80000000)}), q(30, 0x100000000), a64_qdmull<int32_t>(c, a64_high(N), a64_high(M)));      // the lower half has no say
     KNOWN(three(0x5E60D000), (Operands{kAll, q(0x8000800080000002), q(0x8000800080008000)}), q(0xFFFE0000), a64_qdmull<int16_t, 1>(c, N, M));                                                                  // nor the other lanes in a scalar form
+    KNOWN(three(0x0E609000), (Operands{w4(0xDDB0F7FF, 5, 0, 0x80000000), q(0x00010002FFFF0ADD), q(0x000100030002EB00)}), w4(0xDBE8B5FF, 1, 12, 0x80000002), a64_qdmlal<int16_t>(c, D, N, M));    // below 0
     KNOWN_STOPS(three(0x5E609000), (Operands{q(0x7FFFFFFF), q(1), q(1)}), q(0x7FFFFFFF), a64_qdmlal<int16_t, 1>(c, D, N, M));
 }
 

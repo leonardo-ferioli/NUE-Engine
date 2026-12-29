@@ -256,7 +256,7 @@ private:
         });
     }
     uint64_t doubled(int into, uint64_t old, I128 p, I128 r, int twice) {     // sqdmull, sqdmlal, sqdmlsl: the product stops first, and then the sum
-        const uint64_t product = saturated(2 * p * r, twice, false);
+        const uint64_t product = saturated(2 * p * r, twice, false) & mask(twice);
         return into ? saturated(number(old, twice, false) + into * number(product, twice, false), twice, false) : product;
     }
 
