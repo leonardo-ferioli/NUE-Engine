@@ -38,7 +38,7 @@ points. A path that runs into something that is not an instruction is a problem.
 | The jump | `jmp reg` after `add` or `lea` of a base and an entry, `jmp reg` after a load, `jmp [base + index*8]`, `jmp [index*8 + address]` |
 | Entries | 32 bits relative to the table, to the image or to any other known address; 64-bit addresses, relocated or not |
 | Two levels | a table of bytes in front: its largest byte gives the number of entries |
-| Number of entries, proven | `cmp` or `sub` with a number and `ja jae jb jbe je jne`; `test` with a mask; `and`, `shr`, `bextr`, a clamp with `cmov`, a constant, `popcnt` and its kin. The check may be on a copy, before or after the copy was made, or on part of the register where the rest is known to be 0. With several ways to the jump the largest bound counts, and one way without a check means no bound |
+| Number of entries, proven | `cmp` or `sub` with a number and `ja jae jb jbe je jne`; `test` with a mask; `and`, `shr` (also by how wide the value before it is: the upper two bits of a byte are one of four), `bextr`, a clamp with `cmov`, a constant, `popcnt` and its kin. The check may be on a copy, before or after the copy was made, or on part of the register where the rest is known to be 0. With several ways to the jump the largest bound counts, and one way without a check means no bound |
 | Not proven | the table is read for as long as its entries are places in this function where an instruction can start, and until another table, known code or the first case begins; at most 256 entries when the index is a byte |
 
 Entries outside the function are tail calls. The bytes of a table inside the code are data from then on. Tables are looked at again as more ways to their jump turn up. The

@@ -71,7 +71,7 @@ private:
     uint64_t address_written(const Place& place, size_t writer, unsigned depth) const;
     // slice_bounds.cpp
     uint64_t widest(const Place& place, size_t step, unsigned bits, unsigned depth) const;
-    std::optional<uint64_t> limit_of_result(size_t writer, const Place& place) const;
+    std::optional<uint64_t> limit_of_result(size_t writer, const Place& place, unsigned depth = 0) const;
     std::optional<uint64_t> limit_where(size_t reader, bool holds, Place place) const;
 
     const Program& program_;

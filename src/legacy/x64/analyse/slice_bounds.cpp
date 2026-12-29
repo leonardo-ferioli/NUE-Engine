@@ -54,7 +54,7 @@ bool extends_sign(const Decoded& d) {
 uint64_t Slice::widest(const Place& place, size_t step, unsigned bits, unsigned depth) const {
     if (place.bits <= bits) return ones(place.bits);
     std::vector<size_t> found;
-    if (depth == kDeepest || !writers(place, step, found)) return 0;
+    if (depth >= kDeepest || !writers(place, step, found)) return 0;
     uint64_t result = ones(bits);
     for (const size_t w : found) {
         const Decoded d = code(w);
@@ -65,8 +65,10 @@ uint64_t Slice::widest(const Place& place, size_t step, unsigned bits, unsigned 
             if (extends_sign(d)) result = std::min(result, ones(from.bits - 1u));
         } else if (from) {
             if (extends_sign(d) && !whole) result = std::min(result, ones(bits - 1));
+        } else if (d.is(ZYDIS_MNEMONIC_MOVZX) && to.same(place) && to.bits >= 32 && d.operands[1].size <= bits) {            // an element of an array
+            result = std::min(result, ones(d.operands[1].size));
         } else if (!whole) {
-            const auto limit = limit_of_result(w, place);
+            const auto limit = limit_of_result(w, place, depth);
             if (!limit || *limit > ones(bits)) return 0;
         }
     }
@@ -74,7 +76,7 @@ uint64_t Slice::widest(const Place& place, size_t step, unsigned bits, unsigned 
 }
 
 // The instruction `writer` puts a value into `place` that is at most this, whatever it works on.
-std::optional<uint64_t> Slice::limit_of_result(size_t writer, const Place& place) const {
+std::optional<uint64_t> Slice::limit_of_result(size_t writer, const Place& place, unsigned depth) const {
     const Decoded d = code(writer);
     const Place to = place_of(d, 0);
     if (!to.same(place) || (place.bits > to.bits && (to.kind == Place::Memory || to.bits < 32))) return std::nullopt;
@@ -96,7 +98,11 @@ std::optional<uint64_t> Slice::limit_of_result(size_t writer, const Place& place
     case ZYDIS_MNEMONIC_SHR: {
         const auto count = operand(1);
         const uint64_t by = count ? *count & (to.bits == 64 ? 63 : 31) : 0;
-        return by == 0 ? std::nullopt : std::optional<uint64_t>(all >> by);
+        if (by == 0) return std::nullopt;
+        // The upper bits of a byte that was read: movzx ecx, byte ptr [..]; shr ecx, 6 is one of four.
+        for (const unsigned bits : {8u, 16u})
+            if (const uint64_t most = bits < to.bits ? widest(to, writer, bits, depth + 4) : 0) return most >> by;
+        return all >> by;
     }
     case ZYDIS_MNEMONIC_BEXTR: {
         const auto control = operand(2);
