@@ -1,10 +1,10 @@
-// Writes a guest of random functions for test_sequences.cpp: make_sequences <folder> sysv|win64. The same one every time on a machine; compilers take the random
-// numbers of one call in different orders, so those of Windows are other functions than those of Linux.
+// Writes a guest of random functions for test_sequences.cpp: make_sequences <folder> sysv|win64. The same one every time on a machine; compilers take the
+// random numbers of one call in different orders, so those of Windows are other functions than those of Linux.
 //
-// What the cases of instructions/ cannot show is what one instruction leaves for the next, and that is what --fast is about: registers that are newer in a variable
-// than in the context when a helper, a call, a trap or a return comes; ways that join; loops; a register that a callee keeps, saves in one of several ways, or,
-// written by hand, does not; flags that one function computes and another reads; the part of a function that a compiler moved away and that restores what the
-// function saved.
+// What the cases of instructions/ cannot show is what one instruction leaves for the next, and that is what --fast is about: registers that are newer in a
+// variable than in the context when a helper, a call, a trap or a return comes; ways that join; loops; a register that a callee keeps, saves in one of several
+// ways, or, written by hand, does not; flags that one function computes and another reads; the part of a function that a compiler moved away and that restores
+// what the function saved.
 //
 //   <abi>.bin, <abi>.toml        the code and what the recompiler has to know of it: where functions begin, the tables of the switches
 //   <abi>_functions.h            the functions that can be called: where they are, the status flags that have a value when they return, a word on what they are
@@ -297,7 +297,8 @@ void ProgramMaker::stop() {
 
 void ProgramMaker::call_known() {
     const Made* f = calls_ ? callee(false) : nullptr;
-    if (!f) { instruction(); return; }
+    // A function that finds its frame by rbp cannot call one that does not give rbp back: `leave` would take whatever is there for the stack.
+    if (!f || (frame_.rbp && (f->changes >> kBp & 1))) { instruction(); return; }
     want(f->needs);
     a.call(f->label);
     defined = f->gives;
@@ -384,7 +385,8 @@ void ProgramMaker::make(const std::string& path) {
 
     char line[160];
     const char* const abi = system_v ? "sysv" : "win64";
-    std::string list, toml = "raw = true\nchunk_bytes = 0x1000000\nabi = \"" + std::string(abi) + "\"\nflags_dead_at_calls = " + (flags_dead_ ? "true" : "false") + "\nfunctions = [\n";
+    std::string list, toml = "raw = true\nchunk_bytes = 0x1000000\nabi = \"" + std::string(abi) + "\"\nflags_dead_at_calls = ";
+    toml += flags_dead_ ? "true\nfunctions = [\n" : "false\nfunctions = [\n";
     for (const Label l : starts_) { std::snprintf(line, sizeof line, "    0x%zx,\n", a.place(l)); toml += line; }
     toml += "]\njump_tables = [\n";
     for (const Table& t : tables_) {

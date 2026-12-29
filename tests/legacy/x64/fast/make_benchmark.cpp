@@ -1,5 +1,5 @@
-// Writes the guest of benchmark.cpp: loops as a compiler for System V writes them. benchmark.bin benchmark_places.h benchmark.toml, and unordered.toml, where all
-// functions are in `plain_memory`: on ARM64 their loads and stores then ask for no order.
+// Writes the guest of benchmark.cpp: loops as a compiler for System V writes them. benchmark.bin benchmark_places.h benchmark.toml, and unordered.toml, where
+// all functions are in `plain_memory`: on ARM64 their loads and stores then ask for no order.
 //
 //   uint64_t integers(uint32_t* words /*1024*/, uint64_t passes)            a hash over an array that it changes: loads, stores, multiplications, a branch
 //   void floats(float (*vectors)[4] /*256*/, const float* matrix, uint64_t passes)       a matrix by vectors

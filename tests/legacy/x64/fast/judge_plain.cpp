@@ -1,5 +1,6 @@
-// The judge of the instruction cases (instructions/judge.hpp) on a host that cannot ask an x86-64 processor: the ordinary translation of the same case, compiled
-// into this program under the name `plain`. It says that --fast changes nothing. That the ordinary translation is right, the job `compare` of legacy-x64.yml says.
+// The judge of the instruction cases (instructions/judge.hpp) on a host that cannot ask an x86-64 processor: the ordinary translation of the same case,
+// compiled into this program under the name `plain`. It says that --fast changes nothing. That the ordinary translation is right, the job `compare` of
+// legacy-x64.yml says.
 #include "instructions/judge.hpp"
 
 #include "cases.h"

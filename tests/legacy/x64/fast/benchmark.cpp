@@ -1,5 +1,5 @@
-// What --fast is for: the loops of make_benchmark.cpp by the ordinary translation, by the one of --fast, and by --fast with the functions in `plain_memory`, which
-// makes a difference on ARM64 only. The results have to be the same; the times are printed and judged by nobody.
+// What --fast is for: the loops of make_benchmark.cpp by the ordinary translation, by the one of --fast, and by --fast with the functions in `plain_memory`,
+// which makes a difference on ARM64 only. The results have to be the same; the times are printed and judged by nobody.
 #include "nue_test.h"
 #include "support/host.hpp"
 

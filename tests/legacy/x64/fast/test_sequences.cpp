@@ -39,7 +39,8 @@ struct Side { const X64Module& module; const char* name; };
 
 struct { const char* module = "nothing"; uint32_t rva = 0; int state = 0; uint64_t image = 0; const X64Context* c = nullptr; } g_running;
 
-// An address that is none: the guest or the translation went wrong. What is in the context is all of it for the ordinary translation, and what it got last for --fast.
+// An address that is none: the guest or the translation went wrong. What is in the context is all of it for the ordinary translation, and what it got last for
+// --fast.
 void crashed(int) {
     const auto number_of = [](uint64_t v) { return static_cast<unsigned long long>(v); };
     std::printf("  FAIL %s+%x, state %d: a crash. image %llx block %llx stack %llx\n", g_running.module, g_running.rva, g_running.state,
@@ -192,8 +193,8 @@ void compare(const std::string& folder, const Functions& guest, const Side& plai
     }
     CHECK_EQ(wrong, 0);
     CHECK(traps > 0 && traps < runs);                   // some of both
-    std::printf("%s: %zu functions, %u instructions, %u different ones, %d runs, %d of them to a trap, %d functions wrong. ", abi, guest.count, guest.instructions,
-                guest.different, runs, traps, wrong);
+    std::printf("%s: %zu functions, %u instructions, %u different ones, %d runs, %d of them to a trap, %d functions wrong. ",
+                abi, guest.count, guest.instructions, guest.different, runs, traps, wrong);
     std::printf("Compared with the ordinary translation\n");
 }
 

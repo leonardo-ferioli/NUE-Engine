@@ -1,5 +1,5 @@
-// Random straight code for make_sequences.cpp: one instruction after the other, any of the ones that generated functions treat differently, with operands that keep
-// the program inside its own memory (guest_block.hpp).
+// Random straight code for make_sequences.cpp: one instruction after the other, any of the ones that generated functions treat differently, with operands that
+// keep the program inside its own memory (guest_block.hpp).
 //
 // The manuals leave some flags undefined after some instructions, and a translation may leave there what it likes. `defined` says which ones have a value; an
 // instruction that reads another flag gets a comparison in front, and one that slips through ends the program.
@@ -240,8 +240,8 @@ public:
         }
     }
 
-    // Arithmetic on numbers that were integers a moment ago: no operand is a NaN, whose bits the compiler may take from either side. `fixed_only`: the integers come
-    // from where nothing writes; with another rounding than the usual the compiler must not know them.
+    // Arithmetic on numbers that were integers a moment ago: no operand is a NaN, whose bits the compiler may take from either side. `fixed_only`: the integers
+    // come from where nothing writes; with another rounding than the usual the compiler must not know them.
     void floats(bool fixed_only) {
         static constexpr ZydisMnemonic kPacked[] = {OP(ADDPS), OP(SUBPS), OP(MULPS), OP(MINPS), OP(MAXPS), OP(ADDSS), OP(MULSS),
             OP(SUBSS), OP(ADDSUBPS), OP(HADDPS)}, kDouble[] = {OP(ADDPD), OP(SUBPD), OP(MULPD), OP(ADDSD), OP(MULSD),
