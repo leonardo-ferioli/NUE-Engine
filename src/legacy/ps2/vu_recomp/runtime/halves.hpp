@@ -12,7 +12,7 @@ struct Leaving {
     unsigned unit;
     uint32_t top, itop, code_mask;
     uint32_t at = 0, after = 0, target = 0;                      // this pair, the next one, and the one after that, which a branch sets
-    Pipeline state;                                              // as this pair begins
+    Pipeline state = {};                                         // as this pair begins
 
     void arrive(const Arrivals& arrivals);
 };

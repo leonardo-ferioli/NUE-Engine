@@ -7,6 +7,8 @@
 #include "vu_random.h"
 #include "vu_random_tight.h"
 
+#include <algorithm>
+
 using namespace vu_test;
 
 namespace {

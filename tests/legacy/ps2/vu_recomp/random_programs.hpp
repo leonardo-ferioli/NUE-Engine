@@ -6,6 +6,7 @@
 
 #include "../vu/assembler.hpp"
 
+#include "nue_legacy/ps2/vu/decode.hpp"
 #include "nue_legacy/ps2/vu/vu.hpp"
 
 #include <cstdint>
