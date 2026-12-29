@@ -21,8 +21,8 @@ bool read_fetch_shader(std::span<const uint8_t> code, std::vector<Fetch>& out, s
         }
         for (const FetchInstruction& i : c.fetch) {
             const VertexFetch& v = i.vertex;
+            if (i.is_memory) return say(error, "CF %u: a fetch shader reads memory", c.index);
             if (!i.is_vertex) return say(error, "CF %u: a fetch shader reads a texture", c.index);
-            if (v.op == tex::MEM) return say(error, "CF %u: a fetch shader reads memory", c.index);
             if (v.buffer < kAttributeBufferId || v.buffer >= kAttributeBufferId + 16) return say(error, "CF %u: a fetch shader reads buffer %u, which is no attribute buffer", c.index, v.buffer);
             if (v.source != 0 || v.source_relative || v.target_relative) return say(error, "CF %u: a fetch shader finds its index in R%u", c.index, v.source);
             if (v.format_of_buffer) return say(error, "CF %u: the format of an attribute is in its buffer", c.index);

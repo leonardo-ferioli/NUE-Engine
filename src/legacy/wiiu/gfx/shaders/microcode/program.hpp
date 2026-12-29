@@ -67,7 +67,19 @@ struct TextureFetch {
     uint8_t normalized = 0;                                // a bit for each coordinate
     std::array<int8_t, 3> offset{};                        // half texels
 };
-struct FetchInstruction { bool is_vertex = false; VertexFetch vertex; TextureFetch texture; };
+struct MemoryRead {                                        // tex::MEM: what programs have written
+    uint8_t op = 0;                                        // 0 scratch buffer, 1 reduction buffer, 2 what MEM_EXPORT writes, 4 and 5 data that threads share
+    uint8_t element = 0;                                   // words of an element - 1
+    uint8_t source = 0, source_channel = 0;                // the index, when it has one
+    bool indexed = false, source_relative = false, target_relative = false;
+    uint8_t target = 0;
+    std::array<uint8_t, 4> select{0, 1, 2, 3};             // as VertexFetch has it, and the format too
+    uint8_t format = 0, number = 0, endian = 0;
+    bool is_signed = false, no_zero = false;
+    uint8_t burst = 1;                                     // registers in a row
+    uint16_t base = 0, array_size = 0;                     // elements; the second one less than there are
+};
+struct FetchInstruction { bool is_vertex = false, is_memory = false; VertexFetch vertex; TextureFetch texture; MemoryRead memory; };      // neither: a texture
 
 struct Export {
     uint8_t op = 0;                                        // mem::
@@ -109,6 +121,7 @@ bool decode_alu(std::span<const uint32_t> words, uint32_t address, uint32_t coun
 bool decode_fetches(std::span<const uint32_t> words, uint32_t address, uint32_t count, bool vertex, std::vector<FetchInstruction>& out, std::string* error);
 VertexFetch decode_vertex_fetch(const uint32_t* words);    // four words, the last without meaning
 TextureFetch decode_texture_fetch(const uint32_t* words);
+MemoryRead decode_memory_read(const uint32_t* words);
 bool say(std::string* error, const char* format, ...);     // writes the message and gives false
 
 }  // namespace nue::legacy::wiiu::latte::microcode

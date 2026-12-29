@@ -7,7 +7,6 @@ static constexpr uint32_t kRing = 0x9F;                    // the buffer that SQ
 
 void Translator::buffer_instruction(const VertexFetch& v) {
     if (v.other_constants) stop("a fetch reads the buffers of another stage (ALT_CONST)");
-    if (v.op == tex::MEM) stop("a program reads memory that programs write (MEM)");
     if (v.op == tex::VTX_SEMANTIC) stop("VTX_SEMANTIC outside of a fetch shader");
     if (v.buffer == kRing) { ring_read(v); return; }
     if (v.buffer < kUniformBlockId || v.buffer >= kUniformBlockId + 16) stop("a program fetches from buffer %u by itself, and only uniform blocks are read that way", v.buffer);

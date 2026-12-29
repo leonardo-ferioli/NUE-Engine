@@ -132,7 +132,7 @@ private:
     // flow_loops.cpp
     size_t loop(size_t at, size_t end);
     void leave_loop(const Cf& c, bool goes_on);
-    size_t jump(size_t at, size_t end);
+    size_t jump(size_t at, size_t end, uint32_t pops);
     void call(const Cf& c);
     void give_back(const Cf& c);                           // RETURN
     Id loop_constant(uint32_t n);
@@ -242,6 +242,13 @@ private:
     std::vector<Id> ring_inputs_;                          // of a geometry program: the same items, an array over the vertices of what comes in for each vec4
     Id ring_item_ = 0;                                     // the vertex that a geometry program is writing: an array of words
     bool copying_ = false;                                 // inside of the second program
+
+    // ---- scratch.cpp
+    void scratch_export(const Export& e);
+    void memory_read(const MemoryRead& r);
+    Id scratch_load(Id vec4, uint32_t channel);            // 0 behind the end
+    Id scratch_word(Id vec4, uint32_t channel);            // where it is; the last place for all that are behind the end
+    Id scratch_ = 0;                                       // the array
 
     // ---- stream.cpp
     void stream_begin();

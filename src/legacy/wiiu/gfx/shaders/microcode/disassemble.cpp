@@ -101,7 +101,7 @@ std::string disassemble(std::span<const uint32_t> code) {
             }
             ++group;
         }
-        for (const FetchInstruction& f : c.fetch) { append(out, "   %4u  ", group++); out += (f.is_vertex ? text(f.vertex) : text(f.texture)) + "\n"; }
+        for (const FetchInstruction& f : c.fetch) { append(out, "   %4u  ", group++); out += (f.is_memory ? text(f.memory) : f.is_vertex ? text(f.vertex) : text(f.texture)) + "\n"; }
         if (c.last) out += "END_OF_PROGRAM\n";
     }
     if (!whole) out += "; " + error + "\n";

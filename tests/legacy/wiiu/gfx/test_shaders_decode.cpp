@@ -87,6 +87,24 @@ TEST_CASE(fetches_as_text) {
               "END_OF_PROGRAM\n");
 }
 
+TEST_CASE(scratch_as_text) {
+    Program p;
+    p.memory(SCRATCH, 4, 10, 15, 3, 127, 4, 0).memory(SCRATCH, 0, 1, 3, 1, 9, 4, 15);
+    Mem a, b;
+    a.base = 4; a.target = 20; a.burst = 3;
+    b.target = 1; b.index = 9; b.index_channel = 2; b.array_size = 16; b.format = 34; b.number = 1; b.select = {3, 7, 4, 5};
+    p.mem({a, b}).mem({a}, TEX);
+    same_text(p.words(),
+              "00 MEM_SCRATCH WRITE(4), R10-12.xyzw ELEM_SIZE(4) ARRAY_SIZE(1)\n"
+              "01 MEM_SCRATCH WRITE_IND(0 + R9.x * 4), R1.xy__ ELEM_SIZE(4) ARRAY_SIZE(16)\n"
+              "02 VTX: ADDR(4) CNT(2)\n"
+              "      0  READ_SCRATCH R20-22.xyzw, (4), FMT(35) UNSIGNED NORM ENDIAN(NONE) ELEM_SIZE(4) ARRAY_SIZE(1)\n"
+              "      1  READ_SCRATCH R1.w_01, (0 + R9.z * 4), FMT(34) UNSIGNED INT ENDIAN(NONE) ELEM_SIZE(4) ARRAY_SIZE(16)\n"
+              "03 TEX: ADDR(8) CNT(1)\n"
+              "      2  READ_SCRATCH R20-22.xyzw, (4), FMT(35) UNSIGNED NORM ENDIAN(NONE) ELEM_SIZE(4) ARRAY_SIZE(1)\n"
+              "END_OF_PROGRAM\n");
+}
+
 TEST_CASE(sixteen_fetches_in_a_clause) {
     Program p;
     p.tex(std::vector<Tex>(16)).tex(std::vector<Tex>(9));
@@ -178,6 +196,7 @@ TEST_MAIN_BEGIN
     RUN(units_of_a_group);
     RUN(literals);
     RUN(fetches_as_text);
+    RUN(scratch_as_text);
     RUN(sixteen_fetches_in_a_clause);
     RUN(flow_and_exports_as_text);
     RUN(subroutines);

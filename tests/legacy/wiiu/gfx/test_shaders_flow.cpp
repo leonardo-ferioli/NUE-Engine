@@ -218,6 +218,18 @@ TEST_CASE(jumps_on_a_boolean) {
         CHECK_NEAR(m.number(0, 0), b, 0);
         CHECK_NEAR(m.number(0, 1), !b, 0);
     }
+    // POP_JUMP pops for everybody, and only then jumps.
+    Program both;
+    both.alu({greater(0, 0)}, PUSH_BEFORE).alu({{mov(z(1), one())}}).flow(POP_JUMP, 4, 1, WHEN, 5).alu({{mov(x(1), one())}}).alu({{mov(y(1), one())}}).export_pixel(0, 1);
+    Machine popped(pixel_key(both));
+    for (const bool b : {false, true}) for (const float v : {1.0f, -1.0f}) {
+        popped.layer.booleans = b ? 1u << 5 : 0;
+        popped.call.inputs[0] = floats(v);
+        popped.run();
+        CHECK_NEAR(popped.number(0, 0), b, 0);
+        CHECK_NEAR(popped.number(0, 1), 1, 0);
+        CHECK_NEAR(popped.number(0, 2), v > 0, 0);
+    }
     Program always;                                                                    // a condition that nobody passes jumps
     always.flow(JUMP, 2, 0, NEVER).alu({{mov(x(1), one())}}).export_pixel(0, 1);
     Machine n(pixel_key(always));

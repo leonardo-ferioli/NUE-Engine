@@ -100,7 +100,7 @@ size_t Translator::flow(size_t at, size_t end) {
         case CfKind::Alu: alu_clause(c); break;
         case CfKind::Fetch:
             enter_guard();
-            for (const FetchInstruction& f : c.fetch) { if (f.is_vertex) buffer_instruction(f.vertex); else texture_instruction(f.texture); }
+            for (const FetchInstruction& f : c.fetch) { if (f.is_memory) memory_read(f.memory); else if (f.is_vertex) buffer_instruction(f.vertex); else texture_instruction(f.texture); }
             break;
         case CfKind::Export: enter_guard(); memory(c); break;
         case CfKind::Flow:
@@ -110,7 +110,8 @@ size_t Translator::flow(size_t at, size_t end) {
                 case cf::ELSE: { leave_guard(); const Id p = passes(c); otherwise(c.pop, p); break; }
                 case cf::POP: pop(c.pop); if (const Id p = passes(c)) keep_active(p); break;
                 case cf::POP_PUSH: pop(c.pop); push(); if (const Id p = passes(c)) keep_active(p); break;
-                case cf::JUMP: next = jump(at, end); break;
+                case cf::JUMP: next = jump(at, end, c.pop); break;
+                case cf::POP_JUMP: pop(c.pop); next = jump(at, end, 0); break;
                 case cf::LOOP_START: case cf::LOOP_START_NO_AL: case cf::LOOP_START_DX10: next = loop(at, end); break;
                 case cf::LOOP_END: stop("a LOOP_END without its LOOP_START");
                 case cf::LOOP_BREAK: leave_loop(c, false); break;
@@ -125,7 +126,7 @@ size_t Translator::flow(size_t at, size_t end) {
                     { const Id p = passes(c); kill(p ? p : c_.truth(true)); }
                     break;
                 case cf::END_PROGRAM: finished_ = true; break;
-                default: stop("%s is not translated", cf_name(c.op));          // PUSH_ELSE, POP_PUSH_ELSE, POP_JUMP: no compiler is known to write them
+                default: stop("%s is not translated", cf_name(c.op));          // PUSH_ELSE, POP_PUSH_ELSE: which level the ELSE looks at is not described
             }
             break;
     }
@@ -138,8 +139,9 @@ void Translator::memory(const Cf& c) {
     switch (e.op) {
         case mem::EXPORT: case mem::EXPORT_DONE: export_registers(e); return;
         case mem::RING: ring_write(e); return;
+        case mem::SCRATCH: scratch_export(e); return;
         case mem::STREAM0: case mem::STREAM1: case mem::STREAM2: case mem::STREAM3: stream_write(e); return;
-        default: stop("%s is not translated", memory_name(e.op));              // SCRATCH, REDUCTION, MEM_EXPORT
+        default: stop("%s is not translated", memory_name(e.op));              // REDUCTION, MEM_EXPORT
     }
 }
 

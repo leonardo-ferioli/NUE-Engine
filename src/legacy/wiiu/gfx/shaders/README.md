@@ -38,14 +38,15 @@ std::string text = disassemble(key.code);   // also of a program that cannot be 
 
 | Control flow | |
 |---|---|
-| `NOP`, `TEX`, `VTX`, `VTX_TC`, `CALL_FS`, `JUMP`, `PUSH`, `POP`, `POP_PUSH`, `ELSE`, `LOOP_START`, `LOOP_START_DX10`, `LOOP_START_NO_AL`, `LOOP_END`, `LOOP_BREAK`, `LOOP_CONTINUE`, `CALL`, `RETURN`, `KILL`, `END_PROGRAM` | yes |
+| `NOP`, `TEX`, `VTX`, `VTX_TC`, `CALL_FS`, `JUMP`, `POP_JUMP`, `PUSH`, `POP`, `POP_PUSH`, `ELSE`, `LOOP_START`, `LOOP_START_DX10`, `LOOP_START_NO_AL`, `LOOP_END`, `LOOP_BREAK`, `LOOP_CONTINUE`, `CALL`, `RETURN`, `KILL`, `END_PROGRAM` | yes |
 | `WAIT_ACK`, and the clauses that wait for an answer (`TEX_ACK`, `VTX_ACK`, `VTX_TC_ACK`) | there is nothing to wait for: taken as `NOP` and as the plain forms |
 | `EMIT_VERTEX`, `EMIT_CUT_VERTEX`, `CUT_VERTEX` | yes, as far as one vertex goes: the evaluator has nowhere to put several |
 | `ALU`, `ALU_PUSH_BEFORE`, `ALU_POP_AFTER`, `ALU_POP2_AFTER`, `ALU_CONTINUE`, `ALU_BREAK`, `ALU_ELSE_AFTER` | yes |
 | `EXPORT`, `EXPORT_DONE` | yes |
 | `MEM_STREAM0` to `3`, `MEM_RING` | yes, writing with and without an index |
-| `PUSH_ELSE`, `POP_JUMP`, `POP_PUSH_ELSE` | **missing**: the translation stops. No compiler is known to write them |
-| `MEM_SCRATCH`, `MEM_REDUCTION`, `MEM_EXPORT` | **missing**: the translation stops |
+| `MEM_SCRATCH` | yes, writing and reading, with and without an index: an array of the module, up to 1024 vec4s |
+| `PUSH_ELSE`, `POP_PUSH_ELSE` | **missing**: the translation stops. AMD's manual does not say which level of the stack the ELSE looks at |
+| `MEM_REDUCTION`, `MEM_EXPORT` | **missing**: the translation stops. They are memory that threads share |
 | Barriers, whole-quad mode, valid-pixel mode | read and ignored: a graphics card does this by itself |
 
 | Arithmetic | |
@@ -75,7 +76,8 @@ std::string text = disassemble(key.code);   // also of a program that cannot be 
 | Offsets in half texels, coordinates in texels, the bias of the instruction | yes |
 | `VTX_FETCH` from a uniform block, from a ring | yes |
 | `VTX_FETCH` from an attribute buffer inside of a program | **missing**: the translation stops. Only the fetch shader reads those |
-| `GET_LERP`, `PASS`, `SET_CUBEMAP_INDEX`, `MEM` | **missing**: the translation stops |
+| `MEM` | yes, of the scratch buffer. **Missing**: the reduction buffer, what `MEM_EXPORT` writes, data that threads share |
+| `GET_LERP`, `PASS`, `SET_CUBEMAP_INDEX` | **missing**: the translation stops |
 
 Registers that are carried out: `SPI_VS_OUT_ID`, `SPI_PS_INPUT_CNTL`, `SPI_PS_IN_CONTROL`, `SPI_INTERP_CONTROL_0` (flat, centroid, without perspective, for each sample, points), `CB_SHADER_MASK`,
 `CB_COLOR_CONTROL` (one colour for all targets), `SX_ALPHA_TEST_CONTROL`, `DB_SHADER_CONTROL` (depth, samples), `PA_CL_VS_OUT_CNTL` (size of a point, distances to clip and cull;
@@ -126,6 +128,7 @@ What AMD's manual does not say was looked up in decaf-emu (GPL) and Cemu (MPL); 
 | `vertex` | every attribute type from the game's bytes; attributes at odd places; numbers of vertex and instance; blocks read as buffers; clip space, points, distances |
 | `pixel` | colours by target and number, the alpha test, depth, samples, position, side, points |
 | `link` | a vertex and a pixel program that know each other by semantics only; `trim()`: the same picture, and one key for states that do not matter |
+| `scratch` | registers put away and taken back, an array filled in a loop, places behind its end, both ways to read |
 | `stream` | vertices to memory, with and without indices, at any stride; both rings and a geometry program, vertex by vertex |
 | `damaged` | programs cut off at each word, with each bit turned, noise, registers of random bits: a reason, or a module that the evaluator accepts |
 

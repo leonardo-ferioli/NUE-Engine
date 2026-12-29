@@ -223,7 +223,7 @@ TEST_CASE(not_translated) {
     refused(k, "layer");
     k.output_control = 1u << 20;
     refused(k, "VTX_KILL_FLAG");
-    refused(vertex_key(Program().memory(SCRATCH, 0, 1).export_position(1)), "SCRATCH");
+    refused(vertex_key(Program().memory(0x25, 0, 1).export_position(1)), "MEM_REDUCTION");
     refused(vertex_key(Program().export_pixel(0, 1)), "pixel");
     Vtx semantic;
     semantic.op = 1; semantic.buffer = 160;

@@ -72,13 +72,13 @@ void Translator::leave_loop(const Cf& c, bool goes_on) {
 }
 
 // With the condition ACTIVE a jump only saves time: nobody would do anything on the way. One on a boolean constant chooses between two ways, and pops when it is taken.
-size_t Translator::jump(size_t at, size_t end) {
+size_t Translator::jump(size_t at, size_t end, uint32_t pops) {
     const Cf& c = running_->cf[at];
     if (c.condition == 0) return at + 1;
     const size_t target = position(c.address);
     if (target <= at || target > end) stop("CF %u: a jump out of its loop or subroutine", c.index);
     leave_guard();
-    if (c.condition == 1) { pop(c.pop); return target; }
+    if (c.condition == 1) { pop(pops); return target; }
     const size_t depth = depth_;
     const bool certain = certain_;
     std::vector<bool> levels;
@@ -98,7 +98,7 @@ size_t Translator::jump(size_t at, size_t end) {
     std::vector<bool> levels_after;
     for (const Level& l : stack_) levels_after.push_back(l.certain);
     for (size_t n = 0; n < levels.size(); ++n) stack_[n].certain = levels[n];
-    pop(c.pop);
+    pop(pops);
     check_same_level(after, "a jump");
     c_.end_if(way);
     // Both ways have stored who is active, and what is in the levels. What is certain is what is so on both.

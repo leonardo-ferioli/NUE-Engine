@@ -113,6 +113,11 @@ struct Vtx {
     uint32_t bytes = 16;
 };
 
+struct Mem {                                                                             // a read of the scratch buffer
+    uint32_t op = 0, base = 0, target = 0, burst = 1, index = 127 /* none */, index_channel = 0, format = 35, number = 0, element = 4, array_size = 1;
+    std::array<uint32_t, 4> select{0, 1, 2, 3};
+};
+
 enum Flow : uint32_t {
     NOP = 0, TEX = 1, VTX = 2, VTX_TC = 3, LOOP_START = 4, LOOP_END = 5, LOOP_START_DX10 = 6, LOOP_START_NO_AL = 7, LOOP_CONTINUE = 8, LOOP_BREAK = 9, JUMP = 10, PUSH = 11, PUSH_ELSE = 12,
     ELSE = 13, POP = 14, POP_JUMP = 15, POP_PUSH = 16, POP_PUSH_ELSE = 17, CALL = 18, CALL_FS = 19, RETURN = 20, EMIT_VERTEX = 21, EMIT_CUT_VERTEX = 22, CUT_VERTEX = 23, KILL = 24,
@@ -153,6 +158,17 @@ public:
         }
         return fetch(flow, uint32_t(list.size()), std::move(code));
     }
+    Program& mem(std::vector<Mem> list, uint32_t flow = VTX) {
+        std::vector<uint32_t> code;
+        for (const Mem& r : list) {
+            const bool indexed = r.index != 127;
+            code.push_back(2u | field(r.element - 1, 5, 2) | field(r.op, 8, 3) | field(indexed, 12, 1) | field(indexed ? r.index : 0, 16, 7) | field(r.index_channel, 24, 2) | field(r.burst - 1, 26, 4));
+            code.push_back(field(r.target, 0, 7) | four(r.select, 9) | field(r.format, 22, 6) | field(r.number, 28, 2));
+            code.push_back(field(r.base, 0, 13) | 1u << 19 | field(r.array_size - 1, 20, 12));
+            code.push_back(0);
+        }
+        return fetch(flow, uint32_t(list.size()), std::move(code));
+    }
     // ---- flow
     Program& flow(uint32_t op, uint32_t address = 0, uint32_t pop = 0, uint32_t condition = ACTIVE, uint32_t constant = 0) {
         cf_.push_back({address, field(pop, 0, 3) | field(constant, 3, 5) | field(condition, 8, 2) | field(op, 23, 7) | 1u << 31, {}, false, false});
@@ -168,7 +184,7 @@ public:
     Program& export_pixel(uint32_t target, uint32_t source, std::array<uint32_t, 4> select = {0, 1, 2, 3}) { return exports(EXPORT_DONE, 0, target, source, 1, select); }
     Program& export_position(uint32_t source, uint32_t base = 60, uint32_t burst = 1) { return exports(EXPORT_DONE, 1, base, source, burst); }
     Program& export_parameter(uint32_t number, uint32_t source, uint32_t burst = 1) { return exports(EXPORT_DONE, 2, number, source, burst); }
-    // Memory: words (`element` of them a register, 4 usual) at `base`, plus those that `index`.x says when it is a register (127: none).
+    // Memory: words (`element` of them a register, 4 usual) at `base`, plus those that `index`.x says when it is a register (127: none). `array_size`: elements - 1, as it is in the word.
     Program& memory(uint32_t op, uint32_t base, uint32_t source, uint32_t mask = 15, uint32_t burst = 1, uint32_t index = 127, uint32_t element = 4, uint32_t array_size = 0xFFF) {
         cf_.push_back({field(base, 0, 13) | field(index != 127 ? 1 : 0, 13, 2) | field(source, 15, 7) | field(index != 127 ? index : 0, 23, 7) | field(element - 1, 30, 2),
                        field(array_size, 0, 12) | field(mask, 12, 4) | field(burst - 1, 17, 4) | field(op, 23, 7) | 1u << 31, {}, false, false});

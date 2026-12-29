@@ -9,11 +9,12 @@ static std::string selection(const std::array<uint8_t, 4>& s) {
     return t;
 }
 
+static constexpr const char* kNumbers[] = {"NORM", "INT", "SCALED", "?"};
+static constexpr const char* kEndian[] = {"NONE", "8IN16", "8IN32", "8IN64"};
+
 std::string text(const VertexFetch& f) {
     static constexpr const char* kTypes[] = {"VERTEX_DATA", "INSTANCE_DATA", "NO_INDEX_OFFSET", "?"};
-    static constexpr const char* kNumbers[] = {"NORM", "INT", "SCALED", "?"};
-    static constexpr const char* kEndian[] = {"NONE", "8IN16", "8IN32", "8IN64"};
-    std::string t = f.op == tex::VTX_SEMANTIC ? "SEMANTIC " : f.op == tex::VTX_FETCH ? "FETCH " : "MEM ";
+    std::string t = f.op == tex::VTX_SEMANTIC ? "SEMANTIC " : f.op == tex::VTX_FETCH ? "FETCH " : "? ";
     if (f.op == tex::VTX_SEMANTIC) append(t, "S%u", f.target); else append(t, "R%u%s", f.target, f.target_relative ? "[AL]" : "");
     append(t, ".%s, R%u%s.%c, buffer %u + %u, ", selection(f.select).c_str(), f.source, f.source_relative ? "[AL]" : "", "xyzw"[f.source_channel], f.buffer, f.offset);
     if (f.format_of_buffer) t += "FORMAT_OF_BUFFER";
@@ -23,6 +24,18 @@ std::string text(const VertexFetch& f) {
     if (f.no_zero) t += " NO_ZERO";
     if (f.no_stride) t += " NO_STRIDE";
     if (f.other_constants) t += " ALT_CONST";
+    return t;
+}
+
+std::string text(const MemoryRead& r) {
+    static constexpr const char* kOps[] = {"READ_SCRATCH", "READ_REDUCTION", "READ_SCATTER", "MEM_OP(3)", "LOCAL_DS_WRITE", "LOCAL_DS_READ", "MEM_OP(6)", "MEM_OP(7)"};
+    std::string t = kOps[r.op & 7];
+    append(t, " R%u", r.target);
+    if (r.burst > 1) append(t, "-%u", r.target + r.burst - 1u);
+    append(t, "%s.%s, (%u", r.target_relative ? "[AL]" : "", selection(r.select).c_str(), r.base);
+    if (r.indexed) append(t, " + R%u%s.%c * %u", r.source, r.source_relative ? "[AL]" : "", "xyzw"[r.source_channel & 3], r.element + 1u);
+    append(t, "), FMT(%u) %s %s ENDIAN(%s) ELEM_SIZE(%u) ARRAY_SIZE(%u)", r.format, r.is_signed ? "SIGNED" : "UNSIGNED", kNumbers[r.number & 3], kEndian[r.endian & 3], r.element + 1u,
+           r.array_size + 1u);
     return t;
 }
 

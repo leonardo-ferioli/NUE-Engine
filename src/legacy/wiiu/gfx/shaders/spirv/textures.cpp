@@ -106,7 +106,7 @@ void Translator::texture_instruction(const TextureFetch& t) {
         case tex::GET_COMP_TEX_LOD: level_query(t); return;
         case tex::GET_GRADIENTS_H: case tex::GET_GRADIENTS_V: case tex::KEEP_GRADIENTS: case tex::SET_GRADIENTS_H: case tex::SET_GRADIENTS_V: gradients(t); return;
         case tex::FETCH4: gather(t); return;
-        case tex::MEM: case tex::GET_LERP: case tex::PASS: case tex::SET_CUBEMAP_INDEX: stop("%s is not translated", texture_name(t.op));
+        case tex::GET_LERP: case tex::PASS: case tex::SET_CUBEMAP_INDEX: stop("%s is not translated", texture_name(t.op));
         default: sample(t); return;
     }
 }

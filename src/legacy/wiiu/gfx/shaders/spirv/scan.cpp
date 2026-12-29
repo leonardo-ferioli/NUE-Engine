@@ -32,6 +32,13 @@ static void scan_alu(Uses& u, const Cf& c) {
 }
 
 static void scan_fetch(Uses& u, const FetchInstruction& f) {
+    if (f.is_memory) {
+        const MemoryRead& r = f.memory;
+        if (r.indexed) scan_register(u, r.source, r.source_channel, r.source_relative);
+        if (r.target_relative) u.indexed = true;
+        if (r.op == 0) u.scratch = std::max(u.scratch, r.base + (r.indexed ? std::max<uint32_t>(r.array_size + 1u, r.burst) : r.burst));
+        return;
+    }
     if (f.is_vertex) {
         const VertexFetch& v = f.vertex;
         scan_register(u, v.source, v.source_channel, v.source_relative);
@@ -55,8 +62,9 @@ static void scan_export(Uses& u, const Export& e) {
             if (e.type == 2) u.parameters.insert(e.base + n);
             if (e.type == 0 && e.base + n == 61) u.exports_depth = true;
         }
-    } else if (e.type & 1) {
-        scan_register(u, e.index, 0, false);
+    } else {
+        if (e.type & 1) scan_register(u, e.index, 0, false);
+        if (e.op == mem::SCRATCH) u.scratch = std::max(u.scratch, e.base + (e.type & 1 ? std::max<uint32_t>(e.array_size + 1u, e.burst) : e.burst));
     }
 }
 
