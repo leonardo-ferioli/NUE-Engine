@@ -19,7 +19,7 @@ static uint32_t started(X86Context& ctx, uint32_t) {
     };
     for (const char* data : {"TDATA", "UDATA"}) {
         const std::string path = kDisk + "1\\" + data;
-        CHECK_EQ(t.call("IoCreateSymbolicLink", {c().ansi("\\??\\T:"), c().ansi(path + "\\4d530001\\")}), kStatusInvalidParameter);        // there is no such directory yet: a link leads somewhere
+        CHECK_EQ(t.call("IoCreateSymbolicLink", {c().ansi("\\??\\T:"), c().ansi(path + "\\4d530001\\")}), kStatusObjectPathNotFound);      // there is no such directory yet: a link leads somewhere
         directory(path);
         directory(path + "\\4d530001");
         t.letter(data[0] == 'T' ? "T:" : "U:", path + "\\4d530001\\");
@@ -55,7 +55,8 @@ static uint32_t started(X86Context& ctx, uint32_t) {
     // Another letter for the same place, and none any more.
     CHECK_EQ(t.call("IoCreateSymbolicLink", {c().ansi("\\??\\Z:"), c().ansi(kDisk + "4")}), kStatusObjectNameCollision);
     CHECK_EQ(t.call("IoDeleteSymbolicLink", {c().ansi("\\??\\Z:")}), kStatusSuccess);
-    CHECK(!t.open("Z:\\") && t.status == kStatusObjectPathNotFound);
+    CHECK(!t.open("Z:\\") && t.status == kStatusObjectNameNotFound);
+    CHECK(!t.open("Z:\\x") && t.status == kStatusObjectPathNotFound);
     CHECK_EQ(t.call("IoDeleteSymbolicLink", {c().ansi("\\??\\Z:")}), kStatusObjectNameNotFound);
     t.letter("Z:", kDisk + "4");                                                    // without a '\' at its end it is the same
     t.put("Z:\\x", "x");

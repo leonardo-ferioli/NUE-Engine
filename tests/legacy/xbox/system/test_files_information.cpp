@@ -105,11 +105,24 @@ static uint32_t dated_again(X86Context& ctx, uint32_t) {
     CHECK(t.contents("E:\\d.bin") == "dated");
     return 0;
 }
+// And one after something else has written the file: what the title said was about the one before.
+static uint32_t dated_by_the_host(X86Context& ctx, uint32_t) {
+    Title t(ctx);
+    t.letter("E:", "\\Device\\Harddisk0\\Partition1");
+    CHECK(t.query<BasicInformation>(t.open("E:\\d.bin"), kFileBasic).CreationTime > 126'000'000'000'000'000 + 3600 * kSecond);
+    return 0;
+}
 TEST_CASE(dates) {
     xbox_test::Engine engine;
     engine.folder.write("data/default.xbe", {1});
     { Running console(on_disk()); CHECK_EQ(console.run<&dated>(), 0); }
     { Running console(on_disk()); CHECK_EQ(console.run<&dated_again>(), 0); }
+    char native[1024];
+    size_t size = 0;
+    CHECK_EQ(nue_vfs_resolve("user:xbox/Partition1/d.bin", NUE_TRUE, native, sizeof(native), &size), NUE_OK);
+    const std::filesystem::path file(reinterpret_cast<const char8_t*>(native));
+    std::filesystem::last_write_time(file, std::filesystem::last_write_time(file) - std::chrono::minutes(1));
+    { Running console(on_disk()); CHECK_EQ(console.run<&dated_by_the_host>(), 0); }
 }
 
 // ---------------------------------------------------------------------------------------------------- size, position, deleting

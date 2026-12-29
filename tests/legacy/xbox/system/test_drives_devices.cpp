@@ -63,12 +63,22 @@ static uint32_t asks_the_disk(X86Context& ctx, uint32_t) {
     irp = call(ctx, "IoBuildDeviceIoControlRequest", {0x24ABC, disk, 0, 0, 0, 0, 0, event, block});
     CHECK_EQ(NtStatus(call(ctx, "IofCallDriver", {disk, irp})), kStatusInvalidDeviceRequest);
     CHECK(block_at(block).Information == 0xDEAD && state(event) == 0);
+
+    // The device of a volume with files: a dismount ends what is open on it.
+    const uint32_t file = t.create("\\Device\\Harddisk0\\Partition5\\f", kToBoth, kCreate);
+    CHECK_EQ(t.write(file, "text"), kStatusSuccess);
+    CHECK_EQ(t.call("ObReferenceObjectByName", {c().ansi("\\Device\\Harddisk0\\Partition5"), 0, 0, 0, t.out}), kStatusSuccess);
+    CHECK_EQ(t.call("IoDismountVolume", {c().word(t.out)}), kStatusSuccess);
+    CHECK_EQ(t.read(file, 4, 0), kStatusVolumeDismounted);
+    t.close(file);
+    CHECK(t.contents("\\Device\\Harddisk0\\Partition5\\f") == "text");
     return 0;
 }
 TEST_CASE(the_disk) { CHECK_EQ(with_drives<&asks_the_disk>(), 0); }
 
 // ---------------------------------------------------------------------------------------------------- device objects
 static void own_delete(X86Context& ctx, uint32_t object) { t_trace += 'x'; call(ctx, "ObfDereferenceObject", {object}); }
+static NtStatus own_dismount(X86Context&, uint32_t) { t_trace += 'v'; return kStatusAccessDenied; }
 static uint32_t makes_devices(X86Context& ctx, uint32_t) {
     Title t(ctx);
     const uint32_t name = c().ansi("\\Device\\Own"), d = driver(0);
@@ -90,9 +100,12 @@ static uint32_t makes_devices(X86Context& ctx, uint32_t) {
     const uint32_t refuses = device(ctx, driver(c().bridge.exports().address(loader::ordinal_of("IoInvalidDeviceRequest"))));
     CHECK_EQ(t.call("IoSynchronousFsdRequest", {kMajorRead, refuses, t.buffer, 1, 0}), kStatusInvalidDeviceRequest);
 
+    CHECK_EQ(t.call("IoDismountVolume", {own}), kStatusSuccess);                    // its driver mounts nothing
+    k().ptr<DriverObject>(d)->DismountVolume = c().routine<&own_dismount>();
+    CHECK_EQ(t.call("IoDismountVolume", {own}), kStatusAccessDenied);
     k().ptr<DriverObject>(d)->DeleteDevice = c().routine<&own_delete>();
     call(ctx, "IoDeleteDevice", {own});
-    CHECK(traced("x"));
+    CHECK(traced("vx"));
     CHECK(k().objects.type(own) == ObjectType::Any);
     CHECK_EQ(t.call("ObReferenceObjectByName", {name, 0, 0, 0, t.out}), kStatusObjectNameNotFound);
     call(ctx, "IoDeleteDevice", {refuses});

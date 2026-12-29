@@ -7,6 +7,10 @@
 
 namespace nue::legacy::xbox::system::io {
 namespace {
+// How far apart two answers of the host for the same date may be. NUE's is reckoned from what the time is now, so it moves by a millisecond from one question to the next, and a folder
+// that was on a memory stick has its dates in steps of two seconds.
+constexpr int64_t kSameDate = 2000;
+
 std::string file_of(const Volume& v) { return v.folder + " marks.txt"; }
 
 // Five numbers in hexadecimal and a path; or `volume` and its serial number.
@@ -61,7 +65,7 @@ const Mark* mark_of(Volume& v, std::string_view path, bool directory, int64_t ho
     if (v.kind != Volume::Kind::Fatx) return nullptr;
     const std::map<std::string, Mark>& files = marks_of(v).files;
     const auto m = files.find(Objects::key(path));
-    return m != files.end() && (directory || m->second.host_ms == host_ms) ? &m->second : nullptr;     // a directory's date on the host moves with what is in it
+    return m != files.end() && (directory || std::llabs(m->second.host_ms - host_ms) <= kSameDate) ? &m->second : nullptr;     // a directory's date on the host moves with what is in it
 }
 void keep_mark(Node& node) {
     Volume& v = *node.volume;
