@@ -21,7 +21,8 @@ private:
 #endif
 
 #define IMPORT extern "C" __attribute__((visibility("default")))
-#define SUBJECT(name) extern "C" __attribute__((visibility("default"))) void subject_##name()
+#define SUBJECT_AS_WRITTEN(name) extern "C" __attribute__((visibility("default"))) void subject_##name()
+#define SUBJECT(name) SUBJECT_AS_WRITTEN(name)                                          // in atomics.inc the name is a macro
 #define NOINLINE __attribute__((noinline))
 
 // %d %u %x: 32 bits, with an l before the letter 64; %f: a double, as its bits; %s; %c. A value that is no number is `nan`: which one, the processors do not agree on.

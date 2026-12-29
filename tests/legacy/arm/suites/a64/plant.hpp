@@ -41,6 +41,7 @@ inline bool plant_line(std::string& line, uint32_t fault) {
         }
         case kSign: {
             bool changed = false;
+            if (has("a64_qabs<")) return false;                                                  // for numbers without a sign it does not compile
             for (size_t at = line.find("<int"); at != std::string::npos; at = line.find("<int", at)) line.replace(at, 4, "<uint"), changed = true;
             return changed;
         }
