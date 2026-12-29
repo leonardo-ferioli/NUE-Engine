@@ -75,8 +75,8 @@ relocations, unknown ones, imports of libraries that the file does not name. An 
 No title and no module of the console was read: the three kinds of header are written from what others found (below). Nothing watches memory in CI; that nothing is read outside the file or the image rests on the checks of `get`,
 `Image::read` and `DwarfReader`.
 
-What an ordinary linker writes was looked up before, with a model in Python: 16 libraries of the Android NDK and one program that has not been converted for the console. All 17 have a whole header, `zR` and
-`zPLR` entries with 4-byte relative addresses, no two functions that overlap, and every landing pad inside its own function. That was the model and not this code, and it is not part of CI.
+What an ordinary linker writes was looked up before, with a model in Python: 14 libraries of the Android NDK and one program that has not been converted for the console. All 15 have a whole header, `zR` and
+`zPLR` entries with relative addresses of 4 or 8 bytes, no two functions that overlap, and every landing pad inside its own function. That was the model and not this code, and it is not part of CI.
 
 Sources: `.eh_frame`, its header and the forms of addresses are those of the Linux Standard Base and DWARF 4, the tables of landing pads those of the Itanium C++ ABI. The console's numbers are in
 `nue_legacy/ps4/loader/elf.hpp`; `docs/THIRD_PARTY_PS4.md` says where they come from. PS4Recomp and shadPS4 (both GPL-2.0-or-later) were read for what the console's files do with `PT_GNU_EH_FRAME`:
