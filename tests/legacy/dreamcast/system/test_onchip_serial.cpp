@@ -151,6 +151,10 @@ TEST_CASE(what_comes) {
     CHECK_EQ(c.get16(SCFSR2) & kDr, kDr);
     CHECK_EQ(c.get8(SCFRDR2), uint32_t('b'));
     CHECK_EQ(c.get8(SCFRDR2), uint32_t('c'));
+    CHECK_EQ(c.in(), 1u);
+    c.clear(kDr);                                                  // one is still there, and has been for long enough
+    CHECK_EQ(c.get16(SCFSR2) & kDr, kDr);
+    CHECK_EQ(c.get8(SCFRDR2), uint32_t('d'));
     CHECK_EQ(c.in(), 0u);
     c.clear(kDr);
     CHECK_EQ(c.get16(SCFSR2) & kDr, 0u);

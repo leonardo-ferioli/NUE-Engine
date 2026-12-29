@@ -50,7 +50,7 @@ SH_FUNC(trap_handler) {
     SH_RESUME_BEGIN SH_RESUME_END
 }
 
-// Three turns; *(kSeen) = handled; IPRA = 0xF000; three turns; *(kSeen + 4) = handled
+// Three turns; *(kSeen) = handled; IPRA = 0xF000; three turns; *(kFlag) = handled
 SH_FUNC(sub_8C013200) {
     SH_ENTER(0x8C013200)
     ctx.r[8] = 3u;
@@ -63,7 +63,7 @@ loc_8C013202:
 loc_8C013210:
     ctx.r[8] -= 1u;
     if (ctx.r[8] != 0u) { SH_CHECKPOINT(0x8C013210, 10) goto loc_8C013210; }
-    SH_STORE_U32(kSeen + 4u, SH_LOAD_U32(kHandled));
+    SH_STORE_U32(kFlag, SH_LOAD_U32(kHandled));
     { const uint32_t target = ctx.pr; ctx.cycles += 3u; SH_RETURN(target) }
     SH_RESUME_BEGIN SH_RESUME_CASE(8C013202) SH_RESUME_CASE(8C013210) SH_RESUME_END
 }
@@ -141,7 +141,7 @@ TEST_CASE(a_level_that_the_program_opens) {
     c->clock().spend(16);                                          // it is through, and at level 0 nobody hears of it
     c->call<Env>(0x8C013200);
     CHECK_EQ(c.word(kSeen), 0u);
-    CHECK_EQ(c.word(kSeen + 4), 1u);
+    CHECK_EQ(c.word(kFlag), 1u);
     CHECK_EQ(c.word(kTrace), 0x400u);
 }
 
