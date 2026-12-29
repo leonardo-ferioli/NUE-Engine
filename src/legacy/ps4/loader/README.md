@@ -48,7 +48,7 @@ which is why `has_init` and `has_fini` say whether there is such a function; the
 
 | `nue_test_legacy_ps4_loader_` | |
 |---|---|
-| `module_file` | a program and a shared object written, read and compared field by field, plain and in a SELF, at 0 and at another address; the copy byte by byte; some 70 files with one thing wrong and what the message has to say; the unwind data that the writer makes |
+| `module_file` | a program and a shared object written, read and compared field by field, plain and in a SELF, at 0 and at another address; the copy byte by byte; some 70 files with one thing wrong and what the message has to say; the distances and the unwind data that the writer makes |
 | `linker` | every kind of relocation; imports asked for once; weak symbols; a fixed program; a program bound to a shared object; what has to be refused |
 | `damaged` | small files whose end is the end of the readable memory: cut at every length, every byte changed in six ways, 36,000 random changes; what can still be read is placed and relocated between pages that cannot be touched |
 | `param_sfo` | |

@@ -4,7 +4,7 @@
 //   using namespace nue::ps4test;
 //   ImageWriter w(ImageKind::Program, "eboot");
 //   const uint64_t usleep = w.import("libkernel", "libkernel", "sceKernelUsleep");        // the slot that will hold the function's address
-//   const uint64_t limit = w.constant(100u), count = w.data(uint64_t(5)), table = w.data(uint64_t(0));
+//   const uint64_t limit = w.constant(100u), table = w.data(uint64_t(0));
 //   Assembler a;                                                                          // tests/legacy/x64/support/assembler.hpp
 //   a.op(ZYDIS_MNEMONIC_MOV, {gpr(32, 7), mem(4, ZYDIS_REGISTER_RIP, 0x100)});
 //   const size_t first = a.bytes.size() - 4;                                              // where that displacement is

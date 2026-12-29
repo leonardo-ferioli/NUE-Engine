@@ -257,6 +257,28 @@ TEST_CASE(positions) {
     CHECK_EQ(file_position({}, 0), ~0ull);
 }
 
+// The writer's own part in the code: the distances from an instruction's end to what it speaks of.
+TEST_CASE(code_that_reaches) {
+    ImageWriter w(ImageKind::Program, "eboot");
+    const uint64_t usleep = w.import("libkernel", "libkernel", "sceKernelUsleep"), limit = w.constant(100u), flag = w.data(uint8_t(1));
+    CHECK_EQ(w.next_function(), 16);
+    // mov edi, [limit]; call [usleep]; mov byte [flag], 7; jmp <a function that comes later>
+    const uint64_t start = w.function("start", {0x8B, 0x3D, 0, 0, 0, 0, 0xFF, 0x15, 0, 0, 0, 0, 0xC6, 0x05, 0, 0, 0, 0, 7, 0xE9, 0, 0, 0, 0}, {.reaches = {{2, limit}, {8, usleep}, {14, flag, 1}}});
+    CHECK_EQ(start, 16);
+    const uint64_t later = w.next_function();
+    w.reach(start + 20, later);
+    CHECK_EQ(w.function("later", {0xC3}), later);
+    const WrittenImage image = w.finish();
+    CHECK(image.functions.at("start") == start && image.functions.at("later") == later && image.entry == start);
+    const auto distance = [&](uint64_t field) { return uint64_t(int64_t(get<int32_t>(image.file, image.file_offset(start + field)))); };
+    CHECK_EQ(start + 6 + distance(2), limit);
+    CHECK_EQ(start + 12 + distance(8), usleep);
+    CHECK_EQ(start + 19 + distance(14), flag);
+    CHECK_EQ(start + 24 + distance(20), later);
+    CHECK_EQ(image.file[image.file_offset(start + 24)], 0xCC);             // between functions: a breakpoint
+    CHECK(ImageWriter::thread_distance(0x28, 16) == 0x30 && ImageWriter::thread_distance(0x30, 16) == 0x30 && ImageWriter::thread_distance(1, 1) == 1);
+}
+
 // What the writer makes for exceptions, read back from the image: other packages build on it.
 TEST_CASE(unwind_data) {
     for (const UnwindHeader form : {UnwindHeader::Whole, UnwindHeader::Early, UnwindHeader::TableOnly}) {
@@ -426,6 +448,7 @@ TEST_MAIN_BEGIN
     RUN(symbols_counted_by_the_hash_table);
     RUN(copied);
     RUN(positions);
+    RUN(code_that_reaches);
     RUN(unwind_data);
     RUN(containers_refused);
     RUN(segments_refused);
