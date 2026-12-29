@@ -18,7 +18,7 @@ The conventions are those of [THIRD_PARTY_PPC.md](THIRD_PARTY_PPC.md); what the 
 | pureikyubu `69572aa` (`src/{bba,bbaudp,gbalink}.cpp`) | CC0-1.0 | the Broadband Adapter and the Game Boy Advance cable: meant as the starting point of `net/`, but its chip differs from the data sheet and its cable has the bytes the other way round, so nothing of it came in |
 | libogc `635e9e0` (`libogc/bba.c`), but for the function above | Zlib | in which order a driver uses the registers of the Broadband Adapter |
 | Macronix MX98728EC, data sheet PM0723 rev. 1.0 | document, public | the Ethernet chip of the Broadband Adapter; facts only, no text |
-| mGBA (`src/gba/sio.c`) | MPL-2.0 | what the four commands of the cable do in a Game Boy Advance |
+| mGBA `40d1a94` (`src/gba/{sio,io}.c`) | MPL-2.0 | what the four commands of the cable do in a Game Boy Advance |
 
 ## For the owner
 

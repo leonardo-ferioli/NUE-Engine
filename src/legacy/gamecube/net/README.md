@@ -93,9 +93,12 @@ A program that is sent to the Game Boy Advance over the cable goes through the s
 | `test_place`, `test_usernet` | addresses; ARP, DHCP, echoes, names, pieces, groups |
 | `test_udp`, `test_tcp` | against sockets on the loopback: sizes, ports, both ways to begin and to end a connection, resets, 300 KB each way, what is lost, closed windows |
 | `test_reach` | nothing leaves with the default reach, and what the guest hears instead |
+| `test_local_network` | broadcasts and a group in the host's own network, with a socket of the same machine as the other player. It sends a few packets into that network, so it runs only on GitHub's machines or with `NUE_TEST_LOCAL_NETWORK` set |
 | `test_broadband` | the whole, driven as a driver does it: start, question, DHCP, datagrams |
 | `test_cable` | with a pretended Game Boy Advance |
 
 Those with sockets skip (77) where a machine has no loopback network.
 
-What no test has seen: a game, a console, a real network (`LocalNetwork` and `Internet` are only checked for the choice of addresses), a Game Boy Advance.
+They run in CI on Linux x64 and ARM64 and on Windows x64; for Android ARM64 everything is only compiled.
+
+What no test has seen: a game, a console, another machine in the local network, anything on the Internet, a Game Boy Advance.

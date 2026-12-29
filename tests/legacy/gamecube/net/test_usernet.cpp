@@ -166,6 +166,31 @@ TEST_CASE(address) {
     CHECK(g.silent());
 }
 
+// In the host's own network: the host's address, and the gateway that the host has.
+TEST_CASE(address_of_the_host) {
+    Place place;
+    place.reach = Reach::LocalNetwork;
+    place.guest = place.host = 0xC0A80117;
+    place.mask = 0xFFFFF000;
+    place.gateway = 0xC0A80101;
+    Guest g(place);
+    g.address = 0;
+    Frame f;
+    Packet p;
+    Datagram d;
+    g.udp(68, 0xFFFFFFFF, 67, dhcp_message(1));
+    CHECK(g.next(f) && read(f, p, d));
+    CHECK_EQ(p.from, place.gateway);
+    CHECK_EQ(p.to, place.guest);
+    CHECK_EQ(get32(&d.data[16]), place.guest);
+    CHECK_EQ(option(d.data, 1), place.mask);
+    CHECK_EQ(option(d.data, 3), place.gateway);
+    CHECK_EQ(option(d.data, 28), 0xC0A80FFFu);
+    g.address = place.guest;
+    g.udp(1055, place.gateway, 53, name_question(1, "www.example.com"));         // the name server is still ours, and asks nobody at this reach
+    CHECK(g.next(f) && read(f, p, d) && (d.data[3] & 0x0F) == 3);
+}
+
 TEST_CASE(is_somebody_there) {
     Guest g;
     Frame f;
@@ -302,6 +327,7 @@ TEST_CASE(groups) {
 TEST_MAIN_BEGIN
 RUN(who_has);
 RUN(address);
+RUN(address_of_the_host);
 RUN(is_somebody_there);
 RUN(names);
 RUN(pieces);
