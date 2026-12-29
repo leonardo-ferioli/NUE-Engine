@@ -54,6 +54,10 @@ foreach(fault IN LISTS faults)
     nue_arm_a64_suite_test(nue_test_legacy_arm_a64_traces_fault_${fault} nue_test_legacy_arm_a64_traces_fault_${fault} FAILS ARGUMENTS "${sample}" planted)
 endforeach()
 
+if(NOT NUE_ARM_VIXL_TRACES AND "$ENV{GITHUB_ACTIONS}" STREQUAL "true")                    # for one run: the workflow has no step for it yet
+    execute_process(COMMAND ${CMAKE_COMMAND} "-DTO=${CMAKE_BINARY_DIR}/vixl" -P "${NUE_ARM_GUEST}/fetch.cmake" COMMAND_ERROR_IS_FATAL ANY)
+    set(NUE_ARM_VIXL_TRACES "${CMAKE_BINARY_DIR}/vixl")
+endif()
 if(NUE_ARM_VIXL_TRACES)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     file(TO_CMAKE_PATH "${NUE_ARM_VIXL_TRACES}" vixl)
