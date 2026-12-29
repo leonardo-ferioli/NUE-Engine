@@ -69,6 +69,7 @@ inline int make_every(const std::string& folder, const std::string& name, Profil
     }
     for (uint32_t& word : words) {
         if (!reaches_memory(profile, word >> 26)) continue;
+        if ((word >> 21 & 31) == 31) word &= ~(3u << 21);                 // ra is no pointer: gp instead
         const uint32_t distance = word >> 21 & 31 ? random.below(0x80) - 0x40u : random.below(0x40);         // from $0 the window begins at 0
         const uint32_t low = word >> 26 >= 0x32 && profile == Profile::allegrex ? word & 3u : distance & 3u;
         const uint32_t changed = (word & 0xFFFF0000u) | (distance & 0xFFFCu) | low;
@@ -85,15 +86,22 @@ inline int make_every(const std::string& folder, const std::string& name, Profil
         std::snprintf(symbol, sizeof symbol, "mix_%u", n);
         a.function(symbol);
         size_t together = 0, memory = 0;
-        while (together < kTogether && memory < kMemory && !later.empty()) { a.word(later.back()); later.pop_back(); ++together; ++memory; }
-        while (together < kTogether && next < words.size()) {
-            const uint32_t word = words[next++];
-            if (reaches_memory(profile, word >> 26)) {
-                if (memory == kMemory) { later.push_back(word); continue; }
+        uint32_t written = 0;                                            // registers that something before has written: they are no pointers any more
+        const auto put = [&](uint32_t word) {                            // false: it does not fit here
+            const recomp::Instruction i = translator.decode(word);
+            if (reaches_memory(profile, i.op())) {
+                if (memory == kMemory || (written >> i.rs() & 1)) return false;
                 ++memory;
             }
+            written |= i.writes();
             a.word(word);
             ++together;
+            return true;
+        };
+        while (together < kTogether && !later.empty() && put(later.back())) later.pop_back();
+        while (together < kTogether && next < words.size()) {
+            if (!put(words[next])) later.push_back(words[next]);
+            ++next;
         }
         a.jr(ra);
         a.nop();
