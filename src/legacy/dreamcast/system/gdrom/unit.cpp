@@ -17,6 +17,7 @@ Unit::Unit(machine::Bus& bus, const GdDriveSettings& settings)
 
 // ---------------------------------------------------------------------------------------------------- disc and lid
 void Unit::put(GdDisc* disc, bool changed) {
+    ++discs_;
     open_ = still_ = false;
     reading_ = scan_.on = false;
     disc_ = disc;

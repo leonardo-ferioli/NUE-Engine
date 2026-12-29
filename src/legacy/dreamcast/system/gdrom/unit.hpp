@@ -38,6 +38,7 @@ public:
     bool lid_open() const { return open_; }
     GdDisc* disc() const { return open_ ? nullptr : disc_; }
     uint8_t type() const { return disc() ? type_ : 0; }
+    unsigned discs() const { return discs_; }                      // how often a disc was put in or taken out: for whoever remembers something about one
     std::function<void()> on_open_request;
 
     // ---- what a command finds
@@ -76,6 +77,7 @@ private:
     const GdDriveSettings settings_;
     GdDisc* disc_ = nullptr;
     uint8_t type_ = 0;
+    unsigned discs_ = 0;
     bool open_ = false, changed_ = false, still_ = false, reading_ = false;
     uint64_t turns_at_ = 0;
     uint32_t head_ = kFirst;
