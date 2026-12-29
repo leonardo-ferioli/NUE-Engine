@@ -106,8 +106,12 @@ template <class Context, bool Big = false> void compare_coverage(Profile profile
             else if (++only_interpreted <= 40) std::printf("  no translation: %08X %s\n", unsigned(word), i.text().c_str());
         }
     });
+    std::map<RabbitizerInstrId, unsigned> shown;
+    unsigned long_codes = 0;
     for (const uint32_t word : refused) {
-        const uint32_t plain = reserved.without(translator.decode(word));
+        const recomp::Instruction i = translator.decode(word);
+        if (i.id == RABBITIZER_INSTR_ID_cpu_syscall) { ++long_codes; continue; }                       // the decoder gives its code ten bits; it has twenty, and the host gets all of them (host.hpp)
+        const uint32_t plain = reserved.without(i);
         std::string text;
         if (!translator.decode(plain).valid) text = "no instruction with other bits either";
         else {
@@ -125,10 +129,10 @@ template <class Context, bool Big = false> void compare_coverage(Profile profile
             }
             if (!asked) text += " the host is asked something else";
         }
-        if (!text.empty() && ++not_the_same <= 60) std::printf("  %08X, as %08X %s: %s\n", unsigned(word), unsigned(plain), translator.decode(plain).text().c_str(), text.c_str());
+        if (!text.empty() && ++not_the_same && ++shown[i.id] <= 3) std::printf("  %08X, as %08X %s: %s\n", unsigned(word), unsigned(plain), translator.decode(plain).text().c_str(), text.c_str());
     }
-    std::printf("  %s: %zu instructions; words known to both %u, to neither %u; with bits that their instruction does not have %zu, of them different %u\n", profile_name(profile), known.size(), both, neither, refused.size(),
-                not_the_same);
+    std::printf("  %s: %zu instructions; words known to both %u, to neither %u; with bits that their instruction does not have %zu, of them different %u; system calls with a long code %u\n", profile_name(profile), known.size(), both, neither,
+                refused.size() - long_codes, not_the_same, long_codes);
     CHECK_EQ(only_translated, 0u);
     CHECK_EQ(only_interpreted, 0u);
     CHECK_EQ(other_time, 0u);
