@@ -36,6 +36,9 @@ public:
     // The import with which a guest starts threads: `count` of them run function(user, number), and all are over when it returns.
     static void run_threads(nue::legacy::arm::A64Context& c, uint64_t function, uint64_t user, uint32_t count);
 
+    // dl_iterate_phdr, by which an unwinder finds the tables: calls function(information, its size, user) for each module. There is one.
+    static int32_t tell_modules(nue::legacy::arm::A64Context& c, uint64_t function, uint64_t user);
+
     struct Stopped : std::runtime_error { using std::runtime_error::runtime_error; };
 private:
     std::string guarded(uint64_t address);

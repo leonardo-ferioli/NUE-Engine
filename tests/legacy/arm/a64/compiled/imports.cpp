@@ -5,6 +5,7 @@
 #include <cinttypes>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <thread>
@@ -56,6 +57,14 @@ void* move(void* to, const void* from, size_t n) { return std::memmove(to, from,
 void* fill(void* to, int32_t v, size_t n) { return std::memset(to, v, n); }
 int32_t compare(const void* a, const void* b, size_t n) { const int v = std::memcmp(a, b, n); return (v > 0) - (v < 0); }
 size_t length(const char* s) { return std::strlen(s); }
+int32_t compare_texts(const char* a, const char* b) { const int v = std::strcmp(a, b); return (v > 0) - (v < 0); }
+
+// What LLVM's unwinder and the functions behind `throw` ask of a system (system/). Their messages go to where the subjects speak, and make the texts different.
+void* allocate(size_t size) { return std::malloc(size); }
+void release(void* p) { std::free(p); }
+int32_t print(uint64_t, const char* format, A64VarArgs more) { write(format, [&]<class T>() { return more.next<T>(); }); return 0; }
+int32_t flush(uint64_t) { return 0; }
+[[noreturn]] void give_up(A64Context& c) { throw Process::Stopped("abort, called from\n" + a64_backtrace(c, 12)); }
 
 // Division of 128 bits, which the compiler has from its own library: two registers for each number.
 using Unsigned = unsigned __int128;
@@ -86,6 +95,13 @@ std::map<std::string, A64Function> imports() {
         {"memset", a64_host<&fill>},
         {"memcmp", a64_host<&compare>},
         {"strlen", a64_host<&length>},
+        {"strcmp", a64_host<&compare_texts>},
+        {"malloc", a64_host<&allocate>},
+        {"free", a64_host<&release>},
+        {"fprintf", a64_host<&print>},
+        {"fflush", a64_host<&flush>},
+        {"abort", a64_host<&give_up>},
+        {"dl_iterate_phdr", a64_host<&Process::tell_modules>},
         {"__udivti3", a64_host<&divide_unsigned>},
         {"__umodti3", a64_host<&rest_unsigned>},
         {"__divti3", a64_host<&divide>},

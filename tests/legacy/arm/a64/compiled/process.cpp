@@ -101,6 +101,13 @@ std::string Process::construct() {
     return "";
 }
 
+int32_t Process::tell_modules(A64Context& c, uint64_t function, uint64_t user) {
+    const uint64_t base = of(c).base_;                                              // where the file's header is, and with it the program headers
+    struct { uint64_t base; const char* name; uint64_t headers; uint16_t count; } info = {base, "subjects.so", base + load(base + 32), 0};
+    std::memcpy(&info.count, host(base + 56), 2);
+    return a64_call<int32_t>(c, function, &info, uint64_t(sizeof info), user);
+}
+
 void Process::run_threads(A64Context& c, uint64_t function, uint64_t user, uint32_t count) {
     Process& process = of(c);
     std::exception_ptr failed;

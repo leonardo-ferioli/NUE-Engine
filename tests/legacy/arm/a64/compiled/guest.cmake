@@ -20,7 +20,7 @@ function(nue_arm_a64_subjects here)
         return()
     endif()
 
-    set(subjects integers wide switches numbers loops vectors hashes exclusives atomics locals_of_threads classes calls programs)
+    set(subjects integers wide switches numbers loops vectors hashes exclusives atomics locals_of_threads classes exceptions calls programs)
     set(shared "${here}/subjects/subject.hpp" "${here}/subjects/atomics.inc")
     set(sources "")
     foreach(subject IN LISTS subjects)
@@ -38,6 +38,12 @@ function(nue_arm_a64_subjects here)
     nue_arm_options(${name}_make)
     target_link_libraries(${name}_make PRIVATE ${name}_here)
 
+    # What the guest needs to throw, all of it guest code: LLVM's unwinder as it is, and the functions and types that a C++ compiler asks for (abi/).
+    set(unwind "${here}/third_party/libunwind")
+    set(unwind_flags -fno-exceptions -fno-rtti -D_LIBUNWIND_USE_DLADDR=0 -D_LIBUNWIND_HAS_NO_THREADS -D_LIBUNWIND_IS_NATIVE_ONLY -D_LIBUNWIND_REMEMBER_STACK_ALLOC
+        -D_LIBUNWIND_DISABLE_VISIBILITY_ANNOTATIONS -DNDEBUG -w)
+    file(GLOB unwind_shared CONFIGURE_DEPENDS "${unwind}/src/*.h*" "${unwind}/include/*.h" "${here}/abi/*.hpp" "${here}/system/*.h")
+
     foreach(goal O0 O2 Oz)
         set(folder "${CMAKE_CURRENT_BINARY_DIR}/${name}_${goal}.guest")
         file(MAKE_DIRECTORY "${folder}/code")
@@ -49,11 +55,33 @@ function(nue_arm_a64_subjects here)
             elseif(subject STREQUAL "atomics")
                 set(processor armv8.1-a)
             endif()
+            set(throws -fno-exceptions -fno-rtti)
+            if(subject STREQUAL "exceptions")
+                set(throws -fexceptions -frtti)
+            endif()
             add_custom_command(OUTPUT "${folder}/${subject}.o"
                 COMMAND ${cross} -${goal} -std=c++20 -Wall -Wextra -march=${processor} -mno-outline-atomics -DSUBJECT_GUEST=1 ${both} -ffreestanding -fPIC -fvisibility=hidden
-                    -fno-exceptions -fno-rtti -fuse-cxa-atexit -funwind-tables -c -o "${folder}/${subject}.o" "${here}/subjects/${subject}.cpp"
+                    ${throws} -fuse-cxa-atexit -funwind-tables -c -o "${folder}/${subject}.o" "${here}/subjects/${subject}.cpp"
                 DEPENDS "${here}/subjects/${subject}.cpp" ${shared} COMMENT "${name}: ${subject} for ARM, ${goal}" VERBATIM)
             list(APPEND objects "${folder}/${subject}.o")
+        endforeach()
+        foreach(file libunwind.cpp UnwindLevel1.c UnwindRegistersRestore.S UnwindRegistersSave.S type_info.cpp exceptions.cpp)
+            set(object "${folder}/system_${file}.o")
+            set(source "${unwind}/src/${file}")
+            set(how -std=c++20 ${unwind_flags})
+            if(file MATCHES "\\.c$")
+                set(how -x c -std=c11 ${unwind_flags})                               # this clang is the one for C++
+            elseif(file MATCHES "\\.S$")
+                set(how ${unwind_flags})
+            elseif(EXISTS "${here}/abi/${file}")
+                set(source "${here}/abi/${file}")
+                set(how -std=c++20 -Wall -Wextra -fexceptions -frtti)
+            endif()
+            add_custom_command(OUTPUT "${object}"
+                COMMAND ${cross} -${goal} -march=armv8-a ${both} -ffreestanding -fPIC -fvisibility=hidden -fuse-cxa-atexit -funwind-tables -I "${here}/system" -I "${unwind}/include"
+                    -I "${unwind}/src" ${how} -c -o "${object}" "${source}"
+                DEPENDS "${source}" ${unwind_shared} COMMENT "${name}: ${file} for ARM, ${goal}" VERBATIM)
+            list(APPEND objects "${object}")
         endforeach()
         set(library "${folder}/subjects.so")
         add_custom_command(OUTPUT "${library}" COMMAND "${NUE_ARM_LLD}" -shared --eh-frame-hdr -o "${library}" ${objects} DEPENDS ${objects} COMMENT "${name}: linking ${goal}" VERBATIM)
