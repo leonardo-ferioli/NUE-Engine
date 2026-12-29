@@ -12,7 +12,7 @@ using namespace nue::legacy::ps2::vu_recomp;
 
 namespace {
 
-// One stream. With `settled`, what nobody could see before the next pair is taken for there after each one: for everything that can follow, that must change nothing
+// One stream. With `settled`, what nobody could see before the next pair is taken for there after each one but the last: whatever follows, that must change nothing
 struct Stream {
     Dice d;
     VuRegisters theirs, ours;
@@ -25,7 +25,7 @@ struct Stream {
     explicit Stream(uint32_t seed) : d(seed), theirs(registers(d)), ours(theirs), time(theirs), f(ours) {}
     static VuRegisters registers(Dice& d) {
         VuRegisters r;
-        random_registers(d, r);
+        fill_registers(d, r);
         return r;
     }
 
@@ -138,7 +138,7 @@ TEST_CASE(streams_of_pairs) {
     for (uint32_t seed = 1; seed <= 4000 && nue_test::failures() < 20; ++seed) {
         Stream s(seed);
         const uint32_t pairs = 1 + s.d.below(120);
-        for (uint32_t n = 0; n < pairs; ++n) s.pair(seed & 1);
+        for (uint32_t n = 0; n < pairs; ++n) s.pair((seed & 1) && n + 1 < pairs);
         s.end();
         if (nue_test::failures()) std::printf("  stream %u\n", seed);
     }

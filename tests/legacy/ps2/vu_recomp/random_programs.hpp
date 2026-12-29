@@ -82,7 +82,7 @@ class RandomProgram {
 public:
     RandomProgram(uint32_t seed, unsigned unit) : unit_(unit), d_(seed) {
         at_ = d_.below(32) * 8;
-        sequence(3, 2, true);
+        do sequence(3, 2, true); while (program_.pairs() < 40);
         finish();
         while (!calls_.empty()) {
             const int start = calls_.back();
@@ -191,7 +191,7 @@ private:
     void sequence(unsigned depth, unsigned loops, bool may_call) {
         for (uint32_t n = 1 + d_.below(3); n > 0; --n) {
             const uint32_t what = d_.below(12);
-            const bool room = program_.pairs() < 60;
+            const bool room = program_.pairs() < 100;
             if (what < 2 && depth && room) forward(depth, loops, may_call);
             else if (what == 2 && depth && loops && room) loop(depth, loops, may_call);
             else if (what == 3 && may_call && room) call();
@@ -208,11 +208,11 @@ private:
     std::vector<int> known_, calls_;                             // the calls there are, and those that are not written yet
 };
 
-inline constexpr uint32_t kRandomPrograms = 120;
+inline constexpr uint32_t kRandomPrograms = 300;
 inline unsigned random_unit(uint32_t seed) { return seed % 5 == 0 ? 0u : 1u; }
 
 // ---------------------------------------------------------------------------------------------------- what a program finds
-inline void random_registers(Dice& d, nue::legacy::ps2::VuRegisters& r) {
+inline void fill_registers(Dice& d, nue::legacy::ps2::VuRegisters& r) {
     r.vf[0].f32[3] = 1.0f;
     for (unsigned n = 1; n < 32; ++n) for (uint32_t& lane : r.vf[n].u32) lane = random_number(d);
     for (unsigned n = 1; n < 16; ++n) r.vi[n] = uint16_t(d.chance(40) ? d.below(8) : d.chance(60) ? d.below(0x400) : d.next());
@@ -227,7 +227,7 @@ inline void random_registers(Dice& d, nue::legacy::ps2::VuRegisters& r) {
     r.clip = d.next() & 0xFFFFFF;
 }
 // Numbers, small whole numbers, and tags of short packets
-inline void random_data(Dice& d, std::vector<uint8_t>& data) {
+inline void fill_data(Dice& d, std::vector<uint8_t>& data) {
     for (size_t at = 0; at + 16 <= data.size(); at += 16) {
         uint32_t v[4];
         const uint32_t kind = d.below(3);

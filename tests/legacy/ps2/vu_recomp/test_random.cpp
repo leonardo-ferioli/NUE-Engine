@@ -26,10 +26,10 @@ void compare(std::span<const VectorUnit::Native> natives) {
         s.load(random.program(), random.at());
         for (uint32_t round = 0; round < 12; ++round) {
             Dice d(seed * 1000 + round);
-            random_registers(d, s.registers);
-            random_registers(d, s.unit1);
+            fill_registers(d, s.registers);
+            fill_registers(d, s.unit1);
             s.data.resize(unit ? 0x4000 : 0x1000);
-            random_data(d, s.data);
+            fill_data(d, s.data);
             s.top = d.next();
             s.itop = d.next();
             const std::string what = "program " + std::to_string(seed) + ", round " + std::to_string(round);
