@@ -97,7 +97,7 @@ inline int make_every(const std::string& folder, const std::string& name, Profil
                 if (memory == kMemory || (written >> i.rs() & 1)) return false;
                 ++memory;
             }
-            written |= i.writes() | (conditional(profile, i.op()) ? 1u << i.rt() : 0);
+            written |= i.writes() | (conditional(profile, i.op()) ? 1u << i.rt() : 0) | (i.id == RABBITIZER_INSTR_ID_cpu_syscall ? 1u << 2 : 0);       // the test's host answers a system call in v0
             a.word(word);
             ++together;
             return true;

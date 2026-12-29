@@ -50,6 +50,8 @@ public:
         for (unsigned n = 0; n < 32; ++n) if (std::memcmp(&before_[n], &ctx.r[n], sizeof ctx.r[n])) mask |= 1u << n;
         return mask;
     }
+    // Whether the upper half of a register of 128 bits is as it was: most instructions of the Emotion Engine leave it alone
+    bool upper_kept(unsigned n) const { return sizeof ctx.r[n] == 16 && !std::memcmp(reinterpret_cast<const uint8_t*>(&before_[n]) + sizeof ctx.r[n] / 2, reinterpret_cast<const uint8_t*>(&ctx.r[n]) + sizeof ctx.r[n] / 2, sizeof ctx.r[n] / 2); }
     Recorder<Context, Memory> host;
     Context ctx{};
     interp::Pending pending;
