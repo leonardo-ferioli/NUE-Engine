@@ -9,6 +9,8 @@
 #include <chrono>
 #include <initializer_list>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace nue::x64recomp;
 using namespace nue::x64test;
@@ -787,7 +789,7 @@ TEST_CASE(given_by_hand) {
 
 // ---- size
 
-// A piece of code of eight functions as a title has them, again and again up to 60 MB, with unwind data for each. The time is printed, not checked.
+// A piece of code of eight functions as a title has them, again and again up to 60 MB. The time is printed, not checked.
 TEST_CASE(a_large_image) {
     Guest g;
     constexpr size_t kFunctions = 8;
@@ -834,33 +836,51 @@ TEST_CASE(a_large_image) {
     g.align(16);
     const std::vector<uint8_t> piece = g.finish();
 
-    size_t steps_of_one = 0;
-    for (const size_t megabytes : {size_t(1), size_t(60)}) {
-        Program p;
-        const size_t copies = (megabytes << 20) / piece.size();
-        p.image.name = "large";
-        p.image.memory.reserve(copies * piece.size());
-        for (size_t i = 0; i < copies; ++i) {
-            const uint64_t base = p.image.memory.size();
-            p.image.memory.insert(p.image.memory.end(), piece.begin(), piece.end());
-            for (size_t n = 0; n < kFunctions; ++n)
-                p.image.unwind.push_back({{base + g.place(starts[n]), base + g.place(ends[n])}, kNone, false, kNone});
-        }
-        p.image.sections.push_back({".text", 0, p.image.memory.size(), true, false, true});
+    const auto measure = [&](Program& p, const char* how, size_t copies) {
         const auto before = std::chrono::steady_clock::now();
         CHECK(analyse(p));
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
         size_t steps = 0, tables = 0, silent = 0;
         for (const auto& [rva, f] : p.functions) { steps += f.steps.size(); tables += f.tables.size(); silent += f.no_return; }
-        std::printf("    %zu MB, %zu functions, %zu instructions, %zu tables: %.1f s\n", megabytes, p.functions.size(), steps, tables, seconds);
+        std::printf("    %s: %zu functions, %zu instructions, %zu tables: %.1f s\n", how, p.functions.size(), steps, tables, seconds);
         CHECK_EQ(p.functions.size(), copies * kFunctions);
+        CHECK_EQ(steps, copies * 1767);                                    // as many as the loops above have written
         CHECK_EQ(p.data_in_code.size(), tables);
         CHECK_EQ(tables, copies * 2);
         CHECK_EQ(silent, copies);
-        CHECK_EQ(steps % copies, size_t(0));
-        if (steps_of_one == 0) steps_of_one = steps / copies;
-        CHECK_EQ(steps / copies, steps_of_one);
+        CHECK(p.problems.empty());
+    };
+    const size_t copies = (size_t(60) << 20) / piece.size();
+    CHECK(copies > 8000);
+    Program p;
+    p.image.name = "large";
+    p.image.memory.reserve(copies * piece.size());
+    for (size_t i = 0; i < copies; ++i) {
+        const uint64_t base = p.image.memory.size();
+        p.image.memory.insert(p.image.memory.end(), piece.begin(), piece.end());
+        for (size_t n = 0; n < kFunctions; ++n)
+            p.image.unwind.push_back({{base + g.place(starts[n]), base + g.place(ends[n])}, kNone, false, kNone});
     }
+    p.image.sections.push_back({".text", 0, p.image.memory.size(), true, false, true});
+    measure(p, "with unwind data", copies);
+
+    // And without, everything listed in the configuration, as in one that a port has frozen. No list may be looked through from its start each time.
+    Program listed;
+    for (const auto& [rva, f] : p.functions) {
+        listed.config.functions.push_back({rva, 0});
+        if (f.no_return) listed.config.no_return.push_back(rva);
+        for (const JumpTable& t : f.tables) {
+            ManualJumpTable m;
+            m.jump = t.jump;
+            m.table = t.table;
+            m.count = static_cast<uint32_t>(t.targets.size());
+            listed.config.jump_tables.push_back(m);
+        }
+    }
+    listed.image = std::move(p.image);
+    listed.image.unwind.clear();
+    p = Program{};
+    measure(listed, "with everything listed", copies);
 }
 
 }  // namespace

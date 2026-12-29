@@ -9,7 +9,7 @@
 namespace nue::x64recomp {
 namespace {
 
-bool listed(const std::vector<uint64_t>& list, uint64_t rva) { return std::find(list.begin(), list.end(), rva) != list.end(); }
+bool listed(const std::vector<uint64_t>& list, uint64_t rva) { return std::binary_search(list.begin(), list.end(), rva); }
 
 void add_part(Function& f, const Extent& part) {
     for (Extent& e : f.parts)
@@ -43,6 +43,10 @@ Function* add_function(Program& program, uint64_t rva, Origin origin) {
 void find_function_starts(Program& program) {
     const Image& image = program.image;
     const Config& config = program.config;
+    // A configuration that a port has frozen (report.cpp) names every function that does not return and every table: too many to look through at each call.
+    Config& lists = program.config;
+    for (std::vector<uint64_t>* list : {&lists.no_return, &lists.plain_memory, &lists.flags_cross_calls}) std::sort(list->begin(), list->end());
+    std::stable_sort(lists.jump_tables.begin(), lists.jump_tables.end(), [](const ManualJumpTable& a, const ManualJumpTable& b) { return a.jump < b.jump; });
     for (const UnwindFunction& u : image.unwind)
         if (!u.fragment)
             if (Function* f = add_function(program, u.extent.begin, Origin::Image)) add_part(*f, u.extent);

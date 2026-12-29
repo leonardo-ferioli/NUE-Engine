@@ -73,7 +73,8 @@ Not seen: an answer in the flags behind a call through a register or memory. Suc
 ## Size
 
 Vectors sorted by address, one byte of map per byte of code, no search over all functions for a single address. `nue_test_legacy_x64_analyse` analyses
-60 MB of synthetic code in small functions, about 17 million instructions.
+60 MB of synthetic code twice, once with unwind data and once with every function and table listed in the configuration: about 69,000 functions, 15 million instructions
+and 17,000 switches each time. The log of the CI has how long the test takes.
 
 ## Tests
 

@@ -86,8 +86,8 @@ private:
     // ---- what the configuration says
     std::optional<JumpTable> listed(uint64_t jump, const JumpTable* known) {
         const auto& manual = p_.config.jump_tables;
-        const auto it = std::find_if(manual.begin(), manual.end(), [&](const ManualJumpTable& m) { return m.jump == jump; });
-        if (it == manual.end()) return std::nullopt;
+        const auto it = std::lower_bound(manual.begin(), manual.end(), jump, [](const ManualJumpTable& m, uint64_t v) { return m.jump < v; });
+        if (it == manual.end() || it->jump != jump) return std::nullopt;
         if (known) return *known;
         JumpTable t;
         t.jump = jump;

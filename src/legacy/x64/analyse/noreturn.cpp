@@ -72,7 +72,7 @@ bool never_returns(const Program& program, const Step& call) {
     if (call.import) return never_returns(program, call.import->name);
     if (call.target == kNone) return false;
     const auto& listed = program.config.no_return;
-    if (std::find(listed.begin(), listed.end(), call.target) != listed.end()) return true;
+    if (std::binary_search(listed.begin(), listed.end(), call.target)) return true;
     const Function* f = program.function_at(call.target);
     return f && f->no_return;
 }
