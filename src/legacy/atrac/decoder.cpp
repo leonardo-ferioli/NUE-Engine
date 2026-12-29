@@ -1,14 +1,20 @@
-// Nothing yet: package atrac puts its own code in this file's place. Who asks for a decoder before that gets none, with the reason.
+// Which decoder a stream needs. The two codecs share a name and little else: atrac3plus/ and atrac3/ are decoders of their own on what lies in common/.
 #include "nue_legacy/atrac/atrac.hpp"
+#include "atrac3/frame.hpp"
+#include "atrac3plus/frame.hpp"
 
 namespace nue::legacy::atrac {
-namespace {
-bool not_yet(std::string* error) {
-    if (error) *error = "atrac: the decoder is not written yet";
-    return false;
+
+std::unique_ptr<Decoder> Decoder::create(const Stream& stream, std::string* error) {
+    const bool is_plus = stream.codec == Codec::Atrac3plus;
+    const bool right = is_plus ? plus::supports(stream.channels) : stream.channels == 1 || stream.channels == 2;
+    if (!right) {
+        if (error)
+            *error = std::string("atrac: ") + (is_plus ? "ATRAC3plus has streams of 1 to 8 channels without 5, not of " : "ATRAC3 has streams of 1 or 2 channels, not of ") +
+                     std::to_string(stream.channels);
+        return nullptr;
+    }
+    return is_plus ? plus::make_decoder(stream) : three::make_decoder(stream);
 }
-}  // namespace
-std::unique_ptr<Decoder> Decoder::create(const Stream&, std::string* error) { not_yet(error); return nullptr; }
-bool parse_at3(std::span<const uint8_t>, File&, std::string* error) { return not_yet(error); }
-bool parse_parameters(uint16_t, Stream&) { return false; }
+
 }  // namespace nue::legacy::atrac
