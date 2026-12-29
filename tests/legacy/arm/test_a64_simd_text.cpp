@@ -139,7 +139,7 @@ TEST_CASE(structures) {
     is(0x4D40CBDE, "c.v[30] = a64_dup<uint32_t, 4>(A64_LOAD32(c.x[30]));");
     is(0x0DFFC7DE, "const uint64_t a = c.x[30]; c.v[30] = a64_dup<uint16_t, 4>(A64_LOAD16(a)); c.v[31] = a64_dup<uint16_t, 4>(A64_LOAD16(a + 2)); c.x[30] = a + 4;");                  // ld2r
 }
-// Instructions of this processor that the table of instructions does not have: the emitter knows them by their words.
+// Instructions of this processor that Dynarmic's table does not have: the emitter knows them by their words, with our rows for them and without.
 TEST_CASE(without_rows) {
     const auto unlisted = [](uint32_t word, const char* text) {
         const Emitted e = emitted({0x1000, word, nullptr});

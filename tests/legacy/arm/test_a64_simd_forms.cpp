@@ -43,7 +43,7 @@ TEST_CASE(every_one) {
     }
 }
 
-// ---- the sixteen instructions that the table of instructions does not have, so that no guest can be made of them: here simd.h is asked itself
+// ---- the sixteen instructions that Dynarmic's table does not have: rows of ours, which the emitter knows by their words. Here simd.h is asked itself
 template <class T, class F> static U128 with_lanes(bool scalar, bool full, const F& f) {
     if (scalar) return f.template operator()<T, 1>();
     if (full) return f.template operator()<T, int(16 / sizeof(T))>();
@@ -141,7 +141,7 @@ TEST_CASE(rows) {
         std::printf("  %08x %-44s %s\n", w.word, w.text, later ? e.problem.substr(e.problem.rfind(": ") + 2).c_str() : "WHY?");
     }
     std::printf("%u rows of Advanced SIMD in the table, %u of them for later processors\n", rows, newer);
-    CHECK_EQ(rows, 427u);
+    CHECK_EQ(rows, 443u);
     CHECK_EQ(newer, 53u);
 }
 

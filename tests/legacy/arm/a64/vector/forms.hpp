@@ -86,7 +86,7 @@ inline bool chosen(uint32_t word) {
     return true;
 }
 struct Words { std::vector<uint32_t> here, without_row; };
-// `without_row`: instructions of this processor that the table of instructions does not know yet, so that no translated function can have them.
+// `without_row`: instructions of this processor that the table of instructions does not know, so that no translated function can have them. There are none.
 inline const Words& words() {
     static const Words all = [] {
         Words w;

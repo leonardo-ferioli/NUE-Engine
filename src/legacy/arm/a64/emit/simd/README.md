@@ -21,7 +21,7 @@ an instruction does stands in that header and nowhere else, so one group at a ti
 | `crypto.cpp` | `aese aesd aesmc aesimc`, `sha1c sha1p sha1m sha1h sha1su0 sha1su1`, `sha256h sha256h2 sha256su0 sha256su1` | `crypto.h` |
 | `absent.cpp` | what the table has for later processors: refused | |
 
-That is every form of ARMv8.0 and its cryptographic extension: 9,725 encodings when registers are left aside (the test counts them), 374 rows of the table and 16 instructions that it does not have.
+That is every form of ARMv8.0 and its cryptographic extension: 9,725 encodings when registers are left aside (the test counts them), 390 rows of the table.
 `crc32` and `crc32c` work on general registers and are in `../integer.cpp`, with `nue_legacy/arm/a64/crc.h`.
 
 ```
@@ -70,23 +70,10 @@ The tool fails and says where; with `allow_problems` the guest stops there.
 
 `fjcvtzs`, `sqrdmlah`, `fmlal` and the others that no row of the table has are "nothing that this processor has" for the decoder, before anybody asks here.
 
-## Missing, and not in this folder
+## Rows of ours
 
-The table of instructions (`third_party/dynarmic/a64.inc`) has no row for 16 instructions of the processor, so the decoder refuses programs that have them before this folder is asked. The emitter knows them already, by
-their words, and `simd.h` does what they do; both are tested, but for the way through a whole program and `native`. The rows, in that file's notation:
-
-```
-SQDMLAL_vec_1  01011110zz1mmmmm100100nnnnnddddd      SQDMLAL_vec_2  0Q001110zz1mmmmm100100nnnnnddddd
-SQDMLSL_vec_1  01011110zz1mmmmm101100nnnnnddddd      SQDMLSL_vec_2  0Q001110zz1mmmmm101100nnnnnddddd
-SQDMLAL_elt_1  01011111zzLMmmmm0011H0nnnnnddddd      SQDMLAL_elt_2  0Q001111zzLMmmmm0011H0nnnnnddddd
-SQDMLSL_elt_1  01011111zzLMmmmm0111H0nnnnnddddd      SQDMLSL_elt_2  0Q001111zzLMmmmm0111H0nnnnnddddd
-SQRSHL_1       01011110zz1mmmmm010111nnnnnddddd      SQRSHL_2       0Q001110zz1mmmmm010111nnnnnddddd
-UQRSHL_1       01111110zz1mmmmm010111nnnnnddddd      UQRSHL_2       0Q101110zz1mmmmm010111nnnnnddddd
-SQRSHRN_1      010111110IIIIiii100111nnnnnddddd      UQRSHRN_1      011111110IIIIiii100111nnnnnddddd
-SQRSHRUN_1     011111110IIIIiii100011nnnnnddddd      SQDMULL_vec_1  01011110zz1mmmmm110100nnnnnddddd
-```
-
-With them there, 144 more functions appear in the guest `vector` without a change to it.
+Dynarmic's table of instructions has no row for 16 instructions of the processor: `sqdmlal` and `sqdmlsl` with a register and with a lane, `sqrshl`, `uqrshl`, and the scalar forms of `sqrshrn sqrshrun uqrshrn` and
+`sqdmull`. They are rows of ours in `third_party/dynarmic/a64.inc`; this folder knows them by the pattern of their word.
 
 ## Tests
 
@@ -98,8 +85,8 @@ this.
 | `test_a64_simd.cpp` | answers by hand from the manual's pseudocode for each group, and the errors that other translators made: lower halves that `2` forms lose, `cls`, NaN of `fmaxnm`, infinities in `frecps`, `sqdmlsl` that stops twice, a shift by a register beyond the lane, halves that are small, and others. AES, SHA-1 and SHA-256 step by step. Each is asked of the model by its word and of `simd.h` by the emitter's text |
 | `test_a64_simd_dynarmic.cpp` | the answers of Dynarmic's `tests/A64/a64.cpp`, in the same two ways |
 | `test_a64_simd_text.cpp` | the text of each kind of instruction with the high registers, the refusals and their reasons |
-| `test_a64_simd_forms.cpp` | 33,624 words, all combinations of fields of Advanced SIMD: the emitter translates those that are instructions and refuses the others, and the model and the tables of LLVM count the same ones. The 16 instructions without a row, against the model. At the end it says which rows no test reaches: the 53 refused ones |
-| `a64/vector` `integers`, `numbers` | 3,610 functions of one instruction each, through the recompiler: every form, with some of its shifts and lanes, against the model; 600 sets of registers for whole numbers, 1,500 in 16 modes of FPCR for floating point, all 65,536 halves in 32. Registers, base, memory around it and QC |
+| `test_a64_simd_forms.cpp` | 33,624 words, all combinations of fields of Advanced SIMD: the emitter translates those that are instructions and refuses the others, and the model and the tables of LLVM count the same ones. The 16 instructions whose rows are ours, against the model. At the end it says which rows no test reaches: the 53 refused ones |
+| `a64/vector` `integers`, `numbers` | 3,754 functions of one instruction each, through the recompiler: every form, with some of its shifts and lanes, against the model; 600 sets of registers for whole numbers, 1,500 in 16 modes of FPCR for floating point, all 65,536 halves in 32. Registers, base, memory around it and QC |
 | `a64/vector` `functions` | a dot product, a product of 4x4 matrices, colours swapped by `ld4 st4`, colours to grey, `tbl` with 1 to 4 registers, a search for a byte as `memchr` does it, a list of registers over the stack, AES-128 there and back (FIPS 197), SHA-1 and SHA-256 of "abc" (FIPS 180) |
 | `a64/vector` `native` | the same words run by the machine itself, on Linux with an ARM processor: what the model says is what a processor does, flags included |
 | `a64_vector_status_*` | `numbers` and `functions` compiled with `A64_FLOAT_STATUS=1`: the flags are the model's |

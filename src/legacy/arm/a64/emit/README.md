@@ -25,7 +25,7 @@ What the text uses is in `include/nue_legacy/arm/a64/`: `code.h` (macros), `inte
 | Flow | `b b.cond cbz cbnz tbz tbnz bl blr br ret`; every `Way`; a call with a data word behind it; stubs of imports; calls that do not come back; resume points; loops that wait for another thread |
 | System | `svc brk udf`; hints; `dmb dsb isb`; `mrs msr` of `tpidr tpidrro nzcv fpcr fpsr cntpct cntvct ctr dczid` here, of all others through `A64Host`; the cache operations of a program |
 
-Not a row of these groups is left without an answer: `test_a64_decode.cpp` has a word for each of the 665 rows of the table, and the guests below run every row of the first three groups.
+Not a row of these groups is left without an answer: `test_a64_decode.cpp` has a word for each of the 681 rows of the table, and the guests below run every row of the first three groups.
 
 ## The text
 

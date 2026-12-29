@@ -23,7 +23,7 @@ TEST_CASE(every_row) {
         if (i.op() != w.op) { CHECK(!"another row"); std::printf("  %08x is %s, and we say %s\n", w.word, w.text, format(i).c_str()); }
     }
     CHECK_EQ(seen.size(), sizeof kWords / sizeof kWords[0]);
-    CHECK_EQ(seen.size(), 665u);
+    CHECK_EQ(seen.size(), 681u);
 }
 
 TEST_CASE(no_instructions) {

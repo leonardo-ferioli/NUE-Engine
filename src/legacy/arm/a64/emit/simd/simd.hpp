@@ -7,8 +7,7 @@
 
 namespace nue::legacy::arm::tool::a64::simd {
 
-// An instruction by its name in the table of rows. The table has no row yet for some that this processor has (README.md lists them): those stand here by the pattern of
-// their word, as the table writes it, and are found with or without a row.
+// An instruction by its name in the table of rows, or by the pattern of its word, as the table writes it: so stand those whose rows are ours (README.md).
 struct Key {
     A64Op op = A64Op::UnallocatedEncoding;
     uint32_t mask = 0, value = 0;
