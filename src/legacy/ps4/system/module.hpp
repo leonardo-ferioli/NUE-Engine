@@ -1,8 +1,18 @@
 // The parts of the system layer. Each folder has a file exports.cpp with its table of functions and add_<folder>(), which hands it to the bridge (add_library) and fills in
 // what the part answers of Services. Nothing else is seen from outside a folder, except the headers named here.
 //
-//   threads/pthread.hpp   the thread object; who waits, and for what     sync/, files/, process/ and the fibers use it
-//   memory/memory.hpp     what a range of the title's memory is          process/ (stacks, images) and the save data library use it
+//   threads/pthread.hpp            the thread object; who waits, and for what            sync/, files/, process/, exceptions/ and the fibers use it
+//   threads/wait_queue.hpp         how a thread waits and how another one wakes it       whoever makes threads wait
+//   memory/memory.hpp              what a range of the title's memory is                 threads/ (stacks) and the save data library use it
+//   files/mounts.hpp               folders of the title that come and go                 save data, additional content
+//   sync/descriptor_events.hpp     what event queues ask about descriptors               files/, and the sockets
+//   process/title_parameters.hpp   param.sfo of the title                                whoever needs its id, its version, its attributes
+//   process/errno.hpp              errno of a thread                                     whoever has no Services at hand
+//   process/log.hpp                a line in the log, once                               everybody
+//   process/loads.hpp              modules loaded and unloaded while the title runs      app/ and the libraries that bring modules
+//   process/exit.hpp               the functions of atexit, and the end with them        libc/
+//   process/format.hpp             printf over the title's arguments                     libc/, dialogs/
+//   process/random.hpp             bytes that nobody can guess                           libc/, and whoever makes keys or numbers
 #pragma once
 #include "nue_legacy/ps4/bridge/errors.hpp"
 #include "nue_legacy/ps4/bridge/library.hpp"
@@ -17,8 +27,8 @@ void add_memory(Services& s);        // memory/     direct and flexible memory, 
 void add_threads(Services& s);       // threads/    pthreads: threads, attributes, keys, mutexes, conditions, rwlocks, barriers, once
 void add_sync(Services& s);          // sync/       semaphores, event flags, event queues, umtx
 void add_files(Services& s);         // files/      descriptors, directories, stat, asynchronous operations, paths of the guest
-void add_process(Services& s);       // process/    parameters, modules at run time, sysmodule, errno, random numbers, the console's model, system calls, what libc imports
-void add_exceptions(Services& s);    // exceptions/ signal handlers and sceKernelRaiseException, setjmp's friends
+void add_process(Services& s);       // process/    parameters, modules at run time, errno, random numbers, the model, system calls; libSceSysmodule, libSceRandom, libSceCoredump, libSceOpenPsId
+void add_exceptions(Services& s);    // exceptions/ signals between threads: handlers, masks, sceKernelRaiseException
 // ---- other system libraries
 void add_fiber(Services& s);         // fiber/      libSceFiber, libSceUlt
 void add_libc(Services& s);          // libc/       libSceLibcInternal: the system's own C library, which other modules import

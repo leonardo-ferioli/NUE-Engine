@@ -28,6 +28,8 @@ Each package that brings code adds its row, with the licence text next to the co
 | [GPCS4](https://github.com/Inori/GPCS4), [fpPS4](https://github.com/red-prig/fpPS4) | `88480de3`, `04cefd43` | **GPL-3.0**, **LGPL-2.1** | folders looked at only |
 | [FreeBSD](https://github.com/freebsd/freebsd-src) 9.0, the headers of `sys/sys` | `4e26149e5c0c0cd171a9ea428eafec0c80946c30` | BSD-2-Clause, BSD-3-Clause | numbers and layouts of the file functions (`system/files`). No code brought |
 | [FreeBSD](https://github.com/freebsd/freebsd-src) | `4e26149e5c0c0cd171a9ea428eafec0c80946c30` (9.0.0) | BSD-2-Clause and -3-Clause | what the console's kernel descends from: the rules of `kern_event.c`, `kern_umtx.c` and libc's `sem_new.c`, for `system/sync` |
+| [FreeBSD](https://github.com/freebsd/freebsd-src) | `4e26149e5c0c0cd171a9ea428eafec0c80946c30` (9.0.0) | BSD-2-Clause and -3-Clause | numbers of system calls, `sysctl`, `sysconf` and signals, and the layout of `ucontext`, for `system/process` and `system/exceptions`. No code brought |
+| RFC 8439, "ChaCha20 and Poly1305 for IETF Protocols" | document | - | the random numbers of `system/process` |
 | AMD, "Southern Islands Series Instruction Set Architecture" and "Sea Islands Series ..." | documents | - | the shader code |
 
 ## Doubts and decisions for the owner
