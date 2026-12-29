@@ -5,7 +5,7 @@
 
 namespace nue::legacy::arm::tool {
 namespace {
-// What `true` stands for. 64-bit code: measured on a whole game (README.md, "Speed"): with more than six general registers it became slower again, and eight vector
+// What `true` stands for. 64-bit code: others measured it on whole games (README.md, "Speed"): with more than six general registers they became slower again, and eight vector
 // registers leave half of an x86 processor's for what a function computes. 32-bit code: all of them, and the pass leaves out the ones that cost more than they save.
 constexpr uint32_t kGeneral64 = 6, kVectors64 = 8, kGeneral32 = 15;
 constexpr size_t kTogether = 64;                        // functions that one helper takes at a time
