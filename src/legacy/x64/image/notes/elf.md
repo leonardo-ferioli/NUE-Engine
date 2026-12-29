@@ -67,7 +67,7 @@ relocations, unknown ones, imports of libraries that the file does not name. An 
   unwind data, plain and inside a SELF. Everything that is read is compared. The analysis takes them: landing pads and the way back from `setjmp` are ways into their functions, and nothing is behind a call of `abort`.
   `recompile()`, the whole tool, gives code without a problem.
 - Unwind data written byte by byte: 15 forms of addresses, with and without a header; lengths of 64 bits; tables whose landing pads count from another function; ends in the middle, no end, dropped functions.
-- 60 files and 13 pieces of unwind data with one mistake each, whose error has to name it; an encrypted and a compressed SELF.
+- 51 files and 13 pieces of unwind data with one mistake each, whose error has to name it; an encrypted and a compressed SELF.
 - Damaged files, plain and inside a SELF: cut short, every byte changed in three ways, and 24000 with several random numbers. Each has to give an error or an image that does not contradict itself.
 - On Linux, the unwind data of the libraries of the test's own process (the C and C++ libraries among them), with their header and without it, against what the C++ runtime's `_Unwind_Find_FDE` answers for the first and last byte of
   every function and for every 32nd byte of the code; and the place where a `catch` of the test went on, behind a landing pad.
@@ -75,5 +75,9 @@ relocations, unknown ones, imports of libraries that the file does not name. An 
 No title and no module of the console was read: the three kinds of header are written from what others found (below). Nothing watches memory in CI; that nothing is read outside the file or the image rests on the checks of `get`,
 `Image::read` and `DwarfReader`.
 
-Sources: the System V ABI for x86-64 and the Linux Standard Base for `.eh_frame`, its header and the encodings; the Itanium C++ ABI for the tables of landing pads; psdevwiki and the OpenOrbis headers for the console's tags, as
-`docs/THIRD_PARTY_PS4.md` has them. PS4Recomp and shadPS4 (both GPL-2.0-or-later) were read for what the console's files do with `PT_GNU_EH_FRAME`: facts, no code.
+What an ordinary linker writes was looked up before, with a model in Python: 16 libraries of the Android NDK and one program that has not been converted for the console. All 17 have a whole header, `zR` and
+`zPLR` entries with 4-byte relative addresses, no two functions that overlap, and every landing pad inside its own function. That was the model and not this code, and it is not part of CI.
+
+Sources: `.eh_frame`, its header and the forms of addresses are those of the Linux Standard Base and DWARF 4, the tables of landing pads those of the Itanium C++ ABI. The console's numbers are in
+`nue_legacy/ps4/loader/elf.hpp`; `docs/THIRD_PARTY_PS4.md` says where they come from. PS4Recomp and shadPS4 (both GPL-2.0-or-later) were read for what the console's files do with `PT_GNU_EH_FRAME`:
+facts, no code.
