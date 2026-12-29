@@ -23,8 +23,8 @@ namespace sys = nue::legacy::ps4::system;
 static std::mutex g_checking;
 #undef CHECK
 #undef CHECK_EQ
-#define CHECK(cond) do { const bool good_ = (cond); std::lock_guard checking_(g_checking); ++nue_test::checks(); \
-    if (!good_) { ++nue_test::failures(); std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+#define CHECK(...) do { const bool good_ = (__VA_ARGS__); std::lock_guard checking_(g_checking); ++nue_test::checks(); \
+    if (!good_) { ++nue_test::failures(); std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #__VA_ARGS__); } } while (0)
 #define CHECK_EQ(a, b) do { const auto va_ = (a); const auto vb_ = (b); std::lock_guard checking_(g_checking); ++nue_test::checks(); \
     if (!(va_ == vb_)) { ++nue_test::failures(); \
         std::printf("  FAIL %s:%d: %s == %s (%lld vs %lld)\n", __FILE__, __LINE__, #a, #b, (long long)va_, (long long)vb_); } } while (0)

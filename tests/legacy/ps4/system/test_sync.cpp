@@ -258,9 +258,10 @@ TEST_CASE(timeouts) {
 static std::atomic<int32_t> g_answer{0};
 TEST_CASE(cancelled_and_deleted) {
     static const uint64_t waits = guest::function<[](X64Context& c) {
+        const bool flag = (c.r[RDI] & 8) != 0;                                         // read now: calls use the register
         uint64_t seen = 0;
-        CHECK_EQ(wait_for(c.r[RDI] & 8, nullptr, &seen), int32_t(g_answer));
-        CHECK(!(c.r[RDI] & 8) || seen == (g_answer == kGone ? 0x30u : 0x40u));
+        CHECK_EQ(wait_for(flag, nullptr, &seen), int32_t(g_answer));
+        CHECK(!flag || seen == (g_answer == kGone ? 0x30u : 0x40u));
     }>();
     static const uint64_t waits_for_flag = guest::function<[](X64Context& c) { c.r[RDI] |= 8; guest::call(c, waits); }>();
     for (const bool flag : {false, true}) {
