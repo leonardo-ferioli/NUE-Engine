@@ -82,6 +82,13 @@ std::vector<FileRef> Descriptors::all() const {
     return files;
 }
 
+std::vector<int32_t> Descriptors::numbers_of(const std::string& guest) const {
+    std::vector<int32_t> numbers;
+    std::shared_lock lock(mutex_);
+    for (size_t n = 3; n < slots_.size(); ++n) if (slots_[n].file && same_file(slots_[n].file->guest(), guest)) numbers.push_back(int32_t(n));
+    return numbers;
+}
+
 Descriptors& descriptors() { static auto* d = new Descriptors; return *d; }
 
 }  // namespace nue::legacy::ps4::system::files

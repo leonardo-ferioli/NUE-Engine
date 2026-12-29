@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <shared_mutex>
+#include <string>
 #include <vector>
 
 namespace nue::legacy::ps4::system::files {
@@ -20,6 +21,7 @@ public:
     int32_t set_close_on_exec(int32_t number, bool value);
     FileRef forget(int32_t number, bool& last);                          // what was there; `last`: no other number leads to it. 0 to 2 stay
     std::vector<FileRef> all() const;
+    std::vector<int32_t> numbers_of(const std::string& guest) const;     // those that lead to this file, by any way it was opened
 
 private:
     struct Slot { FileRef file; bool close_on_exec = false; };

@@ -1,5 +1,6 @@
 // What is there, what may be done with it, and changing that: stat, access, chmod, utimes, truncate, statfs, pathconf.
 #include "files/descriptors.hpp"
+#include "files/events.hpp"
 #include "files/functions.hpp"
 #include "files/host.hpp"
 #include "threads/pthread.hpp"
@@ -73,7 +74,9 @@ int64_t set_mode(const Place& p, const Info& there, uint32_t mode) {
     if (there.kind == Kind::Device) return -kEINVAL;
     if (!writable(p)) return -kEROFS;
     const bool read_only = !(mode & 0200);
-    return there.kind != Kind::File || read_only == there.read_only ? 0 : -set_read_only(p, read_only);
+    const int32_t error = there.kind != Kind::File || read_only == there.read_only ? 0 : set_read_only(p, read_only);
+    if (!error) changed(p.guest, kNoteAttributes);
+    return -error;
 }
 int64_t set_mode(const char* path, uint32_t mode) {
     Place p;
@@ -93,7 +96,9 @@ int64_t set_time(const Place& p, const Info& there, const Timeval* times) {
     if (there.kind == Kind::Device) return -kEINVAL;
     if (!writable(p)) return -kEROFS;
     if (there.kind == Kind::Directory && p.is_mount) return 0;           // its folder may not have been made yet
-    return -set_times(p, modified);
+    const int32_t error = set_times(p, modified);
+    if (!error) changed(p.guest, kNoteAttributes);
+    return -error;
 }
 int64_t set_time(const char* path, const Timeval* times) {
     Place p;

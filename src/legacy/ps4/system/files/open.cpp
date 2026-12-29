@@ -1,6 +1,7 @@
 // Opening and closing.
 #include "files/descriptors.hpp"
 #include "files/devices.hpp"
+#include "files/events.hpp"
 #include "files/functions.hpp"
 #include "threads/pthread.hpp"
 
@@ -20,16 +21,21 @@ Opened open_place(const Place& p, int32_t flags) {
     case Kind::Directory:
         if (writes || (flags & kTruncate)) return {nullptr, kEISDIR};
         return open_directory(p, flags);
-    case Kind::File:
+    case Kind::File: {
         if (flags & kDirectoryOnly) return {nullptr, kENOTDIR};
         if (writes && !writable(p)) return {nullptr, kEROFS};
         if (writes && there.read_only) return {nullptr, kEACCES};
-        return open_regular(p, there, flags);
+        Opened opened = open_regular(p, there, flags);
+        if (!opened.error && (flags & kTruncate)) changed(p.guest, kNoteAttributes);
+        return opened;
+    }
     case Kind::None: break;
     }
     if (p.must_be_directory) return {nullptr, kENOENT};                  // open does not make directories
     if (const int32_t refused = parent_for_new(p)) return {nullptr, refused};
-    return open_regular(p, there, flags);
+    Opened opened = open_regular(p, there, flags);
+    if (!opened.error) changed_in_folder(p.guest, kNoteWrite);
+    return opened;
 }
 
 // The mode of a new file is not kept: every file may be read, and written in when its mount allows it. chmod can take the second away.

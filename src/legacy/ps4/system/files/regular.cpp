@@ -1,4 +1,5 @@
 // Files, over nue_file. Positions are kept here: O_APPEND, pread on the same descriptor and two threads reading one after the other all look at them.
+#include "files/events.hpp"
 #include "files/file.hpp"
 #include "files/host.hpp"
 
@@ -37,28 +38,12 @@ public:
     }
 
     int64_t write(const Iovec* pieces, int32_t count, int64_t offset) override {
-        const int32_t how = flags();
-        std::unique_lock lock(position_mutex_, std::defer_lock), end(appending(), std::defer_lock);
-        const bool here = offset == kHere;
-        if (here) { lock.lock(); offset = position_; }
-        if (how & kAppend) {
-            end.lock();
-            uint64_t size = 0;
-            if (const nue_result r = nue_file_size(handle_, &size); r < 0) return -errno_of(r);
-            offset = int64_t(size);
-        }
-        if (bytes_of(pieces, count) > INT64_MAX - offset) return -kEFBIG;
-        int64_t done = 0;
-        for (int32_t i = 0; i < count; ++i) {
-            if (!pieces[i].bytes) continue;
-            size_t put = 0;
-            const nue_result r = nue_file_write_at(handle_, uint64_t(offset + done), pieces[i].base, size_t(pieces[i].bytes), &put);
-            done += int64_t(put);
-            if (r < 0 && !done) return -(full(pieces[i].bytes) ? int32_t(kENOSPC) : errno_of(r));
-            if (r < 0 || put < pieces[i].bytes) break;
-        }
-        if (here) position_ = offset + done;
-        if (done && (how & (kSync | kDataSync))) nue_file_sync(handle_);
+        if (!watched()) return put(pieces, count, offset);
+        uint64_t before = 0, after = 0;
+        nue_file_size(handle_, &before);
+        const int64_t done = put(pieces, count, offset);
+        nue_file_size(handle_, &after);
+        if (done > 0) changed(guest(), after > before ? kNoteWrite | kNoteExtend : kNoteWrite);
         return done;
     }
 
@@ -97,8 +82,13 @@ public:
         uint64_t before = 0;
         nue_file_size(handle_, &before);
         const nue_result r = nue_file_set_size(handle_, uint64_t(size));
-        if (r >= 0) return 0;
+        if (r >= 0) { changed(guest(), kNoteAttributes); return 0; }
         return -(uint64_t(size) > before && full(uint64_t(size) - before) ? int32_t(kENOSPC) : errno_of(r));
+    }
+    int64_t left() override {
+        std::lock_guard lock(position_mutex_);
+        uint64_t size = 0;
+        return nue_file_size(handle_, &size) < 0 ? 0 : std::max<int64_t>(int64_t(size) - position_, 0);
     }
     int64_t sync() override {
         const nue_result r = writable() ? nue_file_sync(handle_) : NUE_OK;
@@ -106,6 +96,31 @@ public:
     }
 
 private:
+    int64_t put(const Iovec* pieces, int32_t count, int64_t offset) {
+        const int32_t how = flags();
+        std::unique_lock lock(position_mutex_, std::defer_lock), end(appending(), std::defer_lock);
+        const bool here = offset == kHere;
+        if (here) { lock.lock(); offset = position_; }
+        if (how & kAppend) {
+            end.lock();
+            uint64_t size = 0;
+            if (const nue_result r = nue_file_size(handle_, &size); r < 0) return -errno_of(r);
+            offset = int64_t(size);
+        }
+        if (bytes_of(pieces, count) > INT64_MAX - offset) return -kEFBIG;
+        int64_t done = 0;
+        for (int32_t i = 0; i < count; ++i) {
+            if (!pieces[i].bytes) continue;
+            size_t some = 0;
+            const nue_result r = nue_file_write_at(handle_, uint64_t(offset + done), pieces[i].base, size_t(pieces[i].bytes), &some);
+            done += int64_t(some);
+            if (r < 0 && !done) return -(full(pieces[i].bytes) ? int32_t(kENOSPC) : errno_of(r));
+            if (r < 0 || some < pieces[i].bytes) break;
+        }
+        if (here) position_ = offset + done;
+        if (done && (how & (kSync | kDataSync))) nue_file_sync(handle_);
+        return done;
+    }
     bool full(uint64_t wanted) const { Room now; return room(place_, now) && now.free < wanted; }
     const nue_file handle_;
     const Place place_;

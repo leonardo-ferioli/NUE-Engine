@@ -13,6 +13,7 @@ are FreeBSD 9's.
 | `descriptors` | the table of numbers |
 | `open`, `transfer`, `names`, `status`, `control`, `locks`, `ready` | the functions by subject: opening and closing; reading and writing; making, removing and renaming; `stat`, `access`, `chmod`; `fcntl`, `dup`, `ioctl`; `flock`; `poll` and `select` |
 | `aio_queue`, `aio` | the asynchronous requests: the line with its threads, and the functions |
+| `events` | what event queues (`sync/`) hear of files: how much there is left to read, and what happens to them |
 | `types.hpp`, `functions.hpp`, `exports.cpp` | the numbers and structures; the declarations; the tables, and what is put in `services()` |
 
 ## For the other parts of the system layer
@@ -79,6 +80,8 @@ Asynchronous requests:
   when a command failed: its result says why.
 - A request that is deleted before its end is finished all the same.
 
+Event queues hear of what the title itself does to a file, by whatever descriptor or path, and not of changes from outside. A file that was renamed goes on under its old name for them.
+
 `poll` and `select` ask what belongs to others one after the other: a single one wakes the title at once, among several it may take a millisecond for each. `pselect` does not look at its
 signals.
 
@@ -91,7 +94,7 @@ as one that something happened to, as FreeBSD does).
 4 GiB, names in another case, paths that try to leave the mounts, folders that may only be read, the layout of directory records on the disk and in packages, folders whose files are removed
 while they are walked through, what `stat` says and what `chmod` and `utimes` change, numbers up to the last one, devices, the console in the log, mounts that come, are replaced and go, `mmap`
 of a file, and eight threads on the same files. `test_aio.cpp` has what waits: requests in the order of their priority, cancelled before and after they began, waited for by several threads,
-deleted too early; four thousand reads of which some are cancelled; descriptors of other parts, `poll`, `select` and `flock`. Where the order matters a file of the test's own holds the reads
+deleted too early; four thousand reads of which some are cancelled; descriptors of other parts, `poll`, `select` and `flock`; what an event queue is told of a file and of a folder. Where the order matters a file of the test's own holds the reads
 back, so that it does not depend on how fast the machine is.
 
 Nothing here has been tried with a title.

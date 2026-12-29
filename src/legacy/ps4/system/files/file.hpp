@@ -33,6 +33,7 @@ public:
     virtual int64_t sync() { return -kEINVAL; }
     virtual int64_t entries(void*, uint64_t, int64_t*) { return -kENOTDIR; }                  // getdirentries
     virtual int64_t ready(int32_t wanted, int64_t) { return wanted & (kPollIn | kPollOut); }  // Descriptor::poll. Files and devices never let anybody wait
+    virtual int64_t left() { return 0; }                                 // how many bytes there are from the position to the end, for who asks before reading
     virtual int64_t request(uint32_t, void*) { return -kENOTTY; }                             // ioctl
     virtual int64_t set_flags(int32_t flags) { flags_.store(flags); return 0; }
     virtual int32_t flags() const { return flags_.load(); }              // of open, without those that only opening knows

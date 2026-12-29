@@ -1,6 +1,7 @@
 // system/files: descriptors, directories, stat, asynchronous operations, paths of the guest. Package ps4-kernel-files. The functions are in functions.hpp and
 // the files it names; here are the tables that images are linked against, and what other parts of the console reach through Services.
 #include "files/descriptors.hpp"
+#include "files/events.hpp"
 #include "files/functions.hpp"
 #include "files/mounts.hpp"
 #include "module.hpp"
@@ -96,6 +97,7 @@ void add_files(Services& s) {
     add("libkernel_unity", kPosix);
     add("libScePosix", kPosix);
     add("libkernel_psmkit", kSmall);
+    connect_events();
     s.resolve_path = &files::resolve_path;
     s.add_descriptor = &files::add_descriptor;
     s.find_descriptor = &files::find_descriptor;

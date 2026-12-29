@@ -498,6 +498,52 @@ TEST_CASE(waiting_for_several) {
     CHECK(box.closed == 1 && second.closed == 1);
 }
 
+TEST_CASE(event_queues_about_files) {                                   // the queues are another package's; here is what they are told
+    uint64_t queue = 0;
+    CHECK_EQ(k("sceKernelCreateEqueue", &queue, "files"), 0);
+    const auto next = [&] {                                              // the event that is there now, or an empty one
+        KernelEvent e{};
+        int32_t count = 0;
+        const uint32_t at_once = 0;
+        k("sceKernelWaitEqueue", queue, &e, 1, &count, &at_once);
+        return count == 1 ? e : KernelEvent{};
+    };
+    const int32_t d = opened("/data/watched", kReadWrite | kCreate), other = opened("/data/WATCHED"), folder = opened("/data");
+    CHECK(k("sceKernelAddReadEvent", queue, other, uint64_t(0), uint64_t(1)) == 0 && next().filter == 0);
+    CHECK_EQ(k<int64_t>("sceKernelWrite", d, "0123456789", uint64_t(10)), 10);
+    KernelEvent e = next();
+    CHECK(e.filter == kFilterRead && e.ident == uint64_t(other) && e.data == 10 && e.user == 1);
+    char text[10];
+    CHECK(k<int64_t>("sceKernelRead", other, text, uint64_t(4)) == 4 && next().data == 6);
+    CHECK(k<int64_t>("sceKernelRead", other, text, uint64_t(10)) == 6 && next().filter == 0 && k("sceKernelDeleteReadEvent", queue, other) == 0);
+    CHECK(fails(kEBADF, "sceKernelAddReadEvent", queue, 700, uint64_t(0), uint64_t(1)));
+
+    // What is told about a number of a file while something is done.
+    constexpr uint32_t kDeleted = 1, kWritten = 2, kLonger = 4, kAttributes = 8, kLinks = 0x10, kRenamed = 0x20;
+    const auto told = [&](int32_t number, const auto& action) {
+        CHECK_EQ(k("sceKernelAddFileEvent", queue, number, 0x6Fu, uint64_t(2)), 0);
+        const bool quiet = next().filter == 0;
+        action();
+        const KernelEvent heard = next();
+        CHECK_EQ(k("sceKernelDeleteFileEvent", queue, number), 0);
+        return quiet && heard.filter == -4 && heard.ident == uint64_t(number) ? heard.fflags : 0;
+    };
+    CHECK_EQ(told(other, [&] { k<int64_t>("sceKernelPwrite", d, "x", uint64_t(1), int64_t(0)); }), kWritten);
+    CHECK_EQ(told(other, [&] { k<int64_t>("sceKernelPwrite", d, "x", uint64_t(1), int64_t(30)); }), kWritten | kLonger);
+    CHECK_EQ(told(d, [&] { k("sceKernelFtruncate", d, int64_t(5)); }), kAttributes);
+    CHECK_EQ(told(other, [&] { k("sceKernelChmod", "/data/watched", 0666); }), kAttributes);
+    CHECK_EQ(told(folder, [&] { k("sceKernelMkdir", "/data/new", 0777); }), kWritten | kLinks);
+    CHECK_EQ(told(folder, [&] { closed(opened("/data/new/a", kWriteOnly | kCreate)); }), 0u);                          // not in this folder
+    CHECK_EQ(told(folder, [&] { closed(opened("/data/b", kWriteOnly | kCreate)); }), kWritten);
+    const int32_t b = opened("/data/b");
+    CHECK_EQ(told(b, [&] { k("sceKernelRename", "/data/b", "/data/c"); }), kRenamed);
+    closed(b);
+    CHECK_EQ(told(other, [&] { k("sceKernelUnlink", "/data/watched"); }), kDeleted);
+    CHECK(!fs::exists(g_folder / "data" / "b") && k("sceKernelUnlink", "/data/c") == 0 && k("sceKernelUnlink", "/data/new/a") == 0);
+    CHECK(k("sceKernelRmdir", "/data/new") == 0 && k("sceKernelDeleteEqueue", queue) == 0);
+    closed(d), closed(other), closed(folder);
+}
+
 TEST_CASE(whole_files_locked) {
     const int32_t a = opened("/data/lock", kReadWrite | kCreate), b = opened("/data/LOCK", kReadWrite), twin = k("sceKernelDup", a);
     CHECK(k("sceKernelFlock", a, kLockShared) == 0 && k("sceKernelFlock", b, kLockShared | kLockNonBlock) == 0);
@@ -541,6 +587,7 @@ int main() {
     RUN(a_hundred_reads_and_some_cancelled);
     RUN(descriptors_of_others);
     RUN(waiting_for_several);
+    RUN(event_queues_about_files);
     RUN(whole_files_locked);
     CHECK_EQ(opened("/app0/readme.txt"), 3);                             // nothing was left open
     closed(3);

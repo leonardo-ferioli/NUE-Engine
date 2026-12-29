@@ -1,4 +1,5 @@
 // Making, removing and renaming.
+#include "files/events.hpp"
 #include "files/functions.hpp"
 #include "files/host.hpp"
 #include "threads/pthread.hpp"
@@ -10,6 +11,14 @@ namespace nue::legacy::ps4::system::files {
 namespace {
 
 int32_t result_of(nue_result r) { return r < 0 ? errno_of(r) : 0; }
+
+// The same, and event queues hear of it: the file itself, and the folder that has one name more or less.
+int32_t result_of(nue_result r, const Place& p, uint32_t itself, uint32_t folder) {
+    if (r < 0) return errno_of(r);
+    if (itself) changed(p.guest, itself);
+    changed_in_folder(p.guest, folder);
+    return 0;
+}
 
 bool is_empty(const Place& folder) {
     bool empty = true;
@@ -28,7 +37,7 @@ int32_t make_folder(const char* path) {
     if (!error) return kEEXIST;
     if (error != kENOENT) return error;
     if (const int32_t refused = parent_for_new(p)) return refused;
-    return result_of(nue_vfs_create_directory(p.host.c_str()));
+    return result_of(nue_vfs_create_directory(p.host.c_str()), p, 0, kNoteWrite | kNoteLink);
 }
 
 int32_t remove_folder(const char* path) {
@@ -41,7 +50,7 @@ int32_t remove_folder(const char* path) {
     if (p.is_mount || p.guest == "/" || p.guest == "/dev") return kEBUSY;
     if (!writable(p)) return kEROFS;
     if (!is_empty(p)) return kENOTEMPTY;
-    return result_of(nue_vfs_remove(p.host.c_str()));
+    return result_of(nue_vfs_remove(p.host.c_str()), p, kNoteDelete, kNoteWrite | kNoteLink);
 }
 
 int32_t remove_file(const char* path) {
@@ -53,7 +62,7 @@ int32_t remove_file(const char* path) {
     if (there.kind == Kind::Directory) return kEPERM;
     if (!writable(p)) return kEROFS;
     if (there.read_only) set_read_only(p, false);                        // whether a file may be written in is not asked on the console; Windows does
-    return result_of(nue_vfs_remove(p.host.c_str()));
+    return result_of(nue_vfs_remove(p.host.c_str()), p, kNoteDelete, kNoteWrite);
 }
 
 // Another way to write the same name: the machine would find the old one and leave it as it is, so it goes by a name that nobody has.
@@ -85,7 +94,11 @@ int32_t rename_path(const char* old_path, const char* new_path) {
     if (missing && missing != kENOENT) return missing;
     if (const int32_t refused = parent_for_new(to)) return refused;
     if (from.mount != to.mount) return kEXDEV;
-    if (same_file(from.guest, to.guest)) return from.guest == to.guest ? 0 : change_capitals(from, to);
+    if (same_file(from.guest, to.guest)) {
+        const int32_t error = from.guest == to.guest ? 0 : change_capitals(from, to);
+        if (!error) changed(from.guest, kNoteRename);
+        return error;
+    }
     const bool into_itself = same_file(from.guest, to.guest.substr(0, from.guest.size())) && to.guest[from.guest.size()] == '/';
     if (there.kind == Kind::Directory && into_itself) return kEINVAL;
     if (!missing) {
@@ -98,9 +111,13 @@ int32_t rename_path(const char* old_path, const char* new_path) {
             set_read_only(to, false);
         }
     }
-    const int32_t error = result_of(nue_vfs_rename(from.host.c_str(), to.host.c_str()));
-    if (error) NUE_LOGW("ps4", "rename %s to %s: this machine refuses it (Windows does while one of them is open)", from.guest.c_str(), to.guest.c_str());
-    return error;
+    const nue_result done = nue_vfs_rename(from.host.c_str(), to.host.c_str());
+    if (done < 0) {
+        NUE_LOGW("ps4", "rename %s to %s: this machine refuses it (Windows does while one of them is open)", from.guest.c_str(), to.guest.c_str());
+        return errno_of(done);
+    }
+    result_of(done, from, kNoteRename, kNoteWrite);
+    return result_of(done, to, missing ? 0 : kNoteDelete, kNoteWrite);
 }
 
 // Titles are shut into their own folders: chdir is one of the calls the console refuses them. Relative paths begin at /app0.

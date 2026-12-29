@@ -69,10 +69,7 @@ int64_t request(int32_t d, uint32_t number, void* argument) {
     const bool is_file = !file->foreign() && !file->terminal() && !file->directory() && file->guest().compare(0, 5, "/dev/");
     if (is_file && (number == kSetNonBlock || number == kSetAsynchronous)) return 0;          // reading a file never waits
     if (is_file && number == kBytesToRead) {
-        Stat s;
-        const int64_t at = file->seek(0, kFromHere);
-        if (at < 0 || file->stat(s) < 0) return -kEIO;
-        *static_cast<int32_t*>(argument) = int32_t(std::min<int64_t>(std::max<int64_t>(s.size - at, 0), INT32_MAX));
+        *static_cast<int32_t*>(argument) = int32_t(std::min<int64_t>(file->left(), INT32_MAX));
         return 0;
     }
     char text[96];
