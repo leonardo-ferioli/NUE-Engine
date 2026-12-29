@@ -1,5 +1,8 @@
 // The console's memory functions, called as a title does. Addresses are never the test's own idea: a host may have something anywhere, so a fixed mapping goes inside a range that
 // was reserved first. Every case gives back what it took, and says so at its end.
+//
+// The window is made once in a process. So the program starts itself again for what depends on it: "one-address" does everything on a window that shows memory at one address only,
+// as some hosts have to, and "neo" looks at the model of the console with more memory.
 #include "nue_test.h"
 #include "support/guest.hpp"
 #include "support/image_writer.hpp"
@@ -12,6 +15,7 @@
 #include "nue_legacy/ps4/system/system.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <iterator>
@@ -19,6 +23,10 @@
 #include <string>
 #include <tuple>
 #include <vector>
+
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 using namespace nue::legacy::ps4;
 using namespace nue::legacy::ps4::system::memory;                       // the numbers and the structures; what they are is checked against bytes in `layouts`
@@ -448,7 +456,7 @@ TEST_CASE(random_operations) {
         if (a.kind != b.kind || a.kind == '0' || a.protection != b.protection || a.name != b.name) return false;
         return a.kind == 'R' || (a.id == b.id && a.offset + 1 == b.offset && (a.kind != 'D' || (a.offset < kMemory / 2) == (b.offset < kMemory / 2)));
     };
-    int wrong = 0, id = 0;
+    int wrong = 0, id = 0, good[7] = {}, refused = 0, shown_twice = 0, refused_twice = 0;
     for (int step = 0; step < 700 && !wrong; ++step) {
         const int first = pick(kPages), n = 1 + pick(std::min(12, kPages - first)), operation = pick(7), p = protections[pick(8)], bits = p | (p >> 1 & 1);
         const uint64_t bytes = uint64_t(n) * P;
@@ -461,11 +469,14 @@ TEST_CASE(random_operations) {
             const int direct = (p & 2 ? p | 1 : p) & ~4;
             bool twice = false;
             for (int i = 0; i < kPages; ++i) twice |= (keep || i < first || i >= first + n) && pages[size_t(i)].kind == 'D' && pages[size_t(i)].offset >= from && pages[size_t(i)].offset < from + n;
-            if (twice && !space().aliases) expected = kernel_error(kEBUSY);
+            if (twice && !space().aliases) { expected = kernel_error(kEBUSY); ++refused_twice; }
+            if (twice && !expected) ++shown_twice;
             got = k("sceKernelMapNamedDirectMemory", &at, bytes, direct, flags, memory + int64_t(from) * int64_t(P), 0, names[1]);
             if (!expected) for (int i = 0; i < n; ++i) {
                 pages[size_t(first + i)] = {'D', direct, 0, from + i, 1};
-                if (!got && (direct & 2)) word(at + uint64_t(i) * P) = held[size_t(from + i)] = random();
+                if (got || !(direct & 2)) continue;
+                held[size_t(from + i)] = random();
+                word(at + uint64_t(i) * P) = held[size_t(from + i)];
             }
         } else if (operation == 1) {
             got = k("sceKernelMapFlexibleMemory", &at, bytes, p, flags);
@@ -473,7 +484,10 @@ TEST_CASE(random_operations) {
             if (!expected) for (int i = 0; i < n; ++i) {
                 pages[size_t(first + i)] = {'F', bits, id, i, 0};
                 flexible[size_t(first + i)] = 0;
-                if (!got && (p & 2)) { wrong += word(at + uint64_t(i) * P) != 0; word(at + uint64_t(i) * P) = flexible[size_t(first + i)] = random(); }
+                if (got || !(p & 2)) continue;
+                wrong += word(at + uint64_t(i) * P) != 0;
+                flexible[size_t(first + i)] = random();
+                word(at + uint64_t(i) * P) = flexible[size_t(first + i)];
             }
         } else if (operation == 2) {
             got = k("sceKernelReserveVirtualRange", &at, bytes, flags, 0);
@@ -497,6 +511,7 @@ TEST_CASE(random_operations) {
             }
         }
         wrong += got != expected;
+        ++(got ? refused : good[operation]);
 
         uint64_t charged = 0;
         for (int i = 0; i < kPages; ++i) {
@@ -520,6 +535,10 @@ TEST_CASE(random_operations) {
         if (wrong) std::printf("  step %d: operation %d on %d pages from page %d, protection %x, flags %x: %08x, expected %08x\n", step, operation, n, first, unsigned(p), unsigned(flags), unsigned(got), unsigned(expected));
     }
     CHECK_EQ(wrong, 0);
+    std::printf("  direct %d, flexible %d, reserved %d, unmapped %d, named %d, protected %d; %d refused; shown twice %d, refused for it %d\n", good[0], good[1], good[2], good[3], good[4], good[5] + good[6],
+                refused, shown_twice, refused_twice);
+    for (int i = 1; i < 7; ++i) CHECK(good[i] > 30);                    // a model that agrees about nothing but errors says little
+    CHECK(refused > 30 && (space().aliases ? good[0] > 30 && shown_twice > 10 : good[0] > 5 && refused_twice > 10));
     CHECK_EQ(k("sceKernelMunmap", base, kPages * P), 0);
     CHECK_EQ(k("sceKernelReleaseDirectMemory", memory, kMemory * P), 0);
     CHECK(range_is_free(base, kPages * P) && all_given_back());
@@ -635,8 +654,20 @@ TEST_CASE(an_old_program) {
     CHECK(system::find_range(data, false, r) && r.kind == RangeKind::Image && k("sceKernelMprotect", data, P, 1) == 0 && query(data).protection == 1 && k("sceKernelMprotect", data, P, 3) == 0);
 }
 
-TEST_MAIN_BEGIN
-    add_system();
+TEST_CASE(the_faster_model) {
+    const uint64_t size = k<uint64_t>("sceKernelGetDirectMemorySize");
+    CHECK_EQ(size, (5888 - 448 - 64) * kMiB);
+    CHECK(space().physical_bytes >= size);
+    int64_t last = -1;
+    uint64_t at = 0;
+    CHECK_EQ(k("sceKernelAllocateDirectMemory", int64_t(size - P), size, P, 0, 0, &last), 0);       // there is memory behind all of it
+    CHECK_EQ(k("sceKernelMapDirectMemory", &at, P, 3, 0, last, 0), 0);
+    word(at + P - 8) = 5888;
+    CHECK(word(at + P - 8) == 5888 && last == int64_t(size - P) && k("sceKernelReleaseDirectMemory", last, P) == 0);
+    CHECK(all_given_back());
+}
+
+static void everything() {
     RUN(layouts);
     RUN(direct_memory);
     RUN(direct_mappings);
@@ -648,4 +679,39 @@ TEST_MAIN_BEGIN
     RUN(memory_pools);
     RUN(page_tables);
     RUN(an_old_program);
-TEST_MAIN_END
+}
+static void again(const char* program, const char* how) {
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    std::printf("  no process can be started here: \"%s\" has not run\n", how);
+#else
+    std::string command = std::string("\"") + program + "\" " + how;
+#if defined(_WIN32)
+    command = "\"" + command + "\"";                                   // cmd takes the first and the last one away
+#endif
+    std::printf("---- %s\n", how);
+    CHECK_EQ(std::system(command.c_str()), 0);
+#endif
+}
+
+int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::set_terminate(nue_test::on_terminate);
+    const std::string how = argc > 1 ? argv[1] : "";
+    if (how == "one-address") {
+        SpaceConfig config;
+        config.aliases = false;
+        std::string error;
+        CHECK(create_space(config, &error) && !space().aliases);
+        CHECK_STR(error.c_str(), "");
+    }
+    SystemConfig config;
+    config.neo = how == "neo";
+    add_system(config);
+    if (config.neo) RUN(the_faster_model); else everything();
+    if (how.empty()) {
+        again(argv[0], "one-address");
+        again(argv[0], "neo");
+    }
+    std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
+    return nue_test::failures() ? 1 : 0;
+}

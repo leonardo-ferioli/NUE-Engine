@@ -79,6 +79,7 @@ would write through it.
 `tests/legacy/ps4/system/test_kernel_memory.cpp` calls the functions as a title does, by NID through the tables: the life of direct memory and of its mappings, with every error; flexible
 memory, its budget and its zero pages; reservations, names, stacks and noted ranges; batches; `mmap` with a file system of one file; pools; page tables; 700 random operations against a
 model of pages, where every page is asked for after each of them; and a program of SDK 1.50 that asks for 128 MiB of flexible memory. The offsets of the structure that
-`sceKernelVirtualQuery` fills in are read as bytes.
+`sceKernelVirtualQuery` fills in are read as bytes. The program then starts itself twice more: everything again on a window that shows memory at one address only, and the faster model of
+the console with its larger direct memory.
 
 They cannot say whether the model is right about the console: the errors and the rules by SDK come from published research and from the source of FreeBSD, and no console has been asked.
