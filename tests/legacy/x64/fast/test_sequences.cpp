@@ -2,7 +2,10 @@
 // unit, memory, the stack and the traps have to be the same, also in what a function of the host sees that is called in the middle.
 //
 //   nue_test_legacy_x64_fast_sequences <folder of the guest and of the generated code>
-//   NUE_X64_ROUNDS=<n>   states per function (default 200)
+//   NUE_X64_ROUNDS=<n>   states per function (default 1000)
+//
+// The system puts the block, the stack and the image somewhere else every time, and addresses get into registers and flags: no two runs are the same. So every
+// state also has places of its own for the block and the stack, and a crash says which function it was in and what the registers were.
 #include "nue_test.h"
 #include "support/host.hpp"
 #include "guest_block.hpp"
@@ -12,6 +15,7 @@
 #include "plain_sysv.h"
 #include "plain_win64.h"
 
+#include <csignal>
 #include <fstream>
 #include <iterator>
 #include <vector>
@@ -26,11 +30,23 @@ struct Sequence { uint32_t rva, flags; const char* what; };
 namespace {
 
 constexpr size_t kStackBytes = 1 << 16, kWatched = 8192;       // of the stack: more than these functions use
-alignas(64) uint8_t g_block[kBlockBytes], g_stack[kStackBytes];
+constexpr size_t kPlaces = 64;
+alignas(64) uint8_t g_memory[kBlockBytes + kPlaces * 64], g_stack[kStackBytes];
 bool g_system_v = true;
 
-struct State { X64Context c; uint8_t block[kBlockBytes], stack[kWatched]; bool trapped; uint64_t address; std::string why; };
+struct State { X64Context c; uint8_t block[kBlockBytes], stack[kWatched]; size_t block_at; bool trapped; uint64_t address; std::string why; };
 struct Side { const X64Module& module; const char* name; };
+
+struct { const char* module = "nothing"; uint32_t rva = 0; int state = 0; uint64_t image = 0; const X64Context* c = nullptr; } g_running;
+
+// An address that is none: the guest or the translation went wrong. What is in the context is all of it for the ordinary translation, and what it got last for --fast.
+void crashed(int) {
+    const auto number_of = [](uint64_t v) { return static_cast<unsigned long long>(v); };
+    std::printf("  FAIL %s+%x, state %d: a crash. image %llx block %llx stack %llx\n", g_running.module, g_running.rva, g_running.state,
+                number_of(g_running.image), number_of(reinterpret_cast<uint64_t>(g_memory)), number_of(reinterpret_cast<uint64_t>(g_stack)));
+    for (unsigned n = 0; n < 16 && g_running.c; ++n) std::printf("    r%-2u %016llx%s", n, number_of(g_running.c->r[n]), n % 4 == 3 ? "\n" : "");
+    std::_Exit(1);
+}
 
 // A function of the host. What it returns depends on everything it can see, and it leaves nothing alone that the convention lets it change.
 void twist(X64Context& c) {
@@ -51,9 +67,11 @@ uint64_t number(Random& random) {
 }
 
 void prepare(Random& random, State& s, uint64_t host) {
-    x64::reset_context(g_system_v ? x64::Abi::SysV : x64::Abi::Win64, s.c, reinterpret_cast<uint64_t>(g_stack) + kStackBytes - 64);
+    const uint64_t top = reinterpret_cast<uint64_t>(g_stack) + kStackBytes - 64 - random.below(kPlaces) * 16;
+    x64::reset_context(g_system_v ? x64::Abi::SysV : x64::Abi::Win64, s.c, top);
+    s.block_at = random.below(kPlaces) * 64;
     for (unsigned n = 0; n < 16; ++n) if (n != kSp) s.c.r[n] = number(random);
-    s.c.r[kBx] = reinterpret_cast<uint64_t>(g_block) + kBlockMiddle;
+    s.c.r[kBx] = reinterpret_cast<uint64_t>(g_memory) + s.block_at + kBlockMiddle;
     for (V256& v : s.c.v) for (uint64_t& q : v.q) q = number(random);
     const uint64_t f = random.next();
     s.c.cf = f & 1; s.c.zf = f >> 1 & 1; s.c.sf = f >> 2 & 1; s.c.of = f >> 3 & 1; s.c.pf = f >> 4 & 1; s.c.af = f >> 5 & 1;
@@ -67,7 +85,8 @@ void run(uint64_t target, const State& before, State& after) {
     after.trapped = false;
     after.address = 0;
     after.why.clear();
-    std::memcpy(g_block, before.block, sizeof g_block);
+    std::memcpy(g_memory + before.block_at, before.block, kBlockBytes);
+    g_running.c = &after.c;
     std::memset(g_stack + kStackBytes - kWatched, 0, kWatched);
     g_ticks = 1000;
     {
@@ -76,7 +95,7 @@ void run(uint64_t target, const State& before, State& after) {
         try { x64::enter(g_system_v ? x64::Abi::SysV : x64::Abi::Win64, after.c, target, nullptr, 0); }
         catch (const Trap& t) { after.trapped = true; after.address = t.address; after.why = t.why; }
     }
-    std::memcpy(after.block, g_block, sizeof g_block);
+    std::memcpy(after.block, g_memory + before.block_at, kBlockBytes);
     std::memcpy(after.stack, g_stack + kStackBytes - kWatched, kWatched);
 }
 
@@ -137,7 +156,7 @@ void compare(const std::string& folder, const Functions& guest, const Side& plai
     g_system_v = std::strcmp(abi, "sysv") == 0;
     static const uint64_t host = x64::add_host(&twist, "twist");
     const char* const text = std::getenv("NUE_X64_ROUNDS");
-    const int rounds = text ? std::atoi(text) : 200;
+    const int rounds = text ? std::atoi(text) : 1000;
     std::vector<State> starts(size_t(rounds), State{}), expected(size_t(rounds), State{});
     State ours{};
     Random random{0xA4093822299F31D0ull};
@@ -145,10 +164,17 @@ void compare(const std::string& folder, const Functions& guest, const Side& plai
     for (size_t n = 0; n < guest.count; ++n) {
         const Sequence& f = guest.list[n];
         CHECK(x64::add_image(plain.name, base, bytes, plain.module.functions, *plain.module.function_count));
-        for (int i = 0; i < rounds; ++i) { prepare(random, starts[size_t(i)], host); run(base + f.rva, starts[size_t(i)], expected[size_t(i)]); }
+        g_running = {plain.name, f.rva, 0, base, nullptr};
+        for (int i = 0; i < rounds; ++i) {
+            g_running.state = i;
+            prepare(random, starts[size_t(i)], host);
+            run(base + f.rva, starts[size_t(i)], expected[size_t(i)]);
+        }
         x64::remove_image(base);
         CHECK(x64::add_image(fast.name, base, bytes, fast.module.functions, *fast.module.function_count));
+        g_running = {fast.name, f.rva, 0, base, nullptr};
         for (int i = 0; i < rounds; ++i) {
+            g_running.state = i;
             const State& theirs = expected[size_t(i)];
             run(base + f.rva, starts[size_t(i)], ours);
             ++runs;
@@ -176,6 +202,7 @@ void compare(const std::string& folder, const Functions& guest, const Side& plai
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc < 2) return 2;
+    std::signal(SIGSEGV, &crashed);
     const std::string folder = argv[1];
     compare(folder, {"sysv", k_sysv, std::size(k_sysv), k_sysv_instructions, k_sysv_different},
             {plain_sysv_module, "plain_sysv"}, {fast_sysv_module, "fast_sysv"});
