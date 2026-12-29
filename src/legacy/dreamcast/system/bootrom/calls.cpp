@@ -100,7 +100,7 @@ Jump leave(Context& ctx, BootRomExit where) {
     static constexpr const char* kWhere[] = {"to start again", "to the console's menu", "to the menu for music"};
     nue_log_write(NUE_LOG_INFO, "dreamcast.system", nullptr, 0, "the program leaves %s (from %08X)", kWhere[unsigned(where)], unsigned(ctx.pr));
     if (p.on_exit) p.on_exit(where);
-    if (ctx.pc == kSystemService) p.machine->stop();                         // nobody started another program: this one does not go on
+    if (ctx.pc == kSystemService) p.machine->stop();                // nobody started another program: this one does not go on
     return {};
 }
 

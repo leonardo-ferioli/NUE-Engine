@@ -80,6 +80,7 @@ Sense DiscServices::run_short() {
         case kSeek: return unit_.seek(p[0]);
         case kScan: return unit_.scan(p[0] != 0, p[1]);
         case kStop: unit_.stop(); return {};
+        case kStatus: return request_status();
         case kGetMode: {
             const gdrom::Mode& m = unit_.mode;
             const uint32_t words[4] = {m.speed, m.standby, m.flags, m.retries};

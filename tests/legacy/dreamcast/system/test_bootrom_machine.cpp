@@ -79,7 +79,8 @@ TEST_CASE(where_the_vectors_point) {
 
     // A program can change one, and have all of them put back by the function that it still has the address of.
     c.words(kDiscVector, {0x12345678});
-    CHECK_EQ(c->call<Env, uint32_t>(0x8C001000, 0u, 0u, 0xFFFFFFFFu, 0u), 0u);
+    const uint32_t answer = c->call<Env, uint32_t>(0x8C001000, 0u, 0u, 0xFFFFFFFFu, 0u);
+    CHECK_EQ(answer, 0u);
     CHECK_EQ(c.word(kDiscVector), 0x8C001000u);
     // The second entrance does the same as the first one.
     const uint32_t id = c.call(kInsideVector, kNop, 0, 0, 0);
