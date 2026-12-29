@@ -5,7 +5,7 @@
 
 | File | State |
 |---|---|
-| `simd.h` | one change, marked `NUE:`: `immintrin.h` is included only for x64 |
+| `simd.h` | two changes, marked `NUE:`: `immintrin.h` is included only for x64; the slow paths have the calling convention `preserve_all` except on Windows, where C++ has no name for such a function (`preserve_most` there) |
 | `simd_fp.h`, `fma.c` | as they are |
 | `cpu.h`, `undef.h`, this page | NUE's own |
 
