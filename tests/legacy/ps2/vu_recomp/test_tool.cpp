@@ -251,6 +251,14 @@ TEST_CASE(files_for_the_port) {
     CHECK(files.size() == 4 && files[2].name == "game.0.cpp" && files[3].name == "game.1.cpp");
     CHECK(files[1].text.find("[[gnu::flatten]]") == std::string::npos && files[2].text.find(all[0].function) != std::string::npos && files[3].text.find(all[1].function) != std::string::npos);
     CHECK(output({}, "none")[1].text.find("none_programs = {}") != std::string::npos);
+    // The same program without and with the targets of its jump: both fit, and the one that knows more stands first
+    const PathProgram table = path_program("table");
+    ProgramCode p = program_code(table.program, table.at);
+    const Translation less = translate(p, {.prefix = "less_"});
+    p.targets = table.targets;
+    const std::vector<OutputFile> ordered = output({less, translate(p, {.prefix = "more_"})}, "table");
+    const size_t begin = ordered[1].text.find("kPrograms[]"), first = ordered[1].text.find(", more_", begin), second = ordered[1].text.find(", less_", begin);
+    CHECK(begin != std::string::npos && first != std::string::npos && second != std::string::npos && first < second);
     const std::string folder = fresh("output") + "/deeper";
     std::string error;
     CHECK(write_files(folder, files, error));

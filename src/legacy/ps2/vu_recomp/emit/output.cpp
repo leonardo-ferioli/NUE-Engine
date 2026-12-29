@@ -36,6 +36,9 @@ std::vector<OutputFile> output(const std::vector<Translation>& programs, const s
     std::vector<const Translation*> all;
     std::set<std::tuple<unsigned, uint32_t, uint32_t, uint32_t, uint64_t>> seen;
     for (const Translation& p : programs) if (!p.text.empty() && seen.insert({p.unit, p.start, p.begin, p.bytes, p.hash}).second) all.push_back(&p);
+    // A program that jumps through a register may have been collected several times, with other code in the rest of the memory, and only once with the targets of its jumps. More than one translation fits then, and the unit
+    // takes the first: the one that knows the most places
+    std::stable_sort(all.begin(), all.end(), [](const Translation* a, const Translation* b) { return a->pairs > b->pairs; });
     const size_t parts = std::max(files, 1u);
 
     std::vector<OutputFile> out;
