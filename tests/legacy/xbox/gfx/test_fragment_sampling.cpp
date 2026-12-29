@@ -59,6 +59,36 @@ TEST_CASE(borders) {
     CHECK_EQ(stored_size(scene.s, 0)[1], 16u);
 }
 
+// Around each face of a cube too: s and t move as they do in a flat texture, and the face stays the same.
+TEST_CASE(borders_of_cubes) {
+    struct Face { unsigned axis; float sign; };
+    // How a renderer finds the face of a direction, and where on it: the table of Direct3D, OpenGL and Vulkan.
+    const auto direction_of = [](Face f, float s, float t) {
+        const float across = 2 * s - 1, down = 2 * t - 1;
+        if (f.axis == 0) return Vec4{f.sign, -down, -across * f.sign, 1};
+        if (f.axis == 1) return Vec4{across, f.sign, down * f.sign, 1};
+        return Vec4{across * f.sign, -down, f.sign, 1};
+    };
+    Scene scene;
+    scene.name = "cube_border";
+    scene.stage(0, 3);
+    scene.set_stage(0, gfx::kTextureFormat, 6u << 8 | 2u << 4 | 4u | 1u << 16 | 5u << 20 | 5u << 24);                            // 32 texels, 64 in memory
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        for (const float sign : {1.0f, -1.0f}) {
+            for (const float s : {0.02f, 0.25f, 0.5f, 0.98f}) {
+                for (const float t : {0.03f, 0.5f, 0.75f}) {
+                    Vec4 at = direction_of({axis, sign}, s, t);
+                    for (unsigned c = 0; c < 3; ++c) at[c] *= 3;                                  // its length does not count
+                    scene.coordinates(0, at);
+                    scene.run();
+                    const Vec4 expected = direction_of({axis, sign}, s / 2 + 4 / 64.0f, t / 2 + 4 / 64.0f), seen = scene.seen[0];
+                    for (unsigned c = 0; c < 3; ++c) CHECK_NEAR(seen[c] / 3, expected[c], 1e-5);
+                }
+            }
+        }
+    }
+}
+
 // Readings: a signed byte counts in 2/255, each flag is of its own channel, alpha is like the others.
 TEST_CASE(signs) {
     for (const uint32_t value : {0x00u, 0x01u, 0x7Fu, 0x80u, 0x81u, 0xFFu}) {
@@ -256,6 +286,7 @@ TEST_CASE(kernels) {
 TEST_MAIN_BEGIN
     RUN(texels_as_coordinates);
     RUN(borders);
+    RUN(borders_of_cubes);
     RUN(signs);
     RUN(sixteen_bits);
     RUN(alpha_kill);

@@ -39,6 +39,7 @@ struct Stage {
     bool four_texels = false;                                       // the linear filter in the shader: colour key and depth comparison come before it
     Kernel kernel = Kernel::None;
     uint8_t compare = 0;                                            // 0 to 7, of a depth texture
+    bool cube_border = false;                                       // a cube map with border texels. For other shapes the border is only a scale and an offset
 };
 
 struct Flags {

@@ -30,6 +30,7 @@ struct Unpacker {
 };
 template <class F, class Visit> void each_field(F& f, Visit&& field) {
     field(f.two_sided, 1); field(f.flat, 1); field(f.fog, 2); field(f.alpha_test, 3); field(f.depth_is_w, 1); field(f.depth_float, 1);
+    for (auto& s : f.stage) field(s.cube_border, 1);
     for (auto& s : f.stage) {
         field.next_word();
         field(s.program, 5); field(s.shape, 2); field(s.texels, 3); field(s.dot_mapping, 3); field(s.source, 2); field(s.signs, 4); field(s.inverted, 4);
@@ -77,6 +78,7 @@ Stage stage_of(const KelvinState& s, uint32_t n) {
     stage.shape = view.shape;
     stage.texels = view.texels;
     stage.alpha_kill = control >> 2 & 1;
+    stage.cube_border = view.shape == Shape::Cube && has_border(s, n);
     if (view.texels == Texels::DepthFixed || view.texels == Texels::DepthFloat) {
         stage.compare = uint8_t(s.get(kShadowFunction) & 7);
     } else {

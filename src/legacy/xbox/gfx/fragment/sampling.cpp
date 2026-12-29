@@ -100,9 +100,12 @@ Val compared(Writer& w, const Stage& stage, uint32_t number, Val at, Val referen
 }
 
 Val placed(Writer& w, const Stage& stage, uint32_t number, const Lookup& lookup) {
-    if (stage.shape == Shape::Cube) return lookup.direction ? cube_direction(lookup.at) : plane_on_cube(lookup.at);
-    const Val plane = lookup.direction ? cube_on_plane(lookup.at) : lookup.at;
-    const Val at = plane * pick(w.stage_row(number, kStageScale), {0, 1, 2}) + pick(w.stage_row(number, kStageOffset), {0, 1, 2});
+    const Val scale = pick(w.stage_row(number, kStageScale), {0, 1, 2}), offset = pick(w.stage_row(number, kStageOffset), {0, 1, 2});
+    if (stage.shape == Shape::Cube) {
+        const Val direction = lookup.direction ? cube_direction(lookup.at) : plane_on_cube(lookup.at);
+        return stage.cube_border ? inside_border(direction, scale, offset) : direction;
+    }
+    const Val at = (lookup.direction ? cube_on_plane(lookup.at) : lookup.at) * scale + offset;
     return stage.shape == Shape::Flat ? pick(at, {0, 1}) : at;
 }
 

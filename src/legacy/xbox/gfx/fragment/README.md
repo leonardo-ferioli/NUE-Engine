@@ -27,7 +27,7 @@ references, matrices and sizes are constants.
 the coordinates or a constant give, with a diffuse and a specular read of one normal, and reads by alpha and red or by green and blue. All eight ways to make a vector of a texel. Each program reads
 each kind of texture, as on the console: a cube as a plane and a plane as a cube too.
 
-**Reads.** Division by q; coordinates in texels for textures in rows; border texels, which are part of the texture; signed channels, each by its own flag; Y16 and YB16YA16 as bytes; the
+**Reads.** Division by q; coordinates in texels for textures in rows; border texels, which are part of the texture, also around the faces of a cube; signed channels, each by its own flag; Y16 and YB16YA16 as bytes; the
 four colour key modes, before the linear filter; alpha kill; the eight comparisons of depth textures, fixed and floating, before the linear filter; both kernels.
 
 **Combiners.** One to eight stages with constants for all or for each; the eight mappings, both parts, dot products, the selection by the low or the high bit of spare 0's alpha, bias and
@@ -54,7 +54,6 @@ and 7F as FF, so a filter between -1 and 1 passes through 0 as on the console. A
 
 ## Missing
 
-- **Bordered cube maps** are read without their border: the coordinates are not moved into the picture, and what lies around it appears at the edges.
 - **The depth range** (`394`, `398`) does not cut a depth that a shader writes, nor does the polygon offset add to it.
 - **Depth textures with levels** are read at level 0.
 - Window clip rectangles, logic operations, blending and the coordinates of point sprites are the draw part's. A point sprite's stage 3 needs coordinates from 0 to 1, and with a texture in rows they are texels, so one texel
@@ -69,6 +68,7 @@ and 7F as FF, so a filter between -1 and 1 passes through 0 as on the console. A
   when either filter asks for it, whichever way the texture is scaled.
 - **Derivatives** are the renderer's too. Where a plane is read as a cube, or a cube as a plane, the coordinates jump along the edges of the faces, and the level with them.
 - **Vectors from two signed numbers with 16 bits** (mappings 5 and 6) follow the pattern of the 8-bit ones; no reading was found.
+- **Beyond the border texels** of a bordered texture the sampler repeats or mirrors the whole of what lies in memory, not the picture inside the border.
 - **The colour key of formats with fewer than 8 bits** in a channel compares the bytes after they were widened. Only 8888 has been measured.
 - **An equal depth** in a 24-bit buffer may differ by one from a depth of the same value that the rasteriser made: floats have 24 bits.
 - **0 / 0** in a quotient for the depth gives the farthest one.

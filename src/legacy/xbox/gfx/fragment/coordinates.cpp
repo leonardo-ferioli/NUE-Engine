@@ -16,6 +16,17 @@ Val plane_on_cube(Val at) {
     return join({c.number(1), down * -kInside, across * -kInside});
 }
 
+// A coordinate of a face goes from -1 to 1 there, times the longest component of the direction: s becomes s * scale + offset, and so that one scale * v + shift * longest. The
+// signs are those with which each face looks along its axes.
+Val inside_border(Val d, Val scale, Val offset) {
+    const Val size = absolute(d), shift = scale + offset * 2.0f - 1.0f, x = d[0], y = d[1], z = d[2];
+    const Cond on_x = (size[0] > size[1]) & (size[0] > size[2]), on_y = (size[1] > size[0]) & (size[1] > size[2]);
+    const Val face_x = join({x, y * scale[1] - size[0] * shift[1], z * scale[0] - x * shift[0]});
+    const Val face_y = join({x * scale[0] + size[1] * shift[0], y, z * scale[1] + y * shift[1]});
+    const Val face_z = join({x * scale[0] + z * shift[0], y * scale[1] - size[2] * shift[1], z});
+    return select(on_x, face_x, select(on_y, face_y, face_z));
+}
+
 Val cube_on_plane(Val d) {
     Code& c = *d.code;
     const Val size = absolute(d), x = d[0], y = d[1], z = d[2];
