@@ -12,8 +12,9 @@ template <class T> inline T a64_load_ordered(uint64_t a) { return __atomic_load_
 template <class T> inline void a64_store_ordered(uint64_t a, T v) { __atomic_store_n(reinterpret_cast<T*>(a), v, __ATOMIC_SEQ_CST); }
 template <class T> inline T a64_load_acquire(uint64_t a) { return __atomic_load_n(reinterpret_cast<const T*>(a), __ATOMIC_ACQUIRE); }      // ldapr: may pass an earlier stlr
 
-// 16 bytes are one access to the console only in halves.
-using a64_unaligned128 = unsigned __int128 __attribute__((aligned(1), may_alias));
+// 16 bytes are one access to the console only in halves. A typedef: in `using x = type __attribute__((...))` clang drops the alignment without a word.
+typedef unsigned __int128 a64_unaligned128 __attribute__((aligned(1), may_alias));
+static_assert(alignof(a64_unaligned128) == 1);
 inline unsigned __int128 a64_load128(uint64_t a) { return *reinterpret_cast<const volatile a64_unaligned128*>(a); }
 inline void a64_store128(uint64_t a, unsigned __int128 v) { *reinterpret_cast<volatile a64_unaligned128*>(a) = v; }
 

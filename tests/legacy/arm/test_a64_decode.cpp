@@ -104,7 +104,8 @@ TEST_CASE(a_module) {
     CHECK_EQ(load.field('n'), 16u);
     CHECK_EQ(load.field('t'), 17u);
     CHECK_EQ(load.bits(21, 10) * 8, 0x200u);
-    CHECK_STR(format(load).c_str(), "f9410211 STRx/LDRx (immediate)");
+    const std::string text = format(load);
+    CHECK_STR(text.c_str(), "f9410211 STRx/LDRx (immediate)");
     CHECK_EQ(decode(0, 0xA9BE7BFD).signed_bits(21, 15) * 8, -32);
 }
 

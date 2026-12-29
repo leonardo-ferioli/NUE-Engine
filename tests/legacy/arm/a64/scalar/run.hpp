@@ -3,6 +3,7 @@
 #include "a64/scalar/cases.hpp"
 #include "guest.h"
 #include "nue_legacy/arm/a64/abi.hpp"
+#include "nue_legacy/arm/a64/integer.h"
 #include "nue_test.h"
 
 #include <stdexcept>

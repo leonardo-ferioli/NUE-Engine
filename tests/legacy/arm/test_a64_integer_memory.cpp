@@ -63,7 +63,7 @@ TEST_CASE(exclusive) {
 template <class T> static void one_access() {
     using S = std::make_signed_t<T>;
     static const uint64_t kValues[] = {0, 1, 0x7F, 0x80, 0xFF, 0x7FFF, 0x8000, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x7FFFFFFFFFFFFFFF, 0x8000000000000000, ~0ull, 0x5555555555555555};
-    alignas(8) T memory;
+    alignas(8) T memory = 0;
     const uint64_t a = address(&memory);
     for (const uint64_t x : kValues) for (const uint64_t y : kValues) {
         const T was = T(x), v = T(y);
