@@ -1,7 +1,10 @@
+#include "tool/locals/locals.hpp"
+#include "tool/parallel.hpp"
 #include "tool/unit.hpp"
 
 #include <algorithm>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 
 namespace nue::legacy::arm::tool {
@@ -18,6 +21,41 @@ bool write(const std::filesystem::path& path, const std::string& text, std::stri
     if (!out && error) *error = "cannot write " + path.string();
     return bool(out);
 }
+// Which functions go into which file, in the order of their addresses.
+std::vector<std::vector<const std::string*>> cut(const Unit& u) {
+    std::vector<std::vector<const std::string*>> files;
+    if (u.options.files == 0) {
+        for (const auto& [key, text] : u.code) {
+            if (files.empty() || files.back().size() >= u.options.functions_per_file) files.emplace_back();
+            files.back().push_back(&text);
+        }
+        if (files.empty()) files.emplace_back();
+        return files;
+    }
+    const uint64_t low = u.code.empty() ? 0 : u.code.begin()->first, high = u.code.empty() ? 0 : u.code.rbegin()->first;
+    const uint64_t part = (high - low) / u.options.files + 1;
+    files.resize(u.options.files);
+    for (const auto& [key, text] : u.code) files[size_t((key - low) / part)].push_back(&text);
+    return files;
+}
+
+// With files = 0 a program that shrinks needs fewer files. What is left of an earlier run would be compiled with the others: it goes, if this tool wrote it.
+void remove_old(const Unit& u, size_t files, const std::string& head) {
+    std::error_code code;
+    const std::string before = u.program.name + ".", behind = ".cpp";
+    std::vector<std::filesystem::path> old;
+    for (const auto& entry : std::filesystem::directory_iterator(u.options.out, code)) {
+        const std::string name = entry.path().filename().string();
+        if (name.size() <= before.size() + behind.size() || !name.starts_with(before) || !name.ends_with(behind)) continue;
+        const std::string number = name.substr(before.size(), name.size() - before.size() - behind.size());
+        if (number.size() > 9 || number.find_first_not_of("0123456789") != std::string::npos || (number.size() > 1 && number[0] == '0') || std::stoul(number) < files) continue;
+        std::ifstream in(entry.path(), std::ios::binary);
+        std::string start(head.size(), '\0');
+        if (in.read(start.data(), std::streamsize(start.size())) && start == head) old.push_back(entry.path());
+    }
+    for (const std::filesystem::path& p : old) std::filesystem::remove(p, code);
+}
+
 std::string bytes_of(const std::vector<uint8_t>& v) {
     std::string s;
     for (const uint8_t b : v) s += fmt::format("{}, ", b);
@@ -33,6 +71,8 @@ uint32_t crc32(const uint8_t* bytes, size_t count) {
     }
     return ~crc;
 }
+
+size_t code_files(const Unit& unit) { return cut(unit).size(); }
 
 bool write_files(const Unit& u, std::string* error) {
     std::error_code code;
@@ -56,11 +96,10 @@ bool write_files(const Unit& u, std::string* error) {
     for (const auto& [key, function] : u.names) header += fmt::format("void {}({});\n", function, context);
     header += fmt::format("extern const nue::legacy::arm::{} {}_module;\n", wide ? "A64Module" : "A32Module", name);
 
-    const std::string top = head + fmt::format("#include \"{}_config.h\"\n#include \"nue_legacy/arm/{}/code.h\"\n#include \"{}.h\"\nusing namespace nue::legacy::arm;\n\n", name, wide ? "a64" : "a32", name);
-    const uint64_t low = u.code.empty() ? 0 : u.code.begin()->first, high = u.code.empty() ? 0 : u.code.rbegin()->first;
-    const uint64_t part = (high - low) / u.options.files + 1;
-    std::vector<std::string> files(u.options.files, top);
-    for (const auto& [key, text] : u.code) files[size_t((key - low) / part)] += text + "\n";
+    std::string top = head + fmt::format("#include \"{}_config.h\"\n#include \"nue_legacy/arm/{}/code.h\"\n#include \"{}.h\"\nusing namespace nue::legacy::arm;\n\n", name, wide ? "a64" : "a32", name);
+    const Options& o = u.options;
+    if (o.locals.general || o.locals.vectors || o.registers_as_locals || o.vectors_as_locals) top += wide ? locals::a64_helpers : locals::a32_helpers;
+    const std::vector<std::vector<const std::string*>> files = cut(u);
 
     std::vector<size_t> order(u.entries.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
@@ -91,7 +130,16 @@ bool write_files(const Unit& u, std::string* error) {
     }
 
     bool ok = write(u.options.out / (name + "_config.h"), config, error) && write(u.options.out / (name + ".h"), header, error) && write(u.options.out / (name + ".module.cpp"), module, error);
-    for (size_t i = 0; ok && i < files.size(); ++i) ok = write(u.options.out / fmt::format("{}.{}.cpp", name, i), files[i], error);
+    std::mutex lock;
+    in_parallel(files.size(), [&](size_t i) {
+        std::string text = top, what;
+        for (const std::string* const function : files[i]) text.append(*function).append("\n");
+        if (write(u.options.out / fmt::format("{}.{}.cpp", name, i), text, &what)) return;
+        const std::lock_guard<std::mutex> guard(lock);
+        if (ok && error) *error = what;
+        ok = false;
+    });
+    if (ok) remove_old(u, files.size(), head);
     return ok;
 }
 
