@@ -27,6 +27,9 @@ The conventions are those of [THIRD_PARTY_PPC.md](THIRD_PARTY_PPC.md): "decided"
 | dolsdk2004 `2328b41` (`src/os/OSLink.c`, `src/dvd/dvdfs.c`) | none | for `loader/`: what each type of relocation writes and which places advance, that only a module's first list counts, and how a path is searched in the table of files |
 | Dolphin `fdecfb0` (`Core/Boot/DolReader.cpp`, `DiscIO/{FileSystemGCWii,DiscUtils,Blob}.cpp`) | GPL-2.0-or-later | for `loader/`: what makes a table of files damaged, the sizes of the discs, the first bytes of compressed images |
 | DolRecomp `02e27ac` (`tests/fixtures`) | GPL-3.0 | for `loader/`: what the maps look like that its users have. The maps of the tests are typed anew |
+| dolsdk2004 `2328b41` (`src/os/{OSInterrupt,OSContext,OSAlarm,OS}.c`), ogws `e56d61f` (`src/revolution/OS/OSInterrupt.c`) | none, CC0 | for `bridge/`: the numbers of the interrupts, the order in which they are served, the places of the tables, the masks and the current context in low memory, the layout of OSContext, that the decrementer's handler does not return |
+| Dolphin `fdecfb0` (`Core/PowerPC/Interpreter/Interpreter_SystemRegisters.cpp`, `Core/PowerPC/MMU.cpp`, `Core/HW/GPFifo.cpp`, `Core/Boot/Boot_BS2Emu.cpp`) | GPL-2.0-or-later | for `bridge/`: which special registers have effects, the DMA of the locked cache, what fills the pipe, the values that registers have at a program's start |
+| wiiparty-recomp `7830529` (`interrupts.cpp`, `threads.cpp`) | GPL-3.0-or-later | for `bridge/`: that serving interrupts at backward branches is enough for a whole game |
 | GBATEK | document | the colours and speeds of the Game Boy Advance's logo during a transfer |
 | hwtests `f28077b` | GPL-2.0 | results measured on a console |
 
