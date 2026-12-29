@@ -5,10 +5,10 @@ namespace nue::legacy::xbox::gfx {
 namespace {
 
 enum : uint32_t { kBuffer = 0x700, kStop = 0x704, kBase = 0x900, kLimit = 0x908, kLuminance = 0x910, kChrominance = 0x918, kOffset = 0x920, kSizeIn = 0x928, kPointIn = 0x930, kDsDx = 0x938,
-                  kDtDy = 0x940, kPointOut = 0x948, kSizeOut = 0x950, kFormat = 0x958, kColorKey = 0xB00, kShown = 0xFFC /* not of the chip: the buffer on the display, plus 1 */ };
+                  kDtDy = 0x940, kPointOut = 0x948, kSizeOut = 0x950, kFormat = 0x958, kKeyColor = 0xB00, kShown = 0xFFC /* not of the chip: the buffer on the display, plus 1 */ };
 
 // Remembered only: debug words, luminance and chrominance (contrast, brightness, saturation, hue), limit.
-constexpr Known kKnown[] = {{0x080, 8}, {0x100}, {0x140}, {kBuffer, 2}, {kBase, 24}, {kColorKey}};
+constexpr Known kKnown[] = {{0x080, 8}, {0x100}, {0x140}, {kBuffer, 2}, {kBase, 24}, {kKeyColor}};
 
 uint32_t bit_of(uint32_t shown) { return shown == 1 ? 0x01 : shown == 2 ? 0x10 : 0; }
 
@@ -52,7 +52,7 @@ void pvideo_write(Chip& chip, uint32_t offset, uint32_t value) {
     chip.pvideo.set(offset, value);
     // The registers of the buffer that is on the display, or the key, moved under it: the picture is another one.
     const uint32_t shown = chip.pvideo.get(kShown);
-    if (changed && shown && (offset == kColorKey || (offset >= kBase && offset < kBase + 96 && (offset >> 2 & 1) + 1 == shown))) chip.display.flipped();
+    if (changed && shown && (offset == kKeyColor || (offset >= kBase && offset < kBase + 96 && (offset >> 2 & 1) + 1 == shown))) chip.display.flipped();
 }
 
 void pvideo_blank(Chip& chip) {
@@ -75,7 +75,7 @@ Picture::Overlay pvideo_overlay(const Chip& chip) {
     o.color_key = format >> 20 & 1;
     o.uyvy = !(format >> 16 & 3);
     o.address = (reg(kBase) + reg(kOffset)) & 0x07FFFFFF;
-    o.key = chip.pvideo.get(kColorKey);
+    o.key = chip.pvideo.get(kKeyColor);
     o.from_x = float(in & 0x7FFF) / 16.0f;                          // 4 bits of fraction both ways; the lowest one down is not there
     o.from_y = float(in >> 17) / 8.0f;
     o.step_x = float(reg(kDsDx)) / 1048576.0f;
