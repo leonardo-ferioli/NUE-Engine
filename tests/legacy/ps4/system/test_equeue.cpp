@@ -188,19 +188,21 @@ TEST_CASE(timers) {
     CHECK(look(q).events[0].data >= 3);                                                // nobody looked, and it counted
     CHECK(sce<"sceKernelDeleteTimerEvent">(q, 7) == 0 && sce<"sceKernelDeleteTimerEvent">(q, 7) == kMissing && nothing(q));
     // the fine ones happen once
-    const Timespec late{0, 3'000'000}, early{0, 700'000}, wrong{0, 1'000'000'000};
+    const Timespec late{0, 4'000'000}, early{0, 700'000}, wrong{0, 1'000'000'000};
     before = now_us();
     CHECK(sce<"sceKernelAddHRTimerEvent">(q, 1, &late, uint64_t(1)) == 0 && sce<"sceKernelAddHRTimerEvent">(q, 2, &early, uint64_t(2)) == 0);
     CHECK_EQ(sce<"sceKernelAddHRTimerEvent">(q, 3, &wrong, kNull), kBad);
-    while (now_us() - before < 3100) std::this_thread::yield();
-    Got g = wait(q);
-    CHECK(g.count == 2 && is(g.events[0], 2, kFineTimer, 2) && is(g.events[1], 1, kFineTimer, 1));                         // in the order of their time
+    const uint64_t added = now_us();
+    while (now_us() - added <= 4000) std::this_thread::yield();
+    const Got g = wait(q);
+    const bool in_time = added - before < 3000;                                        // or this thread was away for so long that the first is really earlier
+    CHECK(g.count == 2 && (!in_time || (is(g.events[0], 2, kFineTimer, 2) && is(g.events[1], 1, kFineTimer, 1))));         // in the order of their time
     CHECK(sce<"sceKernelDeleteHRTimerEvent">(q, 1) == kMissing && nothing(q));
     before = now_us();
     CHECK_EQ(sce<"sceKernelAddHRTimerEvent">(q, 2, &early, uint64_t(2)), 0);
     CHECK(wait(q).count == 1 && now_us() - before >= 700);
     CHECK(sce<"sceKernelAddHRTimerEvent">(q, 1, &late, uint64_t(1)) == 0 && sce<"sceKernelDeleteHRTimerEvent">(q, 1) == 0);
-    CHECK_EQ(wait(q, 8, 4000).error, kLate);
+    CHECK_EQ(wait(q, 8, 5000).error, kLate);
     // one that comes while somebody waits for ever already
     g_queue = q;
     const uint64_t t = start(guest::function<[](X64Context&) { CHECK_EQ(wait(g_queue).count, 1); }>());
