@@ -15,7 +15,8 @@ TEST_CASE(arrays) {
     ChipGuest g(false);
     say(kVertexArrayOffset, {0x1000});
     say(kBeginEnd, {6});
-    say(kDrawArrays, {0xFF000000, 0xFF000100, 0x0F000200});         // 256 + 256 + 16 vertices, one after the other
+    words.push_back(same_method(0, kDrawArrays, 3));                // 256 + 256 + 16 vertices, one after the other
+    for (uint32_t range : {0xFF000000u, 0xFF000100u, 0x0F000200u}) words.push_back(range);
     say(kDrawArrays, {0x02001000});                                 // and three from somewhere else
     say(kBeginEnd, {0});
     run(g);

@@ -67,9 +67,10 @@ A method that is not known is remembered (3D) or left out (2D), counted, and nam
 
 ## Display
 
-The blank comes 50 or 60 times per second of the machine's time (`DeviceHost::at`), with its interrupt while it is enabled. A picture goes to the renderer when the address of
-the picture changes, when a flip is counted or the overlay moves; at most one between two blanks, and of several the last. After six blanks without any of this it is shown at every blank: the
-program draws into what is on the screen. Without a mode from the kernel nothing is shown.
+The blank comes 50 or 60 times per second of the machine's time (`DeviceHost::at`), with its interrupt while it is enabled. A picture goes to the renderer when its address
+changes, when a flip is counted or the overlay moves; at most one between two blanks. The first change after a blank began goes out at once, which is where a game's routine makes it; of
+the others the last one, with the first line behind the next blank, unless the routine of that blank has a newer one. After six blanks without any of this the picture is shown again each time:
+the program draws into what is on the screen. Without a mode from the kernel nothing is shown.
 
 ## Missing
 

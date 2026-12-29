@@ -6,7 +6,7 @@
 namespace nue::legacy::xbox::gfx {
 namespace {
 
-// So many blanks without a flip, and the picture is shown at every blank: a program that draws into the buffer on the display, with the processor or the chip, tells nobody.
+// So many blanks without a flip, and the picture is shown again and again: a program that draws into the buffer on the display, with the processor or the chip, tells nobody.
 constexpr uint32_t kQuiet = 6;
 
 }  // namespace
@@ -27,7 +27,7 @@ void Display::set_mode(uint32_t width, uint32_t height, uint32_t pitch, uint32_t
     const uint32_t pixel = format == 0x12 || format == 0x1E ? 4 : 2;
     pramdac_mode(chip_, width, height, total_lines());
     chip_.vga.mode(width, height, pitch, pixel, total_lines());
-    dirty_ = true;                                                  // at the next blank: the kernel stores the address behind this
+    dirty_ = true;                                                  // for the next picture: the kernel stores the address behind this
 }
 
 // ---- time
@@ -57,11 +57,19 @@ void Display::blank() {
     ++number_;
     shown_ = false;
     pvideo_blank(chip_);
+    chip_.raise(chip_.pcrtc, 1);
+    schedule();
+    const uint32_t total = total_lines(), height = height_ ? height_ : 480;
+    chip_.later(chip_.host.now() + 1000000000ull * (total - height) / total / refresh_, [this, serial = serial_] { if (serial == serial_) first_line(); });
+}
+
+// The blank is over. Only now goes out what waited since the picture before: the game's routine had the blank to store a newer address, which is seen in its place. Given at the
+// blank itself, the older one would push the newer one to the next blank, and every one after it.
+void Display::first_line() {
+    if (shown_) return;
     if (dirty_) show();
     else if (quiet_ >= kQuiet) give();
     else ++quiet_;
-    chip_.raise(chip_.pcrtc, 1);
-    schedule();
 }
 
 // ---- the picture
@@ -69,13 +77,13 @@ void Display::blank() {
 void Display::store_address(bool changed) { if (changed) show(); else flipped(); }
 
 void Display::flipped() {
+    if (!shown_ || quiet_ >= kQuiet) dirty_ = true;                 // the store of the address has shown it already, unless what was shown is only the quiet picture
     quiet_ = 0;
-    if (!shown_) dirty_ = true;
 }
 
 void Display::show() {
     quiet_ = 0;
-    dirty_ = shown_;                                                // one picture per blank: another one waits for the next
+    dirty_ = shown_;                                                // one picture per blank: another one waits until the next is over
     if (!shown_) give();
 }
 

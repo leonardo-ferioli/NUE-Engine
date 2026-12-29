@@ -16,8 +16,8 @@ public:
     void set_mode(uint32_t width, uint32_t height, uint32_t pitch, uint32_t format);
     void set_refresh(uint32_t hertz);
 
-    // What changes the picture. The first change after a blank is shown at once, which is when the game's blank routine stores the new address; more of them wait for the next
-    // blank and only the last one is seen.
+    // What changes the picture. The first change after a blank began is shown at once, which is when the game's blank routine stores the new address; of more of them the last one is
+    // seen, with the first line behind the next blank.
     void store_address(bool changed);                               // PCRTC's start address was written
     void flipped();                                                 // the game counted a flip as taken; the store of the address, if there is one, shows it
     void overlay_changed() { show(); }
@@ -28,6 +28,7 @@ public:
 private:
     void schedule();
     void blank();
+    void first_line();
     void show();
     void give();
     void deliver();

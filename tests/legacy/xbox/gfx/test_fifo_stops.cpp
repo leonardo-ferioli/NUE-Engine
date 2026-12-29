@@ -120,6 +120,7 @@ TEST_CASE(context_switch) {
     // the routine of a program: access off, acknowledge, load the context, say whose it is, access on
     g.reg(0x400720, 0);
     g.reg(0x400100, 0x1000);
+    g.chip.finish();                                                // a program looks at the next register until it says so
     CHECK_EQ(g.reg(0x400700), 0u);
     const uint32_t context = 0x20000;
     g.reg(0x700000 + context, 1);                                   // a 3D object

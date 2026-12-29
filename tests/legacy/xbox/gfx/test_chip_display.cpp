@@ -6,7 +6,7 @@ using namespace nue::legacy::xbox;
 using namespace nue::legacy::xbox::gfx;
 using namespace xbox_test;
 
-constexpr uint64_t kSecond = 1000000000ull, kBlank = kSecond / 60 + 1;
+constexpr uint64_t kSecond = 1000000000ull, kBlank = kSecond / 60 + 1, kInBlank = kSecond / 60 * 46 / 525;       // from blank to blank; a little more than one lasts
 
 TEST_CASE(sixty_blanks) {
     ChipGuest g(false);
@@ -76,6 +76,8 @@ TEST_CASE(flips) {
     CHECK_EQ(g.renderer.count(Asked::Present), shown + 1);
     CHECK_EQ(g.renderer.last(Asked::Present)->picture.address, 0x41000u);
     g.machine.advance(kBlank);
+    CHECK_EQ(g.renderer.count(Asked::Present), shown + 1);          // the blank is the program's: it may store another one
+    g.machine.advance(kInBlank);
     CHECK_EQ(g.renderer.count(Asked::Present), shown + 2);
     CHECK_EQ(g.renderer.last(Asked::Present)->picture.address, 0x43000u);
     g.machine.advance(kBlank);
@@ -83,6 +85,31 @@ TEST_CASE(flips) {
     // a flip without another address: the same buffer, drawn again
     g.reg(0x40071C, 2);
     CHECK_EQ(g.renderer.count(Asked::Present), shown + 2);
+    g.machine.advance(kBlank);
+    CHECK_EQ(g.renderer.count(Asked::Present), shown + 3);
+}
+
+// One picture waits, and the routine of the next blank has a newer one: that is seen at once, and the program does not run one blank behind from then on. The same behind a pause.
+TEST_CASE(flip_in_the_blank) {
+    ChipGuest g(false);
+    g.chip.set_display(640, 480, 2560, 0x12);
+    g.reg(0x600800, 0x40000);
+    g.reg(0x600800, 0x41000);
+    for (unsigned n = 0; n < 3; ++n) {
+        const unsigned shown = g.renderer.count(Asked::Present);
+        g.machine.advance(kBlank);
+        CHECK_EQ(g.renderer.count(Asked::Present), shown);
+        g.reg(0x600800, 0x50000 + 0x1000 * n);
+        g.reg(0x40071C, 2);
+        CHECK_EQ(g.renderer.count(Asked::Present), shown + 1);
+        CHECK_EQ(g.renderer.last(Asked::Present)->picture.address, 0x50000 + 0x1000 * n);
+    }
+    const unsigned shown = g.renderer.count(Asked::Present);
+    g.machine.advance(8 * kBlank + kInBlank);                       // long enough for the picture to be shown without a reason
+    CHECK_EQ(g.renderer.count(Asked::Present), shown + 2);
+    g.reg(0x40071C, 2);                                             // drawn again behind it, at the same address
+    g.machine.advance(kBlank);
+    CHECK_EQ(g.renderer.count(Asked::Present), shown + 3);
     g.machine.advance(kBlank);
     CHECK_EQ(g.renderer.count(Asked::Present), shown + 3);
 }
@@ -173,6 +200,7 @@ TEST_MAIN_BEGIN
     RUN(sixty_blanks);
     RUN(raster_line);
     RUN(flips);
+    RUN(flip_in_the_blank);
     RUN(no_flips);
     RUN(overlay);
     RUN(on_the_thread);
