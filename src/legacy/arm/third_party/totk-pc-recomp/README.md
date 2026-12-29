@@ -5,7 +5,7 @@
 
 | File | State |
 |---|---|
-| `simd.h` | two changes, marked `NUE:`: `immintrin.h` is included only for x64; the slow paths have the calling convention `preserve_all` except on Windows, where C++ has no name for such a function (`preserve_most` there) |
+| `simd.h` | two changes, marked `NUE:`: `immintrin.h` is included only for x64; the slow paths have the calling convention `preserve_all` only on x64 outside Windows. On Windows C++ has no name for such a function, and on arm64 clang before 23 compiles a large one wrongly ([LLVM 204564](https://github.com/llvm/llvm-project/issues/204564)): `preserve_most` there |
 | `simd_fp.h`, `fma.c` | as they are |
 | `cpu.h`, `undef.h`, this page | NUE's own |
 

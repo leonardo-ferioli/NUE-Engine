@@ -34,7 +34,9 @@ typedef __uint128_t u128;
 // of the lifted code: preserve_all also keeps the vector registers, so a call site neither spills nor copies its live
 // values around the call and the cold block shrinks to the argument moves, the call and the jump back.
 #if defined(__has_attribute)
-#if __has_attribute(preserve_all) && !(defined(__cplusplus) && defined(_MSC_VER)) // NUE: Microsoft's names of C++ functions have no word for it
+// NUE: not for Microsoft's names of C++ functions, which have no word for it; and not on arm64, where clang before 23 (LLVM issue 204564) saves the frame pointer and
+// the return address outside the frame of such a function when it has 30 registers or more to save, as FN(vredo) has, and it returns to nowhere.
+#if __has_attribute(preserve_all) && !(defined(__cplusplus) && defined(_MSC_VER)) && !defined(__aarch64__)
 #define SNA static __attribute__((noinline, preserve_all))
 #endif
 #endif
