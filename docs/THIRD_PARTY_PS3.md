@@ -33,6 +33,10 @@ The conventions are those of [THIRD_PARTY_PPC.md](THIRD_PARTY_PPC.md): "decided"
 
 - **ps3recomp** is MIT. Its `rsx_fp_decompiler.c` says that it follows named functions of RPCS3's (GPL) fragment decompiler, and other files mention RPCS3. Its shader
   translators are therefore not brought in: ours are written from the encoding.
+- **RPCS3 was read for the RSX's shaders** (GPL-2.0, `127867b`: `rpcs3/Emu/RSX/Program/`, both decompilers and the GLSL snippets among it, `VK/VK{Vertex,Fragment}Program.cpp`, `gcm_enums.h`).
+  `gfx/shaders/` has no line of it: it writes SPIR-V from its own structure, where RPCS3 writes GLSL text. But what the encodings and Mesa do not say was learnt there or compared
+  with it: values of registers (fog, alpha test, coordinates, sRGB), the attribute formats, the remap word, dropped texels, depths read as bytes, how branches and the overlapping halves
+  behave. Whoever wrote it had RPCS3's code before them, so it is not a clean-room work; whether that is enough is the owner's word.
 - **The name hash.** Import names are SHA-1 over the name and a fixed suffix of 16 bytes that belongs to the console's linker. It is in every open tool and is no key;
   the layer carries it, to compute the numbers of its own functions.
 - **SPURS and the codecs are firmware** (`libsre`, `libatrac3plus`...). NUE writes its own. A port may recompile the module from its owner's console instead: the loader
