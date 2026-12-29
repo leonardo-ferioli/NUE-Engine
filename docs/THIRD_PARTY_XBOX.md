@@ -20,6 +20,7 @@ The commit "x86: the outside code its modules start from, untouched" is the unto
 | sizes and rates of the display's timings in `system/av/modes.cpp`, from the list of modes; no code | nxdk `lib/hal/video.c`, same commit; the text is in `src/legacy/xbox/licenses/nxdk-hal-MIT.txt` | MIT |
 | exception and context records in `system/seh/records.hpp` | nxdk `lib/xboxkrnl/xboxdef.h`, same commit | CC0-1.0 |
 | `KProcess` in `bridge/processor.hpp`; the records of floating-point state, timers and statistics in `system/{ke,ps}` | nxdk `lib/xboxkrnl/xboxkrnl.h`, same commit | CC0-1.0 |
+| the records of files, volumes, devices and their requests in `system/io/records.hpp` and `system/ob/ob.hpp` | nxdk `lib/xboxkrnl/xboxkrnl.h`, same commit | CC0-1.0 |
 | most numbers in `gfx/kelvin/methods.hpp`, under names of ours | [envytools](https://github.com/envytools/envytools) `f102b82381f3f11cee113d16374c87091db039d9`, `rnndb/graph/*.xml` | MIT |
 | the XBE format in `loader/{parse,tls,extras}.cpp` | [pyxbe](https://github.com/XboxDev/pyxbe) `d0351587aad929d6a1576b1c0094b362e95b1533` as the description | MIT |
 | the disc's format in `loader/xdvdfs*.cpp` | [xdvdfs](https://github.com/antangelo/xdvdfs) `63296255a7f2f6766943ccbb0e4e948bdfde96ad`, `xdvdfs-core/src/layout`, as the description | MIT |

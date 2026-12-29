@@ -9,6 +9,7 @@ Nothing here blocks the modules: each has a way without it, said in the row.
 | 1 | `nue/vm.h`: map the same memory at several places of a region (`MapViewOfFile3` on placeholders; `memfd_create` or `shm_open` with `mmap(MAP_FIXED)`; `mach_vm_remap`), in units of 64 KiB | The Xbox sees its 64 MiB of RAM at `0x80000000` and again at `0xF0000000`; the Xbox 360 has three views. Until then recompiled code folds the second view into the first with a comparison at each access through a register |
 | 2 | `docs/ABI.md`, table of 2.4, row "Exceptions": "host C++ exceptions never cross into guest frames" | In the Xbox One layer and here, `__except`, `catch`, `longjmp` and the end of a thread cross the recompiled frames as C++ exceptions, and host functions let them pass. The sentence should say so for recompiled code |
 | 3 | `docs/ABI.md` 2.3 and 2.5, token ranges (DECISION 2 of `GUEST_MEMORY.md`): not one range for every guest | `0xF0000000` and `0xF1000000` are RAM on the Xbox. This layer uses `0xB0000000` to `0xB01FFFFF` |
+| 8 | `src/core/os_util.cpp`, `file_time_to_unix_ms`: convert a file's date with `std::chrono::clock_cast` or the platform's own call | It takes the time twice, once from each clock, so `modified_unix_ms` of a file that nobody touched moves by a millisecond from one `nue_vfs_stat` to the next. `system/io` takes two dates within two seconds for the same |
 
 ## To the owners of the other legacy modules
 
