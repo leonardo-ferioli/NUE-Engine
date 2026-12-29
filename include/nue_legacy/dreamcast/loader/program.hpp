@@ -41,7 +41,7 @@ bool read_boot_file(GdDisc& disc, BootFile* out, std::string* error = nullptr, B
 struct ProgramFile {
     std::string name;                                              // its path on the disc
     uint32_t address = 0;                                          // where the game loads it, in any view of main memory
-    std::string section;                                           // its name in the program; empty: the file's, without folders
+    std::string section = {};                                      // its name in the program; empty: the file's, without folders
     uint32_t offset = 0, size = 0;                                 // the part of the file that is loaded there; size 0: to its end
     bool code = true;
     bool resident = false;                                         // it is there before the program can call it, and stays (sh::CodeSection::resident)

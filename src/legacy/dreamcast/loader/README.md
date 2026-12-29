@@ -113,6 +113,7 @@ has Sega's start-up code.
 | `view` | descriptors behind the boot area, every other sector itself; tracks; Q | worked out by hand |
 | `damage` | each message; CDI descriptions with each byte wrong and cut in many places, sheets cut everywhere and with random letters: a message or a disc whose edges can be read | |
 | `chd` | a GD-ROM and CDs through `loader/chd.hpp` | the bytes that were put in |
+| `moved_files` | a file system moved to the areas of both kinds of disc, with a file in the last track, followed from the descriptor on through the view | an image put together by hand after ECMA-119 |
 | `files` | the same boot file out of every image, scrambled on the CDs; files in the last track; a program with its files; refused discs; cut images | the bytes that were put in |
 | `tool` | `nue_dreamcast_program` run on a disc, its file loaded back; mistakes in projects | |
 
