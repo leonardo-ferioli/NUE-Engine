@@ -1,0 +1,8 @@
+LIBRARY host.dll
+EXPORTS
+  put
+  setjmp
+  longjmp
+  call_host
+  _CxxThrowException
+  __CxxFrameHandler3
