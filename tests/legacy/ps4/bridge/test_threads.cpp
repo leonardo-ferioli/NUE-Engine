@@ -161,4 +161,8 @@ TEST_MAIN_BEGIN
     RUN(threads);
     RUN(storage);
     RUN(last_thread);
+    if (!nue_test::failures()) {                       // the last check is the exit code: exit_title ends the process, with the code of the end that came first (0, not 5)
+        std::printf("%d checks, and the end of the process\n", nue_test::checks());
+        exit_title(5);
+    }
 TEST_MAIN_END

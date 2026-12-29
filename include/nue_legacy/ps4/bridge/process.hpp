@@ -14,7 +14,7 @@
 // in the layer's libraries (library.hpp): the C library a game ships with is its own.
 //
 // Any thread may call any of this, also while the title runs. A Module stays where it is, whatever happens to it, until the process ends. Its fields do not change once it is
-// linked, except `started`, which changes under start_module, stop_module and unload_module.
+// linked, except `started`, which changes under start_module, stop_module and unload_module, and `needed`, when a later link_modules brings somebody who needs it.
 #pragma once
 #include "nue_legacy/ps4/bridge/abi.hpp"
 

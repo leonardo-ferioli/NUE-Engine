@@ -94,9 +94,9 @@ void find_needs(Images& all) {
             else if (!has_module(file) && told->insert(file).second)
                 NUE_LOGW("ps4", "%s needs %s, which is not loaded and which the layer does not have: the title stops when it calls something of it", m->path.c_str(), file.c_str());
         }
-        m->needed = false;
     }
-    if (all.program) for (Image* m : start_order(*all.program)) m->needed = true;
+    // Never false again: nothing that is loaded goes, and others may be reading it.
+    if (all.program) for (Image* m : start_order(*all.program)) if (!m->needed) m->needed = true;
 }
 
 void walk(Image& m, std::vector<Image*>& out, std::set<const Image*>& seen) {
