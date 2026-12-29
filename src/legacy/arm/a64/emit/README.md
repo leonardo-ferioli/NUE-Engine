@@ -25,7 +25,7 @@ What the text uses is in `include/nue_legacy/arm/a64/`: `code.h` (macros), `inte
 | Flow | `b b.cond cbz cbnz tbz tbnz bl blr br ret`; every `Way`; a call with a data word behind it; stubs of imports; calls that do not come back; resume points; loops that wait for another thread |
 | System | `svc brk udf`; hints; `dmb dsb isb`; `mrs msr` of `tpidr tpidrro nzcv fpcr fpsr cntpct cntvct ctr dczid` here, of all others through `A64Host`; the cache operations of a program |
 
-Not a row of these groups is left without an answer: `test_a64_decode.cpp` has a word for each of the 665 rows of the table, and the guests below run the groups.
+Not a row of these groups is left without an answer: `test_a64_decode.cpp` has a word for each of the 665 rows of the table, and the guests below run every row of the first three groups.
 
 ## The text
 
@@ -100,6 +100,9 @@ For whoever keeps registers in local variables (`../passes`): the text names `c.
 
 ## Tests
 
+All of them run in CI (`legacy-arm`) on Linux and Windows with x64 processors and on Linux with an ARM one; the Android compiler builds the library.
+No game has been through this emitter.
+
 | Test | What it checks |
 |---|---|
 | `test_a64_decode.cpp` | a word for each row of the table, chosen where Capstone agrees; words of data and 28 reserved forms; every logical immediate counted; where branches, addresses and literals point; the first words of a small executable |
@@ -110,5 +113,5 @@ For whoever keeps registers in local variables (`../passes`): the text names `c.
 | `a64/scalar` `native` | the same functions run by the machine itself, on Linux with an ARM processor: the expected results are the processor's |
 | `a64/scalar` `flags calls returns relocate system` | functions written by hand: all conditions, a million tail calls, calls through tables, one image at two addresses, system registers, stops |
 | `a64/scalar/ways` | an analysis written by hand: each `Way`, jump tables, a word behind a call, stubs, waits, `longjmp` through twenty frames of guest and host, seven activations with the same resume point |
-| `a64/atomic` | four threads on one counter by exclusives, `ldadd`, pairs and `casp`; on neighbouring bytes; behind a lock; Dekker's entry; what two threads may see of each other; a wait that another thread ends |
+| `a64/atomic` | four threads on one counter by exclusives, `ldadd`, pairs and `casp`; on neighbouring bytes; behind a lock; Dekker's entry; what two threads may see of each other, with a function beside it that lacks the order and does see it wrong (the test counts as skipped on a machine where that never happens); a wait that another thread ends |
 | `a64_bad_*` | the recompiler fails on an unknown word, a reserved form and a refused instruction, and names each |

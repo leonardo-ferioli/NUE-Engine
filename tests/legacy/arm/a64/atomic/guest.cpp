@@ -115,6 +115,11 @@ int main(int argc, char** argv) {
     a.word(0xD5033BBF);                                                     // dmb ish
     a.ldr(0, 1);
     a.ret();
+    function("announce_plain");                                             // the same without the order: here two threads do see nobody, now and then
+    a.movz(2, 1);
+    a.str(2, 0);
+    a.ldr(0, 1);
+    a.ret();
     // ---- publish(data, flag, value), look(data, flag): who sees the flag sees the data
     function("publish");
     a.str(2, 0);

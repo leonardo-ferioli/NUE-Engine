@@ -90,7 +90,8 @@ static void dekker() {
     CHECK_EQ(counted + turned_away, 400000u);
 }
 static void order() {
-    for (const char* name : {"announce", "announce_barrier"}) {
+    uint32_t shown = 0;
+    for (const char* name : {"announce", "announce_barrier", "announce_plain"}) {
         uint64_t seen[2] = {};
         uint32_t nobody = 0, both = 0;
         g_memory[0] = g_memory[1] = {};
@@ -99,9 +100,11 @@ static void order() {
             both += seen[0] && seen[1];
             g_memory[0].v[0] = g_memory[1].v[0] = 0;
         });
-        std::printf("%s: both saw the other in %u rounds\n", name, both);
-        CHECK_EQ(nobody, 0u);
+        std::printf("%s: both saw the other in %u rounds, nobody anybody in %u\n", name, both, nobody);
+        if (std::strcmp(name, "announce_plain") == 0) shown = nobody;
+        else CHECK_EQ(nobody, 0u);
     }
+    if (!shown && !nue_test::failures()) { std::printf("this machine did not show what the test looks for, not even without the order\n"); std::exit(77); }
 }
 static void publish() {
     for (const bool barriers : {false, true}) {
