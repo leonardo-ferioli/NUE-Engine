@@ -94,7 +94,8 @@ TEST_CASE(published_modules) {
     for (uint32_t t = 0; t < kThreads; ++t) threads.emplace_back([&] {
         Thread guest(code, a64_default_host(), 65536);
         while (!over) {
-            ++users;                                                        // the title's own way to know that nobody uses it
+            if (!where) { std::this_thread::yield(); continue; }            // else eight threads that only look keep the one waiting that brings it
+            ++users;                                                        // the title's own way to know that nobody uses it: count, and then look again
             if (const uint64_t at = where) { if (a64_call<uint64_t>(guest.c, at + 0x40) != at) ++wrong; ++calls; }
             --users;
         }
@@ -103,8 +104,9 @@ TEST_CASE(published_modules) {
     for (uint32_t n = 0; std::chrono::steady_clock::now() < end || calls < 1000; ++n) {
         const uint64_t at = kOther + n % 1000 * 0x1000;
         code.attach(plugin, at);
+        const uint64_t before = calls;
         where = at;
-        std::this_thread::yield();
+        while (calls == before) std::this_thread::yield();                  // at every place somebody calls it
         where = 0;
         while (users) std::this_thread::yield();
         code.detach(plugin);
@@ -112,6 +114,7 @@ TEST_CASE(published_modules) {
     over = true;
     for (std::thread& t : threads) t.join();
     CHECK_EQ(wrong.load(), 0u);
+    CHECK(calls >= 1000);
 }
 
 TEST_MAIN_BEGIN
