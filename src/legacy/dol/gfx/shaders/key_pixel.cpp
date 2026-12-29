@@ -32,7 +32,7 @@ static uint32_t fog_key(const State& state) {
     const uint32_t bp = state.bp[0xF1];
     uint32_t type = fog_type(bp);
     if (!type) return 0;
-    if (type < 4) type = 2;                                                         // 1 and 3 have no name; taken as linear
+    if (type == 1 || type == 3) note(Note::FogType, bp), type = 2;
     return type << 21 | uint32_t(fog_orthographic(bp)) << 20 | (bits(state.bp[0xE8], 10, 1) ? kFogAdjusted : 0u);
 }
 
@@ -48,10 +48,12 @@ PixelKey pixel_key(const State& state) {
     key.alpha_test = alpha_test_key(bp[0xF3]);
     key.fog = fog_key(state);
     const bool depth_test = bits(bp[0x40], 0, 1), depth_write = depth_test && bits(bp[0x40], 4, 1), early = bits(bp[0x43], 6, 1);
+    if (bits(bp[0xF5], 2, 2) == 3) note(Note::DepthOperation, bp[0xF5]);
     const uint32_t z_operation = std::min(bits(bp[0xF5], 2, 2), 2u);
     const bool z_written = z_operation && depth_test && !early;                     // tested before the texture is read, the depth stays the triangle's
     if (z_operation && (z_written || key.fog)) key.z_texture = bits(bp[0xF5], 0, 2) | z_operation << 2 | (z_written ? kZWritten : 0u);
     key.early_depth = early && depth_write && key.alpha_test != kPasses;            // without a write, or with nothing thrown away, the order is all the same
+    if (bits(bp[0x43], 0, 3) == 2) note(Note::PixelFormat, bp[0x43]);
     const bool alpha_channel = bits(bp[0x43], 0, 3) == 1;                           // RGBA6 is the only format of the frame buffer that has one
     if (alpha_channel) key.pixel_format = kSixBits | (bits(bp[0x41], 2, 1) ? kDithered : 0u);
     if (alpha_channel && bits(bp[0x42], 8, 1) && bits(bp[0x41], 4, 1)) {

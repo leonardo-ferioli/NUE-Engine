@@ -279,6 +279,24 @@ inline void random_stages(Random& r, State& s, uint32_t stages, uint32_t coordin
     for (uint32_t n = 0; n < 8; ++n) s.bp[0xF6 + n] = r.next() & 0xFFFFFF;
     for (uint32_t n = 0; n < 8; ++n) s.tev_registers[n] = r.next() & 0x7FFFFF, s.tev_constants[n] = r.next() & 0x7FFFFF;
 }
+inline void random_indirect(Random& r, State& s) {
+    put(s.bp[0], 16, 3, r.below(5));
+    for (uint32_t i = 0x06; i < 0x0F; ++i) s.bp[i] = r.next() & 0xFFFFFF;
+    for (uint32_t m = 0; m < 3; ++m) put(s.bp[0x06 + 3 * m], 22, 2, r.next()), put(s.bp[0x07 + 3 * m], 22, 2, r.chance(70) ? 3 : r.next()), put(s.bp[0x08 + 3 * m], 22, 1, r.chance(20));
+    for (uint32_t n = 0; n < 16; ++n) {
+        s.bp[0x10 + n] = r.next() & 0x1FFFFF;
+        if (r.chance(30)) s.bp[0x10 + n] = 0;
+        if (r.chance(40)) put(s.bp[0x10 + n], 13, 6, 0);
+    }
+    s.bp[0x25] = r.next() & 0xFFFF;
+    s.bp[0x26] = r.next() & 0xFFFF;
+    s.bp[0x27] = r.next() & 0xFFFFFF;
+    for (uint32_t n = 0; n < 16; ++n) {                             // and stages that show it
+        if (r.chance(60)) put(s.bp[0x28 + n / 2], n & 1 ? 18 : 6, 1, 1);
+        if (r.chance(30)) put(s.bp[0x28 + n / 2], n & 1 ? 19 : 7, 3, 5 + r.below(2));                 // the bump alpha
+        if (r.chance(50)) put(s.bp[0xC0 + 2 * n], 0, 4, 8 + r.below(4));
+    }
+}
 inline PixelInput random_input(Random& r) {
     PixelInput in;
     for (auto& c : in.color) for (float& f : c) f = r.chance(20) ? float(r.below(2)) : float(r.below(256)) / 255.0f;

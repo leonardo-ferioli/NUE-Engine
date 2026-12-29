@@ -4,7 +4,7 @@
 
 namespace nue::legacy::dol::gx::shaders {
 
-enum class Note : uint32_t { ZFreeze, CylindricWrap, SourceRow, DiffuseFunction, IndirectKind, LookupMissing };
+enum class Note : uint32_t { ZFreeze, CylindricWrap, SourceRow, DiffuseFunction, IndirectKind, LookupMissing, FogType, DepthOperation, PixelFormat };
 void note(Note what, uint32_t value);           // value: the register
 
 }  // namespace nue::legacy::dol::gx::shaders

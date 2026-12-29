@@ -34,15 +34,15 @@ behaviour; nothing of either is in here.
 |---|---|---|
 | Z freeze (BP `0x00` bit 19) | not carried out, said in the log | the depth plane of the last triangle stays for those that follow |
 | Coordinates round a cylinder (BP `0x30` bit 17) | not carried out, said in the log | the set-up unit takes the shorter way round |
-| Frame buffers of 16 bits (RGB565), with samples, and of Y, U, V | written with 8 bits | rounded to their bits |
+| Frame buffers of 16-bit colour (RGB565) | written with 8 bits a channel, said in the log | rounded to their bits |
 | Anti-aliased pixels | one sampling point | three, wherever the game puts them |
 | Position between the vertices, level of detail | the host's precision and formula | fixed point, a coarser formula |
 | Near plane | two units of 2^-24 further out | exactly there. Without this a last bit of a sum would clip what lies on it |
 | Direction of a light | made one long before use | used as it is. Games write unit vectors |
 | Share of each light | rounded, then added | the same as far as is known; Dolphin's software renderer cuts the sum off instead. At most one step for each light |
 | Bump alpha of a stage that chooses none, or whose look-up is missing | 0 | not measured. Dolphin's hardware renderer keeps the last one |
-| An indirect look-up that is not there | the coordinate stays | noise |
-| Diffuse function 3, fog 1 and 3, Z operation 3 | taken as clamped, linear, instead | not documented |
+| An indirect look-up that is not there | the coordinate stays, said in the log | noise |
+| Diffuse function 3, fog 1 and 3, Z operation 3 | taken as clamped, linear, instead; said in the log | not documented |
 | Emboss | s by the stream's second vector, t by the third, as in Dolphin | Aurora has them the other way round |
 
 Belongs to the renderer, not to shaders: logic operations, blending and its factors, culling, the width of lines and points, the bounding box, copies.
@@ -60,8 +60,9 @@ that reads the registers and knows nothing of keys, so that a field which a key 
 | `tev` | results by hand; each of the 64 modes with numbers at the edges; 3000 random set-ups, 150 with sixteen stages |
 | `indirect` | offsets by hand; 3000 random set-ups with textures that differ in every 1/128 of a texel; the gradient that chooses the level of detail |
 | `end` | the 256 alpha tests; fog by hand and 1500 random ones; Z textures; dither; which alpha is written |
-| `light` | each kind by hand; 1500 random set-ups against double precision |
-| `texgen` | 1500 random set-ups; q = 0, numbers that are none, missing sources, ramps, emboss |
+| `light` | each kind by hand; 1500 random set-ups against double precision; every bit of a channel's register, turned, shows |
+| `texgen` | 1500 random set-ups; q = 0, numbers that are none, missing sources, ramps, emboss; every bit of the registers, turned, shows |
+| `fields` | whether the comparison with the reference can fail: for each of 61 fields of the pixel's registers, a shader made with a bit of it turned differs |
 | `position` | 2000 random views down to the pixel and the 24-bit depth |
 | `keys` | what does not change a key and what does; bits turned at random: the same key, the same picture; 1500 states of random bits load, run and fit together |
 

@@ -163,23 +163,28 @@ TEST_CASE(colours_that_are_not_there) {
     CHECK_EQ(colors(kHasColor0 | kHasColor1), 10000);
 }
 
+static State random_set_up(Random& r) {
+    State s = plain_state();
+    for (auto* m : {&s.position_matrices[0], &s.normal_matrices[0]})
+        for (uint32_t n = 0; n < (m == &s.position_matrices[0] ? 256u : 96u); ++n) m[n] = bits_of(r.plain(2));
+    for (uint32_t n = 0; n < 8; ++n) {
+        const auto three = [&](float limit) { return std::array<float, 3>{r.plain(limit), r.plain(limit), r.plain(limit)}; };
+        set_light(s, n, r.next() << 8 | r.next() >> 24, three(1), three(1), three(50), three(1));
+    }
+    xf(s, 0x1009) = 2;
+    for (uint32_t n = 0x100A; n < 0x100E; ++n) xf(s, n) = r.next() << 8 ^ r.next();
+    for (uint32_t n = 0x100E; n < 0x1012; ++n) {
+        xf(s, n) = r.next() & 0x7FFF;
+        if (r.chance(60)) put(xf(s, n), 1, 1, 1);
+    }
+    return s;
+}
+
 TEST_CASE(random_light) {
     Random r(9);
     int exact = 0, close = 0, off = 0;
     for (int i = 0; i < 1500; ++i) {
-        State s = plain_state();
-        for (auto* m : {&s.position_matrices[0], &s.normal_matrices[0]})
-            for (uint32_t n = 0; n < (m == &s.position_matrices[0] ? 256u : 96u); ++n) m[n] = bits_of(r.plain(2));
-        for (uint32_t n = 0; n < 8; ++n) {
-            const auto three = [&](float limit) { return std::array<float, 3>{r.plain(limit), r.plain(limit), r.plain(limit)}; };
-            set_light(s, n, r.next() << 8 | r.next() >> 24, three(1), three(1), three(50), three(1));
-        }
-        xf(s, 0x1009) = 2;
-        for (uint32_t n = 0x100A; n < 0x100E; ++n) xf(s, n) = r.next() << 8 ^ r.next();
-        for (uint32_t n = 0x100E; n < 0x1012; ++n) {
-            xf(s, n) = r.next() & 0x7FFF;
-            if (r.chance(60)) put(xf(s, n), 1, 1, 1);
-        }
+        const State s = random_set_up(r);
         const uint32_t attributes = kHasNormal | (r.below(4) << 2);
         Program program(make_vertex_shader(vertex_key(s, attributes)));
         VertexUniforms uniforms;
@@ -203,10 +208,32 @@ TEST_CASE(random_light) {
     CHECK(off * 500 <= exact + close + off);
 }
 
+// Could the test above see a mistake? A shader made with one bit of the channel's register turned has to differ from the reference, for each of the bits.
+TEST_CASE(every_bit_of_a_channel_shows) {
+    Random r(15);
+    for (uint32_t bit = 0; bit < 15; ++bit) {
+        int seen = 0;
+        for (int i = 0; i < 150; ++i) {
+            const State s = random_set_up(r);
+            State other = s;
+            xf(other, 0x100E) ^= 1u << bit;
+            const Vertex v = random_vertex(r);
+            const VertexResult got = run_vertex(other, kHasNormal | kHasColor0, v);
+            const Lit want = reference(s, kHasNormal | kHasColor0, v);
+            bool differs = false;
+            for (size_t p = 0; p < 3; ++p) differs |= std::abs(byte_of(got.color[0][p]) - want.color[0][p]) > 2;
+            seen += got.ok && differs;
+        }
+        CHECK(seen >= 5);
+        if (seen < 5) std::printf("  bit %u: seen %d times\n", bit, seen);
+    }
+}
+
 TEST_MAIN_BEGIN
     RUN(diffuse_light);
     RUN(a_spot);
     RUN(a_highlight);
     RUN(colours_that_are_not_there);
     RUN(random_light);
+    RUN(every_bit_of_a_channel_shows);
 TEST_MAIN_END

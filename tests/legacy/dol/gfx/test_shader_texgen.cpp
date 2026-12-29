@@ -47,20 +47,31 @@ void put_row(std::array<uint32_t, 0x100>& memory, uint32_t row, std::array<float
 
 }  // namespace
 
+static State random_set_up(Random& r) {
+    State s = plain_state();
+    for (auto* m : {&s.position_matrices, &s.post_matrices}) for (uint32_t& w : *m) w = bits_of(r.plain(2));
+    xf(s, 0x103F) = 1 + r.below(8);
+    s.bp[0x00] = 8;                                                 // the pixel stage may ask for more than there are
+    xf(s, 0x1012) = r.below(2);
+    for (uint32_t n = 0; n < 8; ++n) {
+        xf(s, 0x1040 + n) = word(r.below(2), r.below(2), 0, r.below(13));
+        xf(s, 0x1050 + n) = r.below(64) | r.below(2) << 8;
+    }
+    return s;
+}
+// How far a coordinate is from the reference's, relative to its size
+static double distance(const Vec4& got, const Double3& want) {
+    double miss = 0;
+    for (size_t c = 0; c < 3; ++c) miss = std::max(miss, std::fabs(double(got[c]) - want[c]) / (1 + std::fabs(want[c])));
+    return miss;
+}
+
 TEST_CASE(random_coordinates) {
     Random r(10);
     int wrong = 0;
     for (int i = 0; i < 1500; ++i) {
-        State s = plain_state();
-        for (auto* m : {&s.position_matrices, &s.post_matrices}) for (uint32_t& w : *m) w = bits_of(r.plain(2));
-        const uint32_t count = 1 + r.below(8);
-        xf(s, 0x103F) = count;
-        s.bp[0x00] = 8;                                             // the pixel stage may ask for more than there are
-        xf(s, 0x1012) = r.below(2);
-        for (uint32_t n = 0; n < 8; ++n) {
-            xf(s, 0x1040 + n) = word(r.below(2), r.below(2), 0, r.below(13));
-            xf(s, 0x1050 + n) = r.below(64) | r.below(2) << 8;
-        }
+        State s = random_set_up(r);
+        const uint32_t count = xf(s, 0x103F);
         Program program(make_vertex_shader(vertex_key(s, kEverything)));
         VertexUniforms uniforms;
         fill(s, uniforms);
@@ -70,9 +81,7 @@ TEST_CASE(random_coordinates) {
             CHECK(got.ok);
             for (uint32_t n = 0; n < 8; ++n) {
                 const Double3 want = n < count ? regular(s, v, n) : Double3{};
-                double miss = 0;
-                for (size_t c = 0; c < 3; ++c) miss = std::max(miss, std::fabs(double(got.coordinate[n][c]) - want[c]) / (1 + std::fabs(want[c])));
-                if (miss < 2e-3) continue;                          // the sums go to some thousands, in singles
+                if (distance(got.coordinate[n], want) < 2e-3) continue;                               // the sums go to some thousands, in singles
                 if (wrong++ < 4)
                     std::printf("  coordinate %u (%05X, %03X): %g %g %g, not %g %g %g\n", n, xf(s, 0x1040 + n), xf(s, 0x1050 + n), double(got.coordinate[n][0]), double(got.coordinate[n][1]),
                                 double(got.coordinate[n][2]), want[0], want[1], want[2]);
@@ -186,8 +195,30 @@ TEST_CASE(emboss) {
     CHECK_EQ(got.coordinate[2][2], 0.0f);
 }
 
+// Could the test above see a mistake? One bit of the coordinate's registers turned, for each that means something
+TEST_CASE(every_bit_of_a_coordinate_shows) {
+    Random r(16);
+    const auto seen = [&](uint32_t reg, uint32_t bit) {
+        int out = 0;
+        for (int i = 0; i < 150; ++i) {
+            const State s = random_set_up(r);
+            State other = s;
+            xf(other, reg) ^= 1u << bit;
+            const Vertex v = random_vertex(r);
+            const VertexResult got = run_vertex(other, kEverything, v);
+            out += got.ok && distance(got.coordinate[0], regular(s, v, 0)) > 2e-3;
+        }
+        if (out < 5) std::printf("  0x%04X bit %u: seen %d times\n", reg, bit, out);
+        return out;
+    };
+    for (const uint32_t bit : {1u, 2u, 4u, 7u, 8u, 9u, 10u}) CHECK(seen(0x1040, bit) >= 5);
+    for (const uint32_t bit : {0u, 1u, 2u, 3u, 4u, 5u, 8u}) CHECK(seen(0x1050, bit) >= 5);
+    CHECK(seen(0x1012, 0) >= 5);
+}
+
 TEST_MAIN_BEGIN
     RUN(random_coordinates);
+    RUN(every_bit_of_a_coordinate_shows);
     RUN(a_q_of_nothing);
     RUN(numbers_that_are_none);
     RUN(sources_that_are_not_there);
