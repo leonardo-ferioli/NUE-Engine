@@ -82,16 +82,26 @@ TEST_CASE(a_pause_keeps_the_rest_of_a_block) {
 TEST_CASE(stop_from_the_console_itself) {
     ByHand device;
     std::unique_ptr<Pull> pull;
-    int blocks = 0;
-    pull = Pull::create({2, 48000}, 256, [&](std::span<float> block) {
-        std::fill(block.begin(), block.end(), 1.0f);
-        if (++blocks == 3) pull->stop();
+    Counting console;
+    console.size = 256;
+    pull = Pull::create({2, 48000}, 256, [&, make = console.fill()](std::span<float> block) {
+        make(block);
+        if (console.blocks == 3) pull->stop();
     });
     pull->start();
-    const std::vector<float> heard = device.render(4000);
-    CHECK_EQ(blocks, 3);
-    CHECK_EQ(std::count(heard.begin(), heard.end(), 1.0f), 3 * 256 * 2);     // the block that said it is played to its end
+    std::vector<float> heard = device.render(4000);
+    CHECK_EQ(console.blocks, 3u);
     CHECK_EQ(heard.back(), 0.0f);
+    pull->start();                                          // goes on where it was, also in the middle of that block
+    device.render(1000, heard);
+    CHECK(console.blocks > 3);
+    float expected = 1;
+    for (size_t i = 0; i < heard.size(); i += 2) {
+        if (!heard[i]) continue;
+        CHECK_EQ(heard[i], expected);
+        expected += 1;
+    }
+    CHECK(expected > 1500 && expected < 1520);              // 512 and what the mixer had taken of the third block, and 1000 more
 }
 
 TEST_CASE(another_rate) {

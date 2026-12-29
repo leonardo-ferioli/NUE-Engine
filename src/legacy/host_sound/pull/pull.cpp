@@ -47,7 +47,7 @@ private:
         rendering = nullptr;
     }
     void take(float* frame) {
-        if (blocks_.empty() && !playing_.load(std::memory_order_acquire)) std::fill_n(frame, format_.channels, 0.0f);        // `fill` itself called stop()
+        if (blocks_.empty() && !playing_.load(std::memory_order_acquire)) std::fill_n(frame, format_.channels, 0.0f);        // `fill` called stop() a moment ago
         else std::copy_n(blocks_.next(), format_.channels, frame);
     }
 
