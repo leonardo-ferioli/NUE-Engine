@@ -26,6 +26,7 @@ Each package that brings code adds its row, with the licence text next to the co
 | [RPCSX](https://github.com/RPCSX/rpcsx) | `e8ae1481ab7ba04d5c6bef89dd852aabba2c88ff` | **GPL-2.0** | numbers of system calls |
 | [Kyty](https://github.com/InoriRus/Kyty) | `4733b7e1c91b10554a52007903d74dc76c39a230` | MIT | may be brought: command processor, shader decoder, `va_list` |
 | [GPCS4](https://github.com/Inori/GPCS4), [fpPS4](https://github.com/red-prig/fpPS4) | `88480de3`, `04cefd43` | **GPL-3.0**, **LGPL-2.1** | folders looked at only |
+| [FreeBSD](https://github.com/freebsd/freebsd-src) 9.0, the headers of `sys/sys` | `4e26149e5c0c0cd171a9ea428eafec0c80946c30` | BSD-2-Clause, BSD-3-Clause | numbers and layouts of the file functions (`system/files`). No code brought |
 | AMD, "Southern Islands Series Instruction Set Architecture" and "Sea Islands Series ..." | documents | - | the shader code |
 
 ## Doubts and decisions for the owner
