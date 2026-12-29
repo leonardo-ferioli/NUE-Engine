@@ -41,7 +41,7 @@ The local network: 10/8, 172.16/12, 192.168/16, 169.254/16, fe80::/10, fc00::/7,
 
 The answers are BSD's, which the libraries of the consoles come from.
 
-- **Connecting.** `InProgress`, then `Already` until it is decided, then `IsConnected`; a failure is told once, by `take_error()` or by the next call. "Any address" means this machine. Port 0 is
+- **Connecting.** `InProgress`, then `Already` until it is decided, then `IsConnected`; a failure is told once, by `take_error()` or by the next call (Windows' `SO_ERROR` keeps it). "Any address" means this machine. Port 0 is
   `AddressNotAvailable`. After a failure the socket may try again, but not on Apple's systems, where it is of no more use.
 - **A closed port of this machine** refuses at once. Windows asks three times, for two seconds; `SIO_TCP_INITIAL_RTO` turns that off (Windows 10 1709 and later).
 - **Too early.** Sending or receiving while the connection is made: `WouldBlock`. Without one: `NotConnected`. After `shut_down(Send)`, or when the other side is gone: `ShutDown`, and never a signal. Receiving
@@ -49,7 +49,7 @@ The answers are BSD's, which the libraries of the consoles come from.
 - **Datagrams.** One that is cut gives `MessageSize` and what fits. A socket that is connected hears of a closed port (`ConnectionRefused`); one with many partners does not (Windows would tell it, and end its next
   `receive`). `available()` is the size of the first datagram everywhere, not the sum. Apple's systems refuse datagrams of more than 9 KB until told otherwise (`MessageSize`), and one with an address on a
   connected socket (`IsConnected`).
-- **`poll()`.** A stream that neither listens nor connects is never ready; Linux calls it hung up. The end of the other side's data is `kRead`. A failed connection is `kWrite | kFailed`: `WSAPoll` kept
+- **`poll()`.** A stream that neither listens nor connects is never ready; Linux calls it hung up. One whose connection failed is ready for both directions once the error was taken. The end of the other side's data is `kRead`. A failed connection is `kWrite | kFailed`: `WSAPoll` kept
   silent about it until Windows 10 2004, so there a connection that is being made is looked at with `select()` every 20 ms as well. A socket that is not open is `kFailed`.
 - **`close()`** never waits, and what was sent still goes out. Linux would hold the thread for the seconds of `Linger`, and Windows would refuse to close. Whoever has to wait as the console does it before.
 - **IPv6** sockets speak to IPv4 addresses as well. An IPv6 address on an IPv4 socket is `FamilyNotSupported`.
@@ -65,6 +65,8 @@ Every option can be written and read back on every system. What a host does not 
 | `Broadcast` of streams; `KeepAlive`, `InlineUrgent` of datagrams | on Windows. Elsewhere the host takes them, and they do nothing there either |
 | `TypeOfService` | on Windows, where the administrator marks packets |
 | `Linger` | anywhere, but for 0 on a stream: `close()` then resets the connection |
+
+A server that starts again at its port needs `ReuseAddress`. Linux wants it of the old connections too, which have it from their listener, so it has to be set every time; BSD asks only the new one.
 
 `SendBuffer` and `ReceiveBuffer` give back what was asked for, and not the double of it, as Linux does. `MulticastLoop` belongs to the sender, on Windows to the receiver. `NoDelay` of datagrams and the
 multicast options of streams are `OptionNotSupported`.
@@ -149,14 +151,16 @@ write, so the exchange asks it again after 10 ms at the latest.
 |---|---|
 | `test_address`, `test_url` | text both ways, kinds, distances; the examples of RFC 3986 |
 | `test_stream` | both directions at once in pieces of many sizes, half close, refusal, reset, a port that is taken, urgent data, calls at the wrong moment |
-| `test_datagram` | cut, empty, 60000 bytes, one other side, nobody there, both families |
+| `test_datagram` | cut, empty, 60000 bytes, one other side, nobody there, odd addresses |
 | `test_options` | each option written and read back on both types and families, inherited by accepted sockets, `close()` with something unsent |
 | `test_poll` | every direction, limits of time, 200 sockets, sockets that are not open, `Waker` |
-| `test_reach` | nothing leaves, nothing listens outside, strangers from this machine's own network address are not heard, a group on the loopback |
+| `test_reach` | nothing leaves, nothing listens outside, a group on the loopback |
+| `test_strangers` | whoever comes from this machine's own address in the local network is not heard by a socket with `Machine`. Skipped where there is no such address, or where it cannot reach the loopback |
+| `test_v6` | streams and datagrams over ::1, to IPv4 from an IPv6 socket, reach, an HTTP server at the second address of `localhost`. Skipped without IPv6 |
 | `test_resolver` | numbers, `localhost`, and with a resolver of the test's own: waiting, forgetting, letting go inside `then` |
 | `test_system` | the interfaces, `/proc/net/route` and `/etc/resolv.conf` as text, the numbers of the errors |
 | `test_http_answer` | each kind of answer cut at every byte, what is not HTTP, heads without an end |
 | `test_http` | whole exchanges: each kind of body cut at every byte, servers that close, reset, go silent, answer early or talk too much |
 | `test_tls` | the provider's place, with one that turns bits around |
 
-None of it has run yet: it is written, and CI has to say the rest.
+The first run in CI found one mistake in the module (a failed connection was told for ever on Windows) and some in the tests; what came after them is not known yet.

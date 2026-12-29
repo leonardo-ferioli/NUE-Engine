@@ -260,6 +260,7 @@ Error Socket::take_error() {
     if (!is_open()) return Error::NotSocket;
     Error e = host::error_from(host::pending_error(host::Fd(fd_)));
     if (type_ == Type::Datagram) return e == Error::ConnectionReset ? Error::ConnectionRefused : e;
+    if (phase_ == Phase::Failed) return Error::None;                // told already; Windows keeps it and would tell it every time
     if (phase_ == Phase::Connecting) {
         Address other;
         if (e != Error::None) phase_ = Phase::Failed;

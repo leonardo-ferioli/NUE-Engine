@@ -15,14 +15,14 @@ TEST_CASE(at_once) {
         const auto number = look_up("192.168.7.8", reach);  // a number is no question, however far it is
         CHECK(number->done() && number->wait(0) && number->result().error == Error::None);
         CHECK(number->result().addresses.size() == 1 && number->result().addresses[0] == Address::ipv4(0xC0A80708));
-        CHECK_STR(number->result().canonical.c_str(), "192.168.7.8");
+        CHECK_TEXT(number->result().canonical, "192.168.7.8");
         const auto six = look_up("2001:db8::1", reach);
         CHECK(six->done() && six->result().addresses.size() == 1 && text(six->result().addresses[0]) == "2001:db8::1");
         for (const char* n : {"localhost", "LocalHost", "localhost."}) {
             const auto here = look_up(n, reach);
             CHECK(here->done() && here->result().error == Error::None && here->result().addresses.size() == 2);
             CHECK(here->result().addresses[0] == Address::ipv4(kHere) && text(here->result().addresses[1]) == "::1");
-            CHECK_STR(here->result().canonical.c_str(), "localhost");
+            CHECK_TEXT(here->result().canonical, "localhost");
         }
         const auto empty = look_up("", reach);
         CHECK(empty->done() && empty->result().error == Error::NameNotFound);

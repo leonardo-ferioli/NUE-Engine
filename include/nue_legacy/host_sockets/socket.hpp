@@ -78,7 +78,8 @@ private:
 enum : uint32_t { kRead = 1, kWrite = 2, kUrgent = 4, kFailed = 8 };
 struct Poll { const Socket* socket = nullptr; uint32_t wanted = 0; uint32_t ready = 0; };
 // How many are ready; 0 only looks, -1 waits for something. `ready` has what was wanted, and kFailed unasked: an error to be taken, or a socket that is not open. A stream
-// that neither listens nor connects is never ready, and when there is nothing but those to wait for, -1 returns 0 at once.
+// that neither listens nor connects is never ready, and when there is nothing but those to wait for, -1 returns 0 at once. One whose connection failed is ready for
+// both directions, and tells whoever tries that it is not connected.
 size_t poll(std::span<Poll> entries, int32_t milliseconds);
 
 struct Interface {

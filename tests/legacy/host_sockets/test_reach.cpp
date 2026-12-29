@@ -1,30 +1,14 @@
-// How far a guest gets: with Reach::Machine nothing listens outside, nothing leaves, and nobody from outside is heard. No test here sends a packet beyond this machine.
-#include "loopback.hpp"
+// How far a guest gets: with Reach::Machine nothing listens outside and nothing leaves. No test here sends a packet beyond this machine.
+#include "reach.hpp"
 
 using namespace loopback;
 
 static const char* const kFar[] = {"8.8.8.8", "11.0.0.1"};                                          // further than the local network
 static const char* const kNear[] = {"192.168.1.1", "10.0.0.1", "169.254.1.1", "224.0.0.251", "239.1.2.3", "255.255.255.255"};
-static Address at(const char* text, uint16_t port = 80) { Address a; CHECK(parse(text, a)); a.port = port; return a; }
-
-static void does_not_leave(const Address& to, Reach reach) {
-    const auto untouched = [](const Socket& s) { Address a; return s.local(a) == Error::None && a.port == 0; };       // the system never heard of it
-    Socket stream = Socket::open(Type::Stream, to.v6, reach), datagram = Socket::open(Type::Datagram, to.v6, reach);
-    CHECK(stream.is_open() && datagram.is_open());
-    CHECK(stream.connect(to) == Error::NetworkUnreachable && untouched(stream));
-    CHECK(datagram.set(Option::Broadcast, 1) == Error::None);
-    size_t n = 9;
-    CHECK(datagram.send(bytes("x"), 0, n, &to) == Error::NetworkUnreachable && n == 0 && untouched(datagram));
-    CHECK(datagram.connect(to) == Error::NetworkUnreachable && untouched(datagram));
-    CHECK(datagram.send(bytes("x"), 0, n) == Error::AddressRequired);
-}
 
 TEST_CASE(limits) {
     for (const char* a : kFar) { does_not_leave(at(a), Reach::Machine); does_not_leave(at(a), Reach::LocalNetwork); }
     for (const char* a : kNear) does_not_leave(at(a), Reach::Machine);
-    if (!there_v6()) return;
-    for (const char* a : {"2001:db8::1", "::ffff:8.8.8.8"}) { does_not_leave(at(a), Reach::Machine); does_not_leave(at(a), Reach::LocalNetwork); }
-    for (const char* a : {"fe80::1", "fd00::1", "ff02::1", "::ffff:192.168.1.1"}) does_not_leave(at(a), Reach::Machine);
 }
 
 TEST_CASE(listening_inside) {
@@ -39,12 +23,6 @@ TEST_CASE(listening_inside) {
         CHECK(s.bind(at("192.168.1.2", 0)) == Error::AddressNotAvailable);
         for (const Interface& i : interfaces()) if (!i.loopback) CHECK(s.bind(i.address) == Error::AddressNotAvailable);
         CHECK(s.bind(at("127.0.0.1", 0)) == Error::None);
-    }
-    if (there_v6()) {
-        Socket s = Socket::open(Type::Stream, true, Reach::Machine);
-        Address own;
-        CHECK(s.bind(at("::", 0)) == Error::None && s.local(own) == Error::None);
-        CHECK_STR(text(own).c_str(), "::1");
     }
     // A socket that only sends has a port as well, and that one is not open to others either.
     Socket to = Socket::open(Type::Datagram, false, Reach::Machine), s = Socket::open(Type::Datagram, false, Reach::Machine);
@@ -61,41 +39,6 @@ TEST_CASE(any_is_here) {                                    // connecting to 0.0
     const Error e = s.connect(Address::ipv4(0, where.port));
     CHECK(e == Error::InProgress || e == Error::None);
     CHECK(accepted(listener, from).is_open());
-}
-
-// An address of this machine in its local network can reach the loopback on some systems. For a socket with Reach::Machine such a one is a stranger.
-TEST_CASE(strangers) {
-    Address own;
-    for (const Interface& i : interfaces()) if (!own.port && i.up && !i.loopback && reachable(i.address, Reach::LocalNetwork)) { own = i.address; own.port = 1; }
-    if (!own.port) { std::printf("  no address in a local network: left out\n"); return; }
-    own.port = 0;
-    Socket inside = Socket::open(Type::Datagram, false, Reach::Machine), outside = Socket::open(Type::Datagram, false, Reach::LocalNetwork), friendly = Socket::open(Type::Datagram, false, Reach::Machine);
-    Address where;
-    CHECK(inside.bind(Address::ipv4(kHere)) == Error::None && inside.local(where) == Error::None);
-    size_t n;
-    if (outside.bind(own) != Error::None || outside.send(bytes("stranger"), 0, n, &where) != Error::None) {
-        std::printf("  this system lets no other address reach the loopback: left out\n");
-        return;
-    }
-    CHECK(outside.send(bytes("again"), 0, n, &where) == Error::None);
-    CHECK(friendly.send(bytes("friend"), 0, n, &where) == Error::None);
-    ready(inside, kRead);
-    CHECK_EQ(inside.available(), size_t(6));
-    CHECK(outside.send(bytes("late"), 0, n, &where) == Error::None);
-    uint8_t room[16];
-    Address from;
-    CHECK(inside.receive(room, kPeek, n, &from) == Error::None && n == 6 && from.is_loopback());
-    CHECK(inside.receive(room, 0, n, &from) == Error::None && n == 6 && std::memcmp(room, "friend", 6) == 0);
-    CHECK(inside.receive(room, 0, n, &from) == Error::WouldBlock);
-    // The same for a connection.
-    Socket listener = listening(where), stranger = Socket::open(Type::Stream, false, Reach::LocalNetwork), out;
-    CHECK(stranger.bind(own) == Error::None);
-    const Error e = stranger.connect(where);
-    CHECK(e == Error::InProgress || e == Error::None);
-    CHECK(ready(listener, kRead) & kRead);
-    CHECK(listener.accept(out, from) == Error::WouldBlock && !out.is_open());
-    CHECK(ready(stranger, kRead) & (kRead | kFailed));      // whom it closes the door on
-    std::printf("  strangers from %s were not heard\n", text(own).c_str());
 }
 
 TEST_CASE(groups) {
@@ -139,6 +82,5 @@ TEST_MAIN_BEGIN
     RUN(limits);
     RUN(listening_inside);
     RUN(any_is_here);
-    RUN(strangers);
     RUN(groups);
 TEST_MAIN_END

@@ -31,7 +31,7 @@ TEST_CASE(order) {
     host::sort_by_use(all);
     std::string names;
     for (const Interface& i : all) names += i.name + " ";
-    CHECK_STR(names.c_str(), "main second virtual down lo ");
+    CHECK_TEXT(names, "main second virtual down lo ");
 }
 
 TEST_CASE(files) {

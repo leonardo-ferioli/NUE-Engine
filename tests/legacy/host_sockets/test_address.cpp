@@ -1,6 +1,6 @@
 // Addresses: text both ways, kinds, and how far each one is.
 #include "nue_legacy/host_sockets/address.hpp"
-#include "nue_test.h"
+#include "check_text.hpp"
 
 using namespace nue::legacy::host_sockets;
 
@@ -13,9 +13,9 @@ static Address address(const char* t) {
 TEST_CASE(numbers) {
     const Address a = address("192.168.1.2");
     CHECK(!a.v6 && a.ipv4() == 0xC0A80102 && a.port == 0 && a == Address::ipv4(0xC0A80102));
-    CHECK_STR(text(Address::ipv4(0x7F000001, 80)).c_str(), "127.0.0.1");
-    CHECK_STR(text(address("0.0.0.0")).c_str(), "0.0.0.0");
-    CHECK_STR(text(address("255.255.255.255")).c_str(), "255.255.255.255");
+    CHECK_TEXT(text(Address::ipv4(0x7F000001, 80)), "127.0.0.1");
+    CHECK_TEXT(text(address("0.0.0.0")), "0.0.0.0");
+    CHECK_TEXT(text(address("255.255.255.255")), "255.255.255.255");
     Address kept = Address::ipv4(1, 2);
     for (const char* t : {"", "1", "1.2.3", "1.2.3.4.5", "1.2.3.", ".1.2.3", "1..2.3", "256.1.1.1", "1.2.3.1000", "01.2.3.4", "1.2.3.4 ", " 1.2.3.4", "0x7f.0.0.1", "1.2.3.4:80", "localhost", "1.2.3.-4", "+1.2.3.4"}) {
         if (parse(t, kept)) { CHECK(false); std::printf("  \"%s\" is no address\n", t); }
@@ -30,7 +30,7 @@ TEST_CASE(numbers_v6) {
         {"1:2:3:4:5:6:7:8", "1:2:3:4:5:6:7:8"}, {"1:2:3:4:5:6:7::", "1:2:3:4:5:6:7:0"}, {"::2:3:4:5:6:7:8", "0:2:3:4:5:6:7:8"}, {"0001:002:03::", "1:2:3::"},
         {"::ffff:1.2.3.4", "::ffff:1.2.3.4"}, {"::ffff:102:304", "::ffff:1.2.3.4"}, {"64:ff9b::1.2.3.4", "64:ff9b::102:304"}, {"1:2:3:4:5:6:1.2.3.4", "1:2:3:4:5:6:102:304"},
         {"fe80::1%7", "fe80::1%7"}, {"fe80::abcd:0:0:1%4294967295", "fe80::abcd:0:0:1%4294967295"}};
-    for (const auto& s : same) CHECK_STR(text(address(s.from)).c_str(), s.to);
+    for (const auto& s : same) CHECK_TEXT(text(address(s.from)), s.to);
     const Address a = address("102:304:506:708:90a:b0c:d0e:f10");
     for (int i = 0; i < 16; ++i) CHECK_EQ(int(a.bytes[size_t(i)]), i + 1);
     CHECK_EQ(address("fe80::1%7").scope, 7u);

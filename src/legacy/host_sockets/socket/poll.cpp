@@ -56,6 +56,11 @@ size_t poll(std::span<Poll> entries, int32_t milliseconds) {
         p.ready = 0;
         if (!p.socket || !p.socket->is_open()) { p.ready = kFailed; ++ready; continue; }
         if (Inside::idle(*p.socket)) continue;              // Linux calls it hung up, the others say nothing
+        if (Inside::failed(*p.socket)) {                    // both directions have ended, and the error was taken; Windows goes on showing it
+            p.ready = p.wanted & (kRead | kWrite);
+            ready += p.ready != 0;
+            continue;
+        }
         Entry e{};
         e.fd = host::Fd(p.socket->native());
         e.events = short((p.wanted & kRead ? kIn : 0) | (p.wanted & kWrite ? kOut : 0) | (p.wanted & kUrgent ? kBand : 0));

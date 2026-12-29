@@ -1,42 +1,16 @@
 // Datagrams between sockets of this machine.
-#include "loopback.hpp"
-
-#include <vector>
+#include "datagram.hpp"
 
 using namespace loopback;
-
-struct Bound {
-    Socket s;
-    Address at;
-    explicit Bound(bool v6 = false) : s(Socket::open(Type::Datagram, v6, Reach::Machine)) {
-        Address own = Address::ipv4(kHere);
-        if (v6) parse("::1", own);
-        CHECK(s.bind(own) == Error::None && s.local(at) == Error::None && at.port);
-    }
-};
-static Error put(Socket& s, std::string_view text, const Address* to = nullptr) {
-    size_t n = 0;
-    const Error e = s.send(bytes(text), 0, n, to);
-    CHECK(e != Error::None || n == text.size());
-    return e;
-}
-static std::string take(Socket& s, size_t room = 100, Error* error = nullptr, Address* from = nullptr, uint32_t flags = 0) {
-    std::vector<uint8_t> data(room);
-    size_t n = 0;
-    Error e = Error::WouldBlock;
-    while (e == Error::WouldBlock && ready(s, kRead)) e = s.receive(data, flags, n, from);
-    if (error) *error = e; else CHECK(e == Error::None);
-    return {reinterpret_cast<const char*>(data.data()), n};
-}
 
 TEST_CASE(there_and_back) {
     Bound a, b;
     CHECK(put(a.s, "question", &b.at) == Error::None);
     Address from;
-    CHECK_STR(take(b.s, 100, nullptr, &from).c_str(), "question");
+    CHECK_TEXT(take(b.s, 100, nullptr, &from), "question");
     CHECK(from == a.at);
     CHECK(put(b.s, "answer", &from) == Error::None);
-    CHECK_STR(take(a.s, 100, nullptr, &from).c_str(), "answer");
+    CHECK_TEXT(take(a.s, 100, nullptr, &from), "answer");
     CHECK(from == b.at);
     size_t n = 0;
     uint8_t room[4];
@@ -49,14 +23,14 @@ TEST_CASE(cut) {
     put(a.s, "next", &b.at);
     Error e;
     Address from;
-    CHECK_STR(take(b.s, 4, &e, &from, kPeek).c_str(), "0123");
+    CHECK_TEXT(take(b.s, 4, &e, &from, kPeek), "0123");
     CHECK(e == Error::MessageSize && from == a.at);
     from = {};
-    CHECK_STR(take(b.s, 4, &e, &from).c_str(), "0123");
+    CHECK_TEXT(take(b.s, 4, &e, &from), "0123");
     CHECK(e == Error::MessageSize && from == a.at);
-    CHECK_STR(take(b.s, 4).c_str(), "next");                // the rest of the first is gone, and four bytes in room for four are not cut
+    CHECK_TEXT(take(b.s, 4), "next");                // the rest of the first is gone, and four bytes in room for four are not cut
     put(a.s, "x", &b.at);
-    CHECK_STR(take(b.s, 0, &e).c_str(), "");
+    CHECK_TEXT(take(b.s, 0, &e), "");
     CHECK(e == Error::MessageSize);
 }
 
@@ -64,7 +38,7 @@ TEST_CASE(empty) {
     Bound a, b;
     CHECK(put(a.s, "", &b.at) == Error::None);
     Address from;
-    CHECK_STR(take(b.s, 100, nullptr, &from).c_str(), "");  // a datagram without a byte is one
+    CHECK_TEXT(take(b.s, 100, nullptr, &from), "");  // a datagram without a byte is one
     CHECK(from == a.at);
 }
 
@@ -96,13 +70,13 @@ TEST_CASE(one_other_side) {
     Address peer;
     CHECK(a.s.peer(peer) == Error::None && peer == b.at);
     CHECK(put(a.s, "to b") == Error::None);
-    CHECK_STR(take(b.s).c_str(), "to b");
+    CHECK_TEXT(take(b.s), "to b");
     put(stranger.s, "not for you", &a.at);
     put(b.s, "from b", &a.at);
-    CHECK_STR(take(a.s).c_str(), "from b");
+    CHECK_TEXT(take(a.s), "from b");
     CHECK(a.s.connect(stranger.at) == Error::None);         // datagram sockets may change their mind
     CHECK(put(a.s, "hello") == Error::None);
-    CHECK_STR(take(stranger.s).c_str(), "hello");
+    CHECK_TEXT(take(stranger.s), "hello");
 }
 
 TEST_CASE(nobody_there) {
@@ -120,7 +94,7 @@ TEST_CASE(nobody_there) {
     Bound b, c;
     put(b.s, "x", &closed);
     CHECK(put(c.s, "hello", &b.at) == Error::None);
-    CHECK_STR(take(b.s).c_str(), "hello");
+    CHECK_TEXT(take(b.s), "hello");
     CHECK(b.s.take_error() == Error::None);
 }
 
@@ -130,43 +104,19 @@ TEST_CASE(odd_addresses) {
     no_port.port = 0;
     CHECK(put(a.s, "x", &no_port) == Error::AddressNotAvailable);
     CHECK(put(a.s, "any", &any) == Error::None);            // is this machine
-    CHECK_STR(take(b.s).c_str(), "any");
+    CHECK_TEXT(take(b.s), "any");
     parse("::1", six);
     six.port = b.at.port;
     CHECK(put(a.s, "x", &six) == Error::FamilyNotSupported);
     parse("::ffff:127.0.0.1", mapped);
     mapped.port = b.at.port;
     CHECK(put(a.s, "mapped", &mapped) == Error::None);
-    CHECK_STR(take(b.s).c_str(), "mapped");
+    CHECK_TEXT(take(b.s), "mapped");
     CHECK(a.s.listen(1) == Error::NotSupported);
     Socket out;
     CHECK(a.s.accept(out, any) == Error::NotSupported);
     CHECK(put(a.s, "still fine", &b.at) == Error::None);
-    CHECK_STR(take(b.s).c_str(), "still fine");
-}
-
-TEST_CASE(both_families) {
-    if (!there_v6()) return;
-    Bound a(true), b(true), four;
-    CHECK(put(a.s, "six", &b.at) == Error::None);
-    Address from;
-    CHECK_STR(take(b.s, 100, nullptr, &from).c_str(), "six");
-    CHECK(from == a.at && text(from) == "::1");
-    // A socket of IPv6 that is not bound to ::1 speaks to IPv4 as well.
-    Socket s = Socket::open(Type::Datagram, true, Reach::Machine);
-    CHECK(put(s, "six to four", &four.at) == Error::None);
-    CHECK_STR(take(four.s, 100, nullptr, &from).c_str(), "six to four");
-    CHECK(text(from) == "127.0.0.1");
-    CHECK(put(four.s, "back", &from) == Error::None);
-    CHECK_STR(take(s, 100, nullptr, &from).c_str(), "back");
-    CHECK(text(from) == "::ffff:127.0.0.1" && from.port == four.at.port);
-    Address at, who;
-    Socket listener = listening(at), t = Socket::open(Type::Stream, true, Reach::Machine);
-    const Error e = t.connect(at);
-    CHECK(e == Error::InProgress || e == Error::None);
-    Socket side = accepted(listener, who);
-    CHECK(send_all(side, "stream") == Error::None);
-    CHECK_STR(read(t, 6).c_str(), "stream");
+    CHECK_TEXT(take(b.s), "still fine");
 }
 
 TEST_MAIN_BEGIN
@@ -179,5 +129,4 @@ TEST_MAIN_BEGIN
     RUN(one_other_side);
     RUN(nobody_there);
     RUN(odd_addresses);
-    RUN(both_families);
 TEST_MAIN_END

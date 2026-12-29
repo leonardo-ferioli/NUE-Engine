@@ -1,20 +1,20 @@
 // URLs: apart, together, and one said in relation to another. The relative ones are the examples of RFC 3986, 5.4.
 #include "nue_legacy/host_sockets/http.hpp"
-#include "nue_test.h"
+#include "check_text.hpp"
 
 using namespace nue::legacy::host_sockets;
 
 TEST_CASE(apart) {
     Url u;
     CHECK(parse("HTTPS://me:se%20cret@Example.com:8443/a/b%20c;d?x=1&y=/?@:#part?2", u));
-    CHECK_STR(u.scheme.c_str(), "https");
-    CHECK_STR(u.user.c_str(), "me");
-    CHECK_STR(u.password.c_str(), "se%20cret");
-    CHECK_STR(u.host.c_str(), "Example.com");
+    CHECK_TEXT(u.scheme, "https");
+    CHECK_TEXT(u.user, "me");
+    CHECK_TEXT(u.password, "se%20cret");
+    CHECK_TEXT(u.host, "Example.com");
     CHECK_EQ(u.port, 8443);
-    CHECK_STR(u.path.c_str(), "/a/b%20c;d");
-    CHECK_STR(u.query.c_str(), "x=1&y=/?@:");
-    CHECK_STR(u.fragment.c_str(), "part?2");
+    CHECK_TEXT(u.path, "/a/b%20c;d");
+    CHECK_TEXT(u.query, "x=1&y=/?@:");
+    CHECK_TEXT(u.fragment, "part?2");
     CHECK(parse("http://nue", u));
     CHECK(u.host == "nue" && u.path == "/" && u.port == 0 && u.user.empty() && u.query.empty() && u.fragment.empty());
     CHECK(parse("http://nue:/x", u) && u.port == 0 && u.path == "/x");
@@ -37,7 +37,7 @@ TEST_CASE(together) {
     for (const char* t : {"http://nue/", "https://me:pw@nue:8443/a?b=c#d", "http://me@nue/", "http://[::1]:80/x", "http://nue/?q"}) {
         Url u;
         CHECK(parse(t, u));
-        CHECK_STR(text(u).c_str(), t);
+        CHECK_TEXT(text(u), t);
     }
     CHECK(default_port("http") == 80 && default_port("HTTPS") == 443 && default_port("ftp") == 0);
 }
@@ -55,7 +55,7 @@ TEST_CASE(related) {
         {"//g:81/y//z", "http://g:81/y//z"}};
     for (const auto& x : all) {
         CHECK(resolve(base, x.said, u));
-        CHECK_STR(text(u).c_str(), x.meant);
+        CHECK_TEXT(text(u), x.meant);
     }
     CHECK(parse("https://me:pw@nue:81/x", base));
     CHECK(resolve(base, "y", u) && text(u) == "https://me:pw@nue:81/y");

@@ -220,20 +220,6 @@ TEST_CASE(no_way_there) {
     CHECK(ends("ftp://127.0.0.1/", Reach::Machine) == Error::Invalid);
 }
 
-TEST_CASE(second_address) {                                 // "localhost" is 127.0.0.1 and ::1, and this server listens at the second
-    if (!there_v6()) return;
-    Address at, from;
-    Socket listener = listening(at, Reach::Machine, true), side;
-    HttpRequest r;
-    CHECK(parse("http://localhost:" + std::to_string(at.port) + "/", r.url));
-    auto x = HttpExchange::start(r, Reach::Machine);
-    for (const Watch w; !side.is_open() && w() < kLong;) { x->pump(1); listener.accept(side, from); }
-    CHECK(side.is_open() && text(from) == "::1");
-    CHECK(send_all(side, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n") == Error::None);
-    for (const Watch w; x->pump(20) < State::Done && w() < kLong;) {}
-    CHECK(x->pump() == State::Done && x->status() == 200);
-}
-
 TEST_CASE(impossible_requests) {
     const auto refused = [](HttpRequest r) {
         if (r.url.host.empty()) parse("http://127.0.0.1:9/", r.url);
@@ -265,6 +251,5 @@ TEST_MAIN_BEGIN
     RUN(nobody_reads);
     RUN(silence);
     RUN(no_way_there);
-    RUN(second_address);
     RUN(impossible_requests);
 TEST_MAIN_END

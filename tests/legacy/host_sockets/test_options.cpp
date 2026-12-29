@@ -87,7 +87,7 @@ TEST_CASE(closing_does_not_wait) {
 TEST_CASE(reused_port) {                                    // a server that starts again while its old connections die
     Address at;
     {
-        Pair p;
+        Pair p(Option::ReuseAddress, 1);                    // it always says so: Linux asks the old connections as well
         at = p.at;
         p.b.close();                                        // the server's side ends first: its port waits
         uint8_t room[1];
@@ -97,7 +97,9 @@ TEST_CASE(reused_port) {                                    // a server that sta
     }
     Socket s = Socket::open(Type::Stream, false, Reach::Machine);
     CHECK(s.set(Option::ReuseAddress, 1) == Error::None);
-    CHECK(s.bind(at) == Error::None && s.listen(1) == Error::None);
+    const Error e = s.bind(at);
+    if (e != Error::None) std::printf("  bind: %s\n", name(e));
+    CHECK(e == Error::None && s.listen(1) == Error::None);
 }
 
 TEST_MAIN_BEGIN

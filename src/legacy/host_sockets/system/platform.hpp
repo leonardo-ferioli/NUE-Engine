@@ -30,6 +30,7 @@ namespace nue::legacy::host_sockets {
 struct Inside {                                             // what poll() has to know of a socket
     static bool idle(const Socket& s) { return s.type_ == Type::Stream && s.phase_ == Socket::Phase::Fresh; }
     static bool connecting(const Socket& s) { return s.phase_ == Socket::Phase::Connecting; }
+    static bool failed(const Socket& s) { return s.phase_ == Socket::Phase::Failed; }
 };
 
 namespace host {

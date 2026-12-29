@@ -1,7 +1,7 @@
 // What the tests of sockets share: a look at whether this machine has a loopback network at all, two connected streams, and waiting that gives up.
 #pragma once
+#include "check_text.hpp"
 #include "nue_legacy/host_sockets/socket.hpp"
-#include "nue_test.h"
 
 #include <algorithm>
 #include <chrono>

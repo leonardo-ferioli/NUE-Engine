@@ -1,6 +1,6 @@
 // What a server may send, cut at every byte, without a socket.
 #include "http/answer.hpp"
-#include "nue_test.h"
+#include "check_text.hpp"
 
 using namespace nue::legacy::host_sockets;
 using http::Answer;
@@ -59,7 +59,7 @@ TEST_CASE(cut_everywhere) {
             std::printf("  %s, cut %d: right %d complete %d status %d length %lld headers \"%s\" body \"%s\"\n", c.what, cuts, r.right, r.complete, r.status, (long long)r.length, r.headers.c_str(), r.body.c_str());
         }
     }
-    CHECK_STR(read(kGood[4].text, 3).line.c_str(), "HTTP/1.1 200 Fine by me");
+    CHECK_TEXT(read(kGood[4].text, 3).line, "HTTP/1.1 200 Fine by me");
 }
 
 TEST_CASE(ends_too_early) {

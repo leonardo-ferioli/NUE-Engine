@@ -93,7 +93,7 @@ TEST_CASE(through_it) {
         t.answer_the_door();
         t.pump(20);
         CHECK(t.pump() == State::Connecting);               // nothing of the request before the two agree
-        CHECK_STR(read(t.side, 2).c_str(), "hi");
+        CHECK_TEXT(read(t.side, 2), "hi");
         CHECK(p.asked.server_name == "127.0.0.1" && p.asked.verify && p.asked.authorities.size() == 1);
         t.say("o");
         t.pump(20);

@@ -46,10 +46,10 @@ TEST_CASE(half_close) {
     CHECK(send_all(p.a, "last words") == Error::None);
     CHECK(p.a.shut_down(Side::Send) == Error::None);
     Error e;
-    CHECK_STR(read(p.b, 100, &e).c_str(), "last words");    // and then the end
+    CHECK_TEXT(read(p.b, 100, &e), "last words");    // and then the end
     CHECK(e == Error::None);
     CHECK(send_all(p.b, "still here") == Error::None);      // the other direction goes on
-    CHECK_STR(read(p.a, 10).c_str(), "still here");
+    CHECK_TEXT(read(p.a, 10), "still here");
     size_t n = 7;
     CHECK(p.a.send(bytes("x"), 0, n) == Error::ShutDown && n == 0);
     p.b.close();
@@ -67,7 +67,7 @@ TEST_CASE(sent_and_closed) {
     p.a.close();
     CHECK(!p.a.is_open());
     Error e;
-    CHECK_STR(read(p.b, 100, &e).c_str(), "goodbye");
+    CHECK_TEXT(read(p.b, 100, &e), "goodbye");
     CHECK(e == Error::None);
 }
 
@@ -91,6 +91,7 @@ TEST_CASE(refusal) {
     if (e == Error::InProgress) { ready(t, kWrite); e = t.receive(room, 0, n); }
     CHECK(e == Error::ConnectionRefused);
     CHECK(t.receive(room, 0, n) == Error::NotConnected);
+    CHECK(ready(t, kRead | kWrite, 0) == (kRead | kWrite) && t.take_error() == Error::None);
 #if !defined(__APPLE__)                                     // a refused socket is of no more use there
     Socket late = Socket::open(Type::Stream, false, Reach::Machine);
     CHECK(late.bind(closed) == Error::None && late.listen(1) == Error::None);
@@ -124,6 +125,12 @@ TEST_CASE(reset) {
     CHECK(p.a.receive(room, 0, n) == Error::ConnectionReset);
     const Error e = p.a.send(bytes("x"), 0, n);
     CHECK(e == Error::ShutDown || e == Error::ConnectionReset || e == Error::ConnectionAborted);     // and no signal ends the program
+    Pair q(Option::Linger, 0);                              // whoever asks the socket and not receive()
+    q.b.close();
+    CHECK(ready(q.a, kRead) & (kRead | kFailed));
+    const Error told = q.a.take_error(), again = q.a.take_error();
+    CHECK((told == Error::ConnectionReset || told == Error::None) && again == Error::None);
+    if (told == Error::None) CHECK(q.a.receive(room, 0, n) == Error::ConnectionReset);              // who has not heard of it there hears of it here
 }
 
 TEST_CASE(taken) {
@@ -191,11 +198,11 @@ TEST_CASE(urgent) {
         CHECK(send_all(p.a, "abc") == Error::None);
         CHECK(p.a.send(bytes("!"), kUrgentData, n) == Error::None && n == 1);
         if (in_line) {
-            CHECK_STR(read(p.b, 4).c_str(), "abc!");
+            CHECK_TEXT(read(p.b, 4), "abc!");
         } else {
             CHECK(ready(p.b, kUrgent) & kUrgent);
             CHECK(p.b.receive(byte, kUrgentData, n) == Error::None && n == 1 && byte[0] == '!');
-            CHECK_STR(read(p.b, 3).c_str(), "abc");
+            CHECK_TEXT(read(p.b, 3), "abc");
         }
     }
 }
@@ -205,9 +212,9 @@ TEST_CASE(moving) {
     Socket moved = std::move(p.a);
     CHECK(moved.is_open() && !p.a.is_open());
     CHECK(send_all(moved, "one") == Error::None);
-    CHECK_STR(read(p.b, 3).c_str(), "one");
+    CHECK_TEXT(read(p.b, 3), "one");
     moved = Socket();                                       // closes the one it had
-    CHECK_STR(read(p.b, 3).c_str(), "");
+    CHECK_TEXT(read(p.b, 3), "");
     CHECK(!moved.is_open());
 }
 
