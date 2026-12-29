@@ -85,7 +85,10 @@ struct Side {
     Console console;
     bool translated;
 
-    Side(bool recompiled, const std::vector<uint8_t>& file) : translated(recompiled) { reset(ctx, ls, console, file.empty() ? 0 : load_elf(ls, file)); }
+    Side(bool recompiled, const std::vector<uint8_t>& file) : translated(recompiled) {
+        reset(ctx, ls, console, file.empty() ? 0 : load_elf(ls, file));
+        spu_preferred(ctx.r[1], 0x3FFE0);           // the stack, where the code at the beginning of a program puts it. At 0 the first frame would lie in the code
+    }
     SPULeave go() {                                 // from ctx.pc on
         ctx.leave = kStay;
         set_interpreter_only(!translated);

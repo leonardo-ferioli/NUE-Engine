@@ -2,6 +2,8 @@
 // the same both ways. $80 counts down at every block, so each program comes to an end.
 //
 //   $0 link   $1 stack   $2 $4 $5 $83 to $85 scratch   $6 to $79 numbers   $80 how many blocks are left   $81, $82 mask and address of the data   $86 whether interrupts are on
+//   $87 random numbers of the program itself, $88 and $89 of them. Without those most programs would end in a circle of a few blocks: every block has a way out to another one,
+//   and every function one that returns.
 #include "flow/random.hpp"
 #include "nue_legacy/cell_spu/host.hpp"
 
@@ -30,7 +32,7 @@ public:
         out_ = a_.label();
         for (int n = 0; n < 40; ++n) {
             Function f;
-            f.start = a_.label(), f.frame = random_.below(3) != 0;
+            f.start = a_.label(), f.frame = n == 0 || random_.below(3) != 0;
             for (uint32_t b = 0, count = 3 + random_.below(10); b < count; ++b) f.blocks.push_back(a_.label());
             functions_.push_back(f);
         }
@@ -63,6 +65,10 @@ private:
             for (uint32_t n = 1 + random_.below(6); n; --n) action(f);
             a_.i(Op::ai, 80, 80, -1);
             a_.to(Op::brz, 80, out_);
+            a_.i(Op::shli, 88, 87, 2), a_.i(Op::a, 87, 87, 88), a_.i(Op::ai, 87, 87, 77);           // times 5, plus 77
+            a_.i(Op::rotmi, 88, 87, -20);
+            a_.i(Op::andi, 89, 88, 15);
+            a_.to(Op::brz, 89, random_.of(f.blocks));
             end(f, b + 1 == f.blocks.size());
         }
     }
@@ -92,7 +98,7 @@ private:
     // How a block ends. `last`: nothing comes behind it.
     void end(const Function& f, bool last) {
         static const std::vector<Op> kDirect = {Op::brz, Op::brnz, Op::brhz, Op::brhnz}, kRegister = {Op::biz, Op::binz, Op::bihz, Op::bihnz};
-        switch (random_.below(last ? 5 : 10)) {
+        switch (last ? 3 : random_.below(10)) {
             case 0: a_.to(Op::br, random_.of(f.blocks)); break;
             case 1: table(f, false); break;
             case 2: table(f, true); break;
@@ -115,7 +121,7 @@ private:
 
     // A switch over four blocks, with their addresses or with their distances from the table.
     void table(const Function& f, bool relative) {
-        a_.i(Op::andi, 2, any(), 3);
+        a_.i(Op::andi, 2, random_.one_in(2) ? 88 : any(), 3);
         a_.i(Op::shli, 2, 2, 2);
         const uint32_t code = (relative ? 6 : 5) * 4, begin = a_.here() + (relative ? 4 : 0);        // of what follows, up to the table
         if (relative) a_.i(Op::brsl, 83, 4), a_.i(Op::ai, 83, 83, int32_t(code));

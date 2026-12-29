@@ -1,4 +1,5 @@
 // The first program: it gets numbers through its mailbox, how many first, and gives their sum back, in its other mailbox and in memory.
+#include "nue_legacy/cell_spu/host.hpp"
 #include "spu_asm.hpp"
 
 #include <fstream>

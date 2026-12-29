@@ -42,11 +42,11 @@ void indirect(Assembler& a) {
     a.to(Op::ila, 5, f);
     a.i(Op::bisl, 0, 5);
     a.i(Op::il, 11, 0);
-    a.to(Op::ila, 12, table);
+    a.to(Op::ila, 82, table);                                       // a register that a function gives back as it was
     a.bind(loop);
     a.i(Op::shli, 13, 11, 2);
-    a.i(Op::lqx, 14, 12, 13);
-    a.i(Op::a, 15, 12, 13);
+    a.i(Op::lqx, 14, 82, 13);
+    a.i(Op::a, 15, 82, 13);
     a.i(Op::rotqby, 14, 14, 15);
     a.i(Op::bisl, 14, 14);
     a.i(Op::ai, 11, 11, 1);

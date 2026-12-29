@@ -87,7 +87,7 @@ void Explorer::work_out_returns() {
             const uint32_t at = w * 4;
             const Insn n = u_.insn(at);
             const Flow f = flow(u_, n, at);
-            bool back = f == Flow::Return || ((f == Flow::Register || f == Flow::RegisterBranch) && !u_.targets.contains(at));
+            bool back = f == Flow::Return || ((f == Flow::Register || f == Flow::RegisterBranch) && (!u_.targets.contains(at) || leads_on_.contains(at)));
             if (has_target(f) && f != Flow::Call && leads_away(u_, n, at)) back = true;
             each_way(u_, at, n, [&](uint32_t to) { back = back || returns_[to / 4]; });
             if (back) returns_.set(w), changed = true;

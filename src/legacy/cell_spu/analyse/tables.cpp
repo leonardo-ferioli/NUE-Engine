@@ -53,16 +53,18 @@ bool find_targets(Unit& u, Explorer& x, const Flows& flows) {
     std::vector<Found> all;
     flows.each([&](uint32_t at, const isa::Insn& n, const Values& before) {
         const Flow f = flow(u, n, at);
-        if (through_register(f) && !u.targets.contains(at)) all.push_back({at, before[n.ra], f});
+        if (through_register(f) && (!u.targets.contains(at) || x.lone(at))) all.push_back({at, before[n.ra], f});
     });
     bool added = false;
     for (const Found& found : all) {
-        const bool call = is_call(found.flow);
+        const bool call = is_call(found.flow), lone = x.lone(found.branch);
         if (const std::optional<uint32_t> to = number_of(u, found.value)) {
             const uint32_t place = *to & kCodeMask;                                 // the processor drops the other bits
             if (*to >= kLocalStore || !u.program.holds(place) || !x.attempt(place)) continue;
+            if (lone && u.targets.at(found.branch).front() == place) continue;
             if (call) x.function(place);
-            u.targets[found.branch] = {place};
+            if (lone) x.no_longer_lone(found.branch), set_targets(u, x, found.branch, {u.targets.at(found.branch).front(), place});
+            else u.targets[found.branch] = {place}, x.now_lone(found.branch);
             added = true;
             continue;
         }
@@ -76,9 +78,15 @@ bool find_targets(Unit& u, Explorer& x, const Flows& flows) {
             }
         }
         if (labels.empty() && found.flow == Flow::Register) labels = behind(u, x, found.branch), table = next(found.branch), step = 4;
-        if (labels.empty()) continue;
-        if (call) for (const uint32_t to : labels) x.function(to);
+        if (labels.empty() && !lone) continue;
         mark_table(u, table, step, labels.size());
+        if (call) for (const uint32_t to : labels) x.function(to);
+        // The number was the first of several: the switch is in a loop, and the first time round its index is known.
+        if (lone) {
+            if (labels.empty()) x.leads_on(found.branch);
+            labels.push_back(u.targets.at(found.branch).front());
+            x.no_longer_lone(found.branch);
+        }
         set_targets(u, x, found.branch, std::move(labels));
         added = true;
     }

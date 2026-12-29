@@ -22,6 +22,12 @@ public:
     void place(uint32_t at) { places_.insert(at); }
     const std::set<uint32_t>& places() const { return places_; }                    // code that something leads to, though nobody can say what: a function only when no other has it
 
+    // A branch whose register holds one number, as far as the code is known. More of it may turn up and lead there with another one, so it is looked at again each time.
+    bool lone(uint32_t branch) const { return lone_.contains(branch); }
+    void now_lone(uint32_t branch) { lone_.insert(branch); }
+    void no_longer_lone(uint32_t branch) { lone_.erase(branch); }
+    void leads_on(uint32_t branch) { leads_on_.insert(branch); }                    // it goes elsewhere as well, and nobody can say where: it may be a return
+
 private:
     void step(uint32_t address, const isa::Insn& n, bool sure, std::vector<uint32_t>& open, bool& on);
     void called(uint32_t target, bool sure, std::vector<uint32_t>& open);
@@ -32,7 +38,7 @@ private:
     bool behind(uint32_t call);                     // the code behind a call that comes back
 
     Unit& u_;
-    std::set<uint32_t> starts_, places_;
+    std::set<uint32_t> starts_, places_, lone_, leads_on_;
     std::vector<uint32_t> doubtful_;                // targets of calls in code that is not certain
     Words returns_;                                 // from here the program may get to a branch to a register that is no table: a return, as far as anybody can tell
     Words refused_;                                 // trials that failed
