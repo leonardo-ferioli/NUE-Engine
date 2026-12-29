@@ -70,7 +70,8 @@ Cxbx-Reloaded and xbox_kernel_test_suite (GPL) were read, and nothing of them wa
 
 ## Tests
 
-With a disc and a hard disk in a temporary folder, through the address in the import table, in threads of the title. No title of the console has run on this part yet.
+With a disc and a hard disk in a temporary folder, through the address in the import table, in threads of the title. All of them run in CI
+(`legacy-x86`) on Linux and Windows on x86-64 and on Linux on arm64. No title of the console has run on this part yet.
 
 | `nue_test_legacy_xbox_system_...` | |
 |---|---|
@@ -79,6 +80,6 @@ With a disc and a hard disk in a temporary folder, through the address in the im
 | `files_data` | positions, ends, unbuffered files, scatter and gather, a long read and the other threads, what is on the host |
 | `files_information` | each class with its shortest buffer, dates and attributes over two runs, sizes, deleting, renaming |
 | `files_listing` | masks, restarts, short buffers, files that the console could not have |
-| `files_overlapped` | an event that another thread waits on, the file, both kinds of APC, a completion port, a thread that ends, a run that repeats; eight reads at once by the host's threads on the host's clock |
+| `files_overlapped` | an event that another thread waits on, the file, both kinds of APC, a user APC in the middle of a read, a completion port, a thread that ends, a run that repeats; eight reads at once by the host's threads on the host's clock |
 | `drives` | the start code's order (links, volumes, first file), `D:`, volume classes, a full disk, formatting, sectors, control codes |
 | `drives_devices` | requests to the disk, device objects, two drivers, packets, completion later and twice |

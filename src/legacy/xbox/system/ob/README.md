@@ -41,6 +41,8 @@ and that `IoCreateSymbolicLink` looks for its target.
 
 ## Tests
 
+All of them run in CI (`legacy-x86`) on Linux and Windows on x86-64 and on Linux on arm64. No title of the console has run on this part yet.
+
 | `nue_test_legacy_xbox_system_...` | |
 |---|---|
 | `objects` | the class itself: references, handles, names, links |

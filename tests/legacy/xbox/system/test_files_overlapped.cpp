@@ -121,6 +121,27 @@ static uint32_t to_an_apc(X86Context& ctx, uint32_t) {
 }
 TEST_CASE(procedure_calls) { CHECK_EQ(with_drives<&to_an_apc>(), 0); }
 
+// A user APC that comes while a synchronous file is read: it runs in between when the file was opened for alertable waits, and the read goes on either way.
+static void called(X86Context&, uint32_t, uint32_t, uint32_t) { t_trace += 'a'; }
+static uint32_t calls(X86Context& ctx, uint32_t thread) { return call(ctx, "NtQueueApcThread", {thread, c().routine<&called>(), 0, 0, 0}); }
+static uint32_t in_between(X86Context& ctx, uint32_t) {
+    Title t(ctx);
+    t_stage->disc_file("big.txt", std::string(300'000, 'b'));
+    const uint32_t me = k().objects.open(self()), to = c().memory(300'000);
+    for (const uint32_t waits : {uint32_t(kSynchronousNonalert), uint32_t(kSynchronousAlert)}) {
+        const uint32_t file = t.open("D:\\big.txt", kToRead, waits);
+        start<&calls>(me, 8);
+        CHECK_EQ(t.call("NtReadFile", {file, 0, 0, 0, t.block, to, 290'000, 0}), kStatusSuccess);
+        CHECK(t.information == 290'000 && c().byte(to + 289'999) == 'b');
+        t_trace += 'r';
+        call(ctx, "KeDelayExecutionThread", {1, 1, in_us(10)});
+        t_trace += ' ';
+    }
+    CHECK(traced("ra ar "));
+    return 0;
+}
+TEST_CASE(alertable_files) { CHECK_EQ(with_drives<&in_between>(), 0); }
+
 // ---------------------------------------------------------------------------------------------------- a completion port
 static uint32_t to_a_port(X86Context& ctx, uint32_t) {
     Title t(ctx);
@@ -251,6 +272,7 @@ TEST_CASE(by_the_host) {
 TEST_MAIN_BEGIN
     RUN(events);
     RUN(procedure_calls);
+    RUN(alertable_files);
     RUN(completion_port);
     RUN(left_behind);
     RUN(the_same_each_time);
