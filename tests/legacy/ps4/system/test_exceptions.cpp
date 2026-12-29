@@ -218,13 +218,14 @@ TEST_CASE(own_stack) {
     CHECK_EQ(posix<"sigaltstack">(&s, &old), 0);
     CHECK_EQ(old.flags, int32_t(kNoStack));
     static const uint64_t handler = guest::function<[](X64Context& c) {
+        const uint64_t signal = c.r[RDI];                               // the calls below use the register
         ++g_count;
         CHECK(c.r[RSP] > low && c.r[RSP] < low + sizeof memory);
         SignalStack now, none;
         CHECK_EQ(posix<"sigaltstack">(kNull, &now), 0);
         CHECK(now.address == low && now.flags == kStackInUse);
         CHECK(fails(kEPERM, [&] { return posix<"sigaltstack">(&none, kNull); }));
-        if (c.r[RDI] == 33) CHECK_EQ(posix<"raise">(34), 0);            // it is on that stack already, and stays on it
+        if (signal == 33) CHECK_EQ(posix<"raise">(34), 0);              // it is on that stack already, and stays on it
     }>();
     handle(33, action(handler, kOnStack));
     handle(34, action(handler, kOnStack));
