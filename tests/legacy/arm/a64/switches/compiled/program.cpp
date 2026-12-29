@@ -178,7 +178,11 @@ struct Guard {
     NOINLINE ~Guard() { trace(value + 1); }
     uint32_t value;
 };
-NOINLINE static uint32_t may_throw(uint32_t v) { __asm__ volatile("" : : : "memory"); if (g_callback && v == 0xFFFFFFFF) return g_callback(v); return v + g_count; }
+static uint32_t (*volatile g_unknown)(uint32_t);                        // volatile: or a compiler sees that nobody ever sets it, and drops everything that is there for exceptions
+NOINLINE static uint32_t may_throw(uint32_t v) {
+    if (v == 0xFFFFFFFF) if (uint32_t (*const f)(uint32_t) = g_unknown) return f(v);
+    return v + g_count;
+}
 NOINLINE static uint32_t guarded(uint32_t v) {
     const Guard outer(v);
     try {
