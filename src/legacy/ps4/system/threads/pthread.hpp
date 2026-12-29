@@ -6,6 +6,8 @@
 //   ... a Waiter in a queue, park(), wake()                                    wait_queue.hpp
 //   cancellation_point(t);         in the functions where POSIX lets pthread_cancel end a thread: sleeping, reading, sem_wait ...
 #pragma once
+#include "threads/alarm.hpp"
+
 #include "nue_legacy/ps4/bridge/thread.hpp"
 
 #include <atomic>
@@ -55,7 +57,7 @@ struct Pthread {
     bool started_here = false;           // by pthread_create: the bridge says when it ends
 
     std::mutex parking;                  // for the four below
-    std::condition_variable unpark;
+    Alarm unpark;
     bool interrupted = false;            // interrupt() was called and no wait has noticed yet
     bool suspended = false, asleep = false;
 

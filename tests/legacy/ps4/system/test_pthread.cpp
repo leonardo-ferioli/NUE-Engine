@@ -32,8 +32,15 @@ static std::mutex g_checking;
     if (!(va_ == vb_)) { ++nue_test::failures(); std::printf("  FAIL %s:%d: %s == %s (%lld vs %lld)\n", __FILE__, __LINE__, #a, #b, (long long)va_, (long long)vb_); } } while (0)
 
 template <size_t N> struct Text { char text[N]; constexpr Text(const char (&t)[N]) { for (size_t i = 0; i < N; ++i) text[i] = t[i]; } };
-template <Text Name, class R = int32_t, class... A> static R sce(A... a) { static const uint64_t f = guest::address_of("libkernel", Name.text); return call_guest<R>(current(), f, a...); }
-template <Text Name, class R = int32_t, class... A> static R posix(A... a) { static const uint64_t f = guest::address_of("libScePosix", Name.text); return call_guest<R>(current(), f, a...); }
+template <size_t N> Text(const char (&)[N]) -> Text<N>;
+template <Text Name, class R = int32_t, class... A> static R sce(A... a) {
+    static const uint64_t f = guest::address_of("libkernel", Name.text);
+    return call_guest<R>(current(), f, a...);
+}
+template <Text Name, class R = int32_t, class... A> static R posix(A... a) {
+    static const uint64_t f = guest::address_of("libScePosix", Name.text);
+    return call_guest<R>(current(), f, a...);
+}
 
 // With a comma between their angle brackets, and so no text for a macro.
 static uint64_t own_handle() { return sce<"scePthreadSelf", uint64_t>(); }
@@ -73,6 +80,7 @@ static std::string g_log;                                     // only one thread
 static std::mutex g_log_lock;
 static void note(char what) { std::lock_guard lock(g_log_lock); g_log += what; }
 static std::string noted() { std::lock_guard lock(g_log_lock); return std::exchange(g_log, {}); }
+static void check_noted(const char* wanted) { const std::string all = noted(); CHECK_STR(all.c_str(), wanted); }
 
 // ------------------------------------------------------------------------------------------------ beginning and end
 TEST_CASE(results) {
@@ -253,7 +261,7 @@ TEST_CASE(order_of_the_end) {
         note('!');
     }>();
     CHECK_EQ(result_of(start(exits)), 77u);
-    CHECK_STR(noted().c_str(), "cbaT12");
+    check_noted("cbaT12");
 
     const uint64_t returns = guest::function<[](X64Context& c) {
         posix<"pthread_cleanup_push", void>(handler, int64_t('a'));
@@ -265,7 +273,7 @@ TEST_CASE(order_of_the_end) {
         c.r[RAX] = 78;
     }>();
     CHECK_EQ(result_of(start(returns)), 78u);
-    CHECK_STR(noted().c_str(), "c-aT");
+    check_noted("c-aT");
     sce<"_sceKernelSetThreadDtors", void>(kNull);
     CHECK(sce<"scePthreadKeyDelete">(g_first_key) == 0 && sce<"scePthreadKeyDelete">(g_second_key) == 0);
 }
@@ -299,7 +307,7 @@ TEST_CASE(keys) {
     g_flag = 2;
     CHECK_EQ(result_of(t), 1u);
     CHECK_EQ(g_count.load(), 4u);
-    CHECK_STR(noted().c_str(), "");
+    check_noted("");
     CHECK(posix<"pthread_key_delete">(g_first_key) == 0 && posix<"pthread_key_delete">(again) == 0);
 
     std::vector<int32_t> all;
@@ -333,7 +341,7 @@ TEST_CASE(cancellation) {
     CHECK(soon([&] { return asleep(t); }));
     CHECK_EQ(sce<"scePthreadCancel">(t), 0);
     CHECK_EQ(result_of(t), kCanceled);
-    CHECK_STR(noted().c_str(), "u");
+    check_noted("u");
     CHECK(sce<"scePthreadMutexTrylock">(&g_mutex) == 0 && sce<"scePthreadMutexUnlock">(&g_mutex) == 0);
     // before it waits
     t = start(guest::function<[](X64Context&) { EXPECT(soon([] { return g_flag == 9; })); sce<"scePthreadTestcancel", void>(); note('!'); }>());
@@ -362,7 +370,7 @@ TEST_CASE(cancellation) {
     CHECK_EQ(posix<"pthread_cancel">(t), 0);
     g_flag = 2;
     CHECK_EQ(result_of(t), kCanceled);
-    CHECK_STR(noted().c_str(), "ab");
+    check_noted("ab");
 
     // joining is a cancellation point, and the thread that was to be joined stays to be joined
     g_flag = 0;
@@ -384,7 +392,7 @@ TEST_CASE(cancellation) {
     CHECK_EQ(result_of(t), kCanceled);
     CHECK_EQ(sce<"scePthreadCancel">(t), kernel_error(kESRCH));
     CHECK(posix<"pthread_setcancelstate">(2, kNull) == kEINVAL && posix<"pthread_setcanceltype">(1, kNull) == kEINVAL);
-    CHECK_STR(noted().c_str(), "");
+    check_noted("");
     CHECK(sce<"scePthreadCondDestroy">(&g_cond) == 0 && sce<"scePthreadMutexDestroy">(&g_mutex) == 0);
 }
 

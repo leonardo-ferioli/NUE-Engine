@@ -3,13 +3,9 @@
 
 #include "nue/core.h"
 
-#include <algorithm>
-#include <chrono>
-
 namespace nue::legacy::ps4::system {
 
 Parked park(Waiter& w, int64_t deadline) {
-    constexpr int64_t kSlice = 3'600'000'000'000;                         // libraries add the wait to their clock: a very long one would overflow there
     Pthread& t = *w.thread;
     std::unique_lock lock(t.parking);
     t.asleep = true;
@@ -20,7 +16,7 @@ Parked park(Waiter& w, int64_t deadline) {
         if (deadline == kForever) { t.unpark.wait(lock); continue; }
         const int64_t left = deadline - nue_time_ns();
         if (left <= 0) { how = Parked::TimedOut; break; }
-        t.unpark.wait_for(lock, std::chrono::nanoseconds(std::min(left, kSlice)));
+        t.unpark.sleep_for(lock, left);
     }
     while (t.suspended) t.unpark.wait(lock);
     t.asleep = false;

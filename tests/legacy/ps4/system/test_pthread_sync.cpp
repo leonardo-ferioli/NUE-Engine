@@ -7,6 +7,7 @@
 #include "nue_legacy/ps4/system/system.hpp"
 #include "threads/pthread.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <iterator>
@@ -28,8 +29,15 @@ static std::mutex g_checking;
     if (!(va_ == vb_)) { ++nue_test::failures(); std::printf("  FAIL %s:%d: %s == %s (%lld vs %lld)\n", __FILE__, __LINE__, #a, #b, (long long)va_, (long long)vb_); } } while (0)
 
 template <size_t N> struct Text { char text[N]; constexpr Text(const char (&t)[N]) { for (size_t i = 0; i < N; ++i) text[i] = t[i]; } };
-template <Text Name, class R = int32_t, class... A> static R sce(A... a) { static const uint64_t f = guest::address_of("libkernel", Name.text); return call_guest<R>(current(), f, a...); }
-template <Text Name, class R = int32_t, class... A> static R posix(A... a) { static const uint64_t f = guest::address_of("libScePosix", Name.text); return call_guest<R>(current(), f, a...); }
+template <size_t N> Text(const char (&)[N]) -> Text<N>;
+template <Text Name, class R = int32_t, class... A> static R sce(A... a) {
+    static const uint64_t f = guest::address_of("libkernel", Name.text);
+    return call_guest<R>(current(), f, a...);
+}
+template <Text Name, class R = int32_t, class... A> static R posix(A... a) {
+    static const uint64_t f = guest::address_of("libScePosix", Name.text);
+    return call_guest<R>(current(), f, a...);
+}
 
 static constexpr uint64_t kNull = 0;
 static constexpr int kThreads = 8;
@@ -270,6 +278,24 @@ TEST_CASE(mutex_wakes_are_not_lost) {
     CHECK_EQ(g_counter, uint64_t(g_successes));
     CHECK(g_successes >= 400);
     CHECK_EQ(sce<"scePthreadMutexDestroy">(&g_mutex), 0);
+}
+
+// A wait of a millisecond is one, and not a tick of the host's clock (15.6 ms on Windows): titles wait like this many times a frame. The machine may be busy, so a quarter of them
+// has to say it.
+TEST_CASE(short_waits) {
+    g_mutex = g_cond = 0;
+    CHECK_EQ(sce<"scePthreadMutexLock">(&g_mutex), 0);
+    uint64_t took[21];
+    for (uint64_t& t : took) {
+        const uint64_t before = now_us();
+        CHECK_EQ(sce<"scePthreadCondTimedwait">(&g_cond, &g_mutex, 1000), kLate);
+        t = now_us() - before;
+    }
+    std::sort(std::begin(took), std::end(took));
+    std::printf("  21 waits of 1000 us: %llu at least, %llu in the middle, %llu at most\n", (unsigned long long)took[0], (unsigned long long)took[10], (unsigned long long)took[20]);
+    CHECK(took[0] >= 1000 && took[5] < 10'000);
+    CHECK_EQ(sce<"scePthreadMutexUnlock">(&g_mutex), 0);
+    CHECK(sce<"scePthreadMutexDestroy">(&g_mutex) == 0 && sce<"scePthreadCondDestroy">(&g_cond) == 0);
 }
 
 // ------------------------------------------------------------------------------------------------ condition variables
@@ -518,7 +544,7 @@ static void everything() {
 TEST_MAIN_BEGIN
     add_system();
     RUN(mutex_rules); RUN(mutex_with_eight); RUN(static_initialisers); RUN(mutex_timeouts); RUN(mutex_wakes_are_not_lost); RUN(condition_rules); RUN(condition_order);
-    RUN(makers_and_takers); RUN(rwlock_rules); RUN(rwlock_with_eight); RUN(barriers); RUN(spin_locks);
+    RUN(short_waits); RUN(makers_and_takers); RUN(rwlock_rules); RUN(rwlock_with_eight); RUN(barriers); RUN(spin_locks);
     const auto begun = std::chrono::steady_clock::now();
     int rounds = 1;
     while (rounds < 100 && !nue_test::failures()) { everything(); ++rounds; }

@@ -64,11 +64,15 @@ struct Attached {
     Pthread* pthread = nullptr;
     ~Attached() { if (pthread) has_ended(*pthread, 0); }
 };
-thread_local Attached t_attached;
 #if defined(__clang__) || defined(__GNUC__)
 __attribute__((noinline))                                  // like current_thread() of the bridge: a fiber may go on in another thread of the host
 #endif
-void set_attached(Pthread* t) { t_attached.pthread = t; }
+void set_attached(Pthread* t) {
+    // Inside of the function, so that it is made when it is first needed and goes before the bridge's object, which has_ended uses. At namespace scope Windows
+    // makes all of them when a thread begins, in the order in which the files happen to be linked.
+    thread_local Attached attached;
+    attached.pthread = t;
+}
 
 Pthread& attach(Thread& thread) {
     Pthread& t = new_pthread();
