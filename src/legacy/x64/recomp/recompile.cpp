@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 
 namespace nue::x64recomp {
 namespace {
@@ -24,6 +26,18 @@ void show_code(const Program& program, const std::string& problem) {
     }
 }
 
+// How much text there is now, in the files that the list of write_code names.
+uint64_t written_bytes(const Config& config) {
+    std::ifstream list(config.out_dir + "/" + config.name + "_files.txt");
+    uint64_t bytes = 0;
+    for (std::string file; std::getline(list, file);) {
+        std::error_code missing;
+        const uintmax_t size = std::filesystem::file_size(config.out_dir + "/" + file, missing);
+        if (!missing) bytes += size;
+    }
+    return bytes;
+}
+
 }  // namespace
 
 int recompile(const Config& config) {
@@ -41,8 +55,14 @@ int recompile(const Config& config) {
     if (!write_code(program, problems, error)) { std::fprintf(stderr, "ERROR: %s\n", error.c_str()); return 1; }
 
     size_t instructions = 0;
-    for (const auto& [rva, f] : program.functions) instructions += f.steps.size();
-    std::printf("%s: %zu functions, %zu instructions, %zu problems\n", config.name.c_str(), program.functions.size(), instructions, problems.size());
+    uint64_t bytes = 0;
+    for (const auto& [rva, f] : program.functions) {
+        instructions += f.steps.size();
+        for (const Step& s : f.steps) bytes += s.length;
+    }
+    const auto kilobytes = [](uint64_t v) { return static_cast<unsigned long long>((v + 512) / 1024); };
+    std::printf("%s: %zu functions, %zu instructions, %zu problems; %llu KB of code are %llu KB of C++\n", config.name.c_str(), program.functions.size(),
+                instructions, problems.size(), kilobytes(bytes), kilobytes(written_bytes(config)));
     constexpr size_t kShown = 200, kWithCode = 10;
     for (size_t i = 0; i < problems.size() && i < kShown; ++i) {
         std::fprintf(stderr, "problem: %s\n", problems[i].c_str());

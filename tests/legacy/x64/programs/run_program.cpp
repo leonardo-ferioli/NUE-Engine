@@ -147,7 +147,22 @@ void check(const char* name, void (*program)(uint64_t)) {
                 expected.size(), name, NUE_X64_PROGRAMS, times[0], times[1], times[1] / times[0], times[2], times[2] / times[0]);
 }
 
-TEST_CASE(compute) { check("compute_main", &compute_main); }
+// From the first to the last generated function in this program: what the C++ of the guest has become. One source file, so they lie next to each other.
+uint64_t host_code_bytes(const X64Module& module) {
+    uint64_t low = ~uint64_t(0), high = 0;
+    for (uint32_t i = 0; i < *module.function_count; ++i) {
+        const uint64_t at = reinterpret_cast<uint64_t>(module.functions[i].function);
+        low = std::min(low, at);
+        high = std::max(high, at);
+    }
+    return high > low ? high - low : 0;
+}
+TEST_CASE(compute) {
+    check("compute_main", &compute_main);
+    const auto kilobytes = [](const Translation& t) { return static_cast<unsigned long long>((host_code_bytes(t.module) + 512) / 1024); };
+    std::printf("Compared with this machine's own code, size: %u functions of %s are %llu KB here, with --fast %llu KB\n",
+                *g_translations[0].module.function_count, NUE_X64_PROGRAMS, kilobytes(g_translations[0]), kilobytes(g_translations[1]));
+}
 TEST_CASE(jumps) { check("jump_main", &jump_main); }
 TEST_CASE(cxx) {
     check("cxx_main", &cxx_main);
