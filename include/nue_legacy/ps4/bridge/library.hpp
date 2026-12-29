@@ -45,6 +45,7 @@ bool has_module(std::string_view module);                               // with 
 
 // One function replaced by the host program, by its real name: `address` from host<>() or of a recompiled function. Before the images are linked.
 void override_import(const char* library, const char* name, uint64_t address);
+uint64_t overridden(std::string_view library, std::string_view nid);    // that address; 0: it is not replaced. It wins over the title's own modules too
 
 // The address an import gets: override, table, or a stub that stops (for data: 256 bytes of zeros).
 uint64_t resolve_import(std::string_view library, std::string_view nid, bool function = true);

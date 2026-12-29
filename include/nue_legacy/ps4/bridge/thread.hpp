@@ -59,10 +59,16 @@ Thread* current_thread_or_null();
 bool start_thread(const ThreadDesc& desc, void (*ready)(Thread& thread), void (*ended)(Thread& thread, uint64_t value));
 [[noreturn]] void exit_thread(uint64_t value);          // from any depth: a C++ exception (ThreadExit) through the frames of guest and host functions
 struct ThreadExit { uint64_t value; };
+// The host's nearest to a priority of the console, where 256 goes first, 700 is the usual one and 767 goes last.
+nue_thread_priority host_priority(int32_t console_priority);
 
 // ---- thread-local storage of the images
 // Gives an image its module number (from 1, in the order of the calls) and its place below the thread pointer. Threads that are running get their copy at once.
 uint32_t add_tls_image(const void* initialised, uint64_t file_bytes, uint64_t memory_bytes, uint64_t alignment);
+// The same in two steps, for images that are linked together: a relocation needs the number and the place, and what a thread starts with is right only when they are done.
+uint32_t reserve_tls_image(uint64_t memory_bytes, uint64_t alignment);
+void fill_tls_image(uint32_t module, const void* initialised, uint64_t file_bytes);       // `initialised` is kept, not copied. Again: running threads get a fresh copy
+inline constexpr uint64_t kMaxTlsAlignment = 4096;
 uint64_t tls_offset(uint32_t module);                   // distance of the block below the thread pointer: what R_X86_64_TPOFF64 subtracts. 0: no such module
 void* tls_address(uint32_t module, uint64_t offset);    // __tls_get_addr for the running thread
 

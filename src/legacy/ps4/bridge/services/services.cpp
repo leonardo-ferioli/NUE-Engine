@@ -4,6 +4,7 @@
 #include "nue/core.h"
 
 #include <cerrno>
+#include <cstring>
 #include <map>
 #include <mutex>
 
@@ -103,6 +104,11 @@ void trap(X64Context& c, uint64_t address, const char* why) {
     x64::fatal("ps4: the program stopped at %s: %s (rdi %llx, rsi %llx, rax %llx)", x64::describe(address, where, sizeof where), why ? why : "trap", static_cast<unsigned long long>(c.r[x64::RDI]),
                static_cast<unsigned long long>(c.r[x64::RSI]), static_cast<unsigned long long>(c.r[x64::RAX]));
 }
-void unhandled(X64Context&, uint32_t code, const char* type, const char* why) { x64::fatal("ps4: an exception nobody caught: %x %s: %s", code, type ? type : "", why ? why : ""); }
+void unhandled(X64Context& c, uint32_t code, const char* type, const char* why) {
+    uint64_t from = 0;                                 // where the function that throws returns to
+    if (c.r[x64::RSP] && !(c.r[x64::RSP] & 7)) std::memcpy(&from, X64_MEM(c.r[x64::RSP]), 8);
+    char where[96];
+    x64::fatal("ps4: an exception nobody caught, thrown at %s: %x %s: %s", x64::describe(from, where, sizeof where), code, type ? type : "", why ? why : "");
+}
 
 }  // namespace nue::legacy::ps4

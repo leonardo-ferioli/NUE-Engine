@@ -1,6 +1,12 @@
-// The System V convention both ways, against the registers and the stack; the NIDs; the tables of libraries.
+// The System V convention both ways, against the registers and the stack; the NIDs; the tables of libraries; the entry of a program.
 #include "nue_test.h"
 #include "support/guest.hpp"
+#include "support/image_writer.hpp"
+
+#include "nue_legacy/ps4/bridge/memory.hpp"
+#include "nue_legacy/ps4/bridge/process.hpp"
+
+#include <atomic>
 
 using namespace nue::legacy::ps4;
 
@@ -124,10 +130,47 @@ TEST_CASE(libraries) {
     CHECK_EQ(guest::import<int32_t>("libSceTest", "sceTestDone", 41), 0);
 }
 
+// ---------------------------------------------------------------------------------------------------- a program's entry
+// The smallest title: a program that only works where it was linked, and whose entry returns its code. The process goes on.
+static uint64_t eboot_image = 0;
+static std::atomic<int> g_code{-1};
+static void eboot_main(X64Context& c) {
+    const uint64_t* block = reinterpret_cast<const uint64_t*>(static_cast<uintptr_t>(c.r[RDI]));
+    CHECK(block[0] == 1 && !std::strcmp(reinterpret_cast<const char*>(static_cast<uintptr_t>(block[1])), "/app0/fixed.bin") && block[2] == 0 && block[3] == 0);
+    CHECK_EQ(current_thread().stack_high - current_thread().stack_low, 0x30000);
+    CHECK_STR(current_thread().name, "main");
+    c.r[RAX] = 0x1'0000'0009;                          // an int: the upper half says nothing
+    c.r[RSP] += 8;
+}
+TEST_CASE(entry) {
+    const uint64_t place = reserve_range(0, 0x10000, kPage, false);
+    release_range(place, 0x10000);
+    nue::ps4test::ImageWriter w(nue::ps4test::ImageKind::Fixed, "fixed", {.link_base = place});
+    w.function("main", nue::ps4test::Bytes(16, 0x90));
+    const nue::ps4test::Bytes file = w.finish().file;
+    static const X64Entry functions[] = {{0, &eboot_main}};
+    static const uint32_t count = 1;
+    static const X64Module code = {functions, &count, &eboot_image, "fixed"};
+    std::string error;
+    const Module* m = load_module(file.data(), file.size(), {"/app0/fixed.bin", &code}, &error);
+    CHECK_STR(error.c_str(), "");
+    CHECK(m && m->base == place && eboot_image == place && m->entry == place && m->tls_module == 0);
+    CHECK(link_modules(&error));
+    CHECK(program_parameters().main_thread_name.empty() && program_parameters().main_thread_priority == 700);
+    set_exit_handler([](int c) { g_code = c; });
+    TitleOptions options;
+    options.stack_bytes = 0x30000;
+    CHECK(start_title(options));
+    int ended = 0;
+    CHECK(wait_title(100'000, &ended));
+    CHECK(ended == 9 && g_code == 9);
+}
+
 TEST_MAIN_BEGIN
     RUN(names);
     RUN(to_host);
     RUN(variadic);
     RUN(to_guest);
     RUN(libraries);
+    RUN(entry);
 TEST_MAIN_END

@@ -70,11 +70,19 @@ void override_import(const char* library, const char* name, uint64_t address) {
     r.overrides[std::string(library) + "!" + std::string(std::string_view(nid_of(name)))] = address;
 }
 
+uint64_t overridden(std::string_view library, std::string_view nid) {
+    Registry& r = registry();
+    std::lock_guard lock(r.mutex);
+    if (r.overrides.empty()) return 0;
+    const auto it = r.overrides.find(std::string(library) + "!" + std::string(nid));
+    return it == r.overrides.end() ? 0 : it->second;
+}
+
 uint64_t resolve_import(std::string_view library, std::string_view nid, bool function) {
     Registry& r = registry();
     std::lock_guard lock(r.mutex);
+    if (const uint64_t address = overridden(library, nid)) return address;
     const std::string key = std::string(library) + "!" + std::string(nid);
-    if (const auto it = r.overrides.find(key); it != r.overrides.end()) return it->second;
     const Export* e = find_export(library, nid);
     if (e && e->address && e->status != Status::Missing) return e->address();
     uint64_t& stub = r.stubs[key];

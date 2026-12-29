@@ -2,6 +2,7 @@
 // distances below it.
 #include "nue_legacy/ps4/bridge/memory.hpp"
 #include "nue_legacy/ps4/bridge/thread.hpp"
+#include "threads/last_thread.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -26,7 +27,7 @@ namespace {
 constexpr uint64_t kRoomForLater = 64 << 10;           // for images loaded while the thread runs
 constexpr size_t kMaxTlsModules = 512;                 // the guest reads the table without a lock: it never moves
 
-struct TlsImage { const void* data; uint64_t file_bytes, memory_bytes, alignment, offset; };
+struct TlsImage { const void* data; uint64_t file_bytes, memory_bytes, alignment, offset; bool filled; };
 struct Registry {
     std::mutex mutex;
     std::vector<Thread*> threads;
@@ -35,20 +36,23 @@ struct Registry {
     uint32_t next_id = 1;
 };
 Registry& registry() { static auto* r = new Registry; return *r; }
+std::atomic<uint32_t> g_running{0};                    // threads of start_thread whose guest code has not ended
+std::atomic<void (*)(X64Context&)> g_last{nullptr};
 
 uint64_t round_up(uint64_t v, uint64_t to) { return (v + to - 1) / to * to; }
 
 void add_block(Thread& t, uint32_t module) {           // with the registry locked
     const TlsImage& image = registry().images[module - 1];
+    if (!image.filled) return;
     Thread::Impl& i = *t.impl;
-    uint8_t* to;
-    if (image.offset <= i.block_bytes - sizeof(Tcb)) to = reinterpret_cast<uint8_t*>(t.tcb) - image.offset;
-    else { to = static_cast<uint8_t*>(nue_alloc(size_t(std::max<uint64_t>(image.memory_bytes, 1)), size_t(std::max<uint64_t>(image.alignment, 16)))); i.late.push_back(to); }
+    auto* to = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(i.dtv[1 + module]));       // there already when an image is filled again
+    if (!to && image.offset <= i.block_bytes - sizeof(Tcb)) to = reinterpret_cast<uint8_t*>(t.tcb) - image.offset;
+    if (!to) { to = static_cast<uint8_t*>(nue_alloc(size_t(std::max<uint64_t>(image.memory_bytes, 1)), size_t(std::max<uint64_t>(image.alignment, 16)))); i.late.push_back(to); }
     if (!to) x64::fatal("ps4: no memory for thread-local storage");
-    std::memcpy(to, image.data, size_t(image.file_bytes));
+    if (image.file_bytes) std::memcpy(to, image.data, size_t(image.file_bytes));
     std::memset(to + image.file_bytes, 0, size_t(image.memory_bytes - image.file_bytes));
     i.dtv[1 + module] = reinterpret_cast<uint64_t>(to);
-    i.dtv[1] = module;
+    i.dtv[1] = std::max<uint64_t>(i.dtv[1], module);
     ++i.dtv[0];
 }
 
@@ -69,8 +73,8 @@ bool prepare(Thread& t, const ThreadDesc& desc) {
         i.own_stack = true;
     }
     std::lock_guard lock(r.mutex);
-    i.block_bytes = round_up(r.tls_bytes + kRoomForLater, 64) + sizeof(Tcb);
-    i.block = static_cast<uint8_t*>(nue_alloc(size_t(i.block_bytes), 4096));
+    i.block_bytes = round_up(r.tls_bytes + kRoomForLater, kMaxTlsAlignment) + sizeof(Tcb);              // the thread pointer has every alignment that a block below it can have
+    i.block = static_cast<uint8_t*>(nue_alloc(size_t(i.block_bytes), kMaxTlsAlignment));
     if (!i.block) return false;
     std::memset(i.block, 0, size_t(i.block_bytes));
     t.tcb = reinterpret_cast<Tcb*>(i.block + i.block_bytes - sizeof(Tcb));
@@ -110,6 +114,17 @@ thread_local struct Current {
     ~Current() { if (thread && attached) { finish(*thread); delete thread; } }        // a host thread that had attached itself ends
 } t_current;
 
+// Runs guest code until it returns or the thread is told to end. Two `try`: whoever hears that the title cannot go on (the handler of x64::fatal) may leave with exit_thread.
+template <class F> uint64_t to_its_end(const Thread& t, F&& run) {
+    try {
+        try { return run(); }
+        catch (const X64Resume& e) {
+            char where[96];
+            x64::fatal("ps4: thread \"%s\": execution was to go on at %s, which no function that is running has", t.name, x64::describe(e.target, where, sizeof where));
+        }
+    } catch (const ThreadExit& e) { return e.value; }
+}
+
 int32_t NUE_CALL thread_main(void* p) {
     Thread* t = static_cast<Thread*>(p);
     t_current.thread = t;
@@ -117,9 +132,9 @@ int32_t NUE_CALL thread_main(void* p) {
     {
         const x64::HostFloatMode host_mode;
         x64::apply_mxcsr(t->context->mxcsr);
-        try { value = call_guest<uint64_t>(*t->context, t->impl->desc.entry, t->impl->desc.argument); }
-        catch (const ThreadExit& e) { value = e.value; }
-        catch (const X64Resume& e) { char where[96]; x64::fatal("ps4: execution was to go on at %s, which no function that is running has", x64::describe(e.target, where, sizeof where)); }
+        value = to_its_end(*t, [&] { return call_guest<uint64_t>(*t->context, t->impl->desc.entry, t->impl->desc.argument); });
+        auto* gone = g_last.load();
+        if (g_running.fetch_sub(1) == 1 && gone) to_its_end(*t, [&] { gone(*t->context); return uint64_t(0); });
         try { if (t->impl->ended) t->impl->ended(*t, value); } catch (const ThreadExit&) {}
     }
     t_current.thread = nullptr;
@@ -164,27 +179,49 @@ bool start_thread(const ThreadDesc& desc, void (*ready)(Thread&), void (*ended)(
     static std::mutex starting;                        // the new thread waits here until its creator has written `host` and called `ready`
     std::lock_guard lock(starting);
     const auto main = [](void* p) -> int32_t { { std::lock_guard wait(starting); } return thread_main(p); };
-    if (nue_thread_create(&d, main, t, &t->host) != NUE_OK) { t->host = 0; finish(*t); delete t; return false; }
+    ++g_running;
+    if (nue_thread_create(&d, main, t, &t->host) != NUE_OK) { --g_running; t->host = 0; finish(*t); delete t; return false; }
     if (ready) ready(*t);
     return true;
 }
 
 void exit_thread(uint64_t value) { throw ThreadExit{value}; }
 
-uint32_t add_tls_image(const void* initialised, uint64_t file_bytes, uint64_t memory_bytes, uint64_t alignment) {
+nue_thread_priority host_priority(int32_t p) {
+    return p < 400 ? NUE_THREAD_PRIORITY_HIGH : p < 640 ? NUE_THREAD_PRIORITY_ABOVE_NORMAL : p < 740 ? NUE_THREAD_PRIORITY_NORMAL : NUE_THREAD_PRIORITY_LOW;
+}
+
+namespace threads { void on_last_thread(void (*gone)(X64Context&)) { g_last = gone; } }
+
+uint32_t reserve_tls_image(uint64_t memory_bytes, uint64_t alignment) {
+    alignment = std::max<uint64_t>(alignment, 1);
+    if (alignment > kMaxTlsAlignment) x64::fatal("ps4: thread-local storage aligned to %llu bytes", static_cast<unsigned long long>(alignment));
     Registry& r = registry();
     std::lock_guard lock(r.mutex);
     if (r.images.size() == kMaxTlsModules) x64::fatal("ps4: too many images with thread-local storage");
-    alignment = std::max<uint64_t>(alignment, 1);
     r.tls_bytes = round_up(r.tls_bytes + memory_bytes, alignment);
-    r.images.push_back({initialised, std::min(file_bytes, memory_bytes), memory_bytes, alignment, r.tls_bytes});
-    for (Thread* t : r.threads) add_block(*t, uint32_t(r.images.size()));
+    r.images.push_back({nullptr, 0, memory_bytes, alignment, r.tls_bytes, false});
     return uint32_t(r.images.size());
+}
+void fill_tls_image(uint32_t module, const void* initialised, uint64_t file_bytes) {
+    Registry& r = registry();
+    std::lock_guard lock(r.mutex);
+    if (!module || module > r.images.size()) x64::fatal("ps4: thread-local storage of module %u, which does not exist", module);
+    TlsImage& image = r.images[module - 1];
+    image.data = initialised;
+    image.file_bytes = std::min(file_bytes, image.memory_bytes);
+    image.filled = true;
+    for (Thread* t : r.threads) add_block(*t, module);
+}
+uint32_t add_tls_image(const void* initialised, uint64_t file_bytes, uint64_t memory_bytes, uint64_t alignment) {
+    const uint32_t module = reserve_tls_image(memory_bytes, alignment);
+    fill_tls_image(module, initialised, file_bytes);
+    return module;
 }
 uint64_t tls_offset(uint32_t module) { Registry& r = registry(); std::lock_guard lock(r.mutex); return module && module <= r.images.size() ? r.images[module - 1].offset : 0; }
 void* tls_address(uint32_t module, uint64_t offset) {
     const Tcb& tcb = *current_thread().tcb;
-    if (!module || module > tcb.dtv[1]) x64::fatal("ps4: thread-local storage of module %u, which does not exist", module);
+    if (!module || module > tcb.dtv[1] || !tcb.dtv[1 + module]) x64::fatal("ps4: thread-local storage of module %u, which does not exist", module);
     return reinterpret_cast<void*>(static_cast<uintptr_t>(tcb.dtv[1 + module] + offset));
 }
 
