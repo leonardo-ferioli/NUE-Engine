@@ -169,7 +169,7 @@ TEST_CASE(the_same_words_again) {
 
 TEST_CASE(attributes_of_a_draw) {
     State s;
-    CHECK_EQ(drawn_attributes(s, 0), 0);
+    CHECK_EQ(drawn_attributes(s, 0), 0u);
     s.descriptor_low = 1 << 9 | 2 << 11 | 1 << 13;                  // position, an indexed normal, the first colour
     s.descriptor_high = 3 << 4;                                     // coordinate 2
     CHECK_EQ(drawn_attributes(s, 1), uint32_t(kHasNormal | kHasColor0 | kHasTexture0 << 2));
