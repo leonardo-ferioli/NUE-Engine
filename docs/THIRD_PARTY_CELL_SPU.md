@@ -7,6 +7,7 @@ The conventions are those of [THIRD_PARTY_PPC.md](THIRD_PARTY_PPC.md): "decided"
 | Component | In the tree | Where | Origin | Licence | In a game? |
 |---|---|---|---|---|---|
 | simde, fmt, toml++ | used where they are | `src/legacy/x360/third_party` | see [THIRD_PARTY_X360.md](THIRD_PARTY_X360.md) | MIT | simde: **yes** |
+| xxHash 0.8.3 (`2bf8313`), one header | used where it is | `src/legacy/x360/third_party/xxhash` | see [THIRD_PARTY_X360.md](THIRD_PARTY_X360.md) | BSD-2-Clause (`src/legacy/x360/licenses/xxHash-BSD-2-Clause.txt`) | **yes**: `code_hash()` is in the run-time library |
 | Tables of `frest` and `frsqest`; the rule of `cflts` and `cfltu` for zeros and large scales | yes (numbers and rules; the code is another) | `include/nue_legacy/cell_spu/ops/{estimate,float_exact}.h` | [ps3recomp](https://github.com/sp00nznet/ps3recomp) `e85647a`, `runtime/spu/spu_helpers.h` | MIT (`src/legacy/cell_spu/third_party/ps3recomp/LICENSE`) | **yes** |
 | Rows measured on a console for `cflts` and `cfltu` | yes, as they are | `tests/legacy/cell_spu/third_party/ps3recomp` | the same, `runtime/spu/tests/spu_cfl_console_lanes.inc` | MIT (`LICENSE` there) | no (test) |
 
@@ -15,6 +16,7 @@ The conventions are those of [THIRD_PARTY_PPC.md](THIRD_PARTY_PPC.md): "decided"
 | Project | Licence | What for |
 |---|---|---|
 | RPCS3 `127867b` (`SPUOpcodes.h`, `SPUInterpreter.cpp`, `SPUCommonRecompiler.cpp`, `SPUThread.cpp`) | GPL-2.0 | opcodes, behaviour, how it finds and checks code in a local store |
+| RPCS3, `sys_spu.h`, `sys_spu.cpp` | GPL-2.0 | which program headers of a program file the console's kernel takes, and what it makes of them |
 | ps3autotests `b5cff06` (`tests/cpu/spu_*`) | GPL-2.0 | results of 352,000 instructions on a console; read from a checkout by a test that is given its folder (`NUE_PS3AUTOTESTS`). In the tree are 156 digests over such results, and the operands they belong to |
 | GhidraSPU `b85076d`, LLVM 3.0 CellSPU | Apache-2.0, NCSA | formats and relocations, to check the table |
 | IBM, Sony, Toshiba: SPU Instruction Set Architecture 1.2, SPU ABI 1.9, Cell Broadband Engine Architecture 1.02 | documents | the specification |

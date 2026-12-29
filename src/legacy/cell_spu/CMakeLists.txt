@@ -2,7 +2,7 @@
 #   nue_legacy_cell_spu    what recompiled SPU code and the console use: headers in include/nue_legacy/cell_spu, runtime/ (registry, run loop, ELF reader) and interp/
 #   nue_spu_tools     the recompiler as a library: decode/, analyse/, recomp/ (development machines only)
 #   nue_spu_recomp    the program, tool/main.cpp
-# simde, toml++ and fmt are the copies of src/legacy/x360/third_party (docs/THIRD_PARTY_CELL_SPU.md): only their folders are used, not that module.
+# simde, xxHash, toml++ and fmt are the copies of src/legacy/x360/third_party (docs/THIRD_PARTY_CELL_SPU.md): only their folders are used, not that module.
 set(NUE_SPU_TP "${NUE_PPC_SOURCE_ROOT}/src/legacy/x360/third_party")
 
 file(GLOB runtime CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/runtime/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/interp/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/decode/*.cpp")
@@ -11,6 +11,8 @@ if(runtime)
     set(scope PUBLIC)
     nue_ppc_options(nue_legacy_cell_spu)
     target_include_directories(nue_legacy_cell_spu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_include_directories(nue_legacy_cell_spu SYSTEM PRIVATE "${NUE_SPU_TP}/xxhash")      # runtime/code_hash.cpp
+    target_compile_definitions(nue_legacy_cell_spu PRIVATE _CRT_SECURE_NO_WARNINGS)            # getenv() in runtime/trace.cpp
     set_target_properties(nue_legacy_cell_spu PROPERTIES POSITION_INDEPENDENT_CODE ON)
 else()
     add_library(nue_legacy_cell_spu INTERFACE)
