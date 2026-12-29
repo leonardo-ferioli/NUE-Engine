@@ -329,6 +329,13 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/audio/CMakeLists.txt")
     add_subdirectory(src/audio)
 endif()
 
+# ---------------------------------------------------------------------------------------------------- first-run windows (nue_bootui)
+# Contract: src/bootui/CMakeLists.txt defines the static library nue_bootui (alias nue::bootui) on top of nue::nue, plus tests/bootui and its sample.
+# Public header include/nue_bootui/bootui.h (its own folder: it needs the separate library and is not in the ABI guard of include/nue yet).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/bootui/CMakeLists.txt")
+    add_subdirectory(src/bootui)
+endif()
+
 # ---------------------------------------------------------------------------------------------------- legacy ABI layer (libnue_legacy)
 # Contract: src/legacy/CMakeLists.txt defines the target `nue_legacy` (linking nue::nue) and an alias nue::legacy. Native games never link it.
 if(NUE_BUILD_LEGACY AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/legacy/CMakeLists.txt")
