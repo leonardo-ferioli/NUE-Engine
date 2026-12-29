@@ -1,11 +1,10 @@
-# cmake -DFOLDERS=<a|b|...> -P check_text.cmake: every generated file in them has functions with registers in variables, and none that the pass gave up on (emit_function.cpp
-# writes the reason into the function).
-string(REPLACE "|" ";" FOLDERS "${FOLDERS}")
-set(wrong 0)
-foreach(folder IN LISTS FOLDERS)
-    file(GLOB files "${folder}/*_[0-9][0-9][0-9][0-9].cpp")
+# cmake -DFILES=<pattern|pattern|...> -P check_text.cmake: every generated file that one of them names has functions with registers in variables, and none that the pass gave
+# up on (emit_function.cpp writes the reason into the function).
+string(REPLACE "|" ";" FILES "${FILES}")
+foreach(pattern IN LISTS FILES)
+    file(GLOB files "${pattern}")
     if(NOT files)
-        message(SEND_ERROR "no generated code in ${folder}")
+        message(SEND_ERROR "there is no ${pattern}")
     endif()
     foreach(file IN LISTS files)
         file(STRINGS "${file}" own REGEX "^    X64Context own;$")
