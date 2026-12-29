@@ -13,7 +13,7 @@ constexpr uint32_t kProgramRoom = kStackTop - kProgram;
 
 std::string hexadecimal(uint64_t v, int digits) {
     char text[24];
-    std::snprintf(text, sizeof text, "%0*llX", digits, static_cast<unsigned long long>(v));
+    std::snprintf(text, sizeof text, "%0*llx", digits, static_cast<unsigned long long>(v));
     return text;
 }
 

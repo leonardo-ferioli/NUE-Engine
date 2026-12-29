@@ -44,7 +44,7 @@ TEST_CASE(another_program) {
     LoadCheck check;
     check.hash = 0x0123456789ABCDEFull;
     CHECK(!dreamcast::load(*disc, boot_file(program), memory.data(), check, nullptr, &error));
-    CHECK(contains(error, "0123456789ABCDEF"));
+    CHECK(contains(error, "0123456789abcdef"));
 
     // By the code of the translation: only the bytes that it was made from count.
     const sh::CodeRange ranges[] = {{0x20, 0x100}, {0x800, 0x40}};
