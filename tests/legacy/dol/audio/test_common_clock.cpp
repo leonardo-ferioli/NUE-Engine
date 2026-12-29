@@ -2,6 +2,8 @@
 #include "common/audio_clock.hpp"
 #include "nue_test.h"
 
+#include <initializer_list>
+
 using namespace nue::legacy::dol::audio;
 
 TEST_CASE(a_frame_lasts) {
