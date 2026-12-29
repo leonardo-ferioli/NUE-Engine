@@ -60,6 +60,7 @@ Cxbx-Reloaded and nboxkrnl (GPL) were read and nothing of them was copied.
 ## Tests
 
 On a clock that gives the same run every time, through the address in the import table. The order in which things happen is compared as a string of letters.
+All of them run in CI (`legacy-x86`) on Linux and Windows on x86-64 and on Linux on arm64. No title of the console has run on this part yet.
 
 | `nue_test_legacy_xbox_system_...` | |
 |---|---|

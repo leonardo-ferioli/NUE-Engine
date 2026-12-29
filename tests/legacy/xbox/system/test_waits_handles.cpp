@@ -146,9 +146,32 @@ TEST_CASE(signal_and_wait) {
     CHECK(traced("ioioio"));
 }
 
+// NtWaitForSingleObjectEx: the mode says whether APCs of the user end the wait.
+static void called(X86Context&, uint32_t first, uint32_t, uint32_t) { t_trace += char(first); }
+static uint32_t modes(X86Context& ctx, uint32_t) {
+    t_out = c().memory(16);
+    CHECK_EQ(call(ctx, "NtCreateEvent", {t_out, 0, 1, 0}), 0u);
+    const uint32_t e = out();
+    const auto wait_in = [&](uint32_t mode, uint32_t listens, uint32_t limit) { return call(ctx, "NtWaitForSingleObjectEx", {e, mode, listens, limit}); };
+    CHECK_EQ(call(ctx, "NtQueueApcThread", {0xFFFFFFFE, c().routine<&called>(), 'a', 0, 0}), 0u);
+    CHECK_EQ(wait_in(1, 0, in_us(10)), uint32_t(kStatusTimeout));
+    CHECK_EQ(wait_in(0, 1, in_us(10)), uint32_t(kStatusTimeout));
+    t_trace += '.';
+    CHECK_EQ(wait_in(1, 1, 0), uint32_t(kStatusUserApc));
+    CHECK_EQ(call(ctx, "NtSetEvent", {e, 0}), 0u);
+    CHECK_EQ(wait_in(1, 1, 0), 0u);
+    CHECK_EQ(call(ctx, "NtWaitForSingleObjectEx", {0x7770, 1, 1, 0}), uint32_t(kStatusInvalidHandle));
+    return 0;
+}
+TEST_CASE(with_a_mode) {
+    CHECK_EQ(stage<&modes>(), 0);
+    CHECK(traced(".a"));
+}
+
 TEST_MAIN_BEGIN
     RUN(by_handle);
     RUN(by_name);
     RUN(closed_meanwhile);
     RUN(signal_and_wait);
+    RUN(with_a_mode);
 TEST_MAIN_END

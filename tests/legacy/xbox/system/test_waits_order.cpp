@@ -41,6 +41,27 @@ TEST_CASE(synchronization_event) {
     CHECK(traced("a.bc.d.."));
 }
 
+// What locks hand themselves on with: who gives it away learns who has it now.
+static uint32_t handed_on(X86Context& ctx, uint32_t) {
+    t_object = event(ctx, 1);
+    const uint32_t first = start<&waiter>('a').kthread, second = start<&waiter>('b').kthread, who = c().memory(4);
+    cpu().yield();
+    const auto give = [&] { call(ctx, "KeSetEventBoostPriority", {t_object, who}); return uint32_t(c().word(who)); };
+    CHECK(give() == first && state(t_object) == 0);
+    turn();
+    CHECK(give() == second && state(t_object) == 0);
+    turn();
+    c().word(who) = 5;
+    CHECK(give() == 5 && state(t_object) == 1);             // nobody waited: it stays set, and nobody is named
+    call(ctx, "KeSetEventBoostPriority", {t_object, 0});
+    CHECK_EQ(state(t_object), 1);
+    return 0;
+}
+TEST_CASE(for_a_lock) {
+    CHECK_EQ(stage<&handed_on>(), 0);
+    CHECK(traced("a.b."));
+}
+
 static uint32_t manual(X86Context& ctx, uint32_t) {
     t_object = event(ctx, 0);
     four();
@@ -233,6 +254,7 @@ TEST_CASE(host_time) {
 
 TEST_MAIN_BEGIN
     RUN(synchronization_event);
+    RUN(for_a_lock);
     RUN(notification_event);
     RUN(semaphores);
     RUN(over_the_limit);
