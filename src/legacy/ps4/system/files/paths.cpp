@@ -1,6 +1,7 @@
 // Paths of the title (paths.hpp). They are cleaned as text before NUE sees them, so that nothing outside a mount can be reached.
 #include "files/paths.hpp"
 #include "files/devices.hpp"
+#include "files/host.hpp"
 #include "nue_legacy/ps4/bridge/errors.hpp"
 
 #include "nue/storage.h"
@@ -160,9 +161,11 @@ void fill(Stat& out, const Place& p, const Info& info) {
         out.block_size = may_write ? 32768 : 65536;
         break;
     }
-    int64_t seconds = info.modified_ms / 1000, rest = info.modified_ms % 1000;
-    if (rest < 0) { rest += 1000; --seconds; }
-    out.accessed = out.modified = out.changed = out.created = {seconds, rest * 1'000'000};
+    int64_t time = info.modified_ms * 1'000'000;
+    if (info.kind != Kind::Device) time_of(p, time);
+    int64_t seconds = time / 1'000'000'000, rest = time % 1'000'000'000;
+    if (rest < 0) { rest += 1'000'000'000; --seconds; }
+    out.accessed = out.modified = out.changed = out.created = {seconds, rest};
 }
 
 bool writable(const Place& p) { return p.mount && p.mount->writable; }

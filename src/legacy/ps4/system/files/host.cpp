@@ -27,6 +27,13 @@ fs::path native(const Place& p, bool for_writing) {
     return fs::path(reinterpret_cast<const char8_t*>(text.c_str()));     // UTF-8 on every system
 }
 
+// The clock of files counts from another year in every library (1601, 1970, 2174), and always from the beginning of a second.
+std::chrono::seconds clocks_apart() {
+    using namespace std::chrono;
+    static const seconds apart = std::chrono::round<seconds>(fs::file_time_type::clock::now().time_since_epoch() - system_clock::now().time_since_epoch());
+    return apart;
+}
+
 int32_t errno_of(const std::error_code& error) {
     if (!error) return 0;
     if (error == std::errc::no_such_file_or_directory) return kENOENT;
@@ -60,12 +67,20 @@ int32_t set_times(const Place& p, int64_t modified_ns) {
     using namespace std::chrono;
     const fs::path path = native(p, true);
     if (path.empty()) return kEIO;
-    // The clock of files has no fixed relation to the calendar in every library: what counts is how long ago it was, by both.
-    const auto now = system_clock::now();
-    const nanoseconds ago = duration_cast<nanoseconds>(now.time_since_epoch()) - nanoseconds(modified_ns);
     std::error_code error;
-    fs::last_write_time(path, fs::file_time_type::clock::now() - duration_cast<fs::file_time_type::duration>(ago), error);
+    fs::last_write_time(path, fs::file_time_type(duration_cast<fs::file_time_type::duration>(nanoseconds(modified_ns)) + clocks_apart()), error);
     return errno_of(error);
+}
+
+bool time_of(const Place& p, int64_t& modified_ns) {
+    using namespace std::chrono;
+    const fs::path path = p.mount && !p.impossible ? native(p, false) : fs::path();
+    if (path.empty()) return false;
+    std::error_code error;
+    const fs::file_time_type time = fs::last_write_time(path, error);
+    if (error) return false;
+    modified_ns = int64_t(duration_cast<nanoseconds>(time.time_since_epoch() - clocks_apart()).count());
+    return true;
 }
 
 bool room(const Place& p, Room& out) {

@@ -87,8 +87,8 @@ int64_t set_time(const Place& p, const Info& there, const Timeval* times) {
     int64_t modified = nue_time_unix_ms() * 1'000'000;
     if (times) {
         for (int i = 0; i < 2; ++i) if (times[i].microseconds < 0 || times[i].microseconds >= 1'000'000) return -kEINVAL;
-        constexpr int64_t kFarthest = 4'000'000'000;                     // seconds: in both directions further than any clock here goes
-        modified = std::clamp(times[1].seconds, -kFarthest, kFarthest) * 1'000'000'000 + times[1].microseconds * 1000;
+        constexpr int64_t kFirst = -2'000'000'000, kLast = 4'000'000'000;                     // 1906 and 2096: every clock of files here reaches so far
+        modified = std::clamp(times[1].seconds, kFirst, kLast) * 1'000'000'000 + times[1].microseconds * 1000;
     }
     if (there.kind == Kind::Device) return -kEINVAL;
     if (!writable(p)) return -kEROFS;

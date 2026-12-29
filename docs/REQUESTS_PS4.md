@@ -21,6 +21,12 @@ Until then `src/legacy/ps4/bridge/memory` has it for itself (package `ps4-bridge
 Package `ps4-media-h264` brings one (libavc, Apache-2.0) into `src/legacy/ps4/system/media/h264` behind `VideoDecoder` of `nue_legacy/ps4/system/media.hpp`. The movies of PlayStation 3, PSP,
 Wii U, Switch, Nintendo 3DS and Xbox One are H.264 too: it knows nothing of PlayStation 4 and belongs in a module of its own that all of them can use.
 
+## To core: the time of a file that wavers (2026-12-29)
+
+`nue_stat::modified_unix_ms` comes from the present moment of two clocks (`file_time_to_unix_ms` in `src/core/os_util.cpp`), read one after the other and cut to milliseconds: the same
+untouched file has a time that differs by one from call to call. Between the two clocks lie whole seconds in every library, so the difference can be taken once and rounded to one.
+`src/legacy/ps4/system/files/host.cpp` does that for itself (`clocks_apart`).
+
 ## To ci.yml: run by hand (2026-12-26)
 
 `ci.yml` has no `workflow_dispatch`. The x86-64 team cancels the runs of `ci`, `android` and `nue-ios` that its own pushes start, because six teams share the runners, and wants to start one whole

@@ -433,6 +433,10 @@ TEST_CASE(what_is_told_of_a_file) {
     CHECK(s.device == status("/data").device && s.device != status("/app0").device);
     int32_t d = opened("/data/s.bin", kReadWrite);
     Stat same{};
+    // A file that nobody touches has the same time whenever one looks.
+    int differently = 0;
+    for (int i = 0; i < 200; ++i) { const Stat again = status("/data/s.bin"); differently += std::memcmp(&s, &again, sizeof s) != 0; }
+    CHECK_EQ(differently, 0);
     CHECK(k("sceKernelFstat", d, &same) == 0 && !std::memcmp(&s, &same, sizeof s) && p("fstat", d, &same) == 0 && p("stat", "/data/s.bin", &same) == 0);
     CHECK(k<int64_t>("sceKernelPwrite", d, "x", uint64_t(1), int64_t(4999)) == 1 && k("sceKernelFstat", d, &same) == 0 && same.size == 5000);
     closed(d);                                                           // Windows notes the time of what was written at the latest now
@@ -446,13 +450,15 @@ TEST_CASE(what_is_told_of_a_file) {
     CHECK(fails(kEBADF, "sceKernelFstat", 700, &s) && posix_fails(kENOENT, "stat", "/data/none", &s) && posix_fails(kEBADF, "fstat", 700, &s));
 
     Timeval times[2] = {{0, 0}, {1'400'000'000, 500'000}};
-    const auto changed_then = [&](const char* path) {                    // the machine's file system may round
+    const auto changed_then = [&](const char* path) {
         const Timespec t = status(path).modified;
-        return t.seconds == 1'400'000'000 && t.nanoseconds > 480'000'000 && t.nanoseconds < 520'000'000;
+        return t.seconds == 1'400'000'000 && t.nanoseconds == 500'000'000;
     };
     CHECK(k("sceKernelUtimes", "/data/s.bin", times) == 0 && changed_then("/data/s.bin"));
     CHECK(k("sceKernelUtimes", "/data/s.bin", static_cast<const Timeval*>(nullptr)) == 0 && status("/data/s.bin").modified.seconds > now - 120);
     CHECK(k("sceKernelFutimes", d, times) == 0 && changed_then("/data/s.bin") && p("utimes", "/data/s.bin", times) == 0 && p("futimes", d, times) == 0);
+    times[1] = {-86'400, 0};                                             // a day before 1970
+    CHECK(k("sceKernelUtimes", "/data/s.bin", times) == 0 && status("/data/s.bin").modified.seconds == -86'400);
     times[1].microseconds = 1'000'000;
     CHECK(fails(kEINVAL, "sceKernelUtimes", "/data/s.bin", times) && posix_fails(kENOENT, "utimes", "/data/none", times) &&
           posix_fails(kEBADF, "futimes", 700, times));
