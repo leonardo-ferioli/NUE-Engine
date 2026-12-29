@@ -570,7 +570,8 @@ TEST_CASE(memory_pools) {
     CHECK(at % (2 * kMiB) == 0 && shows(at + B, at, stop, 0, kIsPooled));
     CHECK_EQ(k("sceKernelMemoryPoolCommit", at + 2 * B, 2 * B, 0, 0x32, 0), 0);
     CHECK(shows(at + 3 * B, at + 2 * B, at + 4 * B, 0x33, kIsPooled | kIsCommitted, 2 * B) && shows(at, at, at + 2 * B, 0, 8) && shows(stop - 1, at + 4 * B, stop, 0, 8, 4 * B) && stats(30, 0, 0, 2));
-    word(at + 2 * B) = 21, word(at + 3 * B) = 22;
+    word(at + 2 * B) = 21;
+    word(at + 3 * B) = 22;
     CHECK(fails(kEBUSY, "sceKernelMemoryPoolCommit", at, 3 * B, 0, 3, 0) && fails(kEINVAL, "sceKernelMemoryPoolCommit", at + P, B, 0, 3, 0) && fails(kEINVAL, "sceKernelMemoryPoolCommit", stop - B, 2 * B, 0, 3, 0));
     CHECK(fails(kENOMEM, "sceKernelMemoryPoolCommit", at + 4 * B, 31 * B, 0, 3, 0) && stats(30, 0, 0, 2) && fails(kEINVAL, "sceKernelMemoryPoolCommit", 0, B, 0, 3, 0));
 
