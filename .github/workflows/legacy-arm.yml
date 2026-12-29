@@ -104,6 +104,16 @@ jobs:
           path: ~/.cache/ccache
           key: legacy-arm-together-${{ matrix.os }}-${{ github.run_id }}
           restore-keys: legacy-arm-together-${{ matrix.os }}-
+      # jsmolka/gba-tests at a fixed commit, with checksums: without the two files their tests are skipped (tests/legacy/arm/suites/a32/README.md).
+      - name: Test images for the 32-bit recompiler
+        run: |
+          to="${GITHUB_WORKSPACE//\\//}/build/gba-tests"
+          for wait in 5 20 60 no; do
+            cmake "-DTO=$to" -P tests/legacy/arm/a32/roms/fetch.cmake && break
+            [ $wait != no ] || exit 1
+            sleep $wait
+          done
+          echo "NUE_ARM_TEST_ROMS=$to" >> "$GITHUB_ENV"
       - name: Configure with every module
         run: |
           options="$(sed -n 's/^nue_arm_module(\([a-z0-9_]*\) .*/\1/p' src/legacy/arm/consoles.cmake | tr 'a-z' 'A-Z' | sed 's/.*/-DNUE_WITH_LEGACY_&=ON/')"
@@ -145,6 +155,16 @@ jobs:
           path: ~/.cache/ccache
           key: legacy-arm-alone-${{ github.run_id }}
           restore-keys: legacy-arm-alone-
+      # jsmolka/gba-tests at a fixed commit, with checksums: without the two files their tests are skipped (tests/legacy/arm/suites/a32/README.md).
+      - name: Test images for the 32-bit recompiler
+        run: |
+          to="${GITHUB_WORKSPACE//\\//}/build/gba-tests"
+          for wait in 5 20 60 no; do
+            cmake "-DTO=$to" -P tests/legacy/arm/a32/roms/fetch.cmake && break
+            [ $wait != no ] || exit 1
+            sleep $wait
+          done
+          echo "NUE_ARM_TEST_ROMS=$to" >> "$GITHUB_ENV"
       - name: Each module by itself
         run: |
           failed=""
