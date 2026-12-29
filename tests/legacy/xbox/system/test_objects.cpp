@@ -50,22 +50,23 @@ TEST_CASE(handles) {
 TEST_CASE(names) {
     Bed b;
     Objects& o = b.k.objects;
-    const uint32_t disc = o.create(ObjectType::Device, 0), link = o.create(ObjectType::SymbolicLink, 0, std::make_shared<SymbolicLink>(SymbolicLink{"\\Device\\CdRom0\\"}));
-    CHECK_EQ(o.insert_path(disc, "\\Device\\CdRom0"), kStatusSuccess);
-    CHECK_EQ(o.insert_path(link, "\\??\\D:"), kStatusSuccess);
-    CHECK_EQ(o.insert_path(link, "\\??\\d:"), kStatusObjectNameCollision);
+    const uint32_t tape = o.create(ObjectType::Device, 0), link = o.create(ObjectType::SymbolicLink, 0, std::make_shared<SymbolicLink>(SymbolicLink{"\\Device\\Tape0\\"}));
+    CHECK_EQ(o.insert_path(tape, "\\Device\\Tape0"), kStatusSuccess);
+    CHECK_EQ(o.insert_path(link, "\\??\\X:"), kStatusSuccess);
+    CHECK_EQ(o.insert_path(link, "\\??\\x:"), kStatusObjectNameCollision);
     uint32_t body = 0;
     std::string rest;
-    CHECK_EQ(o.find_path("\\??\\d:\\Data\\Level.bin", ObjectType::Any, body, &rest), kStatusSuccess);
-    CHECK_EQ(body, disc);
-    CHECK_STR(rest.c_str(), "\\\\Data\\Level.bin");                             // the link ends in a backslash too: who opens files takes several as one
-    CHECK_EQ(o.find_path("\\??\\D:", ObjectType::SymbolicLink, body), kStatusSuccess);
+    CHECK_EQ(o.find_path("\\??\\x:\\Data\\Level.bin", ObjectType::Any, body, &rest), kStatusSuccess);
+    CHECK_EQ(body, tape);
+    CHECK_STR(rest.c_str(), "\\Data\\Level.bin");                               // one '\', although the link ends in one too
+    CHECK_EQ(o.find_path("\\??\\X:", ObjectType::SymbolicLink, body), kStatusSuccess);
     CHECK_EQ(body, link);
-    CHECK_EQ(o.find_path("\\??\\E:\\x", ObjectType::Any, body, &rest), kStatusObjectNameNotFound);
-    const ObjectAttributes a{0xFFFFFFFD, b.text("D:"), 0x40};
-    CHECK(o.full_path(a) == "\\??\\D:");
-    CHECK_EQ(o.remove_path("\\??\\D:"), kStatusSuccess);
-    CHECK_EQ(o.find_path("\\??\\D:", ObjectType::Any, body), kStatusObjectNameNotFound);
+    CHECK_EQ(o.find_path("\\??\\Y:\\x", ObjectType::Any, body, &rest), kStatusObjectPathNotFound);
+    CHECK_EQ(o.find_path("\\??\\Y:", ObjectType::Any, body, &rest), kStatusObjectNameNotFound);
+    const ObjectAttributes a{0xFFFFFFFD, b.text("X:"), 0x40};
+    CHECK(o.full_path(a) == "\\??\\X:");
+    CHECK_EQ(o.remove_path("\\??\\X:"), kStatusSuccess);
+    CHECK_EQ(o.find_path("\\??\\X:", ObjectType::Any, body), kStatusObjectNameNotFound);
 
     // Two events of one name: the second creation opens the first
     const ObjectAttributes named{0xFFFFFFFC, b.text("Ready"), 0x80};
