@@ -16,7 +16,7 @@ using namespace nue::x64test;
 
 namespace {
 
-constexpr unsigned kFunctions = 100;
+constexpr unsigned kFunctions = 250;
 
 struct Made {
     Label label;
@@ -375,7 +375,7 @@ void save(const std::string& path, const void* data, size_t bytes) {
 }
 
 void ProgramMaker::make(const std::string& path) {
-    for (unsigned i = 0; i < kFunctions; ++i) function(i < 45 ? 0 : i < 80 ? 1 : 2);
+    for (unsigned i = 0; i < kFunctions; ++i) function(i < kFunctions / 2 ? 0 : i < kFunctions * 4 / 5 ? 1 : 2);
     a.align(16);
     a.bind(constants);
     for (const float f : {1.5f, 2.25f, 1000.0f, 0.375f}) a.value(f);
@@ -383,7 +383,7 @@ void ProgramMaker::make(const std::string& path) {
 
     char line[160];
     const char* const abi = system_v ? "sysv" : "win64";
-    std::string list, toml = "raw = true\nabi = \"" + std::string(abi) + "\"\nflags_dead_at_calls = " + (flags_dead_ ? "true" : "false") + "\nfunctions = [\n";
+    std::string list, toml = "raw = true\nchunk_bytes = 0x1000000\nabi = \"" + std::string(abi) + "\"\nflags_dead_at_calls = " + (flags_dead_ ? "true" : "false") + "\nfunctions = [\n";
     for (const Label l : starts_) { std::snprintf(line, sizeof line, "    0x%zx,\n", a.place(l)); toml += line; }
     toml += "]\njump_tables = [\n";
     for (const Table& t : tables_) {
