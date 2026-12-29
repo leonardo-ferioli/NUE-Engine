@@ -127,6 +127,22 @@ TEST_CASE(a_vertex_program_that_feeds_a_ring) {
     refused(k, "no ring");
 }
 
+// The evaluator has no vertices to give away. With each OpEmitVertex left out, what is in the outputs at the end is the last vertex.
+static void keep_last_vertex(Machine& m, uint32_t expected_emits, uint32_t expected_cuts) {
+    std::vector<uint32_t> words = m.program.shader.spirv;
+    uint32_t emits = 0, cuts = 0;
+    for (size_t at = 5; at < words.size(); at += words[at] >> 16) {
+        const uint32_t which = words[at] & 0xFFFF;
+        emits += which == spirv::OpEmitVertex; cuts += which == spirv::OpEndPrimitive;
+        if (which == spirv::OpEmitVertex || which == spirv::OpEndPrimitive) words[at] = 1u << 16;      // OpNop
+    }
+    CHECK_EQ(emits, expected_emits);
+    CHECK_EQ(cuts, expected_cuts);
+    std::string error;
+    CHECK(m.evaluator.load(words, &error));
+    CHECK_STR(error.c_str(), "");
+}
+
 TEST_CASE(a_geometry_program) {
     // Hands the vertices of a triangle on, as many as loop constant 0 says: the first vec4, its x one more, and the second, with the number of the triangle in its w.
     // R2.x the vertex that is read, R5.x where it is written, in vec4s: two for each vertex.
@@ -153,19 +169,7 @@ TEST_CASE(a_geometry_program) {
     k.outputs[0] = 1;
     Machine m(k);
     if (!m.ready) return;
-    // The evaluator has no vertices to give away. With each OpEmitVertex left out, what is in the outputs at the end is the last vertex.
-    std::vector<uint32_t> words = m.program.shader.spirv;
-    uint32_t emits = 0, cuts = 0;
-    for (size_t at = 5; at < words.size(); at += words[at] >> 16) {
-        const uint32_t which = words[at] & 0xFFFF;
-        emits += which == spirv::OpEmitVertex; cuts += which == spirv::OpEndPrimitive;
-        if (which == spirv::OpEmitVertex || which == spirv::OpEndPrimitive) words[at] = 1u << 16;      // OpNop
-    }
-    CHECK_EQ(emits, 1u);
-    CHECK_EQ(cuts, 1u);
-    std::string error;
-    CHECK(m.evaluator.load(words, &error));
-    CHECK_STR(error.c_str(), "");
+    keep_last_vertex(m, 1, 1);
     // Vertex v of input n is at location n + v for the evaluator, so that what is there depends on the sum only.
     for (uint32_t n = 0; n < 4; ++n) m.call.inputs[n] = floats(float(n * 10), float(n * 10 + 1), float(n * 10 + 2), float(n * 10 + 3));
     m.call.builtins[spirv::BiPrimitiveId] = {77, 0, 0, 0};
@@ -213,6 +217,29 @@ TEST_CASE(points_from_a_geometry_program) {
     }
 }
 
+TEST_CASE(layer_viewport_and_size_of_a_point) {
+    Program p, copy;
+    p.alu({{mov(x(1), lit(1.0f)), mov(w(1), lit(2.0f))}, {mov(x(2), lit(6.0f)), mov(z(2), lit(3u)), mov(w(2), lit(2u))}});
+    p.memory(RING, 0, 1, 15, 2).flow(EMIT_VERTEX);
+    Vtx a, b;
+    a.buffer = b.buffer = 0x9F; a.target = 1; b.target = 2; b.offset = 16;
+    copy.vtx({a, b}).export_position(1, 60, 2);
+    ShaderKey k = vertex_key(p);
+    k.stage = d3d11x::Stage::Geometry;
+    k.primitive = 1;
+    k.rings.vertex_item = 4; k.rings.geometry_vertex = 8; k.rings.geometry_item = 8;
+    k.rings.copy = copy.words();
+    k.output_control = 1u << 16 | 1u << 18 | 1u << 19 | 1u << 21;
+    Machine m(k);
+    if (!m.ready) return;
+    keep_last_vertex(m, 1, 0);
+    m.run();
+    CHECK_NEAR(m.call.position[3], 2, 0);
+    CHECK_NEAR(m.call.point_size, 6, 0);
+    CHECK_EQ(m.call.builtin_outputs[spirv::BiLayer][0], 3u);
+    CHECK_EQ(m.call.builtin_outputs[spirv::BiViewportIndex][0], 2u);
+}
+
 TEST_MAIN_BEGIN
     RUN(vertices_to_memory);
     RUN(places_with_an_index);
@@ -220,4 +247,5 @@ TEST_MAIN_BEGIN
     RUN(a_vertex_program_that_feeds_a_ring);
     RUN(a_geometry_program);
     RUN(points_from_a_geometry_program);
+    RUN(layer_viewport_and_size_of_a_point);
 TEST_MAIN_END

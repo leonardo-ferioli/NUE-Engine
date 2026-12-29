@@ -129,8 +129,9 @@ What AMD's manual does not say was looked up in decaf-emu (GPL) and Cemu (MPL); 
 | `stream` | vertices to memory, with and without indices, at any stride; both rings and a geometry program, vertex by vertex |
 | `damaged` | programs cut off at each word, with each bit turned, noise, registers of random bits: a reason, or a module that the evaluator accepts |
 
-All of them run in CI (workflow `legacy-ppc`) on Linux x64, Linux ARM64 and Windows x64; for Android ARM64 the module is compiled only. Everything that the tables above call "yes" is
-tested there. `test_shaders_alu.cpp` also checks that its comparison can fail.
+All of them run in CI (workflow `legacy-ppc`) on Linux x64, Linux ARM64 and Windows x64; for Android ARM64 the module is compiled only. What the tables above call "yes" is
+tested there, and `test_shaders_alu.cpp` checks that its comparison can fail. The evaluator cannot show three things, so that of them only the module is checked: how a parameter is
+interpolated (centroid, for each sample, without perspective), `GET_COMP_TEX_LOD` of a cube, several vertices from one run of a geometry program.
 
 They compare with the description, not with a console: a rule that is described wrongly is wrong in both. No graphics card has run these modules, and no game's program was
 translated.
