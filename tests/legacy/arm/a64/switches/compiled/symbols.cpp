@@ -1,7 +1,7 @@
 // What a real compiler makes of program.cpp, analysed and held against the compiler's own symbols: every function, every switch, nothing that is data.
 #include "a64/analyse/function.hpp"
 #include "a64/switches/compiled/elf.hpp"
-#include "compiled_names.h"
+#include "compiled64_names.h"
 #include "nue_test.h"
 
 #include <set>

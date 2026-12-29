@@ -1,5 +1,5 @@
 #include "a64/switches/compiled/elf.hpp"
-#include "compiled_names.h"
+#include "compiled64_names.h"
 
 #include <cstdio>
 

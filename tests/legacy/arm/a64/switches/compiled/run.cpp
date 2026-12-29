@@ -1,8 +1,8 @@
 // What a real compiler makes of program.cpp, recompiled, and run beside the same source compiled for this machine.
 #include "a64/switches/compiled/elf.hpp"
 #include "a64/switches/machine.hpp"
-#include "compiled_headers.h"
-#include "compiled_names.h"
+#include "compiled64_headers.h"
+#include "compiled64_names.h"
 #include "nue_test.h"
 
 #include <stddef.h>
