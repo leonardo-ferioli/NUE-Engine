@@ -62,9 +62,9 @@ private:
         if (f.frame) a_.i(Op::stqd, 0, 16, 1), a_.i(Op::stqd, 1, -32, 1), a_.i(Op::ai, 1, 1, -32);
         for (size_t b = 0; b < f.blocks.size(); ++b) {
             a_.bind(f.blocks[b]);
-            for (uint32_t n = 1 + random_.below(6); n; --n) action(f);
-            a_.i(Op::ai, 80, 80, -1);
+            a_.i(Op::ai, 80, 80, -1);                               // before the first call: functions that call each other in their first blocks would never get to it
             a_.to(Op::brz, 80, out_);
+            for (uint32_t n = 1 + random_.below(6); n; --n) action(f);
             a_.i(Op::shli, 88, 87, 2), a_.i(Op::a, 87, 87, 88), a_.i(Op::ai, 87, 87, 77);           // times 5, plus 77
             a_.i(Op::rotmi, 88, 87, -20);
             a_.i(Op::andi, 89, 88, 15);
