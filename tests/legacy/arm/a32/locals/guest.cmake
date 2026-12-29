@@ -1,6 +1,7 @@
 # registers_as_locals for 32-bit code. The guests of the other folders, whose tests know nothing of it, have to do the same with their registers in local variables; the text
 # of the pass has a test of its own (test_tool_locals.cpp). README.md: src/legacy/arm/tool/locals.
-include("${NUE_ARM_GUEST}/again.cmake")
+get_filename_component(NUE_ARM_TEST_FOLDER "${NUE_ARM_GUEST}/../.." ABSOLUTE)           # by its own place: another guest may have changed what the loop goes by
+include("${NUE_ARM_TEST_FOLDER}/a32/locals/again.cmake")
 set(a32_guests "${NUE_ARM_TEST_FOLDER}/a32")
 set(a32_all "registers_as_locals = true")
 
