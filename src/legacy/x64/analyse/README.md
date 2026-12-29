@@ -74,8 +74,8 @@ Not seen: an answer in the flags behind a call through a register or memory. Suc
 
 Vectors sorted by address, one byte of map per byte of code, no search over all functions for a single address. `nue_test_legacy_x64_analyse` analyses
 60 MB of synthetic code twice, once with unwind data and once with every function and table listed in the configuration: about 69,000 functions, 15 million instructions
-and 17,000 switches each time. On the machines of the CI, with three other tests running beside it, the whole test with both analyses takes 9 to 17 seconds
-on Linux and 14 to 24 on Windows, and with the first of them alone it was 7 and 12 to 14. That is one thread and synthetic code: a title has larger functions, more of
+and 17,000 switches each time. On the machines of the CI, with three other tests running beside it, the whole test with both analyses took between 9 and
+26 seconds in four runs, by the machine it got, and between 7 and 14 in one run with the first of them alone. That is one thread and synthetic code: a title has larger functions, more of
 them entered through data, and more doubtful starts.
 
 ## Tests
