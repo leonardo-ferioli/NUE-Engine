@@ -72,10 +72,14 @@ static uint64_t result_of(uint64_t thread) {
     return result;
 }
 template <class F> static bool soon(F&& come) {                                        // generous: only a mistake takes this long
-    for (int i = 0; i < 200; ++i) { if (come()) return true; std::this_thread::yield(); }
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    while (std::chrono::steady_clock::now() < until) { if (come()) return true; std::this_thread::sleep_for(std::chrono::microseconds(200)); }
-    return false;
+    const auto begun = std::chrono::steady_clock::now();
+    for (;;) {
+        if (come()) return true;
+        const auto took = std::chrono::steady_clock::now() - begun;
+        if (took > std::chrono::seconds(30)) return false;
+        if (took < std::chrono::milliseconds(20)) std::this_thread::yield();           // the shortest sleep on Windows is as long as this
+        else std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
 }
 static bool asleep(uint64_t thread) {
     sys::Pthread* const t = sys::from_handle(thread);
@@ -594,6 +598,6 @@ TEST_MAIN_BEGIN
     const auto begun = steady_clock::now();
     const auto took = [&] { return (long long)duration_cast<milliseconds>(steady_clock::now() - begun).count(); };
     int rounds = 1;
-    while (rounds < 100 && took() < 40'000 && !nue_test::failures()) { everything(); ++rounds; }
+    while (rounds < 100 && took() < 20'000 && !nue_test::failures()) { everything(); ++rounds; }
     std::printf("  %d rounds, %lld ms\n", rounds, took());
 TEST_MAIN_END

@@ -67,9 +67,12 @@ Not known from a console, and decided here:
 - Adding a timer that is there already changes its period and its user data, and does not start it again: that is FreeBSD 9's rule.
 - A semaphore hands units to a thread that needs few before an earlier one that needs more than there are.
 
+The same as there, and easily taken for a mistake: an event goes when its descriptor is closed, and deleting it then answers `EBADF` and not `ENOENT`; `sceKernelAddFileEvent` does not take the bit
+for new links (`0x10`), which `kevent` does.
+
 ## Tests
 
-Both call the functions as a title does, by NID through the tables, and repeat everything up to a hundred times in one process, for forty seconds at most.
+Both call the functions as a title does, by NID through the tables, and repeat everything up to a hundred times in one process, for twenty seconds at most.
 
 `tests/legacy/ps4/system/test_sync.cpp`: rules and errors of semaphores, event flags, POSIX semaphores with and without names, and `_umtx_op`; six threads with different priorities, served one at a
 time in the order of the object; units, and what is left of them; what a timeout writes back; cancelling and deleting while three wait; which bits a waiter sees and clears before the next
