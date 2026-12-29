@@ -1,0 +1,6 @@
+check_returns = true
+
+# forms.hpp, "told": its table is wherever the guest says.
+[[switch]]
+at = 0x18
+targets = [0x1C, 0x24, 0x2C]
