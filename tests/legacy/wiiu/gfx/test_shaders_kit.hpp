@@ -14,6 +14,7 @@
 #include "nue_legacy/wiiu/gfx/shaders.hpp"
 #include "nue_test.h"
 
+#include <array>
 #include <bit>
 #include <cstdio>
 #include <cstring>
@@ -105,13 +106,44 @@ struct Machine {
         std::string error;
         const bool good = evaluator.run(call, &error);
         CHECK_STR(error.c_str(), "");
+        CHECK(good);
         for (const std::string& u : call.undefined) std::printf("  left open by SPIR-V: %s\n", u.c_str());
         CHECK(call.undefined.empty());
+        return good;
+    }
+    // Four pixels side by side, for what depends on the neighbours.
+    bool run_quad(std::array<spirv::Invocation, 4>& quad) {
+        if (!ready) return false;
+        for (spirv::Invocation& i : quad) constants(i);
+        std::string error;
+        const bool good = evaluator.run_quad(quad, &error);
+        CHECK_STR(error.c_str(), "");
+        CHECK(good);
         return good;
     }
     uint32_t word(uint32_t location, uint32_t channel) const { const auto it = call.outputs.find(location); return it == call.outputs.end() ? 0xDEADBEEF : it->second[channel]; }
     float number(uint32_t location, uint32_t channel) const { return shaders_kit::number(word(location, channel)); }
 };
+
+// The vertex inputs of one vertex as a graphics card would fetch them: little-endian numbers of 8, 16 or 32 bits at the places that the input layout says.
+inline void feed(const latte::Translated& program, spirv::Invocation& to, const std::map<uint32_t, std::vector<uint8_t>>& vertex) {
+    static const std::map<uint32_t, std::array<uint32_t, 2>> kFormats = {{62, {1, 1}}, {50, {1, 2}}, {30, {1, 4}}, {57, {2, 1}}, {36, {2, 2}}, {12, {2, 4}}, {42, {4, 1}}, {17, {4, 2}}, {7, {4, 3}}, {3, {4, 4}}};
+    for (const d3d11x::Attribute& a : program.attributes) {
+        const auto format = kFormats.find(uint32_t(a.format));
+        CHECK(format != kFormats.end());
+        if (format == kFormats.end()) continue;
+        const auto [bytes, count] = format->second;
+        CHECK_EQ(a.offset % bytes, 0u);
+        const std::vector<uint8_t>& from = vertex.at(a.slot);
+        Bits4 v{0, 0, 0, 1};
+        for (uint32_t n = 0; n < count; ++n) {
+            v[n] = 0;
+            for (uint32_t k = 0; k < bytes; ++k) if (a.offset + n * bytes + k < from.size()) v[n] |= uint32_t(from[a.offset + n * bytes + k]) << k * 8;
+        }
+        to.inputs[a.location] = v;
+    }
+}
+inline void put_be(std::vector<uint8_t>& to, uint32_t word) { for (uint32_t n = 4; n--;) to.push_back(uint8_t(word >> n * 8)); }      // as the game's processor writes it
 
 // A program that the translator refuses, with a word that has to be in the reason.
 inline void refused(const ShaderKey& key, const char* reason) {
