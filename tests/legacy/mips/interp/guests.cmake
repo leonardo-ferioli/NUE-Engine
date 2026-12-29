@@ -12,6 +12,7 @@ set(NUE_TEST_LINK_run_others nue_guest_pipeline_iop nue_guest_pipeline_vr4300 nu
 set(NUE_TEST_LINK_coverage_mips nue_mips_recomp_parts)
 set(NUE_TEST_LINK_coverage_r5900 nue_mips_recomp_parts)
 set(NUE_TEST_LINK_coverage_allegrex nue_mips_recomp_parts)
+set(NUE_TEST_LINK_registers nue_mips_recomp_parts)
 
 # And guests of its own (make_every.hpp): each instruction that the recompiler can translate, with registers and numbers at random, between others at random.
 nue_mips_guest(every_r3000 MAKER make_every_r3000.cpp LINK nue_mips_recomp_parts)

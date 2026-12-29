@@ -4,9 +4,8 @@
 
 #include "emit/flow_cost.hpp"
 #include "nue_test.h"
-#include "run.hpp"
+#include "stepper.hpp"
 #include "translator.hpp"
-#include "windows.hpp"
 
 #include <cstring>
 #include <map>
@@ -14,48 +13,6 @@
 #include <vector>
 
 namespace nue::legacy::mips::test {
-
-// 256 bytes that are everywhere, for the instruction and the one behind it. Everything else that a program does with memory goes to the host.
-template <bool Big> struct Nowhere {
-    static constexpr bool big_endian = Big, has_devices = true;
-    static constexpr uint32_t code_mask = 0xFFFFFFFFu;
-    static constexpr uint32_t fold(uint32_t address) { return address & 0xFFu; }
-    static constexpr bool is_device(uint32_t) { return true; }
-};
-
-// What the interpreter leaves behind after one word, with registers and answers of the host made from a number
-template <class Context, class Memory> class Stepper {
-public:
-    explicit Stepper(Profile profile) : interpreter_(nullptr, options(profile)) { host.memory = memory_; }
-    bool step(uint32_t word, uint64_t seed) {                            // whether it knows the word
-        host.clear();
-        ctx = Context{};
-        pending = {};
-        if (seed) for (const Field& f : fields(ctx)) {
-            const std::string name = f.name;
-            if (name != "r" && name != "f" && name != "v" && name != "vf" && name != "vi" && name != "hi" && name != "lo") continue;
-            uint8_t* const to = static_cast<uint8_t*>(const_cast<void*>(f.data));
-            for (size_t k = name == "r" || name == "vf" || name == "vi" ? f.bytes : 0; k < f.count * f.bytes; ++k) to[k] = uint8_t(mixed(seed + (k >> 3)) >> (k & 7) * 8);          // register 0 of these is fixed
-        }
-        ctx.host = &host;
-        ctx.pc = 0;
-        store_memory<Memory, uint32_t>(memory_, 0, word);
-        store_memory<Memory, uint32_t>(memory_, 4, 0);
-        interpreter_.step(ctx, memory_, pending);
-        return host.unknown.empty();
-    }
-    Recorder<Context, Memory> host;
-    Context ctx{};
-    interp::Pending pending;
-private:
-    static InterpreterOptions options(Profile profile) {
-        InterpreterOptions o;
-        o.profile = profile;
-        return o;
-    }
-    const Interpreter<Context, Memory> interpreter_;
-    alignas(16) uint8_t memory_[512] = {};
-};
 
 template <class Context, bool Big = false> void compare_coverage(Profile profile) {
     using Memory = Nowhere<Big>;
@@ -101,8 +58,7 @@ template <class Context, bool Big = false> void compare_coverage(Profile profile
             one.step(word, seed);
             other.step(plain, seed);
             text = differences(one.ctx, other.ctx);
-            const interp::Pending &p = one.pending, &q = other.pending;
-            if (p.slot != q.slot || p.taken != q.taken || p.target != q.target || p.late != q.late || p.late_value != q.late_value || p.compared != q.compared) text += " it leaves something else for the next one";
+            if (!same(one.pending, other.pending)) text += " it leaves something else for the next one";
             bool asked = one.host.events.size() == other.host.events.size();
             for (size_t k = 0; asked && k < one.host.events.size(); ++k) {
                 auto x = one.host.events[k], y = other.host.events[k];
