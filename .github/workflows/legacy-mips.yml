@@ -141,6 +141,8 @@ jobs:
   bgfx:
     name: ${{ matrix.preset }}-raster-bgfx
     needs: together
+    # A red test of another module does not keep the renderer from being tested.
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -163,7 +165,7 @@ jobs:
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build clang libx11-dev libgl1-mesa-dev libwayland-dev
+          sudo apt-get update && sudo apt-get install -y ninja-build clang libx11-dev libgl1-mesa-dev libwayland-dev mesa-vulkan-drivers libegl1
           echo "CC=clang" >> "$GITHUB_ENV"
           echo "CXX=clang++" >> "$GITHUB_ENV"
       - name: Configure
