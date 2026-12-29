@@ -112,6 +112,22 @@ Two layers:
   pre-compiled shader pair, the one `samples/hello_gfx` uses, so nothing is compiled when the engine is built. In a build
   without the graphics module it answers `NUE_ERR_UNSUPPORTED`.
 
+## State
+
+Checked by CI at commit 323d5203 (run 52437878991, 2026-12-29):
+
+| What | Where | Result |
+|---|---|---|
+| The layout: `nue_bootui_test_layout`, 10 cases | Windows x64, Windows x86, Linux x64 | passed |
+| The tables are what the script writes: `nue_bootui_tables_current` | the same three | passed |
+| The whole loop of the sample through bgfx's Noop renderer: `nue_bootui_smoke` | Windows x64 with `NUE_WITH_GFX` | passed |
+| Compiled with the bgfx drawing, not run | Android arm64 | built |
+| Compiled without the bgfx drawing, not run | iOS arm64 | built |
+| Compiled with the bgfx drawing | iOS arm64 (job `ios-arm64-gfx`) | no result: the job was cancelled, as in the runs of the other branches that day |
+
+**Not verified:** no graphics card has drawn these windows through bgfx. The Noop renderer runs the code and draws nothing. On
+Windows the layout has been looked at in a viewer that paints its rectangles itself, without bgfx.
+
 ## Not done
 
 * The header is in its own folder and is not in the ABI guard of `include/nue` yet.
