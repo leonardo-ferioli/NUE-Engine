@@ -44,7 +44,7 @@ constexpr uint16_t packed_version(uint64_t v) { return uint16_t(v >> 32); }
 constexpr uint16_t packed_id(uint64_t v) { return uint16_t(v >> 48); }
 
 enum RelocationType : uint32_t {
-    kRelocation64 = 1, kRelocationPc32 = 2, kRelocationCopy = 5, kRelocationGlobalData = 6, kRelocationJumpSlot = 7, kRelocationRelative = 8, kRelocationTlsModule64 = 16,
+    kRelocationNone = 0, kRelocation64 = 1, kRelocationPc32 = 2, kRelocationCopy = 5, kRelocationGlobalData = 6, kRelocationJumpSlot = 7, kRelocationRelative = 8, kRelocationTlsModule64 = 16,
     kRelocationTlsOffset64 = 17, kRelocationThreadOffset64 = 18, kRelocationTlsOffset32 = 21, kRelocationThreadOffset32 = 23,
 };
 
