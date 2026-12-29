@@ -48,6 +48,19 @@ State random_state(Random& r) {
         for (uint32_t n = 0; n < 5; ++n) s.bp[0xE9 + n] = (64 + r.below(100)) | (64 + r.below(100)) << 12;
     }
     if (r.chance(50)) s.bp[0xF5] = r.below(3) | (1 + r.below(2)) << 2, s.bp[0xF4] = r.next() & 0xFFFFFF;
+    // What needs many settings at once hardly ever comes about by chance: some states show a texel as it is, moved by an indirect texture, behind a test with one reference
+    if (r.chance(40)) {
+        const uint32_t lookups = 1 + r.below(4);
+        put(s.bp[0x00], 10, 4, 0);
+        put(s.bp[0x00], 16, 3, lookups);
+        s.bp[0xC0] = 8 | 15 << 4 | 15 << 8 | 15 << 12 | 1 << 19;
+        s.bp[0xC1] = 4 << 4 | 7 << 7 | 7 << 10 | 7 << 13 | 1 << 19;
+        put(s.bp[0x28], 6, 1, 1);
+        put(s.bp[0x10], 0, 2, r.below(lookups));
+        put(s.bp[0x10], 9, 2, r.chance(70) ? 1 : 2 + r.below(2));
+        put(s.bp[0x10], 11, 2, r.chance(70) ? 0 : 1 + r.below(2));
+        s.bp[0xF3] = (r.next() & 0xFFFF) | (r.chance(50) ? 7 : 1 + r.below(6)) << 16 | 7 << 19;
+    }
     return s;
 }
 bool agrees(const State& s, const reference::Pixel& want, const PixelResult& got) {
@@ -61,7 +74,7 @@ TEST_CASE(every_field_shows) {
     Random r(17);
     for (const Field& f : kFields) {
         int seen = 0, wrong = 0;
-        for (int i = 0; i < 250; ++i) {
+        for (int i = 0; i < 400; ++i) {
             const State s = random_state(r);
             State other = s;
             other.bp[f.reg] ^= 1u << (f.at + r.below(f.count));
@@ -73,8 +86,8 @@ TEST_CASE(every_field_shows) {
             if (!agrees(s, want, right) && wrong++ < 2) reference::tell(f.name, s, want, right);
         }
         CHECK_EQ(wrong, 0);
-        CHECK(seen >= 3);
-        if (seen < 3) std::printf("  %s (0x%02X): seen %d times\n", f.name, f.reg, seen);
+        CHECK(seen >= 5);
+        if (seen < 5) std::printf("  %s (0x%02X): seen %d times\n", f.name, f.reg, seen);
     }
 }
 
