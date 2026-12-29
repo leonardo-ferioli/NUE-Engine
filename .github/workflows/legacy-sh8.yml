@@ -3,7 +3,7 @@
 #   together   every module at once: the first job to look at. All compile errors are listed, not only the first. Linux on x64 and ARM64, Windows, and compiled for Android
 #   sanitized  the same tests with clang's address and undefined behaviour sanitizers: guests give devices every address, shift and number there is, and a test that passes by luck passes here only by right
 #   alone      each module with its own option and nothing else, in a build folder of its own (src/legacy/sh/ci/alone.sh)
-#   suites     tests of other projects that are too large for the repository, fetched at a fixed commit: whatever src/legacy/<sh, sm83>/ci/suites.sh does
+#   suites     tests of other projects that are too large for the repository, fetched at a fixed commit: whatever src/legacy/<sh, sm83>/ci/suites.sh and src/legacy/m68k/ci/single_steps.sh do
 # The modules that the MIPS consoles share with these (raster, disc, host_sound, host_sockets) have their tests in legacy-mips.yml.
 name: legacy-sh8
 
@@ -189,7 +189,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: suites
-          key: sh8-suites-${{ hashFiles('src/legacy/*/ci/suites.sh') }}
+          key: sh8-suites-${{ hashFiles('src/legacy/*/ci/suites.sh', 'src/legacy/m68k/ci/single_steps.sh') }}
       - name: Linux dependencies
         run: |
           sudo apt-get update && sudo apt-get install -y ninja-build clang
@@ -200,3 +200,6 @@ jobs:
       - name: Game Boy
         if: ${{ !cancelled() }}
         run: if [ -f src/legacy/sm83/ci/suites.sh ]; then bash src/legacy/sm83/ci/suites.sh "$PWD/suites"; else echo "no suites yet"; fi
+      - name: Motorola 68000
+        if: ${{ !cancelled() }}
+        run: bash src/legacy/m68k/ci/single_steps.sh "$PWD/suites"
