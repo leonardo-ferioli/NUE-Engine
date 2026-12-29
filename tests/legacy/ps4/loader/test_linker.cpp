@@ -172,7 +172,7 @@ TEST_CASE(refused) {
     CHECK(says(outcome([&](ImageWriter& w) { w.pointer(data, end + 1); }), "points outside"));
     CHECK(says(outcome([&](ImageWriter& w) { w.relocation(Rel::Relative, data, 0, -1); }), "points outside"));
     CHECK(says(outcome([&](ImageWriter& w) { w.relocation(Rel::Address64, data, w.export_symbol("x", 0x10), -0x20); }), "points outside"));
-    CHECK(says(outcome([&](ImageWriter& w) { w.relocation(Rel::Pc32, data, w.export_symbol("x", end + 8), -8); }), "points outside"));
+    CHECK(says(outcome([&](ImageWriter& w) { w.relocation(Rel::Pc32, data, w.export_symbol("x", end + 16), -4); }), "points outside"));
     CHECK(accepted(outcome([&](ImageWriter& w) { w.relocation(Rel::Pc32, data, w.export_symbol("x", 0), -4); })));      // a call of the first function
     // what does not fit
     CHECK(says(outcome([&](ImageWriter& w) { w.relocation(Rel::TlsOffset32, data, 0, 1ll << 32); }), "32 bits"));
