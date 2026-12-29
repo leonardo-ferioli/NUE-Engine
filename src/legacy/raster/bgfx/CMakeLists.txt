@@ -30,3 +30,17 @@ if(NOT MSVC)
 endif()
 
 nue_legacy_module(raster_bgfx raster "bgfx" PUBLIC nue_legacy_raster PRIVATE bgfx bx bimg nue_legacy_raster_spirv_cross)
+
+# The tests draw with every renderer that starts, and say nothing of the others. Here each has its line in the list of tests: "passed" where it draws the scenes, "skipped" where it does not start.
+if(TARGET nue_test_legacy_raster_bgfx_scenes)
+    set(renderers vulkan opengl)
+    if(WIN32)
+        list(APPEND renderers d3d11 d3d12)
+    elseif(APPLE)
+        list(APPEND renderers metal)
+    endif()
+    foreach(renderer IN LISTS renderers)
+        add_test(NAME nue_test_legacy_raster_bgfx_on_${renderer} COMMAND nue_test_legacy_raster_bgfx_scenes)
+        set_tests_properties(nue_test_legacy_raster_bgfx_on_${renderer} PROPERTIES ENVIRONMENT "NUE_RASTER_RENDERER=${renderer}" SKIP_RETURN_CODE 77 TIMEOUT 120)
+    endforeach()
+endif()

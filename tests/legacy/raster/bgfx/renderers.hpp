@@ -19,16 +19,23 @@ namespace raster_test {
 
 using namespace nue::legacy::raster;
 
-// Calls try_on(graphics, software, name) for each. How many there were.
-template <class F> int on_every_renderer(BgfxOptions options, F&& try_on) {
+// OpenGL asks for a display even when nothing is shown. Without one, Mesa has a place of its own to draw in.
+inline void without_a_display() {
 #if defined(__linux__) && !defined(__ANDROID__)
-    // OpenGL asks for a display even when nothing is shown. Without one, Mesa has a place of its own to draw in.
     if (!std::getenv("DISPLAY") && !std::getenv("WAYLAND_DISPLAY")) setenv("EGL_PLATFORM", "surfaceless", 0);
 #endif
+}
+inline bool wanted(const char* renderer) {
     const char* only = std::getenv("NUE_RASTER_RENDERER");
+    return !only || !*only || std::strcmp(only, renderer) == 0;
+}
+
+// Calls try_on(graphics, software, name) for each. How many there were.
+template <class F> int on_every_renderer(BgfxOptions options, F&& try_on) {
+    without_a_display();
     int found = 0;
     for (const char* name : {"vulkan", "d3d12", "d3d11", "metal", "opengl"}) {
-        if (only && *only && std::strcmp(only, name) != 0) continue;
+        if (!wanted(name)) continue;
         options.renderer = name;
         const std::unique_ptr<Device> graphics = create_bgfx_device(options);
         if (!graphics) {

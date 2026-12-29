@@ -70,9 +70,10 @@ Where it differs from the CPU device, and why:
 | `scenes` | the scenes of the CPU device's tests, and a picture for each operation: the pixels of the CPU device, one step apart at most (two in the scene that says so). Again with four views, sixteen programs, and bgfx on the same thread |
 | `draws` | blending with every factor and operation, in 8 bits and in halves; every comparison and stencil operation, with the words of the depth buffer afterwards; bias; culling, viewports, scissors, clipping; samplers; points; what is left out |
 | `textures` | every format in and out, drawn to, cleared, copied to every other; depth words; textures that change between the draws of one frame |
+| `engine` | `external_init`: the scenes in a bgfx that the test has started; the test's own view, its frames, and what is in use of bgfx before and after |
 
-The last three run on every renderer of bgfx that starts on the machine, and report themselves as skipped where none does. `NUE_RASTER_RENDERER=vulkan` tries only that one. They have no window: presenting to one is not
-tested, nor is `external_init`.
+The last four run on every renderer of bgfx that starts on the machine, and report themselves as skipped where none does. `NUE_RASTER_RENDERER=vulkan` tries only that one, and `on_vulkan`, `on_opengl`, `on_d3d11`,
+`on_d3d12` and `on_metal` in the list of tests are the scenes with one each, so that it shows which ones start. They have no window: presenting to one is not tested.
 
 ## Asked of gfx
 
