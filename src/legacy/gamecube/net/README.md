@@ -13,7 +13,7 @@ serial interface that speaks with whatever is at its other end.
 
 ## What a port does with it
 
-- `pump()` once a field: the host's sockets are looked at then and when the guest sends something. There is no thread here; a name or an echo that has to leave the machine waits on one of `host_sockets`.
+- `pump()` once a field, or more often: the host's sockets are looked at then and when the guest sends something, so an answer waits for the next one. There is no thread here; a name or an echo that has to leave the machine waits on one of `host_sockets`.
 - **The interrupt.** The device sits on channel 0, but its interrupt line leads to channel 2: `interrupt_changed` has to set the external interrupt of channel 2 from `interrupt()`. Drivers acknowledge it there.
 - `NetDesc::reach` is `Machine` unless somebody asks for more. `mac` should differ between consoles in one network.
 - `NetDesc::udp_ports`, `tcp_ports`: a game that waits to be called (the host of a game in the local network) names its port to nobody, so the port of NUE names it here. The host's port of that number is then the

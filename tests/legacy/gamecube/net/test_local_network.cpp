@@ -1,7 +1,8 @@
 // The guest in the host's own network, with Reach::LocalNetwork: it calls everybody, is called, and listens to a group. The other player is a socket of this machine. A
 // few small packets go out into the network around, so this runs only where that was asked for: on GitHub's machines (CI), or with NUE_TEST_LOCAL_NETWORK.
 //
-// Whether a machine hears its own broadcasts depends on its system and its firewall. Two plain sockets try that first.
+// Whether a machine hears its own broadcasts depends on its system and its firewall. Two plain sockets try that first, and the whole counts as skipped when a part of it
+// had to be left out: "passed" means all of it.
 #include "guest.hpp"
 #include "loopback.hpp"
 #include "nue_test.h"
@@ -18,6 +19,7 @@ using loopback::Type;
 namespace {
 constexpr uint32_t kGroup = 0xEFFF4E55;                      // 239.255.x.x: of one site
 Place place;
+int left_out = 0;
 
 Socket player(uint16_t& port, bool in_group = false) {
     Socket s = Socket::open(Type::Datagram, false, Reach::LocalNetwork);
@@ -37,6 +39,7 @@ bool possible(uint32_t address, const char* what) {
     size_t n = 0;
     const Error e = a.send(bytes("try"), 0, n, &to);
     const bool yes = e == Error::None && loopback::ready(b, loopback::kRead, 1000) & loopback::kRead;
+    left_out += !yes;
     std::printf("  %s: %s\n", what, yes ? "this machine hears itself" : "left out, this machine does not hear itself");
     return yes;
 }
@@ -127,4 +130,5 @@ if (!place.host || !loopback::reachable(Address::ipv4(place.host), Reach::LocalN
 RUN(everybody);
 RUN(is_called);
 RUN(group);
+if (left_out && !nue_test::failures()) return 77;
 TEST_MAIN_END
