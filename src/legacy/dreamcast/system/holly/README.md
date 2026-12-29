@@ -58,7 +58,7 @@ Every transfer has a rate in `HollyRates`; one is over when the time for its las
 |---|---|---|
 | channel 2, sorted lists, PowerVR2 | 800 MB/s | the bus: 64 bits at 100 MHz. MAME counts four bytes for each processor cycle, which is the same; Deecy takes 1 GB/s for sorted lists |
 | disc | 25 MB/s | what flycast found that the bus may give before a program that waits for the drive goes wrong. How fast the disc turns, the drive says: it only gives what it has read |
-| sound | 11.3 MB/s | measured, as noted in MAME |
+| sound | 11.3 MB/s | a limit that was reported, as noted in MAME |
 | expansion port | 25 MB/s | the same notes say 24 to 26 |
 | to a controller | 2 Mbit/s, or what SB_MSYS says | the hardware's own number |
 | from a controller | 740 kbit/s | what a logic analyser saw, as noted in flycast |
@@ -93,7 +93,7 @@ Bytes move in pieces of at most `HollySettings::piece`, 16 KiB, each at the mome
 | `holly_g2` | both directions, all four side by side, suspended before and after the start, started by an event, piece after piece, switched off, wrong addresses |
 | `holly_power_vr` | a palette, a picture back to memory, started by an event, switched off, wrong addresses |
 | `holly_clock` | seconds, the lock, the part of a second, how a library sets it, and the host's time against the C library's calendar |
-| `holly_machine` | polygons, sound and controllers in the real `dreamcast::Machine`: addresses as programs write them, lines through the machine. Skipped (77) when the host does not give 4 GiB of address space |
+| `holly_machine` | polygons, sound and controllers in the real `dreamcast::Machine`: addresses as programs write them, lines through the machine; and a transfer of channel 2 with the real `OnChip` and `Interrupts`, from the registers of both to INTEVT. Skipped (77) when the host does not give 4 GiB of address space |
 
 No program of the console has run with it yet: nothing here says how a game takes these times.
 

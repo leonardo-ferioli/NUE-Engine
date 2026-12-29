@@ -1,9 +1,11 @@
 // Holly in the console's machine instead of the bus of the other tests: addresses as programs write them, lines that come back through the machine, and main memory as it is there. No guest code runs; the test
-// writes the registers and lets the clock go from event to event.
+// writes the registers and lets the clock go from event to event. The last ones have the other half of the module as well: the devices on the processor's chip, with the real channel 2, and the controller over both.
 #include "holly_support.hpp"
 
 #include "nue_legacy/dreamcast/bridge/machine.hpp"
 #include "nue_legacy/dreamcast/system/holly_clock.hpp"
+#include "nue_legacy/dreamcast/system/interrupts.hpp"
+#include "nue_legacy/dreamcast/system/onchip.hpp"
 
 #include <memory>
 
@@ -134,6 +136,62 @@ TEST_CASE(the_clock) {
     CHECK_EQ(machine->read(0xA0710004, 4), uint64_t(0x567A));
 }
 
+// The way a library sends a frame: channel 2 set up on the chip, then Holly told where to and how much. The registers of both halves, and what the processor is told.
+TEST_CASE(with_the_real_channel) {
+    constexpr uint32_t kSource = 0xFFA00020, kCount = 0xFFA00028, kControl = 0xFFA0002C, kOperation = 0xFFA00040, kIntevt = 0xFF000028;
+    Console c(Machine::create(nullptr));
+    system::OnChip chip(*c.machine);
+    system::Interrupts interrupts(c.holly, chip);
+    c.machine->onchip().add(0xFF000000, 0x01000000, chip, "SH7091");
+    c.machine->set_interrupts(&interrupts);
+    c.holly.set_channel2(&chip);
+    const auto on_chip = [&](uint32_t address) { return uint32_t(c.machine->read(address, 4)); };
+    const auto send = [&](uint32_t from) {
+        c.machine->write(kControl, 0, 4);
+        c.machine->write(kSource, from, 4);
+        c.machine->write(kCount, 0x2000 / 32, 4);
+        c.machine->write(kControl, 0x12C1, 4);
+        c.set(0x6800, 0x10000000);
+        c.set(0x6804, 0x2000);
+        c.set(0x6808, 1);
+    };
+    c.set(0x6930, 1u << kCh2DmaDone);
+
+    c.machine->write(kOperation, 0, 4);                            // the whole controller is off: refused
+    send(0x8CFF0000);
+    c.wait();
+    CHECK_EQ(c.get(0x6808), 0u);
+    CHECK_EQ(c.get(0x6900), 0u);
+    CHECK(c.accelerator.blocks.empty());
+
+    c.machine->write(kOperation, 0x8201, 4);
+    send(0x8CFF0000);
+    CHECK_EQ(c.get(0x6808), 1u);
+    CHECK_EQ(on_chip(kControl) & 2, 0u);                           // not over
+    c.wait();
+    CHECK(c.accelerator.at_one_address(0x10000000));
+    CHECK(c.accelerator.all() == given_from(0, 0x2000));
+    CHECK_EQ(c.get(0x6808), 0u);
+    CHECK_EQ(on_chip(kCount), 0u);
+    CHECK_EQ(on_chip(kControl) & 2, 2u);
+    CHECK_EQ(on_chip(kSource) & 0x1FFFFFFFu, 0x0CFF2000u);
+
+    const sh::Interrupt i = interrupts.pending(0);
+    CHECK_EQ(i.level, 6u);
+    CHECK_EQ(i.code, 0x320u);
+    CHECK_EQ(i.source, unsigned(kCh2DmaDone));
+    interrupts.accepted(0, i);
+    CHECK_EQ(on_chip(kIntevt), 0x320u);
+    c.set(0x6900, 1u << kCh2DmaDone);
+    CHECK_EQ(interrupts.pending(0).level, 0u);
+
+    c.accelerator.blocks.clear();                                  // and the next one
+    send(0x8CFF4000);
+    c.wait();
+    CHECK(c.accelerator.all() == given_from(0x4000, 0x2000));
+    c.machine->set_interrupts(nullptr);
+}
+
 int main() {
     std::string why;
     if (!Machine::create(&why)) {
@@ -146,6 +204,7 @@ int main() {
     RUN(sound_both_ways);
     RUN(a_controller);
     RUN(the_clock);
+    RUN(with_the_real_channel);
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() ? 1 : 0;
 }
