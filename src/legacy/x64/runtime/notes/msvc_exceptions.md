@@ -81,5 +81,5 @@ types; `throw;` and new exceptions out of catch blocks; a host function in betwe
 Filters that take, refuse, go on and throw; `__finally` that throws; both worlds mixed. On Windows the unwinder is compared with `RtlVirtualUnwind` at the return address of every call in a third
 of the functions of ntdll, kernelbase, ucrtbase and combase.
 
-Not checked here: code that Microsoft's compiler made, run after recompilation. That is `tests/legacy/x64/programs` (`cxx.cpp`, `thrown.cpp`).
+Not checked yet: code that Microsoft's compiler made, run after recompilation. `tests/legacy/xone/title` has two such programs, `cxx.cpp` and `thrown.cpp`.
 Written and never run: handles of the Windows Runtime (their references, the function that wants to be called before the throw), machine frames.

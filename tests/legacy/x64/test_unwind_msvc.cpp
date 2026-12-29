@@ -27,6 +27,7 @@ using nue::x64test::Trap;
 static std::string g_said;
 static void say(const std::string& text) { g_said += (g_said.empty() ? "" : " ") + text; }
 static std::string said() { return std::exchange(g_said, std::string()); }
+#define CHECK_TEXT(text, expected) do { const std::string text_ = (text); CHECK_STR(text_.c_str(), expected); } while (0)       // CHECK_STR keeps a pointer
 
 // ---------------------------------------------------------------------------------------------------- a title in memory
 constexpr uint32_t kImageBytes = 0x10000, kCode = 0x1000, kPdata = 0x4000, kHandler = 0x5000, kData = 0x6000, kSlot = 0x100, kMaxFunctions = 40;
@@ -372,7 +373,7 @@ TEST_CASE(order) {
         t.cxx(g, {{-1, t.says("~g0")}, {0, t.says("~g1")}}, {}, {{place(g, 1), 1}});
         t.cxx(f, {{-1}, {0, t.says("~f1")}, {-1}}, {{0, 1, 2, {{kReference, t.type(".?AVBase@@"), 0x40, caught, place(f, 3)}}}}, {{place(f, 1), 1}});
         t.run(f);
-        CHECK_STR(said().c_str(), "~g1 ~g0 ~f1 caught ~x after");
+        CHECK_TEXT(said(), "~g1 ~g0 ~f1 caught ~x after");
     }
 }
 
@@ -423,7 +424,7 @@ TEST_CASE(registers) {
         info = t.thrown(0, 0, {{".H", kSimple, 0, 4}});
         t.cxx(f, {{-1}, {-1}}, {{0, 0, 1, {{0, t.type(".H"), 0x48, caught, place(f, 2)}}}}, {{place(f, 1), 0}});
         t.run(f);
-        CHECK_STR(said().c_str(), "after");
+        CHECK_TEXT(said(), "after");
     }
 }
 
@@ -506,7 +507,7 @@ TEST_CASE(objects) {
     info = t.thrown(0, t.says("~x"), {{".?AVBase@@", kVirtualBase, 0, 16, copy, 8, 4}});
     t.cxx(f, {{-1}, {0, t.says("~f1")}, {-1}}, {{0, 1, 2, {{0, t.type(".?AVBase@@"), 0x50, caught, place(f, 3)}}}}, {{place(f, 1), 1}});
     t.run(f);
-    CHECK_STR(said().c_str(), "copy ~f1 caught ~x");            // the copy is made while everything still stands
+    CHECK_TEXT(said(), "copy ~f1 caught ~x");            // the copy is made while everything still stands
 }
 
 // try { A a; try { g(); } catch (Problem&) { B b; throw or throw Y; } } catch (...) {}
@@ -529,7 +530,7 @@ TEST_CASE(out_of_a_catch_block) {
         if (version == 3) places.push_back({place(inner, 1), 4});
         t.cxx(f, {{-1}, {0, a}, {1}, {1}, {3, version == 4 ? 0 : b}, {-1}}, tries, places);
         t.run(f);
-        CHECK_STR(said().c_str(), again ? "inner ~b ~a outer ~x after" : "inner ~b ~x ~a outer ~y after");
+        CHECK_TEXT(said(), again ? "inner ~b ~a outer ~x after" : "inner ~b ~x ~a outer ~y after");
     }
 }
 
@@ -567,7 +568,7 @@ TEST_CASE(inside_a_catch_block) {
             t.cxx(f, {{-1}, {-1}, {1}, {1}}, {{2, 2, 3, {to_second}}, {0, 0, 3, {to_first}}}, {{place(f, 1), 0}, {place(first, 1), 2}, {place(first, 2), 1}});
         }
         t.run(f);
-        CHECK_STR(said().c_str(), "first second still ~x after");
+        CHECK_TEXT(said(), "first second still ~x after");
     }
 }
 
@@ -613,7 +614,7 @@ TEST_CASE(across_the_host) {
         t.cxx(g_inner, {{-1, t.says("~g0")}}, {}, {{place(g_inner, 1), 0}});
         t.cxx(f, {{-1}, {0, t.says("~f1")}, {-1}}, {{0, 1, 2, {{kReference, t.type(".?AVexception@std@@"), 0x40, caught, place(f, 3)}}}}, {{place(f, 1), 1}});
         t.run(f);
-        CHECK_STR(said().c_str(), of_the_layer ? "~g0 ~host ~f1 caught after" : "~g0 ~host ~f1 caught ~x after");
+        CHECK_TEXT(said(), of_the_layer ? "~g0 ~host ~f1 caught after" : "~g0 ~host ~f1 caught ~x after");
     }
 }
 
@@ -640,7 +641,7 @@ TEST_CASE(pieces) {
         nue::x64test::Guest guest(x64::Abi::Win64);
         held = guest.c.r[RSP] - 0x20 - 8 - 8 - 0x60 + (version == 4 ? 0x28 : 0);                   // the frame, below the first call's room and return address
         x64_start_guest(guest.c, image() + f, nullptr, 0);
-        CHECK_STR(said().c_str(), "~pointer ~object caught after");
+        CHECK_TEXT(said(), "~pointer ~object caught after");
     }
 }
 
@@ -731,9 +732,9 @@ TEST_CASE(structured) {
         t.handler(g, {1, place(g, 0), place(g, 2), last, 0});
         t.handler(f, {2, place(f, 0), place(f, 2), filter, place(f, 4), place(f, 0), place(f, 3), 1, place(f, 5)});         // the outer one takes everything
         t.run(f);
-        CHECK_STR(said().c_str(), which == Case::GoesOn ? "filter went on after"
-                                : which == Case::InFinally ? "filter finally filter2 except after"
-                                : which == Case::InFilter ? "filter filter2 finally except after" : "filter finally except after");
+        CHECK_TEXT(said(), which == Case::GoesOn ? "filter went on after"
+                                 : which == Case::InFinally ? "filter finally filter2 except after"
+                                 : which == Case::InFilter ? "filter filter2 finally except after" : "filter finally except after");
         CHECK_EQ(asked, which == Case::InFinally || which == Case::InFilter ? 2 : 1);
     }
 }
@@ -747,7 +748,7 @@ TEST_CASE(structured_and_cxx) {                                 // catch (...) t
         t.cxx(g, {{-1, t.says("~g0")}}, {}, {{place(g, 1), 0}}, only_cxx ? 1 : 0);
         t.cxx(f, {{-1}, {-1}}, {{0, 0, 1, {{0, 0, 0, caught, place(f, 3)}}}}, {{place(f, 1), 0}}, only_cxx ? 1 : 0);
         if (only_cxx) CHECK(has(t.run_out(f), ": nobody catches it")); else t.run(f);
-        CHECK_STR(said().c_str(), only_cxx ? "" : "~g0 caught after");
+        CHECK_TEXT(said(), only_cxx ? "" : "~g0 caught after");
     }
 }
 
@@ -838,7 +839,8 @@ TEST_CASE(as_windows) {
             else if (++different <= 5) std::printf("  different: %ls+%x in the function at %x\n", name, at, entry.begin);
         }
     }
-    std::printf("  %zu return addresses unwound as Windows does, %zu with a handler; %zu with unwind data of a later version\n", same, asked, unknown);
+    std::printf("  Compared with RtlVirtualUnwind: %zu return addresses, %zu with a handler; %zu more have unwind data of a later version\n", same, asked,
+                unknown);
     CHECK_EQ(different, 0);
     CHECK(same > 10000 && asked > 1000 && unknown < same / 20);
 }
@@ -855,7 +857,7 @@ TEST_CASE(names) {
         {".P6AHXZ", "int (*)(void)"}, {".?AV?$Pair@PEBDPEBD@@", "Pair<const char *, const char *>"}, {".?AV?$Pair@PEBD0@@", "Pair<const char *, const char *>"},
         {".?AVLocal@?1??main@@YAHXZ@", ".?AVLocal@?1??main@@YAHXZ@"}, {".?AV", ".?AV"}, {"", ""}, {"nothing", "nothing"},
     };
-    for (const auto& [decorated, readable] : cases) CHECK_STR(msvc::readable_type(decorated).c_str(), readable);
+    for (const auto& [decorated, readable] : cases) CHECK_TEXT(msvc::readable_type(decorated), readable);
 }
 
 TEST_MAIN_BEGIN
