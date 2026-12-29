@@ -23,6 +23,7 @@ The commit "x86: the outside code its modules start from, untouched" is the unto
 | the records of files, volumes, devices and their requests in `system/io/records.hpp` and `system/ob/ob.hpp` | nxdk `lib/xboxkrnl/xboxkrnl.h`, same commit | CC0-1.0 |
 | the prototypes of `system/{rtl,xc}`, the date's fields, the generic mapping, the crypto vector and the sizes of its states | nxdk `lib/xboxkrnl/xboxkrnl.h`, same commit | CC0-1.0 |
 | most numbers in `gfx/kelvin/methods.hpp`, under names of ours | [envytools](https://github.com/envytools/envytools) `f102b82381f3f11cee113d16374c87091db039d9`, `rnndb/graph/*.xml` | MIT |
+| the program of the test `chip_bring_up`: `tests/legacy/xbox/gfx/pbkit_{interrupts,program,words}.hpp`, adapted: the same accesses and words in the same order. In tests only | nxdk `lib/pbkit/pbkit.c`, `112f0f4a52076a6db1f8f67c6ca7b118cc9341e9`; the text is in `src/legacy/xbox/licenses/nxdk-pbkit-MIT.txt` | MIT |
 | the XBE format in `loader/{parse,tls,extras}.cpp` | [pyxbe](https://github.com/XboxDev/pyxbe) `d0351587aad929d6a1576b1c0094b362e95b1533` as the description | MIT |
 | the disc's format in `loader/xdvdfs*.cpp` | [xdvdfs](https://github.com/antangelo/xdvdfs) `63296255a7f2f6766943ccbb0e4e948bdfde96ad`, `xdvdfs-core/src/layout`, as the description | MIT |
 
