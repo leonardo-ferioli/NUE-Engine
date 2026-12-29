@@ -1,12 +1,8 @@
-// Lookup: a question in a thread that nobody waits for when its answer is not wanted any more.
+// Lookup: what is answered at once, and what a thread asks the system.
 #include "resolver/ask.hpp"
+#include "system/later.hpp"
 
 #include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <mutex>
-#include <system_error>
-#include <thread>
 #include <utility>
 
 namespace nue::legacy::host_sockets {
@@ -28,49 +24,16 @@ std::unique_ptr<Lookup> answered(Resolved r, const Then& then) {
     return lookup;
 }
 
-struct Shared {                                             // belongs to the Lookup and to the thread, whichever goes last
-    std::mutex mutex;
-    std::condition_variable changed;
-    bool done = false, forgotten = false, telling = false;
-    std::thread::id teller;
-    Resolved result;                                        // written once, before `done`
-};
 class Asked final : public Lookup {
 public:
-    explicit Asked(std::shared_ptr<Shared> s) : s_(std::move(s)) {}
-    ~Asked() override {
-        std::unique_lock lock(s_->mutex);
-        s_->forgotten = true;
-        if (s_->teller != std::this_thread::get_id()) s_->changed.wait(lock, [&] { return !s_->telling; });      // unless `then` itself lets go of us
-    }
-    bool done() const override { std::lock_guard lock(s_->mutex); return s_->done; }
-    const Resolved& result() const override { return s_->result; }
-    bool wait(uint32_t milliseconds) override {
-        std::unique_lock lock(s_->mutex);
-        return s_->changed.wait_for(lock, std::chrono::milliseconds(milliseconds), [&] { return s_->done; });
-    }
+    explicit Asked(std::shared_ptr<host::Later<Resolved>> later) : later_(std::move(later)) {}
+    ~Asked() override { later_->forget(); }
+    bool done() const override { return later_->done(); }
+    const Resolved& result() const override { return later_->result(); }
+    bool wait(uint32_t milliseconds) override { return later_->wait(milliseconds); }
 private:
-    const std::shared_ptr<Shared> s_;
+    const std::shared_ptr<host::Later<Resolved>> later_;
 };
-
-void answer(const std::shared_ptr<Shared>& s, Resolved r, const Then& then) {
-    {
-        std::lock_guard lock(s->mutex);
-        if (s->forgotten) return;
-        s->result = std::move(r);
-        s->done = true;
-        s->telling = bool(then);
-        s->teller = std::this_thread::get_id();
-    }
-    s->changed.notify_all();
-    if (!then) return;
-    then(s->result);
-    {
-        std::lock_guard lock(s->mutex);
-        s->telling = false;
-    }
-    s->changed.notify_all();
-}
 
 bool is_localhost(std::string_view name) {
     if (name.ends_with('.')) name.remove_suffix(1);
@@ -80,14 +43,8 @@ bool is_localhost(std::string_view name) {
 }  // namespace
 
 std::unique_ptr<Lookup> host::look_up_with(Ask ask, std::string name, Then then) {
-    auto s = std::make_shared<Shared>();
-    auto lookup = std::make_unique<Asked>(s);
-    try {
-        std::thread([s, ask = std::move(ask), name = std::move(name), then] { answer(s, ask(name), then); }).detach();
-    } catch (const std::system_error&) {                    // no thread to be had
-        answer(s, {Error::NameTryAgain, {}, {}}, then);
-    }
-    return lookup;
+    auto work = [ask = std::move(ask), name = std::move(name)] { return ask(name); };
+    return std::make_unique<Asked>(Later<Resolved>::start(std::move(work), std::move(then), {Error::NameTryAgain, {}, {}}));
 }
 
 std::unique_ptr<Lookup> look_up(std::string_view name, Reach reach, Then then) {

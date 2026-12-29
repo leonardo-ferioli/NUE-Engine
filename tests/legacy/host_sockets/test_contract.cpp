@@ -1,5 +1,6 @@
 // The public headers of this module compile by themselves and say what the other modules rely on.
 #include "nue_legacy/host_sockets/http.hpp"
+#include "nue_legacy/host_sockets/ping.hpp"
 #include "nue_legacy/host_sockets/resolver.hpp"
 #include "nue_legacy/host_sockets/socket.hpp"
 #include "nue_legacy/host_sockets/tls.hpp"

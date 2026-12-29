@@ -9,15 +9,16 @@ the host, and none has to know which host it is.
 | `socket.hpp` | streams, datagrams, options, groups, `poll()`, the interfaces and name servers of this machine |
 | `wake.hpp` | ends a `poll()` from another thread |
 | `resolver.hpp` | names to addresses on a thread of their own, and back |
+| `ping.hpp` | an ICMP echo |
 | `http.hpp` | URLs, and one HTTP/1.1 exchange driven by whoever calls `pump()` |
 | `tls.hpp` | the place where a port plugs in TLS |
 
 | Folder | |
 |---|---|
 | `address/` | kinds and distances of addresses; their text |
-| `system/` | `platform.hpp` has the host's headers and, in few functions, what differs between the systems. Errors, interfaces |
+| `system/` | `platform.hpp` has the host's headers and, in few functions, what differs between the systems. Errors, interfaces. `later.hpp`: work in a thread that can be forgotten |
 | `socket/` | the class, its options, groups, `poll()`, `Waker` |
-| `resolver/` | the system's resolver, and the thread that asks it |
+| `resolver/`, `ping/` | who is asked at once and who by the system |
 | `http/` | URLs; the request (`request`), the answer (`answer`, which knows nothing of sockets), the way to the server (`link`), the exchange |
 
 ## How far a guest gets
@@ -33,6 +34,7 @@ the host, and none has to know which host it is.
 | a stranger that connects or sends a datagram | is dropped and not mentioned | the same, if farther than the local network | heard |
 | `join`, `leave`, `send_multicast_through` | succeed; the host never hears of it, because joining sends a packet | as asked | as asked |
 | names but `localhost` | `NameNotFound` | `NameNotFound` | the system's resolver |
+| `ping` | answers for this machine, without a packet; else `NetworkUnreachable` | as asked, but for groups and broadcast | the same |
 
 The local network: 10/8, 172.16/12, 192.168/16, 169.254/16, fe80::/10, fc00::/7, groups and 255.255.255.255. An address like ::ffff:1.2.3.4 counts as the one inside.
 `accept()` and `receive()` pass over at most 64 strangers in one call, so `poll()` may say `kRead` and the call then `WouldBlock`.
@@ -125,6 +127,11 @@ A number and `localhost` (127.0.0.1, then ::1) are answered before `look_up()` r
 because no system offers a call that can be given up. A `Lookup` that is destroyed forgets the question: nobody waits for the resolver, and `then` does not run any more. If `then` runs at that moment on its
 thread, the destructor waits for its end; `then` itself may destroy the `Lookup`.
 
+## An echo
+
+`ping()` goes through a datagram socket for ICMP on Linux, Android and Apple's systems, and through `IcmpSendEcho` on Windows: neither needs rights. A Linux whose `net.ipv4.ping_group_range` leaves the user
+out says `Access`. IPv4 only. A console's module that has raw sockets gets no others from here.
+
 ## HTTP
 
 `HttpExchange` sends a request and reads one answer over one connection: `Content-Length`, chunks, a body that ends with the connection, `HEAD`, 204, 304; 1xx answers before the real one are passed over;
@@ -137,6 +144,13 @@ answer it goes on.
 - **Left to the caller**: redirections (`resolve()` turns a `Location` into a URL), passwords but the URL's own, cookies, `Content-Encoding`, proxies.
 - **Missing**: connections that are used for a second exchange, a body of the request that comes in pieces from the caller, HTTP/2, the headers that may follow the last chunk (they are dropped). `cellHttp` and
   `nlibcurl` can both keep a connection; a game that asks for it gets a new one each time, which it can only notice by the time it takes.
+
+## What the sockets do not have
+
+- **Whether the next byte is the urgent one** (`sockatmark`): Windows answers another question under the same name. `poll()` with `kUrgent` says that there is one.
+- **Raw sockets**, and headers written by the guest: every system wants an administrator for them.
+- `TCP_MAXSEG`, the low-water marks, and what else a console has and no host takes: the console's module remembers it.
+- **Time limits** of `send` and `receive`: the module that lets its guest wait has them, with `poll()`.
 
 ## TLS
 
@@ -158,6 +172,8 @@ write, so the exchange asks it again after 10 ms at the latest.
 | `test_strangers` | whoever comes from this machine's own address in the local network is not heard by a socket with `Machine`. Skipped where there is no such address, or where it cannot reach the loopback |
 | `test_v6` | streams and datagrams over ::1, to IPv4 from an IPv6 socket, reach, an HTTP server at the second address of `localhost`. Skipped without IPv6 |
 | `test_resolver` | numbers, `localhost`, and with a resolver of the test's own: waiting, forgetting, letting go inside `then` |
+| `test_ping` | who may be asked, and what is answered without asking |
+| `test_ping_system` | the system's echo to 127.0.0.1, eight threads at once. Skipped where the system lets nobody ask. That nobody answers, or a router says no, is not tested |
 | `test_system` | the interfaces, `/proc/net/route` and `/etc/resolv.conf` as text, the numbers of the errors |
 | `test_http_answer` | each kind of answer cut at every byte, what is not HTTP, heads without an end |
 | `test_http` | whole exchanges: each kind of body cut at every byte, servers that close, reset, go silent, answer early or talk too much |
