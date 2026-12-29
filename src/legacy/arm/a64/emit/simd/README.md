@@ -73,7 +73,7 @@ The tool fails and says where; with `allow_problems` the guest stops there.
 ## Missing, and not in this folder
 
 The table of instructions (`third_party/dynarmic/a64.inc`) has no row for 16 instructions of the processor, so the decoder refuses programs that have them before this folder is asked. The emitter knows them already, by
-their words, and `simd.h` does what they do; both are tested. The rows, in that file's notation:
+their words, and `simd.h` does what they do; both are tested, but for the way through a whole program and `native`. The rows, in that file's notation:
 
 ```
 SQDMLAL_vec_1  01011110zz1mmmmm100100nnnnnddddd      SQDMLAL_vec_2  0Q001110zz1mmmmm100100nnnnnddddd
@@ -90,6 +90,9 @@ With them there, 144 more functions appear in the guest `vector` without a chang
 
 ## Tests
 
+All of them passed in CI (`legacy-arm`) on Linux and Windows with x64 processors and on Linux with an ARM one, `native` on the latter; the Android compiler builds the library. No game has been through
+this.
+
 | Test | What it checks |
 |---|---|
 | `test_a64_simd.cpp` | answers by hand from the manual's pseudocode for each group, and the errors that other translators made: lower halves that `2` forms lose, `cls`, NaN of `fmaxnm`, infinities in `frecps`, `sqdmlsl` that stops twice, a shift by a register beyond the lane, halves that are small, and others. AES, SHA-1 and SHA-256 step by step. Each is asked of the model by its word and of `simd.h` by the emitter's text |
@@ -101,4 +104,5 @@ With them there, 144 more functions appear in the guest `vector` without a chang
 | `a64/vector` `native` | the same words run by the machine itself, on Linux with an ARM processor: what the model says is what a processor does, flags included |
 | `a64_vector_status_*` | `numbers` and `functions` compiled with `A64_FLOAT_STATUS=1`: the flags are the model's |
 
-The model (`tests/legacy/arm/a64/vector/model.hpp`) goes one lane after the other, from the manual's classes of encodings, and shares nothing with the emitter or with `simd.h` but the floating point of `float_exact.h`.
+The model (`tests/legacy/arm/a64/vector/model.hpp`) goes one lane after the other, from the manual's classes of encodings, and shares nothing with the emitter or with `simd.h` but the floating point of `float_exact.h` and `simd/exact.h`,
+which `native` holds against the processor. The ARM machine of the CI has a later core than the A57, which itself nobody asked: the manual leaves nothing open in these instructions, the estimates included.
