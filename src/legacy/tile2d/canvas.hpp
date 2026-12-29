@@ -1,5 +1,5 @@
-// The line of the objects while it is put together: eight pixels at a time, a byte for each in a word of 64 bits. 128 objects make up to 8,192 pixels a line, most of which
-// lie behind others; asking for each by itself took ten times as long.
+// The line of the objects while it is put together: eight pixels at a time, a byte for each in a word of 64 bits. 128 objects can have thousands of pixels on a line, most of
+// which lie behind others, and which ones follows no pattern that a processor could guess: asking for each by itself took several times as long.
 #pragma once
 #include "nue_legacy/tile2d/line.hpp"
 

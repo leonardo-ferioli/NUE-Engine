@@ -1,4 +1,4 @@
-// The objects of a line: all 128 in their order, each over what the ones before it left.
+// The objects of a line: which of the 128 it meets, and each of them on the canvas.
 #include "nue_legacy/tile2d/line.hpp"
 #include "canvas.hpp"
 #include "object.hpp"
@@ -11,6 +11,7 @@ namespace {
 
 // The part of an object that a line shows: a row of its area, columns `from` to `to`.
 struct Strip { uint32_t row, from, to; };
+struct Seen { Object object; Strip strip; };
 
 int32_t matrix_number(const uint8_t* attributes, uint32_t at) { return int16_t(attributes[at] | attributes[at + 1] << 8); }
 
@@ -68,24 +69,39 @@ void draw_straight(const Object& o, const ObjectPicture& picture, const Brush& b
     }
 }
 
-}  // namespace
+void draw(const Seen& seen, const uint8_t* attributes, const View& memory, const Palette& palette, const ObjectRules& rules, Canvas& canvas) {
+    const Object& o = seen.object;
+    Brush brush;
+    brush.priority = o.priority;
+    brush.window = o.mode == ObjectMode::Window;
+    brush.blended = o.mode == ObjectMode::Blended;
+    brush.mosaic = o.mosaic;
+    brush.holes_raise = !rules.order_by_priority;
+    if (o.mode == ObjectMode::Bitmap) {                                             // it has colours of its own, and the palette's field is its alpha
+        if (!o.palette) return;
+        brush.alpha = uint8_t(o.palette + 1);
+    }
+    const ObjectPicture picture(o, memory, palette, rules);
+    if (o.turned) draw_turned(o, attributes, picture, brush, seen.strip, canvas);
+    else draw_straight(o, picture, brush, seen.strip, canvas);
+}
 
+// Which objects the line meets, and which part of each. `above`: how many lines of its mosaic block lie above this one.
+//
 // Time, where rules.cycles limits it: 2 cycles to look at an entry that has nothing on this line; an object costs a cycle for each pixel of its width, a turned one 10 and
 // two for each pixel of its area. What lies left of the screen costs nothing (for an object that is not turned, by pairs of pixels), what lies right of it does. The
 // object at which the time ends is drawn as far as it goes.
-void draw_objects(const uint8_t* attributes, const View& memory, const Palette& palette, const ObjectRules& rules, Mosaic mosaic, uint32_t y, ObjectLine& out) {
-    y &= 0xFF;
-    const uint32_t screen = std::min(rules.screen_width, kMaxWidth), above = rows_down(mosaic, y);
-    Canvas canvas(out, mosaic.width > 1);
-    uint32_t used = 0;
+uint32_t look_at_all(const uint8_t* attributes, const ObjectRules& rules, uint32_t screen, uint32_t y, uint32_t above, Seen* seen) {
+    uint32_t used = 0, count = 0;
     for (uint32_t n = 0; n < 128; ++n) {
         if (rules.cycles && used >= rules.cycles) break;
-        Object o;
+        Object& o = seen[count].object;
         if (!read_object(attributes, n, rules, y, o)) {
             used += 2;
             continue;
         }
-        Strip strip{o.row, o.x < 0 ? uint32_t(-o.x) : 0, o.area_width};
+        Strip& strip = seen[count++].strip;
+        strip = {o.row, o.x < 0 ? uint32_t(-o.x) : 0, o.area_width};
         const uint32_t free = o.turned ? strip.from : strip.from & ~1u, columns = o.area_width - free;
         if (rules.cycles) {
             const uint32_t left = rules.cycles - used, drawn = !o.turned ? left : left > 10 ? (left - 10) / 2 : 0;
@@ -94,20 +110,25 @@ void draw_objects(const uint8_t* attributes, const View& memory, const Palette& 
         used += o.turned ? 10 + columns * 2 : columns;
         strip.to = std::min(strip.to, uint32_t(int32_t(screen) - o.x));
         if (o.mosaic) strip.row -= std::min(o.row, above);                          // a block that began above the object shows its first row
+    }
+    return count;
+}
 
-        Brush brush;
-        brush.priority = o.priority;
-        brush.window = o.mode == ObjectMode::Window;
-        brush.blended = o.mode == ObjectMode::Blended;
-        brush.mosaic = o.mosaic;
-        brush.holes_raise = !rules.order_by_priority;
-        if (o.mode == ObjectMode::Bitmap) {                                         // it has colours of its own, and the palette's field is its alpha
-            if (!o.palette) continue;
-            brush.alpha = uint8_t(o.palette + 1);
-        }
-        const ObjectPicture picture(o, memory, palette, rules);
-        if (o.turned) draw_turned(o, attributes, picture, brush, strip, canvas);
-        else draw_straight(o, picture, brush, strip, canvas);
+}  // namespace
+
+void draw_objects(const uint8_t* attributes, const View& memory, const Palette& palette, const ObjectRules& rules, Mosaic mosaic, uint32_t y, ObjectLine& out) {
+    y &= 0xFF;
+    const uint32_t screen = std::min(rules.screen_width, kMaxWidth);
+    Seen seen[128];
+    const uint32_t count = look_at_all(attributes, rules, screen, y, rows_down(mosaic, y), seen);
+    const bool holds = mosaic.width > 1;
+    Canvas canvas(out, holds);
+    if (rules.order_by_priority && !holds) {                                        // holes say nothing here: from the front to the back, and no pixel is drawn twice
+        for (uint32_t priority = 0; priority < 4; ++priority)
+            for (uint32_t i = 0; i < count; ++i)
+                if (seen[i].object.priority == priority) draw(seen[i], attributes, memory, palette, rules, canvas);
+    } else {
+        for (uint32_t i = 0; i < count; ++i) draw(seen[i], attributes, memory, palette, rules, canvas);
     }
     canvas.finish(mosaic.width, screen);
 }

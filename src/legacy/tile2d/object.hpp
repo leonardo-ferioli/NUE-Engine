@@ -9,19 +9,19 @@ namespace nue::legacy::tile2d {
 
 enum class ObjectMode : uint8_t { Normal, Blended, Window, Bitmap };
 
-struct Object {
-    int32_t x = 0;                              // of its area on the screen
-    uint32_t width = 0, height = 0;             // of its picture
-    uint32_t area_width = 0, area_height = 0;   // of what is drawn: twice as much for a turned object of double size
-    uint32_t row = 0;                           // of the area, on this line
-    ObjectMode mode = ObjectMode::Normal;
-    bool turned = false, mosaic = false, colors256 = false;
-    bool mirrored_across = false, mirrored_down = false;
-    uint32_t matrix = 0;                        // where its first number lies in object memory
-    uint32_t tile = 0, priority = 0, palette = 0;
+struct Object {                                 // without values of its own: 128 of them lie on the stack for each line
+    int32_t x;                                  // of its area on the screen
+    uint32_t width, height;                     // of its picture
+    uint32_t area_width, area_height;           // of what is drawn: twice as much for a turned object of double size
+    uint32_t row;                               // of the area, on this line
+    uint32_t matrix;                            // where its first number lies in object memory
+    uint32_t tile, priority, palette;
+    ObjectMode mode;
+    bool turned, mosaic, colors256;
+    bool mirrored_across, mirrored_down;
 };
 
-// Reads object `n` for line `y` (0 to 255). false: the line does not meet it.
+// Reads object `n` for line `y` (0 to 255). false: the line does not meet it, and `o` is not filled.
 bool read_object(const uint8_t* attributes, uint32_t n, const ObjectRules& rules, uint32_t y, Object& o);
 
 class ObjectPicture {
