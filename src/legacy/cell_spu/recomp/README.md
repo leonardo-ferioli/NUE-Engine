@@ -61,7 +61,8 @@ Only following it tells: tables and numbers lie between functions, and most word
   the code that lead between other code. When the way from there meets a word that is no instruction, it was none.
 - `brsl $n, .+4` only asks for the program counter. A branch to itself waits for good.
 - A branch to a register: the tool follows numbers through the registers, through loads from the file's data, sums and rotations, as far as a switch or a constant needs it. Otherwise three
-  words or more behind a `bi` that all are places with code, as addresses or as distances from there, are its table.
+  words or more behind a `bi` that all are places with code, as addresses or as distances from there, are its table. The ABI is believed: `$80` to `$127` and the stack pointer survive a
+  call, and what else a program keeps over one is unknown afterwards.
 
 A wrong guess costs time and no correctness: each branch compares the register with the places that were found, and everything else goes back to `run()`.
 
@@ -106,4 +107,8 @@ the host, with the registers of that moment, have to be the same. In all but `dy
 | `..._analyse` | what is found in programs of a few instructions; local stores full of noise |
 | `..._beside` | the two functions of `recompile.cmake` together |
 
-Written, and not built or run anywhere yet. No program of a real game has been through the tool: what its compiler writes was taken from the documentation of its ABI.
+All of them pass in CI (`legacy-ppc.yml`) on Linux x86-64, Windows x86-64 and Linux arm64, and with the module built alone. Android and iOS build neither the tool nor these tests, so `code.h` and
+the generated code have not even been compiled there, nor on an Apple machine.
+
+No program of a real game has been through the tool: what its compiler writes was taken from the documentation of its ABI, and how well the tool finds the switches and functions of such a program
+is not known. What it misses is interpreted, and `missed()` of `runtime.hpp` says where.
