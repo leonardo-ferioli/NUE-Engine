@@ -1,5 +1,5 @@
-// The judge of the instruction cases (instructions/judge.hpp) on a host that cannot ask an x86-64 processor: the ordinary translation of the same case, compiled into
-// this program under the name `plain`. It says that --fast changes nothing. That the ordinary translation is right, the job `compare` of legacy-x64.yml says.
+// The judge of the instruction cases (instructions/judge.hpp) on a host that cannot ask an x86-64 processor: the ordinary translation of the same case, compiled
+// into this program under the name `plain`. It says that --fast changes nothing. That the ordinary translation is right, the job `compare` of legacy-x64.yml says.
 #include "instructions/judge.hpp"
 
 #include "cases.h"
@@ -11,7 +11,9 @@
 namespace nue::x64test {
 namespace {
 
-struct Case { uint64_t rva; const char* text; uint8_t code[16]; size_t length; uint32_t ignored_flags; const char* set; bool estimate, string; unsigned float_bytes; };
+struct Case {                                          // as run_cases.cpp has it
+    uint64_t rva; const char* text; uint8_t code[16]; size_t length; uint32_t ignored_flags; const char* set; bool estimate, string; unsigned float_bytes;
+};
 constexpr Case kCases[] = {
 #include "cases.inc"
 };

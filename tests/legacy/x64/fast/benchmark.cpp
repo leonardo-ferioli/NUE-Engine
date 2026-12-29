@@ -59,7 +59,8 @@ void compare(const char* name, uint64_t rva, bool returns, uint64_t (*arguments)
     const double ordinary = milliseconds(plain, one, arguments, a), quick = milliseconds(fast, other, arguments, b);
     if (returns) CHECK_EQ(a, b);
     CHECK(std::memcmp(&one, &other, sizeof one) == 0);
-    std::printf("%-8s  %8.2f ms, with --fast %8.2f ms: %.2f times as fast. Compared with each other: the same results\n", name, ordinary, quick, ordinary / quick);
+    std::printf("%-8s  %8.2f ms, with --fast %8.2f ms: %.2f times as fast. Compared with each other: the same results\n",
+                name, ordinary, quick, ordinary / quick);
 }
 
 uint64_t of(void* p) { return reinterpret_cast<uint64_t>(p); }

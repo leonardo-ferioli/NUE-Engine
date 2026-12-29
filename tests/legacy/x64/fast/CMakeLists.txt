@@ -1,5 +1,5 @@
-# The recompiler's --fast (registers in C++ variables, src/legacy/x64/recomp/notes/speed.md): the guest of pipeline/ and every list of instructions/ once more, with the same
-# test sources, then what those cannot show: many instructions one after the other (sequences) and what the option is for (benchmark).
+# The recompiler's --fast (registers in C++ variables, src/legacy/x64/recomp/notes/speed.md): the guest of pipeline/ and every list of instructions/ once more, with
+# the same test sources, then what those cannot show: many instructions one after the other (sequences) and what the option is for (benchmark).
 #   nue_test_legacy_x64_fast_pipeline     ..._fast_<family>     ..._fast_text     ..._fast_sequences     ..._fast_benchmark
 # guest.bin and the cases are made by the two folders beside this one, so each program here waits for theirs.
 get_filename_component(_tests "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
@@ -21,8 +21,8 @@ set_tests_properties(nue_test_legacy_x64_fast_pipeline PROPERTIES TIMEOUT 120)
 list(APPEND _files "${_out}/guest_0000.cpp")
 
 # ---- single instructions
-# An x86-64 host asks its own processor, as instructions/ does. The others ask the ordinary translation of the same case, which the job `compare` of legacy-x64.yml holds
-# against a processor: judge_plain.cpp stands in for judge.cpp and native.cpp, and the cases are translated a second time under the name `plain`.
+# An x86-64 host asks its own processor, as instructions/ does. The others ask the ordinary translation of the same case, which the job `compare` of
+# legacy-x64.yml holds against a processor: judge_plain.cpp stands in for judge.cpp and native.cpp, and the cases are translated a second time under the name `plain`.
 file(GLOB _cases CONFIGURE_DEPENDS "${_tests}/instructions/cases_*.cpp")
 foreach(source IN LISTS _cases)
     get_filename_component(family "${source}" NAME_WE)

@@ -1,5 +1,5 @@
-// The random functions of make_sequences.cpp, each run by the ordinary translation and by the one of --fast from the same states: registers, vectors, the x87 unit,
-// memory, the stack and the traps have to be the same, also in what a function of the host sees that is called in the middle.
+// The random functions of make_sequences.cpp, each run by the ordinary translation and by the one of --fast from the same states: registers, vectors, the x87
+// unit, memory, the stack and the traps have to be the same, also in what a function of the host sees that is called in the middle.
 //
 //   nue_test_legacy_x64_fast_sequences <folder of the guest and of the generated code>
 //   NUE_X64_ROUNDS=<n>   states per function (default 200)
@@ -13,6 +13,7 @@
 #include "plain_win64.h"
 
 #include <fstream>
+#include <iterator>
 #include <vector>
 
 namespace x64 = nue::legacy::x64;
@@ -108,14 +109,29 @@ void print_code(const std::string& folder, const char* module, uint32_t rva) {
     }
 }
 
-template <size_t N>
-void compare(const std::string& folder, const char* abi, const Sequence (&functions)[N], const Side& plain, const Side& fast, unsigned instructions, unsigned different) {
+void print_difference(const State& ours, const State& theirs, const char* what, int where) {
+    const auto number_of = [](uint64_t v) { return static_cast<unsigned long long>(v); };
+    const auto is = [&](const char* name) { return std::strcmp(what, name) == 0; };
+    for (const State* s : {&ours, &theirs}) {
+        std::printf("    %-9s", s == &ours ? "--fast" : "ordinary");
+        if (is("register")) std::printf("%016llx", number_of(s->c.r[where]));
+        if (is("vector")) for (int i = 4; i-- != 0;) std::printf("%016llx ", number_of(s->c.v[where].q[i]));
+        if (is("flags")) std::printf("%03llx", number_of(x64_flags_word(s->c)));
+        if (s->trapped) std::printf(" trap at %llx: %s", number_of(s->address), s->why.c_str());
+        std::printf("\n");
+    }
+}
+
+struct Functions { const char* abi; const Sequence* list; size_t count; unsigned instructions, different; };
+
+void compare(const std::string& folder, const Functions& guest, const Side& plain, const Side& fast) {
+    const char* const abi = guest.abi;
     std::vector<uint8_t> image(1 << 20);
     std::FILE* const file = std::fopen((folder + "/" + abi + ".bin").c_str(), "rb");
     const size_t bytes = file ? std::fread(image.data(), 1, image.size(), file) : 0;
     if (file) std::fclose(file);
     CHECK(bytes > 0);
-    CHECK(different >= 180);
+    CHECK(guest.different >= 180);
     const uint64_t base = reinterpret_cast<uint64_t>(image.data());
     *plain.module.image = *fast.module.image = base;
     g_system_v = std::strcmp(abi, "sysv") == 0;
@@ -126,7 +142,8 @@ void compare(const std::string& folder, const char* abi, const Sequence (&functi
     State ours{};
     Random random{0xA4093822299F31D0ull};
     int runs = 0, traps = 0, wrong = 0;
-    for (const Sequence& f : functions) {
+    for (size_t n = 0; n < guest.count; ++n) {
+        const Sequence& f = guest.list[n];
         CHECK(x64::add_image(plain.name, base, bytes, plain.module.functions, *plain.module.function_count));
         for (int i = 0; i < rounds; ++i) { prepare(random, starts[size_t(i)], host); run(base + f.rva, starts[size_t(i)], expected[size_t(i)]); }
         x64::remove_image(base);
@@ -141,11 +158,7 @@ void compare(const std::string& folder, const char* abi, const Sequence (&functi
             if (!what) continue;
             ++wrong;
             std::printf("  FAIL %s+%x (%s), state %d: %s %d\n", abi, f.rva, f.what, i, what, where);
-            if (std::strcmp(what, "register") == 0) std::printf("    %016llx, ordinary %016llx\n", (unsigned long long)ours.c.r[where], (unsigned long long)theirs.c.r[where]);
-            if (std::strcmp(what, "vector") == 0)
-                for (const V256* v : {&ours.c.v[where], &theirs.c.v[where]}) std::printf("    %016llx %016llx %016llx %016llx\n", (unsigned long long)v->q[3], (unsigned long long)v->q[2], (unsigned long long)v->q[1], (unsigned long long)v->q[0]);
-            if (std::strcmp(what, "flags") == 0) std::printf("    %03llx, ordinary %03llx, compared %03x\n", (unsigned long long)x64_flags_word(ours.c), (unsigned long long)x64_flags_word(theirs.c), f.flags);
-            if (std::strcmp(what, "trap") == 0) std::printf("    %d %llx %s, ordinary %d %llx %s\n", ours.trapped, (unsigned long long)ours.address, ours.why.c_str(), theirs.trapped, (unsigned long long)theirs.address, theirs.why.c_str());
+            print_difference(ours, theirs, what, where);
             if (wrong <= 2) print_code(folder, fast.name, f.rva);
             break;                                     // one state of a function is enough
         }
@@ -153,7 +166,9 @@ void compare(const std::string& folder, const char* abi, const Sequence (&functi
     }
     CHECK_EQ(wrong, 0);
     CHECK(traps > 0 && traps < runs);                   // some of both
-    std::printf("%s: %zu functions, %u instructions, %u different ones, %d runs, %d ended by a trap, %d functions wrong. Compared with the ordinary translation\n", abi, N, instructions, different, runs, traps, wrong);
+    std::printf("%s: %zu functions, %u instructions, %u different ones, %d runs, %d of them to a trap, %d functions wrong. ", abi, guest.count, guest.instructions,
+                guest.different, runs, traps, wrong);
+    std::printf("Compared with the ordinary translation\n");
 }
 
 }  // namespace
@@ -162,8 +177,10 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc < 2) return 2;
     const std::string folder = argv[1];
-    compare(folder, "sysv", k_sysv, {plain_sysv_module, "plain_sysv"}, {fast_sysv_module, "fast_sysv"}, k_sysv_instructions, k_sysv_different);
-    compare(folder, "win64", k_win64, {plain_win64_module, "plain_win64"}, {fast_win64_module, "fast_win64"}, k_win64_instructions, k_win64_different);
+    compare(folder, {"sysv", k_sysv, std::size(k_sysv), k_sysv_instructions, k_sysv_different},
+            {plain_sysv_module, "plain_sysv"}, {fast_sysv_module, "fast_sysv"});
+    compare(folder, {"win64", k_win64, std::size(k_win64), k_win64_instructions, k_win64_different},
+            {plain_win64_module, "plain_win64"}, {fast_win64_module, "fast_win64"});
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() != 0;
 }

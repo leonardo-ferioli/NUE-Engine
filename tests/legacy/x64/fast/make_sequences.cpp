@@ -1,8 +1,9 @@
 // Writes a guest of random functions for test_sequences.cpp, the same one every time: make_sequences <folder> sysv|win64.
 //
-// What the cases of instructions/ cannot show is what one instruction leaves for the next, and that is what --fast is about: registers that are newer in a variable than
-// in the context when a helper, a call, a trap or a return comes; ways that join; loops; a register that a callee keeps, saves in one of several ways, or, written by
-// hand, does not; flags that one function computes and another reads; the part of a function that a compiler moved away and that restores what the function saved.
+// What the cases of instructions/ cannot show is what one instruction leaves for the next, and that is what --fast is about: registers that are newer in a variable
+// than in the context when a helper, a call, a trap or a return comes; ways that join; loops; a register that a callee keeps, saves in one of several ways, or,
+// written by hand, does not; flags that one function computes and another reads; the part of a function that a compiler moved away and that restores what the
+// function saved.
 //
 //   <abi>.bin, <abi>.toml        the code and what the recompiler has to know of it: where functions begin, the tables of the switches
 //   <abi>_functions.h            the functions that can be called: where they are, the status flags that have a value when they return, a word on what they are
@@ -85,7 +86,8 @@ private:
 };
 
 void ProgramMaker::choose_frame() {
-    const uint32_t some = uint32_t(random.next()) & kept(), half = uint32_t(random.next()), some_vectors = uint32_t(random.next() & random.next()) & kept_vectors();
+    const uint32_t some = uint32_t(random.next()) & kept(), half = uint32_t(random.next());
+    const uint32_t some_vectors = uint32_t(random.next() & random.next()) & kept_vectors();
     frame_ = {};
     general = 0xFFFFu & ~kept() & ~(1u << kBx | 1u << kSp);
     vectors = 0xFFFFu & ~kept_vectors();
@@ -108,27 +110,35 @@ void ProgramMaker::choose_frame() {
 }
 
 void ProgramMaker::prologue(bool keep_flags) {
-    if (frame_.rbp) { op(ZYDIS_MNEMONIC_PUSH, {gpr(64, kBp)}); op(ZYDIS_MNEMONIC_MOV, {gpr(64, kBp), gpr(64, kSp)}); }
-    for (unsigned n = 0; n < 16; ++n) if (frame_.pushed >> n & 1) op(ZYDIS_MNEMONIC_PUSH, {gpr(64, n)});
+    if (frame_.rbp) { op(OP(PUSH), {gpr(64, kBp)}); op(OP(MOV), {gpr(64, kBp), gpr(64, kSp)}); }
+    for (unsigned n = 0; n < 16; ++n) if (frame_.pushed >> n & 1) op(OP(PUSH), {gpr(64, n)});
     if (!frame_.bytes) return;
-    if (keep_flags) op(ZYDIS_MNEMONIC_LEA, {gpr(64, kSp), mem(8, ZYDIS_REGISTER_RSP, -int64_t(frame_.bytes))});
-    else op(ZYDIS_MNEMONIC_SUB, {gpr(64, kSp), imm(frame_.bytes)});
+    if (keep_flags) op(OP(LEA), {gpr(64, kSp), mem(8, ZYDIS_REGISTER_RSP, -int64_t(frame_.bytes))});
+    else op(OP(SUB), {gpr(64, kSp), imm(frame_.bytes)});
     int64_t place = kLocals;
-    for (unsigned n = 0; n < 16; ++n) if (frame_.vectors >> n & 1) { op(random.one_in(2) ? ZYDIS_MNEMONIC_MOVUPS : ZYDIS_MNEMONIC_VMOVUPS, {mem(16, ZYDIS_REGISTER_RSP, place), xmm(n)}); place += 16; }
-    for (unsigned n = 0; n < 16; ++n) if (frame_.moved >> n & 1) { op(ZYDIS_MNEMONIC_MOV, {mem(8, ZYDIS_REGISTER_RSP, place), gpr(64, n)}); place += 8; }
+    for (unsigned n = 0; n < 16; ++n) {
+        if (!(frame_.vectors >> n & 1)) continue;
+        op(random.one_in(2) ? OP(MOVUPS) : OP(VMOVUPS), {mem(16, ZYDIS_REGISTER_RSP, place), xmm(n)});
+        place += 16;
+    }
+    for (unsigned n = 0; n < 16; ++n) if (frame_.moved >> n & 1) { op(OP(MOV), {mem(8, ZYDIS_REGISTER_RSP, place), gpr(64, n)}); place += 8; }
 }
 
 void ProgramMaker::epilogue() {
     int64_t place = kLocals;
-    for (unsigned n = 0; n < 16; ++n) if (frame_.vectors >> n & 1) { op(random.one_in(2) ? ZYDIS_MNEMONIC_MOVUPS : ZYDIS_MNEMONIC_VMOVUPS, {xmm(n), mem(16, ZYDIS_REGISTER_RSP, place)}); place += 16; }
-    for (unsigned n = 0; n < 16; ++n) if (frame_.moved >> n & 1) { op(ZYDIS_MNEMONIC_MOV, {gpr(64, n), mem(8, ZYDIS_REGISTER_RSP, place)}); place += 8; }
-    if (frame_.rbp && !frame_.pushed) { op(ZYDIS_MNEMONIC_LEAVE); return; }
-    if (frame_.bytes) {
-        if (random.one_in(2)) op(ZYDIS_MNEMONIC_ADD, {gpr(64, kSp), imm(frame_.bytes)});
-        else op(ZYDIS_MNEMONIC_LEA, {gpr(64, kSp), mem(8, ZYDIS_REGISTER_RSP, frame_.bytes)});
+    for (unsigned n = 0; n < 16; ++n) {
+        if (!(frame_.vectors >> n & 1)) continue;
+        op(random.one_in(2) ? OP(MOVUPS) : OP(VMOVUPS), {xmm(n), mem(16, ZYDIS_REGISTER_RSP, place)});
+        place += 16;
     }
-    for (unsigned n = 16; n-- != 0;) if (frame_.pushed >> n & 1) op(ZYDIS_MNEMONIC_POP, {gpr(64, n)});
-    if (frame_.rbp) op(ZYDIS_MNEMONIC_POP, {gpr(64, kBp)});
+    for (unsigned n = 0; n < 16; ++n) if (frame_.moved >> n & 1) { op(OP(MOV), {gpr(64, n), mem(8, ZYDIS_REGISTER_RSP, place)}); place += 8; }
+    if (frame_.rbp && !frame_.pushed) { op(OP(LEAVE)); return; }
+    if (frame_.bytes) {
+        if (random.one_in(2)) op(OP(ADD), {gpr(64, kSp), imm(frame_.bytes)});
+        else op(OP(LEA), {gpr(64, kSp), mem(8, ZYDIS_REGISTER_RSP, frame_.bytes)});
+    }
+    for (unsigned n = 16; n-- != 0;) if (frame_.pushed >> n & 1) op(OP(POP), {gpr(64, n)});
+    if (frame_.rbp) op(OP(POP), {gpr(64, kBp)});
 }
 
 // The end of a way through the function: a return, or a jump to somebody who returns in its place.
@@ -146,13 +156,13 @@ void ProgramMaker::leave() {
     } else if (how == 1) {
         if (const Made* f = callee(true)) {
             want(f->needs);
-            op(ZYDIS_MNEMONIC_LEA, {gpr(64, kAx), at(8, f->label)});
-            op(ZYDIS_MNEMONIC_JMP, {gpr(64, kAx)});
+            op(OP(LEA), {gpr(64, kAx), at(8, f->label)});
+            op(OP(JMP), {gpr(64, kAx)});
             gives_ &= flags_dead_ ? 0u : f->gives;
             return;
         }
     } else if (how == 2) {
-        op(ZYDIS_MNEMONIC_JMP, {mem(8, ZYDIS_REGISTER_RBX, kHost)});
+        op(OP(JMP), {mem(8, ZYDIS_REGISTER_RBX, kHost)});
         gives_ = 0;
         return;
     }
@@ -194,16 +204,16 @@ void ProgramMaker::loop(unsigned depth) {
     if (how == 0) {                                                                         // the counter in memory: anything can happen in between
         const Operand counter = mem(4, ZYDIS_REGISTER_RBX, kCounters + 4 * int64_t(counters_));
         if (++counters_ > (kBlockBytes - kBlockMiddle - kCounters) / 4) wrong("more loops than counters");
-        op(ZYDIS_MNEMONIC_MOV, {counter, imm(times)});
+        op(OP(MOV), {counter, imm(times)});
         const Label head = a.here();
         defined = 0;
         items(inside, depth + 1);
-        op(ZYDIS_MNEMONIC_DEC, {counter});
+        op(OP(DEC), {counter});
         a.jump_if(kNotZero, head);
         return;
     }
     const unsigned n = how == 1 && may(1u << kCx) ? unsigned(kCx) : write();                // in a register, which nothing in between writes
-    op(ZYDIS_MNEMONIC_MOV, {gpr(32, n), imm(times)});
+    op(OP(MOV), {gpr(32, n), imm(times)});
     const uint32_t all = general;
     const bool calls = calls_;
     general &= ~(1u << n);
@@ -215,7 +225,7 @@ void ProgramMaker::loop(unsigned depth) {
     calls_ = calls;
     const size_t back = a.bytes.size() + 2 - a.place(head);
     if (n == kCx && back <= 128) { a.raw({0xE2, uint8_t(0 - back)}); return; }              // loop: rcx counts, and no flag changes
-    op(ZYDIS_MNEMONIC_DEC, {gpr(32, n)});
+    op(OP(DEC), {gpr(32, n)});
     a.jump_if(kNotZero, head);
 }
 
@@ -226,13 +236,13 @@ void ProgramMaker::choice(unsigned depth) {
     Table t;
     t.table = a.label();
     for (Label& l : t.cases) l = a.label();
-    op(ZYDIS_MNEMONIC_MOV, {gpr(32, index), gpr(32, read())});
-    op(ZYDIS_MNEMONIC_AND, {gpr(32, index), imm(3)});
-    op(ZYDIS_MNEMONIC_LEA, {gpr(64, base), at(8, t.table)});
-    op(ZYDIS_MNEMONIC_MOVSXD, {gpr(64, index), mem(4, gpr_register(64, base), 0, gpr_register(64, index), 4)});
-    op(ZYDIS_MNEMONIC_ADD, {gpr(64, index), gpr(64, base)});
+    op(OP(MOV), {gpr(32, index), gpr(32, read())});
+    op(OP(AND), {gpr(32, index), imm(3)});
+    op(OP(LEA), {gpr(64, base), at(8, t.table)});
+    op(OP(MOVSXD), {gpr(64, index), mem(4, gpr_register(64, base), 0, gpr_register(64, index), 4)});
+    op(OP(ADD), {gpr(64, index), gpr(64, base)});
     t.jump = a.bytes.size();
-    op(ZYDIS_MNEMONIC_JMP, {gpr(64, index)});
+    op(OP(JMP), {gpr(64, index)});
     tables_.push_back(t);
     const Label end = a.label();
     const uint32_t before = defined;
@@ -261,7 +271,7 @@ void ProgramMaker::leave_early() {
         }
     }
     const unsigned c = condition();
-    if (random.one_in(2)) {                                                                 // the rest of this way lies somewhere else, as a function of its own
+    if (random.one_in(2)) {                                                                 // the rest of this way lies elsewhere, as a function of its own
         cold_.push_back({a.label(), defined});
         a.jump_if(Condition(c), cold_.back().label);
         return;
@@ -276,10 +286,10 @@ void ProgramMaker::leave_early() {
 
 void ProgramMaker::stop() {
     const Label over = a.label();
-    op(ZYDIS_MNEMONIC_CMP, {gpr(8, read()), imm(int8_t(random.next()))});
+    op(OP(CMP), {gpr(8, read()), imm(int8_t(random.next()))});
     const uint32_t before = defined;
     a.jump_if(kNotZero, over);
-    op(random.one_in(2) ? ZYDIS_MNEMONIC_UD2 : ZYDIS_MNEMONIC_INT3);
+    op(random.one_in(2) ? OP(UD2) : OP(INT3));
     a.bind(over);
     defined = before;
 }
@@ -295,13 +305,13 @@ void ProgramMaker::call_known() {
 
 void ProgramMaker::call_by_address() {
     const Made* f = calls_ ? callee(true) : nullptr;
-    if (calls_ && (!f || random.one_in(3))) { op(ZYDIS_MNEMONIC_CALL, {mem(8, ZYDIS_REGISTER_RBX, kHost)}); defined = 0; return; }
+    if (calls_ && (!f || random.one_in(3))) { op(OP(CALL), {mem(8, ZYDIS_REGISTER_RBX, kHost)}); defined = 0; return; }
     if (!f) { instruction(); return; }
     want(f->needs);
     const unsigned n = write();
-    op(ZYDIS_MNEMONIC_LEA, {gpr(64, n), at(8, f->label)});
-    if (random.one_in(2)) op(ZYDIS_MNEMONIC_CALL, {gpr(64, n)});
-    else { const Operand place = memory(8); op(ZYDIS_MNEMONIC_MOV, {place, gpr(64, n)}); op(ZYDIS_MNEMONIC_CALL, {place}); }
+    op(OP(LEA), {gpr(64, n), at(8, f->label)});
+    if (random.one_in(2)) op(OP(CALL), {gpr(64, n)});
+    else { const Operand place = memory(8); op(OP(MOV), {place, gpr(64, n)}); op(OP(CALL), {place}); }
     defined = flags_dead_ ? 0u : f->gives;
 }
 
@@ -309,9 +319,9 @@ void ProgramMaker::local() {
     if (!frame_.bytes) { instruction(); return; }
     const Operand place = mem(8, ZYDIS_REGISTER_RSP, int64_t(random.below(kLocals / 8)) * 8);
     switch (random.below(3)) {
-    case 0: op(ZYDIS_MNEMONIC_MOV, {place, gpr(64, read())}); break;
-    case 1: op(ZYDIS_MNEMONIC_MOV, {gpr(64, write()), place}); break;
-    default: op(ZYDIS_MNEMONIC_ADD, {gpr(64, write()), place}); break;
+    case 0: op(OP(MOV), {place, gpr(64, read())}); break;
+    case 1: op(OP(MOV), {gpr(64, write()), place}); break;
+    default: op(OP(ADD), {gpr(64, write()), place}); break;
     }
 }
 
@@ -372,21 +382,26 @@ void ProgramMaker::make(const std::string& path) {
     a.finish();
 
     char line[160];
-    std::string toml = "raw = true\nabi = \"" + std::string(system_v ? "sysv" : "win64") + "\"\nflags_dead_at_calls = " + (flags_dead_ ? "true" : "false") + "\nfunctions = [\n", list;
+    const char* const abi = system_v ? "sysv" : "win64";
+    std::string list, toml = "raw = true\nabi = \"" + std::string(abi) + "\"\nflags_dead_at_calls = " + (flags_dead_ ? "true" : "false") + "\nfunctions = [\n";
     for (const Label l : starts_) { std::snprintf(line, sizeof line, "    0x%zx,\n", a.place(l)); toml += line; }
     toml += "]\njump_tables = [\n";
-    for (const Table& t : tables_) { std::snprintf(line, sizeof line, "    { jump = 0x%zx, table = 0x%zx, count = 4, kind = \"relative\" },\n", t.jump, a.place(t.table)); toml += line; }
+    for (const Table& t : tables_) {
+        std::snprintf(line, sizeof line, "    { jump = 0x%zx, table = 0x%zx, count = 4, kind = \"relative\" },\n", t.jump, a.place(t.table));
+        toml += line;
+    }
     toml += "]\n";
     unsigned different = 0;
     for (const bool u : used) different += u;
-    const char* const abi = system_v ? "sysv" : "win64";
-    std::snprintf(line, sizeof line, "// %zu with their cold parts, %zu tables, %u loops with a counter in memory\n", starts_.size(), tables_.size(), counters_);
+    std::snprintf(line, sizeof line, "// %zu with their cold parts, %zu tables, %u loops that count in memory\n", starts_.size(), tables_.size(), counters_);
     list = line;
-    std::snprintf(line, sizeof line, "inline constexpr unsigned k_%s_instructions = %u, k_%s_different = %u;\ninline constexpr Sequence k_%s[] = {\n", abi, instructions, abi, different, abi);
+    std::snprintf(line, sizeof line, "inline constexpr unsigned k_%s_instructions = %u, k_%s_different = %u;\n", abi, instructions, abi, different);
+    list += line;
+    std::snprintf(line, sizeof line, "inline constexpr Sequence k_%s[] = {\n", abi);
     list += line;
     for (const Made& f : made_) {
-        std::snprintf(line, sizeof line, "    {0x%zx, 0x%x, \"level %u%s%s\"},\n", a.place(f.label), flags_dead_ ? 0u : f.gives, f.level, f.needs ? ", reads flags of its caller" : "",
-                      f.changes ? ", does not give all registers back" : "");
+        std::snprintf(line, sizeof line, "    {0x%zx, 0x%x, \"level %u%s%s\"},\n", a.place(f.label), flags_dead_ ? 0u : f.gives, f.level,
+                      f.needs ? ", reads flags of its caller" : "", f.changes ? ", does not give all registers back" : "");
         list += line;
     }
     list += "};\n";

@@ -1,5 +1,5 @@
-# cmake -DFILES=<pattern|pattern|...> -P check_text.cmake: every generated file that one of them names has functions with registers in variables, and none that the pass gave
-# up on (emit_function.cpp writes the reason into the function).
+# cmake -DFILES=<pattern|pattern|...> -P check_text.cmake: every generated file that one of them names has functions with registers in variables, and none that the
+# pass gave up on (emit_function.cpp writes the reason into the function).
 string(REPLACE "|" ";" FILES "${FILES}")
 foreach(pattern IN LISTS FILES)
     file(GLOB files "${pattern}")
