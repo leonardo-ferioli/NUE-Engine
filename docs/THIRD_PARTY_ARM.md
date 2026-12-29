@@ -25,6 +25,7 @@ What the four consoles share. Each console has a register of its own: [Switch](T
 | Which of those cases the recording has wrong | `tests/legacy/arm/a32/single_step/asides.cpp`, six rows after `tests/arm7tdmi/arm7tdmi.cpp` (the facts; no code) | [ares-emulator/ares](https://github.com/ares-emulator/ares) `620acad` | ISC | no (test) |
 | The random functions of the instruction test | `tests/legacy/arm/a32/random/{program,control}.cpp`, after `recomp/selftest.py` (Python, translated and changed) | [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) `3d7135b` | MIT, Copyright (c) 2026 Samuele Voltan (`tests/legacy/arm/a32/random/licenses/ndskit-MIT.txt`) | no (test) |
 | Tests of a Game Boy Advance image | `tests/legacy/arm/a32/roms/own.hpp`, 22 tests after `arm/*.asm` and `thumb/memory.asm` (assembly, translated) | [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests) `a7113b6` | MIT, Copyright (c) 2019 Julian Smolka (`tests/legacy/arm/a32/roms/licenses/gba-tests-MIT.txt`) | no (test) |
+| Recorded results of 17 forms of A64 instructions, with their inputs | `tests/legacy/arm/a64/traces/third_party/vixl/sample.bin`, made by `a64/traces/make_traces.py` from `test/aarch64/traces/*.h`, `test-simulator-inputs-aarch64.h` and the calls of `test-simulator-aarch64.cc`; `traces.cpp` there repeats what that file does with them (written anew). The other 1,379 forms are fetched (`a64/traces/fetch.cmake`), not in the tree | [Linaro/vixl](https://github.com/Linaro/vixl) `59921852720418d0c27d443167af0df387f78f4e` | BSD-3-Clause, Copyright 2015, VIXL authors (`LICENCE` there) | no (test) |
 | toml++, fmt (headers) | `src/legacy/x360/third_party`, used from there | see [THIRD_PARTY_X360.md](THIRD_PARTY_X360.md) | MIT | no (tool) |
 | Packed formats of the BIOSes and of programs | `src/legacy/handheld` | NUE: written from their descriptions (the notes of this work, after GBATEK) | NUE's own | yes |
 | Host fibers | `run/common/fiber.cpp` | NUE: began as `src/legacy/xone/kernel/fiber_switch.cpp` | NUE's own | yes |
@@ -36,7 +37,6 @@ What the four consoles share. Each console has a register of its own: [Switch](T
 | Discovery (Python) | 32-bit front end | [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) `3d7135b4730f3fa1e815d9f4756d5dffc4612ab4` | MIT |
 | `arm.gba`, `thumb.gba` | tests, fetched by `tests/legacy/arm/a32/roms/fetch.cmake` for the workflow | [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests) `a7113b67e63f83a9b321696ddd7042ccfad6c881` | MIT; the images carry Nintendo's header logo, so they are not in the tree |
 | A64 assembler in C++ | tests | [merryhime/oaknut](https://github.com/merryhime/oaknut) `94c726ce0338b054eb8cb5ea91de8fe6c19f4392` | MIT |
-| Results recorded on an ARM processor | tests, fetched by the workflow | [Linaro/vixl](https://github.com/Linaro/vixl) `59921852720418d0c27d443167af0df387f78f4e` | BSD-3-Clause |
 
 ## Studied and written anew
 
