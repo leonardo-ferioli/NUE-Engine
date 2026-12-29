@@ -74,3 +74,7 @@ small encoders that work by the definitions of the transforms, with a sum for ev
 | `against_ffmpeg` | the recorded frames as files through the program `ffmpeg`, all samples compared. Skipped where the program is not installed |
 
 What this does not say: whether a frame that Sony's encoder made sounds right. A mistake that FFmpeg makes too would not be found, and no other decoder has been compared.
+
+**Where they have run**: all but `against_ffmpeg` in the workflow `legacy-ppc`, run 52451265080 with commit `20e00b3f`, on Linux x64, Linux ARM64 and Windows x64. `against_ffmpeg` was
+skipped there, because the runners have no `ffmpeg`: it is compiled, and has never compared anything. The module compiles for Android ARM64, where no tests run. No layer of a console and
+no game has been behind it.
