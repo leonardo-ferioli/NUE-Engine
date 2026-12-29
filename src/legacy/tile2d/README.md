@@ -8,9 +8,11 @@
 | `text.cpp` | layers of tiles that scroll: 16 and 256 colours, mirrored tiles, maps of one, two or four blocks, extended palettes |
 | `affine.cpp` | turned and scaled layers over the four kinds of surface: byte maps, 16-bit maps, bitmaps with a palette, bitmaps with colours |
 | `object.cpp` | what an entry of object memory says, and where the pixels of its picture lie |
-| `objects.cpp` | the 128 objects of a line: turning, mosaic, the object window, who is in front, the time that the Game Boy Advance has |
+| `objects.cpp` | the 128 objects of a line: which part of each is seen, turning, the time that the Game Boy Advance has |
+| `canvas.hpp`, `canvas.cpp` | the line they are drawn on, eight pixels at a time: who is in front, the object window, mosaic across the line |
 | `windows.cpp` | which layers each pixel may show |
-| `compose.cpp`, `effects.hpp` | the two uppermost pixels of each place, and blending and brightness between them |
+| `compose.cpp` | the two uppermost pixels of each place |
+| `effects.hpp`, `effects.cpp` | blending and brightness between them: one sum for all effects, with weights that a line looks up |
 | `tiles.hpp` | a row of a tile as eight numbers, mosaic across a line |
 
 ## Where the two consoles differ
@@ -66,5 +68,5 @@ should be behind, and a third object of that priority no longer covers it. Holes
 
 `tests/legacy/tile2d`, no game needed. `test_text`, `test_affine`, `test_objects` and `test_compose` hold lines written out by hand: mirrored tiles, the borders of every surface,
 the order of map blocks, mosaic at odd scroll, objects half outside at each side, equal priorities, windows round the edge, sums that are more than there is, brightness 16.
-`test_against_slow` compares 28,000 random lines with a second engine (`slow.hpp`) that goes pixel by pixel and shares no code with this one. `test_speed` draws 200,000 lines with
-four text layers and 128 objects, and checks that none of them asks for memory.
+`test_against_slow` compares 28,000 random lines with a second engine (`slow.hpp`) that goes pixel by pixel and shares no code with this one. `test_speed_*` draw 200,000 lines with
+four text layers and 128 objects, part by part and all together, and check that none of them asks for memory.

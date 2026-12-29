@@ -1,6 +1,7 @@
-// One of the 128 objects as a line meets it.
+// One of the 128 objects as a line meets it, and where the pixels of its picture lie.
 #pragma once
 #include "nue_legacy/tile2d/line.hpp"
+#include "tiles.hpp"
 
 #include <cstdint>
 
@@ -23,20 +24,39 @@ struct Object {
 // Reads object `n` for line `y` (0 to 255). false: the line does not meet it.
 bool read_object(const uint8_t* attributes, uint32_t n, const ObjectRules& rules, uint32_t y, Object& o);
 
-// Where the pixels of an object's picture lie.
 class ObjectPicture {
 public:
     ObjectPicture(const Object& o, const View& memory, const Palette& palette, const ObjectRules& rules);
 
-    // Eight pixels from (column * 8, y) on, the leftmost one in the lowest byte: colour numbers, 0 is a hole. For tiles.
-    uint64_t numbers(uint32_t column, uint32_t y) const;
-    uint16_t colored(uint32_t number) const { return number ? uint16_t(colors_[number] | kOpaque) : uint16_t(0); }
+    // For tiles: the numbers of eight pixels from (column * 8, y) on, the leftmost one in the lowest byte; 0 is a hole.
+    uint64_t numbers(uint32_t column, uint32_t y) const {
+        const uint32_t address = tile_row(column, y);
+        if (is_layer(address)) return 0;
+        return colors256_ ? row_of_256(memory_, address) : row_of_16(memory_, address);
+    }
+    uint16_t color(uint32_t number) const { return colored(colors_, number); }
     // One pixel of either kind: a colour with kOpaque, or 0.
-    uint16_t pixel(uint32_t x, uint32_t y) const;
+    uint16_t pixel(uint32_t x, uint32_t y) const {
+        if (bitmap_) {
+            const uint16_t color = memory_.half(start_ + y * stride_ + x * 2);
+            return color & kOpaque ? color : uint16_t(0);
+        }
+        const uint32_t address = tile_row(x >> 3, y);
+        if (is_layer(address)) return 0;
+        return color(colors256_ ? memory_.byte(address + (x & 7)) : memory_.byte(address + (x >> 1 & 3)) >> (x & 1) * 4 & 15);
+    }
 
 private:
-    uint32_t tile_row(uint32_t column, uint32_t y) const;
-    uint16_t bitmap_pixel(uint32_t x, uint32_t y) const;
+    // The address of eight pixels.
+    uint32_t tile_row(uint32_t column, uint32_t y) const {
+        const uint32_t bytes = colors256_ ? 64 : 32, row = y >> 3, inside = (y & 7) * (bytes >> 3);
+        if (!rules_.two_dimensional) return tile_ * rules_.tile_unit + (row * across_ + column) * bytes + inside;
+        if (!rules_.strict_sheet) return (tile_ + row * 32) * 32 + column * bytes + inside;
+        const uint32_t left = colors256_ ? (tile_ & ~1u) + column * 2 : tile_ + column;
+        return (((tile_ + row * 32) & 0x3E0) | (left & 0x1F)) * 32 + inside;
+    }
+    // In the bitmap modes of the Game Boy Advance the layer has the lower half of the objects' memory, and objects read nothing there.
+    bool is_layer(uint32_t address) const { return (address & 0x7FFF) < rules_.first_tile * 32; }
 
     const View& memory_;
     const ObjectRules& rules_;

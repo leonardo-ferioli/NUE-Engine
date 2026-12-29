@@ -1,6 +1,5 @@
 // What an entry of object memory says, and where an object's pixels lie.
 #include "object.hpp"
-#include "tiles.hpp"
 
 namespace nue::legacy::tile2d {
 namespace {
@@ -61,34 +60,6 @@ ObjectPicture::ObjectPicture(const Object& o, const View& memory, const Palette&
         }
     } else if (!colors256_) colors_ = palette.standard + o.palette * 16;
     else colors_ = palette.extended ? palette.extended + o.palette * 256 : palette.standard;
-}
-
-// The address of the eight pixels.
-uint32_t ObjectPicture::tile_row(uint32_t column, uint32_t y) const {
-    const uint32_t bytes = colors256_ ? 64 : 32, row = y >> 3, inside = (y & 7) * (bytes >> 3);
-    if (!rules_.two_dimensional) return tile_ * rules_.tile_unit + (row * across_ + column) * bytes + inside;
-    if (!rules_.strict_sheet) return (tile_ + row * 32) * 32 + column * bytes + inside;
-    const uint32_t left = colors256_ ? (tile_ & ~1u) + column * 2 : tile_ + column;
-    return (((tile_ + row * 32) & 0x3E0) | (left & 0x1F)) * 32 + inside;
-}
-
-uint64_t ObjectPicture::numbers(uint32_t column, uint32_t y) const {
-    const uint32_t address = tile_row(column, y);
-    if ((address & 0x7FFF) < rules_.first_tile * 32) return 0;                      // the bitmap layer's memory: objects read nothing there
-    return colors256_ ? row_of_256(memory_, address) : row_of_16(memory_, address);
-}
-
-uint16_t ObjectPicture::bitmap_pixel(uint32_t x, uint32_t y) const {
-    const uint16_t color = memory_.half(start_ + y * stride_ + x * 2);
-    return color & kOpaque ? color : uint16_t(0);
-}
-
-uint16_t ObjectPicture::pixel(uint32_t x, uint32_t y) const {
-    if (bitmap_) return bitmap_pixel(x, y);
-    const uint32_t address = tile_row(x >> 3, y);
-    if ((address & 0x7FFF) < rules_.first_tile * 32) return 0;
-    if (colors256_) return colored(memory_.byte(address + (x & 7)));
-    return colored(memory_.byte(address + (x >> 1 & 3)) >> (x & 1) * 4 & 15);
 }
 
 }  // namespace nue::legacy::tile2d

@@ -28,6 +28,9 @@ inline uint64_t row_of_16(const View& memory, uint32_t address) {
 }
 inline uint64_t turned(uint64_t numbers) { return __builtin_bswap64(numbers); }
 
+// The colour of a number, or a hole. Without a branch: which pixels are holes follows no pattern that a processor could guess.
+inline uint16_t colored(const uint16_t* colors, uint32_t number) { return uint16_t((colors[number] | kOpaque) & (0u - uint32_t(number != 0))); }
+
 // How far the line lies below the first one of its mosaic block.
 inline uint32_t rows_down(const Mosaic& mosaic, uint32_t y) { return mosaic.row >= 0 ? uint32_t(mosaic.row) : mosaic.height > 1 ? y % mosaic.height : 0; }
 

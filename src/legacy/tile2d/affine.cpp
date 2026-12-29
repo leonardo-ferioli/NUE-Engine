@@ -32,8 +32,6 @@ void walk(const AffineLayer& layer, uint32_t width, Line& out, Pixel&& pixel) {
     }
 }
 
-uint16_t colored(const uint16_t* colors, uint32_t number) { return number ? uint16_t(colors[number] | kOpaque) : uint16_t(0); }
-
 }  // namespace
 
 void draw_affine(const AffineLayer& layer, const View& memory, const Palette& palette, Mosaic mosaic, uint32_t width, Line& out) {

@@ -30,10 +30,7 @@ void draw_text(const TextLayer& layer, const View& memory, const Palette& palett
         }
         if (entry & 0x400) numbers = turned(numbers);
         const uint16_t* colors = !layer.colors256 ? palette.standard + (entry >> 12) * 16 : palette.extended ? palette.extended + (entry >> 12) * 256 : palette.standard;
-        for (uint32_t i = 0; i < 8; ++i, numbers >>= 8) {
-            const uint32_t number = numbers & 0xFF;
-            to[i] = number ? uint16_t(colors[number] | kOpaque) : uint16_t(0);
-        }
+        for (uint32_t i = 0; i < 8; ++i, numbers >>= 8) to[i] = colored(colors, numbers & 0xFF);
     }
     std::copy_n(tiles.data() + skipped, width, out.data());
     std::fill(out.begin() + width, out.end(), uint16_t(0));
