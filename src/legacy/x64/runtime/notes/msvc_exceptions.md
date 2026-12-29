@@ -82,4 +82,5 @@ Filters that take, refuse, go on and throw; `__finally` that throws; both worlds
 of the functions of ntdll, kernelbase, ucrtbase and combase.
 
 Not checked yet: code that Microsoft's compiler made, run after recompilation. `tests/legacy/xone/title` has two such programs, `cxx.cpp` and `thrown.cpp`.
-Written and never run: handles of the Windows Runtime (their references, the function that wants to be called before the throw), machine frames.
+Written and never run: handles of the Windows Runtime (their references, the function that wants to be called before the throw), machine frames, and what the recompiler itself
+writes for a Windows function with resume points (`recomp/emit_function.cpp`): the functions of the test have those lines by hand.
