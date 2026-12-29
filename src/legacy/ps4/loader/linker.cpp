@@ -27,8 +27,10 @@ public:
         }
         uint64_t value = 0;
         if (!address(r.symbol, value)) return false;
+        const uint64_t symbol = value;
         if (r.type != kRelocationGlobalData) value += uint64_t(r.addend);
-        if (own(m_.symbols[r.symbol]) && !inside(value)) return wrong(r, "points outside the image");
+        // the addend of a distance also makes up for the bytes up to the end of the instruction: a call of a function at the image's start gives 4 bytes before it, and is right
+        if (own(m_.symbols[r.symbol]) && !inside(value) && !(r.type == kRelocationPc32 && inside(symbol))) return wrong(r, "points outside the image");
         if (r.type != kRelocationPc32) return write<uint64_t>(r, value);
         const int64_t distance = int64_t(value - (delta_ + r.offset));
         return distance == int32_t(distance) ? write<int32_t>(r, int32_t(distance)) : wrong(r, "is further from what it points to than 32 bits can say");

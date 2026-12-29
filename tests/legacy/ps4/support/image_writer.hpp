@@ -331,7 +331,7 @@ private:
         Bytes f, table;
         std::map<std::pair<uint64_t, bool>, size_t> parents;                              // personality, data area -> the common entry
         std::vector<std::pair<uint64_t, uint64_t>> entries;
-        const auto relative = [&](uint64_t target) { append(f, target ? static_cast<int32_t>(target - (at + f.size())) : 0); };
+        const auto relative = [&](uint64_t target) { append(f, static_cast<int32_t>(target - (at + f.size()))); };
         const auto close = [&](size_t start) { while (f.size() % 8) f.push_back(0); put(f, start, uint32_t(f.size() - start - 4)); };
         for (const Function& fn : functions_) {
             if (!fn.options.unwind) continue;

@@ -35,6 +35,11 @@ static bool says(const std::string& error, const char* words) {
     return false;
 }
 
+static bool accepted(const std::string& error) {
+    if (!error.empty()) std::printf("  \"%s\"\n", error.c_str());
+    return error.empty();
+}
+
 constexpr uint64_t kFunction = 0x7F0012345000, kData = 0x7F0055550008;                      // where somebody else's things are; nobody goes there
 
 TEST_CASE(formulas) {
@@ -74,8 +79,10 @@ TEST_CASE(formulas) {
         out = {9, 0x30, 0x500};
         return true;
     };
-    CHECK(relocate(l.m, l.placement(3, 0x1C0), resolver, l.error));
+    const bool good = relocate(l.m, l.placement(3, 0x1C0), resolver, l.error);
     CHECK_STR(l.error.c_str(), "");
+    CHECK(good);
+    if (!good) return;                                                                      // the words read below would lead nowhere
     const uint64_t base = l.room->base();
     CHECK_EQ(l.word(a1), kFunction);
     CHECK_EQ(l.word(a2), kData - 8);
@@ -151,20 +158,22 @@ TEST_CASE(refused) {
     CHECK(says(outcome([&](ImageWriter& w) { w.relocation(Rel::Copy, data, w.import_symbol("libc", "libc", "x", SymbolKind::Data)); }, anywhere), "R_X86_64_COPY"));
     CHECK(says(outcome([&](ImageWriter& w) { w.relocation(static_cast<Rel>(37), data); }, anywhere), "type 37"));
     // places
-    CHECK_STR(outcome([&](ImageWriter& w) { w.pointer(end - 8, 0); }).c_str(), "");
+    CHECK(accepted(outcome([&](ImageWriter& w) { w.pointer(end - 8, 0); })));
     CHECK(says(outcome([&](ImageWriter& w) { w.pointer(end - 7, 0); }), "is outside the image"));
     CHECK(says(outcome([&](ImageWriter& w) { w.pointer(end, 0); }), "is outside the image"));
     CHECK(says(outcome([&](ImageWriter& w) { w.pointer(~0ull - 3, 0); }), "is outside the image"));
     CHECK(says(outcome([&](ImageWriter& w) { w.pointer(1ull << 40, 0); }), "is outside the image"));
     CHECK(says(outcome([&](ImageWriter& w) { w.zeros(8); w.pointer(end + 0x100, 0); }), "is outside the image"));      // in the last page, behind the last segment
-    CHECK_STR(outcome([&](ImageWriter& w) { w.relocation(Rel::TlsOffset32, end - 4); }, anywhere).c_str(), "");
+    CHECK(accepted(outcome([&](ImageWriter& w) { w.relocation(Rel::TlsOffset32, end - 4); }, anywhere)));
     CHECK(says(outcome([&](ImageWriter& w) { w.relocation(Rel::TlsModule64, end - 4); }, anywhere), "is outside the image"));
     CHECK(says(outcome([&](ImageWriter& w) { w.relocation(Rel::ThreadOffset32, end - 3); }, anywhere), "is outside the image"));
     // what is pointed to: the end of the image is a place that programs use, and nothing behind it
-    CHECK_STR(outcome([&](ImageWriter& w) { w.pointer(data, end); }).c_str(), "");
+    CHECK(accepted(outcome([&](ImageWriter& w) { w.pointer(data, end); })));
     CHECK(says(outcome([&](ImageWriter& w) { w.pointer(data, end + 1); }), "points outside"));
     CHECK(says(outcome([&](ImageWriter& w) { w.relocation(Rel::Relative, data, 0, -1); }), "points outside"));
     CHECK(says(outcome([&](ImageWriter& w) { w.relocation(Rel::Address64, data, w.export_symbol("x", 0x10), -0x20); }), "points outside"));
+    CHECK(says(outcome([&](ImageWriter& w) { w.relocation(Rel::Pc32, data, w.export_symbol("x", end + 8), -8); }), "points outside"));
+    CHECK(accepted(outcome([&](ImageWriter& w) { w.relocation(Rel::Pc32, data, w.export_symbol("x", 0), -4); })));      // a call of the first function
     // what does not fit
     CHECK(says(outcome([&](ImageWriter& w) { w.relocation(Rel::TlsOffset32, data, 0, 1ll << 32); }), "32 bits"));
     Loaded somewhere([] { ImageWriter w(ImageKind::Program, "x"); return w.finish(); }());
@@ -180,7 +189,7 @@ TEST_CASE(refused) {
     }
     // the caller's part
     CHECK(says(outcome([&](ImageWriter& w) { w.thread_index(0); }, anywhere, {}, true), "thread-local storage"));
-    CHECK_STR(outcome([&](ImageWriter& w) { w.thread_index(0); }, anywhere, {0, 1, 8}, true).c_str(), "");
+    CHECK(accepted(outcome([&](ImageWriter& w) { w.thread_index(0); }, anywhere, {0, 1, 8}, true)));
     CHECK(says(outcome([](ImageWriter&) {}, {}, {0x123456}), "cannot be at"));
     ModuleFile made_by_hand;
     made_by_hand.relocations.push_back({0, 1, 5, 0});
