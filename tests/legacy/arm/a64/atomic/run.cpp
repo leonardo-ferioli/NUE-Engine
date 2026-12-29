@@ -52,9 +52,9 @@ static void bytes() {                                                           
     threads(kThreads, [&](Thread& t, uint32_t i) { t.call("count_byte", at + i, kTimes + i); });
     for (uint32_t i = 0; i < 8; ++i) CHECK_EQ(at[i], uint8_t(i < kThreads ? kTimes + i : 0));
 }
-static void lock() {
-    threads(kThreads, [&](Thread& t, uint32_t) { t.call("count_locked", &g_memory[0], &g_memory[1], kTimes); });
-    CHECK_EQ(g_memory[1].v[0], uint64_t(kThreads * kTimes));
+static void lock() {                                                            // many times: with a store exclusive that is no acquire an ARM machine loses five counts of 200,000, now and then
+    threads(kThreads, [&](Thread& t, uint32_t) { t.call("count_locked", &g_memory[0], &g_memory[1], 10 * kTimes); });
+    CHECK_EQ(g_memory[1].v[0], uint64_t(10 * kThreads * kTimes));
     CHECK_EQ(g_memory[0].v[0], 0u);
 }
 static void dekker() {
@@ -69,9 +69,10 @@ static void dekker() {
     CHECK_EQ(g_memory[2].v[0], 1000 + counted);
     CHECK_EQ(counted + turned_away, 400000u);
 }
-// Each thread writes its own word of a pair and reads the other's: a run over 256 pairs, both threads side by side, 1500 times.
+// Each thread writes its own word of a pair and reads the other's: a run over 128 pairs, both threads side by side, 3000 times. Before each run a thread clears the words
+// that it is going to read: then it has them near, and the ones that it writes are with the other, which is when a load overtakes the store before it.
 static void order() {
-    static constexpr uint32_t kPairs = 256, kRuns = 1500;
+    static constexpr uint32_t kPairs = 128, kRuns = 3000;
     static Line pairs[kPairs][2];
     static bool seen[2][kPairs];
     uint32_t shown = 0;
@@ -85,15 +86,16 @@ static void order() {
         };
         threads(2, [&](Thread& t, uint32_t i) {
             for (uint32_t run = 0; run < kRuns; ++run) {
-                meet(run * 4 + 2);
+                for (uint32_t p = 0; p < kPairs; ++p) __atomic_store_n(&pairs[p][1 - i].v[0], uint64_t(0), __ATOMIC_RELAXED);
+                meet(run * 6 + 2);
                 for (uint32_t late = i ? run % 97 : 48; late; --late) __asm__ volatile("");      // now one is ahead, now the other
                 for (uint32_t p = 0; p < kPairs; ++p) seen[i][p] = a64_call<uint64_t>(t.c, f, &pairs[p][i], &pairs[p][1 - i]) != 0;
-                meet(run * 4 + 4);
+                meet(run * 6 + 4);
                 if (i == 0) for (uint32_t p = 0; p < kPairs; ++p) {
                     nobody += !seen[0][p] && !seen[1][p];
                     both += seen[0][p] && seen[1][p];
-                    pairs[p][0].v[0] = pairs[p][1].v[0] = 0;
                 }
+                meet(run * 6 + 6);
             }
         });
         std::printf("%s: of %u pairs both saw the other in %u, nobody anybody in %u\n", name, kRuns * kPairs, both, nobody);

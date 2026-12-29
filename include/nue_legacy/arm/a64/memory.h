@@ -33,14 +33,16 @@ template <class T, int Order = __ATOMIC_SEQ_CST> inline T a64_load_exclusive(A64
     if constexpr (sizeof(T) == 16) c.exclusive_value[1] = uint64_t(v >> 64);
     return v;
 }
-// 0: stored. 1: not, and memory was not touched. The reservation is gone either way.
+// 0: stored. 1: not, and memory was not touched. The reservation is gone either way. At least an acquire, also for stxr: somebody may have taken a lock and given it back
+// since the load, and then it is this exchange that sees the lock free. Without the order what follows could still read what the lock guards as it was before.
 template <class T, int Order = __ATOMIC_SEQ_CST> inline uint32_t a64_store_exclusive(A64Context& c, uint64_t a, T v) {
     const bool held = c.exclusive_bytes == sizeof(T) && c.exclusive_address == a;
     c.exclusive_bytes = 0;
     if (!held) return 1;
     T expected = T(c.exclusive_value[0]);
     if constexpr (sizeof(T) == 16) expected |= T(c.exclusive_value[1]) << 64;
-    return !__atomic_compare_exchange_n(reinterpret_cast<T*>(a), &expected, v, false, Order, Order);
+    constexpr int kOrder = Order == __ATOMIC_RELAXED ? __ATOMIC_ACQUIRE : Order;
+    return !__atomic_compare_exchange_n(reinterpret_cast<T*>(a), &expected, v, false, kOrder, kOrder);
 }
 
 }  // namespace nue::legacy::arm

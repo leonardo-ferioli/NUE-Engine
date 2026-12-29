@@ -75,6 +75,7 @@ For whoever keeps registers in local variables (`../passes`): the text names `c.
 
 - **A store exclusive compares values.** It goes through when memory still holds what the load exclusive read, also when somebody changed it and changed it back in between. The processor would refuse;
   code that depends on it (a list whose heads come back, without a counter beside them) is wrong with `cas` too, and SDKs use both. The reverse does not happen: no store goes through over another value.
+  Because of this a plain `stxr` is an acquire here: after `ldaxr` it may be the store that sees a lock free that others had in between (on an ARM machine the test of the lock lost counts without it).
 - **Ordered accesses are sequentially consistent** (`ldar stlr ldaxr stlxr` and the atomics with acquire or release). The console orders `stlr` before a later `ldar`; an acquire and a release of C++ do
   not. `ldapr` may pass an earlier `stlr`, and may here. `dmb ishld` is an acquire fence, `dmb ishst` a release fence, the others full ones.
 - **A load or store of 16 bytes** is one access only as `ldxp`/`stxp` or `casp`; the A57 promises no more for `ldr q` and `ldp`.
