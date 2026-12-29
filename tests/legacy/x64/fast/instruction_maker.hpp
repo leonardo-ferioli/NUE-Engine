@@ -193,7 +193,7 @@ public:
         switch (random.below(18)) {
         case 0: case 1: case 2: case 3: case 4: op(random.any(kTwo), {xmm(to), xmm(vector())}); break;
         case 5: op(random.any(kTwo), {xmm(to), memory(16)}); break;
-        case 6: op(random.any(kImmediate), {xmm(to), random.one_in(3) ? memory(16) : xmm(vector()), imm(int8_t(random.next()))}); break;
+        case 6: op(random.any(kImmediate), {xmm(to), random.one_in(3) ? memory(16) : xmm(vector()), imm(random.below(256))}); break;
         case 7: op(random.any(kShift), {xmm(to), imm(random.below(20))}); break;
         case 8: op(ZYDIS_MNEMONIC_PXOR, {xmm(to), xmm(to)}); break;
         case 9: op(size == 32 ? ZYDIS_MNEMONIC_MOVD : ZYDIS_MNEMONIC_MOVQ, {xmm(to), gpr(size, read())}); break;
@@ -220,7 +220,7 @@ public:
         case 6: op(ZYDIS_MNEMONIC_VMOVDQA, {xmm(to), xmm(vector())}); break;
         case 7: op(ZYDIS_MNEMONIC_VINSERTF128, {ymm(to), ymm(vector()), xmm(vector()), imm(random.below(2))}); break;
         case 8: op(ZYDIS_MNEMONIC_VEXTRACTF128, {xmm(to), ymm(vector()), imm(random.below(2))}); break;
-        case 9: op(ZYDIS_MNEMONIC_VPERM2F128, {ymm(to), ymm(vector()), ymm(vector()), imm(int8_t(random.next() & 0xBB))}); break;
+        case 9: op(ZYDIS_MNEMONIC_VPERM2F128, {ymm(to), ymm(vector()), ymm(vector()), imm(random.below(256) & 0xBB)}); break;
         case 10: op(ZYDIS_MNEMONIC_VBROADCASTSS, {ymm(to), memory(4)}); break;
         case 11: op(ZYDIS_MNEMONIC_VMOVSS, {xmm(to), xmm(vector()), xmm(vector())}); break;
         case 12: op(ZYDIS_MNEMONIC_VPTEST, {ymm(vector()), ymm(vector())}); defined = kFlagsAll; break;

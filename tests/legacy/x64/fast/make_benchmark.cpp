@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
         a.op(ZYDIS_MNEMONIC_MOVAPS, {xmm(0), vector});
         for (unsigned i = 1; i < 4; ++i) {
             a.op(ZYDIS_MNEMONIC_MOVAPS, {xmm(i), xmm(0)});
-            a.op(ZYDIS_MNEMONIC_SHUFPS, {xmm(i), xmm(i), imm(int8_t(i * 0x55))});
+            a.op(ZYDIS_MNEMONIC_SHUFPS, {xmm(i), xmm(i), imm(i * 0x55)});
             a.op(ZYDIS_MNEMONIC_MULPS, {xmm(i), mem(16, ZYDIS_REGISTER_RSI, 16 * int64_t(i))});
         }
         a.op(ZYDIS_MNEMONIC_SHUFPS, {xmm(0), xmm(0), imm(0)});

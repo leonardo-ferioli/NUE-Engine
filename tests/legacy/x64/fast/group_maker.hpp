@@ -47,8 +47,8 @@ public:
         case 0: raw({0xF3, 0xA4}); break;                                                   // rep movsb
         case 1: if (wide) raw({0xF3, 0x48, 0xA5}); else raw({0xF3, 0xA5}); break;           // rep movsq, movsd
         case 2: if (wide) raw({0xF3, 0x48, 0xAB}); else raw({0xF3, 0xAA}); break;           // rep stosq, stosb
-        case 3: raw({0xF3, 0xA6}); break;                                                   // repe cmpsb
-        case 4: raw({0xF2, 0xAE}); break;                                                   // repne scasb
+        case 3: want(kFlagZ); raw({0xF3, 0xA6}); break;                                     // repe cmpsb, which reads the flag as far as the decoder knows
+        case 4: want(kFlagZ); raw({0xF2, 0xAE}); break;                                     // repne scasb
         case 5: raw({0xA5}); raw({0x48, 0xA7}); break;                                      // movsd, cmpsq
         case 6: raw({0xAC}); break;                                                         // lodsb
         default: raw({0x48, 0xAD}); raw({0xAB}); break;                                     // lodsq, stosd
