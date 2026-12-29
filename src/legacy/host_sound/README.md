@@ -43,7 +43,7 @@ wait; what the mixer has not taken of that block yet waits for the next `start()
 
 `push()` never waits and never takes a lock: one thread writes into the ring, the mix thread reads. The wanted length of the ring is `latency_ms`, but never less than 1.4 times
 the longest push and one request of the device together: with less it would run dry between two of them, or while the speed is still being learnt. After a long push (films) the wanted
-length goes back by 4 to 6 ms for each second.
+length goes back by 4 ms for each second.
 
 * **Beginning**: silence until the ring has its wanted length. A sound that is shorter than that, with nothing after it, is played when it has waited as long.
 * **Empty**: silence, counted in `silent` in frames of the console's rate from the first sound on, and the same beginning again.
@@ -114,3 +114,6 @@ Nothing of the contract. No sound of a console has gone through it yet, and nobo
 | `test_threads` | everybody at once |
 
 The checks of real time have ten tries each, because the machines of the workflow are shared.
+
+For Android ARM64 the module is only compiled. A real sound device has not been part of any test: the machines of the workflow have none, and `test_output` uses NUE's null device,
+which asks in real time and is heard by nobody.

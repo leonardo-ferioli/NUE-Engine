@@ -20,7 +20,7 @@ public:
     uint32_t frames(float rate) const { return std::clamp(uint32_t(wanted_.load(std::memory_order_relaxed) * rate), 1u, ring_ / 2); }
 private:
     static constexpr double kRoom = 1.4;                    // the ring of a console that is 0.49 % too slow gets shorter by a third before the speed has caught up
-    static constexpr double kForget = 0.004;                // a console that goes back to short pushes gets its short delay back: 4 ms for each second, which the player can follow
+    static constexpr double kForget = 0.003;                // a console that goes back to short pushes gets its short delay back: 4 ms for each second, which the player can follow
     const double latency_, request_;
     const uint32_t ring_;
     double longest_ = 0;                                    // the console's thread
