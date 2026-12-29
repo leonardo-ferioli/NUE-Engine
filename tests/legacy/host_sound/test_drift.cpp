@@ -15,6 +15,7 @@ struct Clocks {
     uint32_t rate = 48000, pushes = 256, asks = 480;        // frames, of the console and of the device
     double faster = 0;                                      // the console's clock against the device's
     double minutes = 10;
+    uint32_t latency = 40;                                  // milliseconds
 };
 
 struct Outcome {
@@ -28,7 +29,7 @@ struct Outcome {
 
 Outcome run(const Clocks& k) {
     ByHand device;
-    const auto push = Push::create({2, k.rate}, 40);
+    const auto push = Push::create({2, k.rate}, k.latency);
     Outcome o;
     if (!push) return o;
     constexpr double kHertz = 300;
@@ -85,11 +86,23 @@ TEST_CASE(clocks_agree) { near_its_length({48000, 256, 480, 0, 2}); }
 
 TEST_CASE(hardly_to_be_held) {
     for (const double faster : {0.0045, -0.0045}) {
-        const Outcome o = run({32000, 640, 1024, faster, 3});
+        const Outcome o = run({32000, 640, 1024, faster, 3, 60});
         CHECK_EQ(o.state.lost, uint64_t(0));
         CHECK_EQ(o.state.silent, uint64_t(0));
-        CHECK(o.settled_least > 30 && o.settled_most < 65);
+        CHECK(o.settled_least > 50 && o.settled_most < 85);
         CHECK_NEAR(o.ratio, 1 + faster, 3e-4);
+        CHECK(o.step < 1.02);
+    }
+}
+
+// The shortest ring that this module makes, 18 ms for these two, holds everything that the speed can hold.
+TEST_CASE(shortest_ring) {
+    for (const double faster : {0.0049, -0.0049}) {
+        const Outcome o = run({48000, 144, 480, faster, 3, 1});
+        CHECK_EQ(o.state.lost, uint64_t(0));
+        CHECK_EQ(o.state.silent, uint64_t(0));
+        CHECK(o.least > 11 && o.most < 34);
+        CHECK(o.settled_least > 16 && o.settled_most < 28);
         CHECK(o.step < 1.02);
     }
 }
@@ -112,5 +125,6 @@ RUN(console_too_fast);
 RUN(console_too_slow);
 RUN(clocks_agree);
 RUN(hardly_to_be_held);
+RUN(shortest_ring);
 RUN(not_to_be_held);
 TEST_MAIN_END

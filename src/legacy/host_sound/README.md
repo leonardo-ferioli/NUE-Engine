@@ -35,14 +35,15 @@ for the whole sound of a console; what is folded and resampled here passes it un
 `fill` gets whole blocks of `block_frames` frames, silent before it writes, on the device's thread. What the device does not need of a block waits for its next request, also over
 `stop()` and `start()`. With equal rates and channels the samples arrive bit by bit as they were. After `stop()`, and after the end of the object, `fill` is not running: both wait for
 it. For that reason `fill` must not wait for whoever calls `stop()`, and nothing in it may call NUE's mixer (its lock is held). `stop()` from inside `fill` is allowed and does not
-wait; the block that called it is played to its end. Ending the object from inside `fill` is not allowed.
+wait; what the mixer has not taken of that block yet waits for the next `start()`. Ending the object from inside `fill` is not allowed.
 
 `latency_frames()` is what the device says of itself, and 40 frames more where the rates differ.
 
 ### Push
 
-`push()` never waits and never takes a lock: one thread writes into the ring, the mix thread reads. The ring has its wanted length at `latency_ms`, but never less than the longest push
-and one request of the device together, because with less it would run dry between two of them. After a long push (films) the wanted length goes back by 4 ms for each second.
+`push()` never waits and never takes a lock: one thread writes into the ring, the mix thread reads. The wanted length of the ring is `latency_ms`, but never less than 1.4 times
+the longest push and one request of the device together: with less it would run dry between two of them, or while the speed is still being learnt. After a long push (films) the wanted
+length goes back by 4 to 6 ms for each second.
 
 * **Beginning**: silence until the ring has its wanted length. A sound that is shorter than that, with nothing after it, is played when it has waited as long.
 * **Empty**: silence, counted in `silent` in frames of the console's rate from the first sound on, and the same beginning again.
@@ -90,7 +91,7 @@ the usual wait is rounded up to 15.6 ms.
 * Voices end before `nue_shutdown()` and before the port's own mixer. After it they are silent and may still be ended; but a mixer that the port ended while voices were on it must not
   be followed by a new one until they are gone, because the new one may lie at the same address.
 * While NUE pauses its sound in the background (phones), the mixer asks for nothing: a `Pull` console waits, a `Push` ring is full and loses its oldest sound, which is counted.
-* A port's mixer does not say how much it asks for at once; 10 ms are assumed for it.
+* A mixer that a port renders by hand does not say how much it asks for at once; 10 ms are assumed. A port that asks for more gives a longer `latency_ms`.
 
 ## Missing
 
@@ -104,7 +105,7 @@ Nothing of the contract. No sound of a console has gone through it yet, and nobo
 |---|---|
 | `test_pull` | blocks of 256, 144, 1 and 5000 frames against requests from 1 to 4096: a frame missing, twice or out of order; the rest of a block lost over a pause; `fill` at work after `stop()` or after the end; a wrong tone at another rate |
 | `test_push` | a beginning before the ring is filled, integers and floats that differ, a bent ramp, lost and silent frames that do not add up, a click when it runs over, runs dry or changes its rate, levels that jump |
-| `test_drift` | ten minutes of virtual time with a console 0.3 % too fast and one too slow: a ring that leaves its length, a frame lost or missing, a speed that jumps; 0.45 % with large blocks; 2 %, which cannot be held |
+| `test_drift` | ten minutes of virtual time with a console 0.3 % too fast and one too slow: a ring that leaves its length, a frame lost or missing, a speed that jumps; 0.45 % with large blocks, 0.49 % with the shortest ring; 2 %, which cannot be held |
 | `test_resampler` | level and noise of tones at ten pairs of rates, folding back, a new rate that begins at another frame than its own |
 | `test_ring` | which frames go when it is full; two threads and three million frames: a frame of two halves, one lost without being counted |
 | `test_layout` | every channel on every speaker, and the levels by side |
