@@ -3,7 +3,7 @@
 if(NOT TARGET nue_arm_recomp)
     return()
 endif()
-include("${NUE_ARM_TEST_FOLDER}/suites/a64/suite.cmake")
+include("${NUE_ARM_GUEST}/../../suites/a64/suite.cmake")
 
 # A function, so that its names are not those of the file that reads this one.
 function(nue_arm_a64_known)

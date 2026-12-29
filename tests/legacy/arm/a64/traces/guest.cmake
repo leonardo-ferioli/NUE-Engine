@@ -5,7 +5,7 @@
 if(NOT TARGET nue_arm_tools)
     return()
 endif()
-include("${NUE_ARM_TEST_FOLDER}/suites/a64/suite.cmake")
+include("${NUE_ARM_GUEST}/../../suites/a64/suite.cmake")
 set(NUE_ARM_VIXL_TRACES "$ENV{NUE_ARM_VIXL_TRACES}" CACHE PATH "Tests of the ARM tests: a copy of VIXL, for its recordings of every instruction (tests/legacy/arm/a64/traces/fetch.cmake)")
 
 add_library(nue_test_legacy_arm_a64_traces_driver STATIC "${NUE_ARM_GUEST}/traces.cpp")
