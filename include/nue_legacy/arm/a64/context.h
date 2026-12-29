@@ -12,7 +12,8 @@ namespace nue::legacy::arm {
 struct A64Context;
 using A64Function = void (*)(A64Context& c);
 
-enum class A64Stop : uint32_t { NoFunction, Unimplemented, Undefined, Breakpoint, SwitchMiss, BadReturn, BadCall };
+// NoLanding: a jump into the middle of a function that no longer runs. BadStack: a function that the host called came back with another stack pointer.
+enum class A64Stop : uint32_t { NoFunction, Unimplemented, Undefined, Breakpoint, SwitchMiss, BadReturn, BadCall, NoLanding, BadStack };
 
 // The field of mrs and msr: bits 20 to 5 of the word.
 enum A64Register : uint32_t {
@@ -50,16 +51,17 @@ struct alignas(64) A64Context {
     float fp_th_s[4];                   // 0x360  limits that the floating-point helpers compare results with (simd.h). Names of the header set they come from
     double fp_th_d[2];                  // 0x370
     unsigned __int128 fp_arg[3];        // 0x380
-    uint64_t reserved[2];               // 0x3B0
+    uint64_t host_control;              // 0x3B0  the floating-point mode of the host functions on this thread. Written and read by a64_mode (run.hpp); 0 is the usual one
+    uint64_t reserved;                  // 0x3B8
 };
 static_assert(offsetof(A64Context, v) == 0x100 && offsetof(A64Context, n) == 0x300 && offsetof(A64Context, host) == 0x348 && offsetof(A64Context, fp_arg) == 0x380 &&
               sizeof(A64Context) == 0x3C0);
 
 // Thrown when the guest goes to an address in the middle of a function: the return point of a setjmp, the landing pad of a C++ exception. The registers in the context
 // are already those of that place. The function that owns the address catches it when its own activation is meant (its stack pointer at entry is not below the
-// restored one) and goes on there; the others pass it on.
+// restored one) and goes on there; the others pass it on. When it reaches a64_start, nobody waited there: a stop with NoLanding.
 struct A64Resume { uint64_t target; };
-// Thrown by the system call that ends a thread, caught by a64_start (run.hpp).
+// Thrown by the system call that ends a thread, caught by a64_start (run.hpp). A host function may throw it too.
 struct A64ThreadEnd {};
 
 }  // namespace nue::legacy::arm

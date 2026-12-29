@@ -1,0 +1,3 @@
+# The landing pad of `visit`. In a game .gcc_except_table names it; this guest has no such table, so that the test is of the run time alone.
+landing_points = [0x50]
+check_returns = true
