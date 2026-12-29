@@ -31,7 +31,7 @@ TEST_CASE(together) {                                       // everyone gets the
 
 TEST_MAIN_BEGIN
     if (!loopback::there()) return 77;
-    if (const Error e = host::echo(Address::ipv4(kHere), {}, uint32_t(kLong), 64).error; e == Error::Access || e == Error::TimedOut || e == Error::Protocol || e == Error::NotSupported) {
+    if (const Error e = host::echo(Address::ipv4(kHere), {}, uint32_t(kLong), 64).error; e == Error::Access || e == Error::Protocol || e == Error::NotSupported) {
         std::printf("skipped: no echo from this system (%s)\n", name(e));
         return 77;
     }

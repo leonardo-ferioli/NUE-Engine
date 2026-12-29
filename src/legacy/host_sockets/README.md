@@ -172,11 +172,17 @@ write, so the exchange asks it again after 10 ms at the latest.
 | `test_strangers` | whoever comes from this machine's own address in the local network is not heard by a socket with `Machine`. Skipped where there is no such address, or where it cannot reach the loopback |
 | `test_v6` | streams and datagrams over ::1, to IPv4 from an IPv6 socket, reach, an HTTP server at the second address of `localhost`. Skipped without IPv6 |
 | `test_resolver` | numbers, `localhost`, and with a resolver of the test's own: waiting, forgetting, letting go inside `then` |
-| `test_ping` | who may be asked, and what is answered without asking |
+| `test_ping` | who may be asked, what is answered without asking, the bytes of the packets |
 | `test_ping_system` | the system's echo to 127.0.0.1, eight threads at once. Skipped where the system lets nobody ask. That nobody answers, or a router says no, is not tested |
 | `test_system` | the interfaces, `/proc/net/route` and `/etc/resolv.conf` as text, the numbers of the errors |
 | `test_http_answer` | each kind of answer cut at every byte, what is not HTTP, heads without an end |
 | `test_http` | whole exchanges: each kind of body cut at every byte, servers that close, reset, go silent, answer early or talk too much |
 | `test_tls` | the provider's place, with one that turns bits around |
 
-The first run in CI found one mistake in the module (a failed connection was told for ever on Windows) and some in the tests; what came after them is not known yet.
+CI (`legacy-ppc`, clang) runs all of them on Linux x64, Linux ARM64 and Windows x64, and they pass; Android ARM64 is compiled, and no test runs there. Two are skipped:
+
+- `test_strangers` on Windows. That a stranger is dropped has been seen on Linux only.
+- `test_ping_system` on Linux, whose runners let no program ask. So `echo_posix.cpp` has been compiled and never run; the packets that it sends and reads are tested (`test_ping`).
+
+Written, and tried nowhere: everything for Apple's systems, which has not been compiled either; the behaviour of Android; a question to a name server and `look_up_address()` beyond this machine, as `getaddrinfo` was only
+asked for `localhost`; `Reach::Internet`; a real TLS library behind the provider; the way around `WSAPoll` on a Windows that needs it (`select()` itself is tested); `TimedOut` and `HostUnreachable` of an echo.
