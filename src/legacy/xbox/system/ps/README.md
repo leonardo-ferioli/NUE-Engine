@@ -13,7 +13,7 @@
 
 Accepted and ignored: a thread for the debugger is a thread as any other; the log says it once.
 
-Missing: file requests that a thread leaves behind are not cancelled when it ends (`KThread::IrpList`); that belongs to `io/`.
+Missing: nothing of the five. A thread that ends with file requests on the way waits for them; that is [`io/`](../io/README.md)'s.
 
 Where it differs from the console: the threads that the console's kernel has for itself do not exist, so `PsQueryStatistics` counts fewer.
 

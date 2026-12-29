@@ -3,7 +3,8 @@
 The 371 exports a title can import, written for NUE. Option `NUE_WITH_LEGACY_XBOX_SYSTEM`, target `nue::legacy_xbox_system`. `kernel.hpp` says how a function of the
 kernel is written and which folder has which family.
 
-An export that is not there stops the title with its name when it is called: `xboxkrnl: NtCreateFile (ordinal 190) is not implemented (called from 00012345)`.
+Each of them has a function or a variable behind it. Over a bridge without this module a call stops the title with the name of what it called:
+`xboxkrnl: NtCreateFile (ordinal 190) is not implemented (called from 00012345)`.
 
 | Header | |
 |---|---|
@@ -11,11 +12,13 @@ An export that is not there stops the title with its name when it is called: `xb
 | `system/launch.hpp` | `next_title`: which file a title wants to start next, and how a host program does that |
 | `kernel_types.hpp` | structures and status codes that a title sees |
 
-100 exports are here: 75 in `dbg`, `ex`, `hal`, `xe` and `av`, the 10 types of objects, 13 in `seh`, 2 in `ke`. `core_exports` prints the ones that are missing.
+By folder: 75 in `dbg`, `ex`, `hal`, `xe` and `av`, the 10 types of objects in `kernel.cpp`, 13 in `seh`, 99 in `ke`, 5 in `ps`, 32 in `mm`, 44 in `io`, 19 in `ob`, 57 in `rtl`, 17 in `xc`.
+`core_exports` fails when one is missing.
 
 ## The exports, by family
 
-*Answers*: does what the console does. *Accepts*: succeeds and does nothing more, because there is nothing it could act on. *Missing*: stops the title with its name.
+*Answers*: does what the console does. *Accepts*: succeeds and does nothing more, because there is nothing it could act on. The larger folders have a README of their own, which says what
+each export does, what is accepted and ignored, and where it differs from the console.
 
 ### `dbg`: the debugger that is not there
 
@@ -84,64 +87,66 @@ An export that is not there stops the title with its name when it is called: `xb
 
 `ExEventObjectType` `ExMutantObjectType` `ExSemaphoreObjectType` `ExTimerObjectType` `IoCompletionObjectType` `IoDeviceObjectType` `IoFileObjectType` `ObDirectoryObjectType`
 `ObSymbolicLinkObjectType` `PsThreadObjectType`: ten variables of `kernel.cpp`, with the letters and the header offset of the console and, of the procedures, those that are exports.
-The object manager itself (`ob/objects`: handles, names, references) is implemented; its exports are among the missing ones of files and names.
+The object manager itself is [`ob`](ob/README.md).
 
 ### `seh`: exceptions ([README](seh/README.md))
 
 `ExRaiseException` `ExRaiseStatus` `RtlRaiseException` `RtlRaiseStatus` `RtlUnwind` `RtlCaptureContext` `RtlWalkFrameChain` `RtlCaptureStackBackTrace` `RtlGetCallersAddress`
 `KeBugCheck` `KeBugCheckEx` `RtlRip` answer; `RtlAssert` logs and returns.
 
-### `ke`, `ps`: threads, waits, time (104)
+### `ke`, `ps`: threads, waits, time (99 and 5; [README of `ke`](ke/README.md), [of `ps`](ps/README.md))
 
-There: `InterlockedIncrement` `InterlockedDecrement`. `ke/dispatcher` has waits that do not have to wait, events, mutants and semaphores, without exports.
+`InterlockedCompareExchange` `InterlockedDecrement` `InterlockedExchange` `InterlockedExchangeAdd` `InterlockedIncrement` `IoSetIoCompletion` `KeAlertResumeThread`
+`KeAlertThread` `KeBoostPriorityThread` `KeCancelTimer` `KeConnectInterrupt` `KeDelayExecutionThread` `KeDisconnectInterrupt` `KeEnterCriticalRegion` `KeGetCurrentIrql`
+`KeGetCurrentThread` `KeInitializeApc` `KeInitializeDeviceQueue` `KeInitializeDpc` `KeInitializeEvent` `KeInitializeInterrupt` `KeInitializeMutant` `KeInitializeQueue`
+`KeInitializeSemaphore` `KeInitializeTimerEx` `KeInsertByKeyDeviceQueue` `KeInsertDeviceQueue` `KeInsertHeadQueue` `KeInsertQueue` `KeInsertQueueApc` `KeInsertQueueDpc`
+`KeIsExecutingDpc` `KeLeaveCriticalRegion` `KePulseEvent` `KeQueryBasePriorityThread` `KeQueryInterruptTime` `KeQueryPerformanceCounter` `KeQueryPerformanceFrequency`
+`KeQuerySystemTime` `KeRaiseIrqlToDpcLevel` `KeRaiseIrqlToSynchLevel` `KeReleaseMutant` `KeReleaseSemaphore` `KeRemoveByKeyDeviceQueue` `KeRemoveDeviceQueue`
+`KeRemoveEntryDeviceQueue` `KeRemoveQueue` `KeRemoveQueueDpc` `KeResetEvent` `KeRestoreFloatingPointState` `KeResumeThread` `KeRundownQueue` `KeSaveFloatingPointState`
+`KeSetBasePriorityThread` `KeSetDisableBoostThread` `KeSetEvent` `KeSetEventBoostPriority` `KeSetPriorityProcess` `KeSetPriorityThread` `KeSetTimer` `KeSetTimerEx`
+`KeStallExecutionProcessor` `KeSuspendThread` `KeSynchronizeExecution` `KeTestAlertThread` `KeWaitForMultipleObjects` `KeWaitForSingleObject` `KfLowerIrql` `KfRaiseIrql`
+`KiUnlockDispatcherDatabase` `NtCancelTimer` `NtClearEvent` `NtCreateEvent` `NtCreateIoCompletion` `NtCreateMutant` `NtCreateSemaphore` `NtCreateTimer` `NtPulseEvent`
+`NtQueryEvent` `NtQueryIoCompletion` `NtQueryMutant` `NtQuerySemaphore` `NtQueryTimer` `NtQueueApcThread` `NtReleaseMutant` `NtReleaseSemaphore` `NtRemoveIoCompletion`
+`NtResumeThread` `NtSetEvent` `NtSetIoCompletion` `NtSetSystemTime` `NtSetTimerEx` `NtSignalAndWaitForSingleObjectEx` `NtSuspendThread` `NtUserIoApcDispatcher`
+`NtWaitForMultipleObjectsEx` `NtWaitForSingleObject` `NtWaitForSingleObjectEx` `NtYieldExecution`
 
-Missing: `InterlockedCompareExchange` `InterlockedExchange` `InterlockedExchangeAdd` `IoSetIoCompletion` `KeAlertResumeThread` `KeAlertThread` `KeBoostPriorityThread` `KeCancelTimer`
-`KeConnectInterrupt` `KeDelayExecutionThread` `KeDisconnectInterrupt` `KeEnterCriticalRegion` `KeGetCurrentIrql` `KeGetCurrentThread` `KeInitializeApc` `KeInitializeDeviceQueue`
-`KeInitializeDpc` `KeInitializeEvent` `KeInitializeInterrupt` `KeInitializeMutant` `KeInitializeQueue` `KeInitializeSemaphore` `KeInitializeTimerEx` `KeInsertByKeyDeviceQueue`
-`KeInsertDeviceQueue` `KeInsertHeadQueue` `KeInsertQueue` `KeInsertQueueApc` `KeInsertQueueDpc` `KeIsExecutingDpc` `KeLeaveCriticalRegion` `KePulseEvent` `KeQueryBasePriorityThread`
-`KeQueryInterruptTime` `KeQueryPerformanceCounter` `KeQueryPerformanceFrequency` `KeQuerySystemTime` `KeRaiseIrqlToDpcLevel` `KeRaiseIrqlToSynchLevel` `KeReleaseMutant`
-`KeReleaseSemaphore` `KeRemoveByKeyDeviceQueue` `KeRemoveDeviceQueue` `KeRemoveEntryDeviceQueue` `KeRemoveQueue` `KeRemoveQueueDpc` `KeResetEvent` `KeRestoreFloatingPointState`
-`KeResumeThread` `KeRundownQueue` `KeSaveFloatingPointState` `KeSetBasePriorityThread` `KeSetDisableBoostThread` `KeSetEvent` `KeSetEventBoostPriority` `KeSetPriorityProcess`
-`KeSetPriorityThread` `KeSetTimer` `KeSetTimerEx` `KeStallExecutionProcessor` `KeSuspendThread` `KeSynchronizeExecution` `KeTestAlertThread` `KeWaitForMultipleObjects`
-`KeWaitForSingleObject` `KfLowerIrql` `KfRaiseIrql` `KiUnlockDispatcherDatabase` `NtCancelTimer` `NtClearEvent` `NtCreateEvent` `NtCreateIoCompletion` `NtCreateMutant`
-`NtCreateSemaphore` `NtCreateTimer` `NtPulseEvent` `NtQueryEvent` `NtQueryIoCompletion` `NtQueryMutant` `NtQuerySemaphore` `NtQueryTimer` `NtQueueApcThread` `NtReleaseMutant`
-`NtReleaseSemaphore` `NtRemoveIoCompletion` `NtResumeThread` `NtSetEvent` `NtSetIoCompletion` `NtSetSystemTime` `NtSetTimerEx` `NtSignalAndWaitForSingleObjectEx` `NtSuspendThread`
-`NtUserIoApcDispatcher` `NtWaitForMultipleObjectsEx` `NtWaitForSingleObject` `NtWaitForSingleObjectEx` `NtYieldExecution` `PsCreateSystemThread` `PsCreateSystemThreadEx`
-`PsQueryStatistics` `PsSetCreateThreadNotifyRoutine` `PsTerminateSystemThread`
+`PsCreateSystemThread` `PsCreateSystemThreadEx` `PsQueryStatistics` `PsSetCreateThreadNotifyRoutine` `PsTerminateSystemThread`
 
-### `mm`: memory (32)
+### `mm`: memory (32; [README](mm/README.md))
 
-Missing: `ExAllocatePool` `ExAllocatePoolWithTag` `ExFreePool` `ExQueryPoolBlockSize` `MmAllocateContiguousMemory` `MmAllocateContiguousMemoryEx` `MmAllocateSystemMemory`
-`MmClaimGpuInstanceMemory` `MmCreateKernelStack` `MmDbgAllocateMemory` `MmDbgFreeMemory` `MmDbgQueryAvailablePages` `MmDbgReleaseAddress` `MmDbgWriteCheck` `MmDeleteKernelStack`
-`MmFreeContiguousMemory` `MmFreeSystemMemory` `MmGetPhysicalAddress` `MmIsAddressValid` `MmLockUnlockBufferPages` `MmLockUnlockPhysicalPage` `MmMapIoSpace` `MmPersistContiguousMemory`
-`MmQueryAddressProtect` `MmQueryAllocationSize` `MmQueryStatistics` `MmSetAddressProtect` `MmUnmapIoSpace` `NtAllocateVirtualMemory` `NtFreeVirtualMemory` `NtProtectVirtualMemory`
-`NtQueryVirtualMemory`
+`ExAllocatePool` `ExAllocatePoolWithTag` `ExFreePool` `ExQueryPoolBlockSize` `MmAllocateContiguousMemory` `MmAllocateContiguousMemoryEx` `MmAllocateSystemMemory`
+`MmClaimGpuInstanceMemory` `MmCreateKernelStack` `MmDbgAllocateMemory` `MmDbgFreeMemory` `MmDbgQueryAvailablePages` `MmDbgReleaseAddress` `MmDbgWriteCheck`
+`MmDeleteKernelStack` `MmFreeContiguousMemory` `MmFreeSystemMemory` `MmGetPhysicalAddress` `MmIsAddressValid` `MmLockUnlockBufferPages` `MmLockUnlockPhysicalPage`
+`MmMapIoSpace` `MmPersistContiguousMemory` `MmQueryAddressProtect` `MmQueryAllocationSize` `MmQueryStatistics` `MmSetAddressProtect` `MmUnmapIoSpace`
+`NtAllocateVirtualMemory` `NtFreeVirtualMemory` `NtProtectVirtualMemory` `NtQueryVirtualMemory`
 
-### `io`, `ob`: files, devices, names (63)
+### `io`, `ob`: files, devices, names (44 and 19; [README of `io`](io/README.md), [of `ob`](ob/README.md))
 
-Missing: `FscGetCacheSize` `FscInvalidateIdleBlocks` `FscSetCacheSize` `IoAllocateIrp` `IoBuildAsynchronousFsdRequest` `IoBuildDeviceIoControlRequest` `IoBuildSynchronousFsdRequest`
-`IoCheckShareAccess` `IoCreateDevice` `IoCreateFile` `IoCreateSymbolicLink` `IoDeleteDevice` `IoDeleteSymbolicLink` `IoDismountVolume` `IoDismountVolumeByName` `IofCallDriver`
+`FscGetCacheSize` `FscInvalidateIdleBlocks` `FscSetCacheSize` `IoAllocateIrp` `IoBuildAsynchronousFsdRequest` `IoBuildDeviceIoControlRequest`
+`IoBuildSynchronousFsdRequest` `IoCheckShareAccess` `IoCreateDevice` `IoCreateFile` `IoDeleteDevice` `IoDismountVolume` `IoDismountVolumeByName` `IofCallDriver`
 `IofCompleteRequest` `IoFreeIrp` `IoInitializeIrp` `IoInvalidDeviceRequest` `IoMarkIrpMustComplete` `IoQueryFileInformation` `IoQueryVolumeInformation` `IoQueueThreadIrp`
-`IoRemoveShareAccess` `IoSetShareAccess` `IoStartNextPacket` `IoStartNextPacketByKey` `IoStartPacket` `IoSynchronousDeviceIoControlRequest` `IoSynchronousFsdRequest` `NtClose`
-`NtCreateDirectoryObject` `NtCreateFile` `NtDeleteFile` `NtDeviceIoControlFile` `NtDuplicateObject` `NtFlushBuffersFile` `NtFsControlFile` `NtOpenDirectoryObject` `NtOpenFile`
-`NtOpenSymbolicLinkObject` `NtQueryDirectoryFile` `NtQueryDirectoryObject` `NtQueryFullAttributesFile` `NtQueryInformationFile` `NtQuerySymbolicLinkObject`
-`NtQueryVolumeInformationFile` `NtReadFile` `NtReadFileScatter` `NtSetInformationFile` `NtWriteFile` `NtWriteFileGather` `ObCreateObject` `ObfDereferenceObject` `ObfReferenceObject`
-`ObInsertObject` `ObMakeTemporaryObject` `ObOpenObjectByName` `ObOpenObjectByPointer` `ObReferenceObjectByHandle` `ObReferenceObjectByName` `ObReferenceObjectByPointer`
+`IoRemoveShareAccess` `IoSetShareAccess` `IoStartNextPacket` `IoStartNextPacketByKey` `IoStartPacket` `IoSynchronousDeviceIoControlRequest` `IoSynchronousFsdRequest`
+`NtCreateFile` `NtDeleteFile` `NtDeviceIoControlFile` `NtFlushBuffersFile` `NtFsControlFile` `NtOpenFile` `NtQueryDirectoryFile` `NtQueryFullAttributesFile`
+`NtQueryInformationFile` `NtQueryVolumeInformationFile` `NtReadFile` `NtReadFileScatter` `NtSetInformationFile` `NtWriteFile` `NtWriteFileGather`
 
-### `rtl`, `xc`: the library, the ciphers (74)
+`IoCreateSymbolicLink` `IoDeleteSymbolicLink` `NtClose` `NtCreateDirectoryObject` `NtDuplicateObject` `NtOpenDirectoryObject` `NtOpenSymbolicLinkObject`
+`NtQueryDirectoryObject` `NtQuerySymbolicLinkObject` `ObCreateObject` `ObfDereferenceObject` `ObfReferenceObject` `ObInsertObject` `ObMakeTemporaryObject`
+`ObOpenObjectByName` `ObOpenObjectByPointer` `ObReferenceObjectByHandle` `ObReferenceObjectByName` `ObReferenceObjectByPointer`
 
-`rtl/format` has the kernel's printf, without exports.
+### `rtl`, `xc`: the library, the ciphers (57 and 17; [README of `rtl`](rtl/README.md), [of `xc`](xc/README.md))
 
-Missing: `RtlAnsiStringToUnicodeString` `RtlAppendStringToString` `RtlAppendUnicodeStringToString` `RtlAppendUnicodeToString` `RtlCharToInteger` `RtlCompareMemory`
-`RtlCompareMemoryUlong` `RtlCompareString` `RtlCompareUnicodeString` `RtlCopyString` `RtlCopyUnicodeString` `RtlCreateUnicodeString` `RtlDowncaseUnicodeChar` `RtlDowncaseUnicodeString`
-`RtlEnterCriticalSection` `RtlEnterCriticalSectionAndRegion` `RtlEqualString` `RtlEqualUnicodeString` `RtlExtendedIntegerMultiply` `RtlExtendedLargeIntegerDivide`
-`RtlExtendedMagicDivide` `RtlFillMemory` `RtlFillMemoryUlong` `RtlFreeAnsiString` `RtlFreeUnicodeString` `RtlInitAnsiString` `RtlInitializeCriticalSection` `RtlInitUnicodeString`
-`RtlIntegerToChar` `RtlIntegerToUnicodeString` `RtlLeaveCriticalSection` `RtlLeaveCriticalSectionAndRegion` `RtlLowerChar` `RtlMapGenericMask` `RtlMoveMemory` `RtlMultiByteToUnicodeN`
-`RtlMultiByteToUnicodeSize` `RtlNtStatusToDosError` `RtlSnprintf` `RtlSprintf` `RtlTimeFieldsToTime` `RtlTimeToTimeFields` `RtlTryEnterCriticalSection` `RtlUlongByteSwap`
-`RtlUnicodeStringToAnsiString` `RtlUnicodeStringToInteger` `RtlUnicodeToMultiByteN` `RtlUnicodeToMultiByteSize` `RtlUpcaseUnicodeChar` `RtlUpcaseUnicodeString`
-`RtlUpcaseUnicodeToMultiByteN` `RtlUpperChar` `RtlUpperString` `RtlUshortByteSwap` `RtlVsnprintf` `RtlVsprintf` `RtlZeroMemory` `XcBlockCrypt` `XcBlockCryptCBC` `XcCryptService`
-`XcDESKeyParity` `XcHMAC` `XcKeyTable` `XcModExp` `XcPKDecPrivate` `XcPKEncPublic` `XcPKGetKeyLen` `XcRC4Crypt` `XcRC4Key` `XcSHAFinal` `XcSHAInit` `XcSHAUpdate` `XcUpdateCrypto`
-`XcVerifyPKCS1Signature`
+`RtlAnsiStringToUnicodeString` `RtlAppendStringToString` `RtlAppendUnicodeStringToString` `RtlAppendUnicodeToString` `RtlCharToInteger` `RtlCompareMemory`
+`RtlCompareMemoryUlong` `RtlCompareString` `RtlCompareUnicodeString` `RtlCopyString` `RtlCopyUnicodeString` `RtlCreateUnicodeString` `RtlDowncaseUnicodeChar`
+`RtlDowncaseUnicodeString` `RtlEnterCriticalSection` `RtlEnterCriticalSectionAndRegion` `RtlEqualString` `RtlEqualUnicodeString` `RtlExtendedIntegerMultiply`
+`RtlExtendedLargeIntegerDivide` `RtlExtendedMagicDivide` `RtlFillMemory` `RtlFillMemoryUlong` `RtlFreeAnsiString` `RtlFreeUnicodeString` `RtlInitAnsiString`
+`RtlInitializeCriticalSection` `RtlInitUnicodeString` `RtlIntegerToChar` `RtlIntegerToUnicodeString` `RtlLeaveCriticalSection` `RtlLeaveCriticalSectionAndRegion`
+`RtlLowerChar` `RtlMapGenericMask` `RtlMoveMemory` `RtlMultiByteToUnicodeN` `RtlMultiByteToUnicodeSize` `RtlNtStatusToDosError` `RtlSnprintf` `RtlSprintf`
+`RtlTimeFieldsToTime` `RtlTimeToTimeFields` `RtlTryEnterCriticalSection` `RtlUlongByteSwap` `RtlUnicodeStringToAnsiString` `RtlUnicodeStringToInteger`
+`RtlUnicodeToMultiByteN` `RtlUnicodeToMultiByteSize` `RtlUpcaseUnicodeChar` `RtlUpcaseUnicodeString` `RtlUpcaseUnicodeToMultiByteN` `RtlUpperChar` `RtlUpperString`
+`RtlUshortByteSwap` `RtlVsnprintf` `RtlVsprintf` `RtlZeroMemory`
+
+`XcBlockCrypt` `XcBlockCryptCBC` `XcCryptService` `XcDESKeyParity` `XcHMAC` `XcKeyTable` `XcModExp` `XcPKDecPrivate` `XcPKEncPublic` `XcPKGetKeyLen` `XcRC4Crypt`
+`XcRC4Key` `XcSHAFinal` `XcSHAInit` `XcSHAUpdate` `XcUpdateCrypto` `XcVerifyPKCS1Signature`
 
 ## The settings memory
 
@@ -191,10 +196,10 @@ On a clock that gives the same run every time, through the address in the import
 
 | Test | |
 |---|---|
-| `core_exports` | one owner for each export; the 85 of these folders are there; memory behind each of the 34 variables |
+| `core_exports` | each of the 371 exports is there and has one owner; memory behind each of the 34 variables |
 | `core_time` | the clocks against each other after a second of sleep and of computing, with interrupts held back, on the host's clock; the end of a run whose threads all wait |
 | `core_variables` | contents of the variables, with and without a host program that sets them |
-| `core_interlocked` `core_locks` | integers and lists; the lock's counters, and who gets in when. The part with waiting threads says that it is skipped until `ke/` has waits |
+| `core_interlocked` `core_locks` | integers and lists; the lock's counters, and who gets in when, with threads that wait |
 | `core_debug` | print, prompt, symbols, breakpoints with a handler that takes, one that continues, and none |
 | `core_display` | 21 mode words, what the host program and the chip hear, every option, the filters |
 | `core_executable` | sections on an executable the test makes |
@@ -203,5 +208,9 @@ On a clock that gives the same run every time, through the address in the import
 | `hal_bus` `hal_interrupts` | every register, device and port; a masked line that rings; DPCs |
 | `objects` `waits` | the object manager and the printf; what a wait takes from each type of object |
 | `seh*` | [exceptions](seh/README.md) |
+| `waits_*` `timers*` `threads_*` | [`ke`](ke/README.md) and [`ps`](ps/README.md) |
+| `memory_*` | [`mm`](mm/README.md) |
+| `files_*` `drives*` `names` | [`io`](io/README.md) and [`ob`](ob/README.md) |
+| `rtl_*` `crypto_*` | [`rtl`](rtl/README.md) and [`xc`](xc/README.md) |
 
 `nue_test_legacy_xbox_title_*` (`tests/legacy/xbox/title/`): whole titles made by the test.
