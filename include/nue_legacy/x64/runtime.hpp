@@ -61,3 +61,5 @@ struct X64Caught { uint32_t code; uint64_t object, throw_info, image; };
 void x64_cxx_throw(X64Context& c, uint64_t object, uint64_t throw_info);                               // _CxxThrowException: finds the handler, does not return
 const X64Caught* x64_current_exception(X64Context& c);                                                 // of the innermost catch block that is running; null: none
 void x64_host_types(uint64_t image, uint32_t size);                                                    // the layer's own C++ types, laid out as the compiler does
+// RaiseException, for xone::set_raise_hook: asks the filters of the __except blocks. Returns only when one says that the program goes on where it was.
+void x64_raise(X64Context& c, uint32_t code, uint32_t flags, uint32_t count, const uint64_t* arguments);

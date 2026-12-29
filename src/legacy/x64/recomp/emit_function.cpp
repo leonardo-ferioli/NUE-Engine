@@ -16,13 +16,15 @@ void emit_function(const Program& program, const Function& f, Output& out) {
         out.text += "}\n";
         return;
     }
-    const bool resumes = !f.resume.empty();
+    const bool resumes = !f.resume.empty(), lands = resumes && program.image.abi == Abi::Win64;
     if (resumes || f.moves_stack) out.line("const uint64_t entry_rsp = c.r[4];");
     if (resumes) {
         out.line("for (uint64_t at = ~uint64_t(0);;) try {");
+        if (lands) out.line("if (at == 0) at = x64_land(c, entry_rsp) - " + image + ";              // a catch block runs in here, and says where to go on");
         out.line("switch (at) {");
         out.line("case ~uint64_t(0): break;");
         for (const uint64_t rva : f.resume) out.line("case 0x" + hex(rva) + ": goto L_" + hex(rva) + ";");
+        out.line("default: x64_trap(c, " + image + " + at, \"execution cannot go on here: not a place this function can be entered at\");");
         out.line("}");
     }
     if (f.steps.front().rva != f.rva) out.line("goto L_" + hex(f.rva) + ";");
@@ -41,10 +43,7 @@ void emit_function(const Program& program, const Function& f, Output& out) {
     if (resumes) {
         out.line("} catch (const X64Resume& r) {");
         out.line("if (r.frame > entry_rsp) throw;                 // the frame of a function further out");
-        out.line("at = r.target - " + image + ";");
-        std::string known;
-        for (const uint64_t rva : f.resume) known += (known.empty() ? "at != 0x" : " && at != 0x") + hex(rva);
-        out.line("if (" + known + ") x64_trap(c, r.target, \"execution cannot go on here: not a place this function can be entered at\");");
+        out.line(lands ? "at = r.target ? r.target - " + image + " : 0;" : "at = r.target - " + image + ";");
         out.line("}");
     }
     out.text += "}\n";

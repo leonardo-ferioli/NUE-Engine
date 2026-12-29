@@ -72,7 +72,7 @@ struct X64Context {
     uint8_t reserved1[6];
     uint64_t pause_streak;           // 808  `pause` instructions in a row, for the run time's spin throttle
     void* owner;                     // 816  the console's own object for this thread or fiber; the recompiler never touches it
-    uint64_t reserved2;              // 824
+    void* calls;                     // 824  Windows code: the calls of the host into the title that are running, innermost first (runtime/unwind_msvc.hpp)
 };
 
 typedef void X64Function(X64Context&);
@@ -132,12 +132,15 @@ void x64_syscall(X64Context& c);                                                
 // resume points (landing pads, catch continuations, the return of setjmp) is generated with the catch; the others cost nothing. Who owns it: guest stacks grow
 // down and host frames nest the same way, so going outwards it is the first function whose entry rsp is not below `frame`.
 struct X64Resume {
-    uint64_t target;                 // address to continue at
+    uint64_t target;                 // address to continue at; 0, only in Windows code: x64_land says where
     uint64_t frame;                  // the stack pointer there
 };
 // Guest code that moved the stack pointer to another frame and now returns or jumps to `target` (its unwinder, longjmp): continues there with the registers as
 // they are in `c`. Generated in functions that set rsp in an unusual way, when it is not where it was at the entry.
 [[noreturn]] void x64_nonlocal(X64Context& c, uint64_t target);
+// Windows code: a C++ exception or an __except of the title arrived at the function that takes it, across host functions. Leaves the functions further in, runs the
+// catch block, and returns the address where the function goes on, with the registers of its frame in `c`. `entry_rsp`: the stack pointer it was entered with.
+uint64_t x64_land(X64Context& c, uint64_t entry_rsp);
 // `pause`: a hint that the thread spins. Counts them and gives the processor away when they pile up.
 void x64_pause(X64Context& c);
 
