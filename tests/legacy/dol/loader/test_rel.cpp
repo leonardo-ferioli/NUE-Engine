@@ -85,7 +85,7 @@ TEST_CASE(damaged_header) {
         {"a prolog in data", 0x30, 0x02010400}, {"a prolog in no section", 0x30, 0x05010400}, {"its .bss is known", 0x30, 0x01010403},
         {"a section in the header", table + kData * 8, 0x40}, {"a section outside", table + kData * 8, size - 4}, {"a section larger than the file", table + kData * 8 + 4, size},
         {"code on a halfword", table + kText * 8, get32(good, table + kText * 8) + 2}, {"two .bss", table + kData * 8, 0}, {"no .bss", table + kBss * 8 + 4, 0},
-        {".bss is section 0", table + 4, 0x30}, {"relocations in the header", imports + 4, 0x10}, {"relocations outside", imports + 4, size - 4},
+        {".bss is section 0", table + 4, 0x30}, {"a section without bytes outside", table, 0xFFFFFFF0}, {"relocations in the header", imports + 4, 0x10}, {"relocations outside", imports + 4, size - 4},
     };
     for (const auto& d : all) {
         std::string error;

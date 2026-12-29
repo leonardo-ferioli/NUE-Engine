@@ -49,7 +49,7 @@ bool parse_rel(std::span<const uint8_t> file, Rel& rel, std::string* error) {
             if (n == 0) return give(error, "REL: module %u: section 0 is .bss, and the console does not look at it", r.id);     // OSLink begins with 1
             if (s.size != r.bss_size) return give(error, "REL: module %u: .bss has %X bytes in the table and %X in the header", r.id, s.size, r.bss_size);
             bss = n;
-        } else if (s.size && (s.offset < header || !within(s.offset, s.size, file.size()) || (s.execute && s.offset % 4)))
+        } else if (s.offset && (s.offset < header || !within(s.offset, s.size, file.size()) || (s.execute && s.offset % 4)))
             return give(error, "REL: module %u: section %u is at %X with %X bytes, and the file has %zX", r.id, n, s.offset, s.size, file.size());
         r.sections.push_back(s);
     }

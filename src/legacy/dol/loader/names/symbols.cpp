@@ -28,7 +28,7 @@ bool plain(std::string_view line, Symbol& s) {
 // `__start = .init:0x80003100; // type:function size:0x120 scope:global`
 bool toolkit(std::string_view line, size_t equals, Symbol& s) {
     s.name = trim(line.substr(0, equals));
-    std::string_view rest = line.substr(equals + 1);
+    std::string_view rest = line.substr(equals + 3);
     const size_t end = rest.find(';');
     if (s.name.empty() || end == std::string_view::npos) return false;
     const std::string_view place = trim(rest.substr(0, end));

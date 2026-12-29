@@ -80,7 +80,7 @@ and a name with a separator behind it is only looked for among directories.
 | Test | What it checks |
 |---|---|
 | `dol` | the fields; fifteen kinds of damage and every shorter length; `.bss` around the small data; r2 and r13 out of several ways to write the start; the program saved and loaded |
-| `rel` | the three versions of the header, 31 kinds of damage, one relocation of each type at its place, long distances, a second list |
+| `rel` | the three versions of the header, 32 kinds of damage, one relocation of each type at its place, long distances, a second list |
 | `link` | the word that each type writes, branches at the limit of their reach and behind it, a module at two addresses against expected words, the program of a module, sections of symbols |
 | `map`, `symbols` | the three forms of maps, lines cut anywhere, both forms of lists, wrong lines with their numbers |
 | `fst` | a table typed as bytes, written again, offsets above 4 GB, 28 paths, damage |
