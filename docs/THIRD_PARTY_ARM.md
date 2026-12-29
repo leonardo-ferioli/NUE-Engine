@@ -58,6 +58,10 @@ Nothing of these is copied. What NUE does the same way was written from the desc
 | [BluetufieBugado/SuperMarioWonderRecomp](https://github.com/BluetufieBugado/SuperMarioWonderRecomp) `9ecad0c` | MIT | the notes of this work have its jump tables and flags of A64; nothing of it is in the tree |
 | [mstan/gbarecomp](https://github.com/mstan/gbarecomp) `b86cc17`, [RetroPortingToolKit/ndsrecomp](https://github.com/RetroPortingToolKit/ndsrecomp) `cc687bb` | PolyForm Noncommercial 1.0.0 | finding functions, overlays |
 | [To-Recomp/nxrecomp](https://github.com/To-Recomp/nxrecomp) `5eef506`, [drakolordx7/nxrecomp](https://github.com/drakolordx7/nxrecomp) `0a9fe46`, [scarletnx/ScarletNX](https://github.com/scarletnx/ScarletNX) `e1ceb81` | GPL-3.0 | landing pads through a host exception; what an A57 does that others do not |
+| [hoanglt1223/anygba](https://github.com/hoanglt1223/anygba) `6c9f1e6`, `runtime/src/ppu`; [vs-sr-dev/ndskit](https://github.com/vs-sr-dev/ndskit) `3d7135b`, `runtime/gpu2d.cpp`; [skylersaleh/SkyEmu](https://github.com/skylersaleh/SkyEmu) `c40cef7`, `src/gba.h`, `src/nds.h` | MIT | `tile2d`: which rules the two 2D engines have. Nothing was translated: one engine for both consoles needed another cut |
+| [mgba-emu/mgba](https://github.com/mgba-emu/mgba) `da012a3`, `software-obj.c`, `video-software.c`, and its issues 2443, 2809 and 2824 | MPL-2.0 | `tile2d`: what was measured on a Game Boy Advance: a hole of an object gives its priority away, tall objects at the lower edge, mosaic of objects |
+| [nba-emu/NanoBoyAdvance](https://github.com/nba-emu/NanoBoyAdvance) `55b5cf0`, `sprite.cc`, `merge.cc`, `window.cc`, `background.cc` | GPL-3.0 | `tile2d`: what an object costs in cycles, that blending rounds and that green has six bits. Facts of the hardware; the code is another |
+| [melonDS-emu/melonDS](https://github.com/melonDS-emu/melonDS) `068ef39`, `GPU2D.cpp`, `GPU2D_Soft.cpp`, `GPU_ColorOp.h` | GPL-3.0 | `tile2d`: the six bits a channel of the Nintendo DS, how it rounds, how the 3D picture blends. Facts of the hardware; the code is another |
 
 ## Questions for the owner
 
