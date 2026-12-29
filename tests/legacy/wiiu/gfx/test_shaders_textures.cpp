@@ -101,6 +101,13 @@ TEST_CASE(ways_to_say_the_level) {
     a = ask(texture(tex::SAMPLE + 4, 0), latte::kTexture3D);
     CHECK_NEAR(a.dx[2], 0.5, 0);
     CHECK_NEAR(a.dy[2], 0.75, 0);
+    a = ask(texture(tex::SAMPLE + 5, 0));                                              // L, LB and LZ with gradients of their own: a level that is given wins
+    CHECK_NEAR(a.lod, 2.5, 0);
+    a = ask(texture(tex::SAMPLE + 7, 0));
+    CHECK(a.has_lod && !a.has_gradient);
+    a = ask(texture(tex::SAMPLE + 6, 0));                                              // the bias as a larger step: two to the 2.5th
+    CHECK(a.has_gradient && !a.has_lod);
+    CHECK_NEAR(a.dx[0], 0.125 * 5.65685425, 1e-6);
     // The bias of the instruction, in sixteenths: with each of them.
     Tex t = texture(tex::SAMPLE, 0);
     t.bias = -24;
@@ -176,6 +183,13 @@ TEST_CASE(comparisons) {
     CHECK(a.compare && a.has_lod);
     CHECK_NEAR(a.reference, 0.75, 0);
     CHECK_NEAR(a.lod, 3, 0);
+    a = run(tex::SAMPLE + 10, latte::kTexture2D);
+    CHECK(a.compare && !a.has_lod);
+    CHECK_NEAR(a.reference, 0.75, 0);
+    CHECK_NEAR(a.bias, 3, 0);
+    a = run(tex::SAMPLE + 12, latte::kTexture2D);
+    CHECK(a.compare && a.has_gradient);
+    CHECK_NEAR(a.reference, 3, 0);
     a = run(tex::SAMPLE + 11, latte::kTexture2DArray);
     CHECK(a.compare && a.has_lod);
     CHECK_NEAR(a.reference, 3, 0);
@@ -194,6 +208,18 @@ TEST_CASE(four_texels) {
     // The evaluator gives (0,1), (1,1), (1,0), (0,0); the console wants (1,0), (0,1), (1,1), (0,0).
     static constexpr float kExpected[4] = {0.75f, 0.25f, 0.5f, 1};
     for (uint32_t n = 0; n < 4; ++n) CHECK_NEAR(m.number(0, n), kExpected[n], 0);
+    Textured layers(key_with(p, latte::kTexture2DArray));
+    layers.call.inputs[0] = floats(0.5f, 0.25f, 4);
+    layers.run();
+    CHECK(layers.asked.gather && layers.asked.arrayed);
+    CHECK_NEAR(layers.asked.at[2], 4, 0);
+    Textured cube_map(key_with(p, latte::kTextureCube));
+    cube_map.call.inputs[0] = floats(1.75f, 1.5f, 5);                                  // the face of -z, half way to its edge
+    cube_map.run();
+    CHECK(cube_map.asked.gather);
+    CHECK_NEAR(cube_map.asked.at[0], -0.5, 0);
+    CHECK_NEAR(cube_map.asked.at[1], 0, 0);
+    CHECK_NEAR(cube_map.asked.at[2], -1, 0);
     refused(key_with(p, latte::kTexture3D), "FETCH4");
 }
 

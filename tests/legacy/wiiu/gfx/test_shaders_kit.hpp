@@ -11,6 +11,7 @@
 #pragma once
 #include "latte_asm.hpp"
 #include "nue_legacy/spirv_kit/evaluate.hpp"
+#include "nue_legacy/spirv_kit/module.hpp"
 #include "nue_legacy/wiiu/gfx/shaders.hpp"
 #include "nue_test.h"
 

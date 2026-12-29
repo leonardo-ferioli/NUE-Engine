@@ -102,6 +102,10 @@ TEST_CASE(counters_of_predicates) {
     pairs("PRED_SETE_PUSH", op2::PRED_SETE_PUSH, v, false, [](uint32_t a, uint32_t b) { return number(a) == 0 && number(b) == 0 ? 0 : bits(number(a) + 1); });
     pairs("PRED_SETGE_PUSH", op2::PRED_SETGE_PUSH, v, false, [](uint32_t a, uint32_t b) { return number(a) == 0 && number(b) >= 0 ? 0 : bits(number(a) + 1); });
     pairs("PRED_SETNE_PUSH", op2::PRED_SETNE_PUSH, v, false, [](uint32_t a, uint32_t b) { return number(a) == 0 && number(b) != 0 ? 0 : bits(number(a) + 1); });
+    pairs("PRED_SETE_PUSH_INT", op2::PRED_SETE_PUSH_INT, v, false, [](uint32_t a, uint32_t b) { return number(a) == 0 && b == 0 ? 0 : bits(number(a) + 1); });
+    pairs("PRED_SETGT_PUSH_INT", op2::PRED_SETGT_PUSH_INT, v, false, [](uint32_t a, uint32_t b) { return number(a) == 0 && int32_t(b) > 0 ? 0 : bits(number(a) + 1); });
+    pairs("PRED_SETGE_PUSH_INT", op2::PRED_SETGE_PUSH_INT, v, false, [](uint32_t a, uint32_t b) { return number(a) == 0 && int32_t(b) >= 0 ? 0 : bits(number(a) + 1); });
+    pairs("PRED_SETNE_PUSH_INT", op2::PRED_SETNE_PUSH_INT, v, false, [](uint32_t a, uint32_t b) { return number(a) == 0 && b != 0 ? 0 : bits(number(a) + 1); });
     pairs("PRED_SETLT_PUSH_INT", op2::PRED_SETLT_PUSH_INT, v, false, [](uint32_t a, uint32_t b) { return number(a) == 0 && int32_t(b) < 0 ? 0 : bits(number(a) + 1); });
     pairs("PRED_SETLE_PUSH_INT", op2::PRED_SETLE_PUSH_INT, v, false, [](uint32_t a, uint32_t b) { return number(a) == 0 && int32_t(b) <= 0 ? 0 : bits(number(a) + 1); });
     pairs("PRED_SET_INV", op2::PRED_SET_INV, v, false, [](uint32_t a, uint32_t) { return number(a) == 1 ? 0 : number(a) == 0 ? bits(1) : a; });
@@ -189,6 +193,10 @@ TEST_CASE(three_operands) {
         {"MULADD_M2", op3::MULADD_M2, [&](uint32_t a, uint32_t b, uint32_t c) { return bits((mul(number(a), number(b)) + number(c)) * 2); }},
         {"MULADD_M4", op3::MULADD_M4, [&](uint32_t a, uint32_t b, uint32_t c) { return bits((mul(number(a), number(b)) + number(c)) * 4); }},
         {"MULADD_D2", op3::MULADD_D2, [&](uint32_t a, uint32_t b, uint32_t c) { return bits((mul(number(a), number(b)) + number(c)) / 2); }},
+        {"MULADD_IEEE_M2", op3::MULADD_IEEE_M2, [](uint32_t a, uint32_t b, uint32_t c) { return bits((number(a) * number(b) + number(c)) * 2); }},
+        {"MULADD_IEEE_M4", op3::MULADD_IEEE_M4, [](uint32_t a, uint32_t b, uint32_t c) { return bits((number(a) * number(b) + number(c)) * 4); }},
+        {"MUL_LIT_M2", op3::MUL_LIT_M2, [&](uint32_t a, uint32_t b, uint32_t c) { return bits(lit(number(a), number(b), number(c)) * 2); }},
+        {"MUL_LIT_M4", op3::MUL_LIT_M4, [&](uint32_t a, uint32_t b, uint32_t c) { return bits(lit(number(a), number(b), number(c)) * 4); }},
         {"MULADD_IEEE", op3::MULADD_IEEE, [](uint32_t a, uint32_t b, uint32_t c) { return bits(number(a) * number(b) + number(c)); }},
         {"MULADD_IEEE_D2", op3::MULADD_IEEE_D2, [](uint32_t a, uint32_t b, uint32_t c) { return bits((number(a) * number(b) + number(c)) / 2); }},
         {"MUL_LIT", op3::MUL_LIT, [&](uint32_t a, uint32_t b, uint32_t c) { return bits(lit(number(a), number(b), number(c))); }},

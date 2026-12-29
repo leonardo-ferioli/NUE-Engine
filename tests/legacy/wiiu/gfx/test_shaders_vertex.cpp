@@ -144,11 +144,11 @@ TEST_CASE(blocks_read_as_buffers) {
     Program p;
     Vtx a;                                                                             // four floats of the element that R1.y says
     a.buffer = 128 + 6; a.source = 1; a.source_channel = 1; a.target = 2; a.format = 35;
-    Vtx b = a;                                                                         // two whole numbers from its middle on, the bytes turned
+    Vtx b = a;                                                                         // (in the forms that wait for an answer) two whole numbers from its middle on, the bytes turned
     b.format = 29; b.number = 1; b.offset = 8; b.endian = 2; b.target = 3;
     Vtx f = a;                                                                         // the format of the buffer: four words
     f.format_of_buffer = true; f.format = 1; f.select = {3, 2, 5, 4}; f.target = 4;
-    p.alu({{mov(y(1), r(0, 0))}}).vtx({a, b, f}).export_position(2).export_parameter(0, 2, 3);
+    p.alu({{mov(y(1), r(0, 0))}}).vtx({a}, VTX_TC).vtx({b}, 28).vtx({f}, 29).export_position(2).export_parameter(0, 2, 3);
     Machine m(vertex_key(p));
     std::vector<uint32_t>& words = m.blocks[6];
     for (uint32_t n = 0; n < 16384; ++n) words.push_back(0x01000000 + n);

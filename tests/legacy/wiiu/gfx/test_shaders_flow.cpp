@@ -155,6 +155,33 @@ TEST_CASE(loops_without_an_index_and_without_a_count) {
     CHECK_NEAR(m.number(0, 1), 5, 0);
 }
 
+TEST_CASE(continue_as_an_instruction_of_its_own) {
+    // for (n = 5; n; --n, ++aL) { x += 1; if (x > limit) { y += 1; continue; } z += aL; } and what follows END_PROGRAM does not run.
+    Program p;
+    p.flow(LOOP_START, 7, 0, ACTIVE, 3);
+    p.alu({{op(op2::ADD, x(1), r(1, 0), one())}});
+    p.alu({{op(op2::PRED_SETGT, none(0), r(1, 0), r(0, 0)).execute()}}, PUSH_BEFORE);
+    p.alu({{op(op2::ADD, y(1), r(1, 1), one())}});
+    p.flow(LOOP_CONTINUE, 7).flow(POP, 0, 1);
+    p.alu({{op(op2::ADD, z(1), r(1, 2), relative(c(0, 0))).indexed(4)}});
+    p.flow(LOOP_END, 1);
+    p.flow(26).export_pixel(0, 1).flow(25);                                            // WAIT_ACK, END_PROGRAM
+    p.alu({{mov(x(1), zero())}}).export_pixel(0, 1);
+    Machine m(pixel_key(p));
+    m.file.resize(1024);
+    for (uint32_t n = 0; n < 256; ++n) m.file[n * 4] = bits(float(n));
+    m.layer.loops[3] = loop_constant(5, 4, 1);
+    for (const float limit : {0.0f, 2.0f, 9.0f}) {
+        m.call.inputs[0] = floats(limit);
+        m.run();
+        float rounds = 0, skipped = 0, sum = 0;
+        for (uint32_t n = 5, index = 4; n; --n, ++index) { ++rounds; if (rounds > limit) { ++skipped; continue; } sum += float(index); }
+        CHECK_NEAR(m.number(0, 0), rounds, 0);
+        CHECK_NEAR(m.number(0, 1), skipped, 0);
+        CHECK_NEAR(m.number(0, 2), sum, 0);
+    }
+}
+
 TEST_CASE(a_loop_that_only_some_enter) {
     Program p;
     p.alu({greater(0, 0)}, PUSH_BEFORE);
@@ -287,6 +314,7 @@ TEST_MAIN_BEGIN
     RUN(a_loop_with_a_break_inside_of_a_condition);
     RUN(loops_inside_of_loops);
     RUN(loops_without_an_index_and_without_a_count);
+    RUN(continue_as_an_instruction_of_its_own);
     RUN(a_loop_that_only_some_enter);
     RUN(jumps_on_a_boolean);
     RUN(subroutines);
