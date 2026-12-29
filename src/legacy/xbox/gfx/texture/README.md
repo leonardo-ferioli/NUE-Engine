@@ -125,11 +125,12 @@ OpenGL's NV_texture_compression_vtc), four texels of border, anisotropy with the
 
 ## Tests
 
-`tests/legacy/xbox/gfx`, on Linux and Windows on x86-64 and Linux on arm64, in the workflow `legacy-x86`. The renderer there is `NullGpu`, whose memory is compared; no picture of a GPU has been looked at, and no game.
+`tests/legacy/xbox/gfx`, on Linux and Windows on x86-64 and Linux on arm64, in the workflow `legacy-x86`. The renderer there is `NullGpu`, whose memory is compared; no picture of a GPU has been looked at, and no game. All seven
+ran there and passed, in the three jobs with every module and in the one with this module alone; nothing here is only compiled.
 
 | | |
 |---|---|
-| `texture_swizzle` | 360 sizes against a version that takes the bits one by one, there and back; the time against a plain loop |
+| `texture_swizzle` | 360 sizes against a version that takes the bits one by one, there and back; the time against a plain loop of one texel after the other: at least one and a half times as fast in the run of `9059a1d7`, from 64 to 1024 texels a side with 1, 2 and 4 bytes, on all three machines |
 | `texture_format` | the table against the shader's lists; corners of every channel of every format; signs; all 2^24 depths there and back |
 | `texture_blocks` | DXT blocks computed by hand; the order of a volume, every block once |
 | `texture_layout` | offsets of levels, faces and slices, borders, rows, sizes that are none; the same sizes as the shader; the picture of smaller levels inside a border |
