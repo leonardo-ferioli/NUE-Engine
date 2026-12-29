@@ -132,20 +132,35 @@ TEST_CASE(packed_numbers) {
     CHECK_VEC(there_and_back(fp::PKG, fp::UPG, {1, 0, 0.21586050f, 0.2f}), {1, 0, 0.21586050f, 0.2f});
 }
 
+// What no document describes stops the translation with a text that names it, instead of a picture that is wrong somewhere.
 TEST_CASE(what_is_not_known) {
-    const auto error = [](uint32_t what) {
+    const auto error = [](const std::function<void(FragmentCode&)>& write, uint8_t texture = 0) {
         FragmentCode f;
-        f.op(what, R(0), R(1), R(2), R(3)).end();
+        write(f);
         FragmentKey key;
+        key.textures[2] = texture;
         FragmentSource source;
         CHECK(scan_fragment_program(f.bytes(), source, key.program));
         const Translated t = translate_fragment(key, source);
         CHECK(t.shader.spirv.empty());
         return t.error;
     };
-    CHECK_TEXT(error(0x30), "fragment program: operation 48 in slot 0");
-    CHECK_TEXT(error(fp::TIMESWTEX), "fragment program: operation TIMESWTEX in slot 0");
-    CHECK_TEXT(error(fp::BEMLUM), "fragment program: operation BEMLUM in slot 0");
+    const auto alone = [&](uint32_t what) { return error([&](FragmentCode& f) { f.op(what, R(0), R(1), R(2), R(3)).end(); }); };
+    CHECK_TEXT(alone(0x30), "fragment program: operation 48 in slot 0");
+    CHECK_TEXT(alone(fp::TIMESWTEX), "fragment program: operation TIMESWTEX in slot 0");
+    CHECK_TEXT(alone(fp::BEMLUM), "fragment program: operation BEMLUM in slot 0");
+    CHECK_TEXT(error([](FragmentCode& f) { f.op(fp::MOV, R(0), R(1)).scale(4).end(); }), "fragment program: result scale 4 in slot 0");
+    CHECK_TEXT(error([](FragmentCode& f) { f.op(fp::MOV, R(0), R(1).as(6)).end(); }), "fragment program: source precision 6 in slot 0");
+    CHECK_TEXT(error([](FragmentCode& f) { f.op(fp::MOV, R(0), f_in(15)).end(); }), "fragment program: input 15 in slot 0");
+    CHECK_TEXT(error([](FragmentCode& f) { f.op(fp::PK2, H(0), R(1)).end(); }), "fragment program: PK2 to a half register in slot 0");
+    CHECK_TEXT(error([](FragmentCode& f) { f.op(fp::TEX, R(0), R(1)).unit(2).end(); }, kTexture3D | kTextureCompare),
+        "fragment program: a depth comparison in a texture of three dimensions, unit 2");
+    CHECK_TEXT(error([](FragmentCode& f) {
+        f.rep(2, "after").when(NE, "x");
+        f.op(fp::MOV, R(0), R(1));
+        f.label("after");
+        f.op(fp::MOV, R(0), R(1)).end();
+    }), "fragment program: REP in slot 0 has a condition");
 }
 
 TEST_MAIN_BEGIN

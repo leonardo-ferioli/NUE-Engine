@@ -39,11 +39,13 @@ derivatives are right.
 
 `Translated::error` then names the instruction and its slot; nothing is skipped silently.
 
-- Operations with no name in either set, `BEMLUM` and `TIMESWTEX` (no document says what they do), result scale 4, source precisions 6 and 7, input 15.
-- Fragment branches that do not nest, `LOOP` and `REP` with a condition, a routine that calls itself (the vertex side does that), packing into a half register.
+- Operations with no name in either set, `BEMLUM` and `TIMESWTEX` (no document says what they do), result scale 4, source precisions 6 and 7, source types without a name, input 15.
+- Fragment branches that do not nest, `LOOP` and `REP` with a condition, a routine that calls itself (the vertex side does that), the end bit on a branch,
+  packing into a half register.
 - A depth comparison in a texture of three dimensions; vertex output registers above 15.
 
-Unknown values in the registers (fog mode, alpha function, set of targets) make `read_key` return false, with a line in the log.
+Unknown values in the registers (fog mode, alpha function, set of targets) make `read_key` return false, with one line in the log for each value; the key then has no fog, no test, one
+target.
 
 ## Where it differs from the console, or nobody knows
 
@@ -66,6 +68,8 @@ Unknown values in the registers (fog mode, alpha function, set of targets) make 
 `tests/legacy/ps3/gfx/test_shaders_*.cpp` assemble programs with `rsx_asm.hpp` (classes `VertexCode` and `FragmentCode`), which has its own encoder, translate them and run the module with `spirv_kit`'s evaluator,
 which also checks every module's structure. They compare each operation with the same thing in C++, and cover swizzles and masks, both units in one slot, conditions, loops with
 breaks, subroutines, tangled branches, attribute formats, outputs, planes, register halves, precisions, packing, texture lookups, inputs, fog, alpha test, sRGB, constants
-patched in memory, and one draw from registers to a colour.
+patched in memory, what stops a translation, and one draw from registers to a colour.
+
+They pass in CI on Linux x64 and ARM64 and on Windows x64; for Android ARM64 the module is only compiled.
 
 No program of a game was at hand and no graphics card has run one of these modules: the tests show that the modules are valid and do what this file says, not that the console does.

@@ -77,8 +77,20 @@ TEST_CASE(fragment_key) {
         CHECK(read_key(s, false, key));
         CHECK_EQ(key.targets, one[1]);
     }
+    // Values that no document has: the key is usable all the same, and the caller hears of it.
+    set(s, 0x220, 0x18u);
+    CHECK(!read_key(s, false, key));
+    CHECK_EQ(key.targets, 1u);
+    set(s, 0x220, 1u);
     set(s, 0x8CC, 0x1234u);
     CHECK(!read_key(s, false, key));
+    CHECK_EQ(key.fog, 0u);
+    set(s, 0x8CC, 0u);
+    set(s, 0x308, 0x208u);
+    CHECK(!read_key(s, false, key));
+    CHECK_EQ(key.alpha_test, 0u);
+    set(s, 0x304, 0u);                                                         // of no matter while there is no test
+    CHECK(read_key(s, false, key));
 }
 
 TEST_CASE(uniforms) {
