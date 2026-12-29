@@ -107,7 +107,8 @@ behave, read and not copied. `docs/THIRD_PARTY_XBOX.md` has the commits.
 ## Tests
 
 `tests/legacy/xbox/gfx`. `fifo` and `fifo_stops` run every case with the FIFO inside the store and again on its thread, `chip_bring_up` too; the others inside the store, which gives the
-same order every time.
+same order every time. All of them run in the workflow `legacy-x86`, on Linux x64 and arm64 and on Windows x64, and there without a card: what the `Renderer` of `draw/` makes of the calls
+is not looked at here, and no game or program for the console has run on this chip yet.
 
 | | |
 |---|---|

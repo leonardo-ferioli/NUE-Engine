@@ -129,8 +129,8 @@ void words(TestMachine& machine, Nv2a& chip, PbkitProgram& p) {
         CHECK_EQ(p.r(0x400710) & 0x77700000, 0x30000000u | n % 3 << 24 | (n + 1) % 3 << 20);
     }
     p.rewind();
-    CHECK(p.idle());
-    chip.finish();
+    p.wait_idle();
+    CHECK_EQ(p.r(0x800044), PbkitProgram::kPushbuffer);
     CHECK_EQ(p.switches, 1u);
     CHECK_EQ(p.errors, 0u);
     CHECK(!p.stuck);
