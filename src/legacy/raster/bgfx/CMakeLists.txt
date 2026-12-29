@@ -17,4 +17,16 @@ if(NOT TARGET bgfx)
     endforeach()
     add_subdirectory("${NUE_BGFX_CMAKE_DIR}" "${CMAKE_BINARY_DIR}/bgfx_build" EXCLUDE_FROM_ALL)
 endif()
-nue_legacy_module(raster_bgfx raster "bgfx" PUBLIC nue_legacy_raster PRIVATE bgfx bx bimg)
+
+# SPIRV-Cross (Apache-2.0), which bgfx carries: our SPIR-V as HLSL, GLSL and MSL. The Direct3D 9 layer builds the same files; under a name of its own this one is there whichever of the two comes first.
+set(from "${NUE_BGFX_CMAKE_DIR}/bgfx/3rdparty/spirv-cross")
+add_library(nue_legacy_raster_spirv_cross STATIC EXCLUDE_FROM_ALL "${from}/spirv_cfg.cpp" "${from}/spirv_cross.cpp" "${from}/spirv_cross_parsed_ir.cpp" "${from}/spirv_cross_util.cpp" "${from}/spirv_glsl.cpp"
+    "${from}/spirv_hlsl.cpp" "${from}/spirv_msl.cpp" "${from}/spirv_parser.cpp")
+target_include_directories(nue_legacy_raster_spirv_cross SYSTEM PUBLIC "${from}")
+target_compile_features(nue_legacy_raster_spirv_cross PUBLIC cxx_std_17)
+set_target_properties(nue_legacy_raster_spirv_cross PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(NOT MSVC)
+    target_compile_options(nue_legacy_raster_spirv_cross PRIVATE -w)
+endif()
+
+nue_legacy_module(raster_bgfx raster "bgfx" PUBLIC nue_legacy_raster PRIVATE bgfx bx bimg nue_legacy_raster_spirv_cross)
