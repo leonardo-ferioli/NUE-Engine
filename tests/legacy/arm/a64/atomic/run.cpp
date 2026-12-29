@@ -15,6 +15,10 @@ static A64Code g_code;
 static A64Host g_host = a64_default_host();
 static std::atomic<uint32_t> g_spins;
 
+static uint64_t address(const char* name) {
+    for (const Function& f : g_program.functions) if (f.name == name) return g_base + f.address;
+    throw std::runtime_error(name);
+}
 // A guest thread: a context and a stack of its own.
 struct Thread {
     A64Context c;
@@ -23,36 +27,12 @@ struct Thread {
         a64_clear(c, g_host, g_code);
         c.x[31] = uint64_t(reinterpret_cast<uintptr_t>(stack + sizeof stack - 64));
     }
-    template <class... A> uint64_t call(const char* name, A... a) {
-        for (const Function& f : g_program.functions) if (f.name == name) return a64_call<uint64_t>(c, g_base + f.address, a...);
-        throw std::runtime_error(name);
-    }
+    template <class... A> uint64_t call(const char* name, A... a) { return a64_call<uint64_t>(c, address(name), a...); }
 };
 static void threads(uint32_t count, const std::function<void(Thread&, uint32_t)>& what) {
     std::vector<std::thread> all;
     for (uint32_t i = 0; i < count; ++i) all.emplace_back([&, i] { Thread t; what(t, i); });
     for (std::thread& t : all) t.join();
-}
-// Two threads that begin each round together.
-static void rounds(uint32_t count, const std::function<void(Thread&, uint32_t, uint32_t)>& what, const std::function<void()>& after) {
-    std::atomic<uint32_t> ready[2] = {}, go{0};
-    std::thread both[2];
-    for (uint32_t i = 0; i < 2; ++i) both[i] = std::thread([&, i] {
-        Thread t;
-        for (uint32_t r = 1; r <= count; ++r) {
-            ready[i].store(r);
-            for (uint32_t turns = 0; go.load() < r; ++turns) if (turns > 2000) std::this_thread::yield();      // together, but not at any price on a busy machine
-            what(t, i, r);
-        }
-        ready[i].store(count + 1);
-    });
-    for (uint32_t r = 1; r <= count; ++r) {
-        while (ready[0].load() < r || ready[1].load() < r) std::this_thread::yield();
-        if (r > 1) after();
-        go.store(r);
-    }
-    for (std::thread& t : both) t.join();
-    after();
 }
 
 struct alignas(64) Line { uint64_t v[8]; };
@@ -89,18 +69,34 @@ static void dekker() {
     CHECK_EQ(g_memory[2].v[0], 1000 + counted);
     CHECK_EQ(counted + turned_away, 400000u);
 }
+// Each thread writes its own word of a pair and reads the other's: a run over 256 pairs, both threads side by side, 1500 times.
 static void order() {
+    static constexpr uint32_t kPairs = 256, kRuns = 1500;
+    static Line pairs[kPairs][2];
+    static bool seen[2][kPairs];
     uint32_t shown = 0;
     for (const char* name : {"announce", "announce_barrier", "announce_plain"}) {
-        uint64_t seen[2] = {};
+        const uint64_t f = address(name);
         uint32_t nobody = 0, both = 0;
-        g_memory[0] = g_memory[1] = {};
-        rounds(30000, [&](Thread& t, uint32_t i, uint32_t) { seen[i] = t.call(name, &g_memory[i], &g_memory[1 - i]); }, [&] {
-            nobody += !seen[0] && !seen[1];
-            both += seen[0] && seen[1];
-            g_memory[0].v[0] = g_memory[1].v[0] = 0;
+        std::atomic<uint32_t> arrived{0};
+        const auto meet = [&](uint32_t all) {
+            ++arrived;
+            for (uint32_t turns = 0; arrived.load() < all; ++turns) if (turns > 20000) std::this_thread::yield();
+        };
+        threads(2, [&](Thread& t, uint32_t i) {
+            for (uint32_t run = 0; run < kRuns; ++run) {
+                meet(run * 4 + 2);
+                for (uint32_t late = i ? run % 97 : 48; late; --late) __asm__ volatile("");      // now one is ahead, now the other
+                for (uint32_t p = 0; p < kPairs; ++p) seen[i][p] = a64_call<uint64_t>(t.c, f, &pairs[p][i], &pairs[p][1 - i]) != 0;
+                meet(run * 4 + 4);
+                if (i == 0) for (uint32_t p = 0; p < kPairs; ++p) {
+                    nobody += !seen[0][p] && !seen[1][p];
+                    both += seen[0][p] && seen[1][p];
+                    pairs[p][0].v[0] = pairs[p][1].v[0] = 0;
+                }
+            }
         });
-        std::printf("%s: both saw the other in %u rounds, nobody anybody in %u\n", name, both, nobody);
+        std::printf("%s: of %u pairs both saw the other in %u, nobody anybody in %u\n", name, kRuns * kPairs, both, nobody);
         if (std::strcmp(name, "announce_plain") == 0) shown = nobody;
         else CHECK_EQ(nobody, 0u);
     }
