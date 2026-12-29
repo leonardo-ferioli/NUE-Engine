@@ -11,7 +11,7 @@ bridge's services. All waiting is done with `threads/wait_queue.hpp`, so an exce
 | `posix_semaphore`, `named_semaphore` | `sem_t`, whose variable holds a pointer to the object; the ones `sem_open` finds by a name |
 | `event_queue` | a queue: its events, timers, the order in which they are handed out. `queues.cpp` has the numbers of the queues, which are descriptors |
 | `equeue_functions`, `kevent` | the two ways in: `sceKernel...Equeue` and FreeBSD's `kevent` |
-| `descriptor_events.hpp` | **for the files part**: `set_file_events`, so that files can be waited for, and `file_changed` |
+| `descriptor_events.hpp` | what queues ask of descriptors, and what the files part gives them: `set_file_events`, how much is left to read, and `file_changed` |
 | `address_wait.hpp` | sleeping at an address of the title's memory |
 | `umtx.hpp` | **for the `syscall` instruction**: `umtx_op`, which returns the number of the error. Mutexes in `umtx_mutex.cpp`, the other locks in `umtx_locks.cpp` |
 | `functions.hpp`, `exports.cpp` | declarations; the tables and the bridge's services |
@@ -38,7 +38,7 @@ Both are taken by whoever gets them, whether `kEventClear` is set or not.
 | `sceKernelCreateEventFlag`, `Delete`, `Wait`, `Poll`, `Set`, `Clear`, `Cancel`, `Open`, `Close` | implemented |
 | `sem_init`, `_destroy`, `_wait`, `_trywait`, `_timedwait`, `_reltimedwait_np`, `_post`, `_getvalue`, `_open`, `_close`, `_unlink`, `_setname`; `scePthreadSemInit`, `Destroy`, `Wait`, `Trywait`, `Timedwait`, `Post`, `Getvalue` | implemented |
 | `sceKernelCreateEqueue`, `DeleteEqueue`, `WaitEqueue`, `GetKqueueFromEqueue`; user events with and without edge; timers and fine timers; `sceKernelGetEvent...` | implemented |
-| `sceKernelAddReadEvent`, `AddWriteEvent`, `AddFileEvent` and their `Delete` | implemented for sockets and queues; for files when the files part calls `set_file_events`, `ENOSYS` until then |
+| `sceKernelAddReadEvent`, `AddWriteEvent`, `AddFileEvent` and their `Delete` | implemented for files (`files/events.cpp`), sockets and queues. A program without the files part gets `ENOSYS` for what is no such descriptor |
 | `kqueue`, `kevent` | implemented for the filters above; processes, signals and asynchronous operations are `EINVAL`, with a line in the log |
 | `_umtx_op` | implemented, all 22 operations of FreeBSD 9 |
 | the `option` of a semaphore and an event flag | must be null, as in every description of the console: anything else is `EINVAL` |
@@ -50,10 +50,10 @@ Both are taken by whoever gets them, whether `kEventClear` is set or not.
 Known differences:
 
 - Descriptors are asked, every two milliseconds while somebody waits, because a socket of the host does not tell a queue. An event of one says that there is something to read, not how
-  much (`data` is 1, or 2048 free bytes for writing); a minimum number of bytes is kept and not looked at; and such an event stays for as long as its cause is there, with edge or without.
+  much (`data` is 1, or 2048 free bytes for writing; of files it is right). A minimum number of bytes is kept and not looked at, and an event of a descriptor stays for as long as its cause is
+  there, with edge or without.
 - `sceKernelAddFileEvent` hears of what happens to a file through the title's own functions, not of changes from outside.
 - `_umtx_op` does not lend a priority to the owner of a lock, and does not raise it to a mutex's ceiling. The ceiling is kept and told back.
-- Of several threads that wait for the same queue, it is not said which one gets an event. The console wakes the one that came first.
 - A `sem_t` that is destroyed while threads wait for it leaves them waiting, and its memory is not used again.
 - Names are only those of this process.
 - There may be 65535 semaphores and as many event flags; more is `ENOSPC`.
@@ -62,6 +62,7 @@ Not known from a console, and decided here:
 
 - Only semaphores and flags made with attribute `0x100` are found by name. What `sceKernelOpenSema` and `CloseSema`, `sem_setname` and `sceKernelGetKqueueFromEqueue` take is taken from
   their twins, because nobody has written it down.
+- Of several threads that wait for the same queue, all are woken and the first to look gets the event, as in FreeBSD. The order in which they came does not count.
 - A flag for one thread (`0x10`) refuses a second one with `EPERM` only if that one would have to wait.
 - Adding a timer that is there already changes its period and its user data, and does not start it again: that is FreeBSD 9's rule.
 - A semaphore hands units to a thread that needs few before an earlier one that needs more than there are.
