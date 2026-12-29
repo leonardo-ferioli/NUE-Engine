@@ -70,6 +70,12 @@ void Dispatcher::Impl::run_apc(Thread& t, uint32_t apc) {
     k.dispatcher.remove_apc(apc);
     k.processor().interrupt_current([&](X86Context& ctx) {
         Processor& p = k.processor();
+        // One normal APC of the kernel at a time. From before its KernelRoutine: when the IRQL falls behind that one, the next in the list must not get in front of its NormalRoutine.
+        struct InProgress {
+            uint8_t* flag;
+            ~InProgress() { if (flag) *flag = 0; }
+        } busy{a.ApcMode || !a.NormalRoutine ? nullptr : &block_of(t).ApcState.KernelApcInProgress};
+        if (busy.flag) *busy.flag = 1;
         struct { uint32_t routine, context, argument1, argument2; } call{a.NormalRoutine, a.NormalContext, a.SystemArgument1, a.SystemArgument2};
         if (a.KernelRoutine) {                                      // may change all four
             const uint32_t at = ctx.esp.u32 -= sizeof(call);
@@ -80,11 +86,6 @@ void Dispatcher::Impl::run_apc(Thread& t, uint32_t apc) {
             p.lower_irql(before);
         }
         if (!call.routine) return;
-        struct InProgress {
-            uint8_t* flag;
-            ~InProgress() { if (flag) *flag = 0; }
-        } busy{a.ApcMode ? nullptr : &block_of(t).ApcState.KernelApcInProgress};
-        if (busy.flag) *busy.flag = 1;
         x86::call_guest(ctx, call.routine, {call.context, call.argument1, call.argument2});
     });
 }
