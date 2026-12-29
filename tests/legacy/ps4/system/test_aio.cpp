@@ -532,7 +532,7 @@ TEST_CASE(event_queues_about_files) {                                   // the q
     CHECK_EQ(told(other, [&] { k<int64_t>("sceKernelPwrite", d, "x", uint64_t(1), int64_t(30)); }), kWritten | kLonger);
     CHECK_EQ(told(d, [&] { k("sceKernelFtruncate", d, int64_t(5)); }), kAttributes);
     CHECK_EQ(told(other, [&] { k("sceKernelChmod", "/data/watched", 0666); }), kAttributes);
-    CHECK_EQ(told(folder, [&] { k("sceKernelMkdir", "/data/new", 0777); }), kWritten | kLinks);
+    CHECK_EQ(told(folder, [&] { k("sceKernelMkdir", "/data/new", 0777); }), kWritten);
     CHECK_EQ(told(folder, [&] { closed(opened("/data/new/a", kWriteOnly | kCreate)); }), 0u);                          // not in this folder
     CHECK_EQ(told(folder, [&] { closed(opened("/data/b", kWriteOnly | kCreate)); }), kWritten);
     const int32_t b = opened("/data/b");
@@ -540,7 +540,13 @@ TEST_CASE(event_queues_about_files) {                                   // the q
     closed(b);
     CHECK_EQ(told(other, [&] { k("sceKernelUnlink", "/data/watched"); }), kDeleted);
     CHECK(!fs::exists(g_folder / "data" / "b") && k("sceKernelUnlink", "/data/c") == 0 && k("sceKernelUnlink", "/data/new/a") == 0);
-    CHECK(k("sceKernelRmdir", "/data/new") == 0 && k("sceKernelDeleteEqueue", queue) == 0);
+    // That a folder has one folder more or less is only told to who asks with kevent: sceKernelAddFileEvent refuses that bit.
+    CHECK(fails(kEINVAL, "sceKernelAddFileEvent", queue, folder, kLinks, uint64_t(3)));
+    const KernelEvent links{uint64_t(folder), -4, kEventAdd, kLinks, 0, 3};
+    CHECK(k("kevent", int32_t(queue), &links, 1, &e, 0, kNoLimit) == 0 && next().filter == 0);
+    CHECK_EQ(k("sceKernelRmdir", "/data/new"), 0);
+    e = next();
+    CHECK(e.filter == -4 && e.ident == uint64_t(folder) && e.fflags == kLinks && e.user == 3 && k("sceKernelDeleteEqueue", queue) == 0);
     closed(d), closed(other), closed(folder);
 }
 

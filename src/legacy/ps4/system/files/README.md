@@ -80,7 +80,7 @@ Asynchronous requests:
   when a command failed: its result says why.
 - A request that is deleted before its end is finished all the same.
 
-Event queues hear of what the title itself does to a file, by whatever descriptor or path, and not of changes from outside. A file that was renamed goes on under its old name for them.
+Event queues hear of what the title itself does to a file, by whatever descriptor or path, and not of changes from outside. A file that was renamed goes on under its old name for them. That a folder has one folder more or less (`NOTE_LINK`) is told to who asks with `kevent`; `sceKernelAddFileEvent` refuses that bit.
 
 `poll` and `select` ask what belongs to others one after the other: a single one wakes the title at once, among several it may take a millisecond for each. `pselect` does not look at its
 signals.
