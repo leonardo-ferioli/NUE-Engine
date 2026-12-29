@@ -107,4 +107,5 @@ All code here is our own. Nothing was copied.
 | [flycast](https://github.com/flyinghead/flycast) `b515623` | GPL-2.0 | read for behaviour only: how registers clear, when transfers are refused, sorted lists, rates |
 | [MAME](https://github.com/mamedev/mame) `d9c2ae35527f15aa2ed5a93edc0d92a0a6871ace`, `src/mame/sega/{dc,dc_g2if,maple-dc,powervr2}.cpp` | LGPL-2.1+ and BSD-3-Clause, by file | read for behaviour only: the G2 registers, their counters and rates |
 | [Deecy](https://github.com/Senryoku/Deecy) `13f9a947ab7a8b4ec4b1df0c856950e436a7cc11` | MIT | facts: values of registers at the start, sorted lists |
+| [katana-recomp](https://github.com/CodaLilitari/katana-recomp) `ded8f8b9b6e783b43e2337fc9ee16ad482dafffe` | Apache-2.0, with an addendum of its own | read for behaviour only: its notes about lists for controllers, and which registers of the system bus it answers |
 | [buhman/dreamcast](https://github.com/buhman/dreamcast) `c19821f46a757537ada7c97e0ce4dc10f3cdeb48` | MIT | facts: the names and addresses of the registers of the system bus |
