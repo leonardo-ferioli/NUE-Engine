@@ -8,6 +8,8 @@
 //   machine->add_code(my_game_module);                                what nue_sh_recomp wrote; the boot file is in memory already (dreamcast/loader)
 //   machine->start(kProgram);
 //   machine->run_until(machine->now() + kClock / 60);
+//
+// Everything happens on the host thread that calls run_until, devices and events too.
 #pragma once
 
 #include "nue_legacy/dreamcast/guest.hpp"
@@ -16,10 +18,13 @@
 #include "nue_legacy/sh/exceptions.hpp"
 #include "nue_legacy/sh/interrupts.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
 namespace nue::legacy::dreamcast {
+
+namespace bridge { class CodeWatch; struct Reports; }
 
 class Machine final : public sh::Host, public machine::Bus {
 public:
@@ -27,7 +32,7 @@ public:
     ~Machine() override;
 
     uint8_t* base() const { return memory_->base(); }
-    ArenaMemory& arena() { return *memory_; }                        // committed: main memory at 0x8C000000
+    ArenaMemory& arena() { return *memory_; }                        // committed: main memory at 0x8C000000. What it allocates is at 0xE4000000 and up, where the console has nothing; the program reaches it there
     sh::FunctionTable& functions() { return functions_; }            // also for host functions at the addresses that the ROM's vectors name
     machine::DeviceMap& devices() { return devices_; }               // physical addresses
     machine::DeviceMap& onchip() { return onchip_; }                 // 0xE4000000 and up, as programs write them
@@ -37,16 +42,27 @@ public:
     // `trapa` and calls to nowhere: null, or a function that answers and returns true.
     using Answer = bool (*)(void* user, Context& ctx, uint8_t* base, uint32_t number);
     void set_trap(Answer answer, void* user) { trap_ = answer; trap_user_ = user; }
+    // Asked last, with the address, before the program stops: a port that wants code interpreted that nobody translated calls sh::interp::fall_back in it. It runs from ctx.pc and leaves the address where the program goes
+    // on there, in the guest's floating point mode.
+    void set_missing(Answer answer, void* user) { nowhere_ = answer; nowhere_user_ = user; }
 
     // Registers what is resident; the other sections are registered when their bytes arrive (CodeCatalogue).
     void add_code(const sh::CodeModule& module);
     sh::CodeCatalogue& code() { return catalogue_; }
+    // An emptied instruction cache does not say which code is new, and programs empty it often. All of memory is looked at for it at most once in this time; what a transfer or a cache instruction named, at once.
+    void set_look_interval(uint64_t cycles);
+    // How many different addresses that nobody answers are written to the log, each once.
+    void set_report_limit(unsigned count);
 
-    // The processor as the boot ROM and the disc's own start-up code leave it (research/dreamcast.md 3.9), at `pc`.
+    // The processor as the boot ROM and the disc's own start-up code leave it (research/dreamcast.md 3.9), at `pc`. Time goes on, memory and devices stay as they are. A host function that starts another program calls it
+    // and returns sh::Jump.
     void start(uint32_t pc = kProgram);
-    // Runs the program until this time (Bus::clock), or until stop() was called. False when it was stopped.
+    // Runs the program until this time (Bus::clock), or until stop() was called. False when it was stopped, or has returned from its first function; it stays so until start() or go_on(). The program is left at the first
+    // place behind the time where it can be, a few cycles later: count frames from a time of your own, not from now().
     bool run_until(uint64_t cycles);
     void stop() { stopped_ = true; context_.yield_at = 0; }          // the program asked to leave: back to the menu, a reset
+    bool stopped() const { return stopped_; }
+    void go_on() { stopped_ = false; }                               // it was only halted
     // A guest function to its end, on the present stack: for tests and for host functions. Environment: Env or GccEnv.
     template <class Environment, class R = void, class... A> R call(uint32_t address, A... arguments) { return sh::call_guest<Environment, R>(context_, base(), address, arguments...); }
 
@@ -63,10 +79,10 @@ public:
     uint8_t* memory(uint32_t address, uint32_t bytes) override;
     void write_block(uint32_t address, const uint8_t* bytes, uint32_t count) override;          // memory, or DeviceMap::write_block
     void read_block(uint32_t address, uint8_t* bytes, uint32_t count) override;
-    void wrote_code(uint32_t address, uint32_t bytes) override;
+    void wrote_code(uint32_t address, uint32_t bytes) override;       // all of main memory: the instruction cache was emptied, and nobody knows where the new code is
 
     // ---- sh::Host
-    void run(Context& ctx, uint8_t* base, uint32_t until) override { functions_.run(ctx, base, until); }
+    void run(Context& ctx, uint8_t* base, uint32_t until) override;   // a host function that waits, with ctx.pc at its own address, is called again after the next event
     void missing(Context& ctx, uint8_t* base) override;               // a label inside a function, then a section that arrived; then it stops with the address
     void checkpoint(Context& ctx, uint8_t* base) override;
     void sleep(Context& ctx, uint8_t* base) override;
@@ -78,6 +94,29 @@ public:
 
 private:
     Machine();
+    class Running;                                                    // run.cpp: from the start of run_until to its end
+    // ---- run.cpp
+    bool may_park(const Context& ctx) const { return running_ && ctx.nesting == 0; }
+    bool over() const { return stopped_ || clock_.now() >= end_; }
+    void look_at_clock(Context& ctx);                                 // events that are due; then the time at which the code comes back
+    void settle(Context& ctx, uint8_t* base);                         // that, and the interrupts that are let in
+    bool deliver(Context& ctx, uint8_t* base, const sh::Interrupt& interrupt);                // true: the handler came back to where the program was
+    void doze(Context& ctx, uint8_t* base);                           // `sleep`
+    void linger(Context& ctx, uint8_t* base);                         // a host function that waits
+    void pass_time(Context& ctx, const char* what);
+    sh::Interrupt pending(const Context& ctx) { return interrupts_ ? interrupts_->pending(ctx.cpu) : sh::Interrupt{}; }
+    // ---- memory.cpp, chip.cpp
+    uint8_t* cache_memory(uint32_t address, unsigned bytes);          // null: the cache is a cache
+    uint64_t read_physical(uint32_t at, unsigned bytes);
+    void write_physical(uint32_t at, uint64_t value, unsigned bytes);
+    void put_block(uint32_t at, const uint8_t* bytes, uint32_t count);
+    uint64_t read_chip(uint32_t address, unsigned bytes);
+    void write_chip(uint32_t address, uint64_t value, unsigned bytes);
+    void write_array(uint32_t address, uint32_t value);
+    void unclaimed(uint32_t address, uint64_t value, unsigned bytes, bool write);
+    // ---- code.cpp
+    [[noreturn]] void nowhere(const Context& ctx);
+
     std::unique_ptr<ArenaMemory> memory_;
     sh::FunctionTable functions_{Memory::code_mask};
     sh::CodeCatalogue catalogue_;
@@ -86,12 +125,19 @@ private:
     Context context_;
     sh::InterruptController* interrupts_ = nullptr;
     void* services_[kServiceCount] = {};
-    Answer trap_ = nullptr;
+    Answer trap_ = nullptr, nowhere_ = nullptr;
     void* trap_user_ = nullptr;
+    void* nowhere_user_ = nullptr;
     alignas(16) uint8_t scratch_[0x2000] = {};
     uint32_t ccr_ = 0;
     uint32_t queue_area_[2] = {0x10000000, 0x10000000};
-    bool stopped_ = false;
+    uint64_t end_ = UINT64_MAX;                                       // of the run
+    uint64_t lively_ = 0;                                             // when something was last armed on the clock, for a program that nobody will wake
+    const char* asker_ = "the program";                               // who made the access that is under way: for the log
+    bool stopped_ = false, running_ = false;
+    enum class Wait : uint8_t { none, sleep, host } wait_ = Wait::none;                       // in the middle of which the last run ended
+    std::unique_ptr<bridge::Reports> reports_;
+    std::unique_ptr<bridge::CodeWatch> watch_;                        // has an event on the clock: after it here, gone before it
 };
 
 }  // namespace nue::legacy::dreamcast
