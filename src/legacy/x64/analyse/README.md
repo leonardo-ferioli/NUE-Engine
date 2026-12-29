@@ -74,13 +74,15 @@ Not seen: an answer in the flags behind a call through a register or memory. Suc
 
 Vectors sorted by address, one byte of map per byte of code, no search over all functions for a single address. `nue_test_legacy_x64_analyse` analyses
 60 MB of synthetic code twice, once with unwind data and once with every function and table listed in the configuration: about 69,000 functions, 15 million instructions
-and 17,000 switches each time. The log of the CI has how long the test takes.
+and 17,000 switches each time. On the machines of the CI, with three other tests running beside it, the whole test with both analyses takes 9 seconds on Linux ARM64, 14 to
+17 on Linux x64 and 16 to 24 on Windows; with the first of them alone it was 7, 7 and 12 to 14. That is one thread and synthetic code: a title has larger functions, more of
+them entered through data, and more doubtful starts.
 
 ## Tests
 
 | Test | |
 |---|---|
-| `nue_test_legacy_x64_analyse` | functions, extents, labels, tables and no-return calls, compared exactly: 23 ways to check an index, tables of addresses, of offsets in the image and with two levels, tables without a check, a table that had been read as code, chains of calls that do not come back, overlapping instructions, functions in pieces, one that runs into the next, each kind of guess, starts that are none; what was found given back as a configuration; 60 MB of code |
+| `nue_test_legacy_x64_analyse` | functions, extents, labels, tables and no-return calls, compared exactly: 23 ways to check an index, tables of addresses, of offsets in the image and with two levels, tables without a check, a table that had been read as code, cases that are functions of their own, chains of calls that do not come back, overlapping instructions, functions in pieces, one that runs into the next, each kind of guess, starts that are none; what was found given back as a configuration; 60 MB of code, every instruction counted |
 | `nue_test_legacy_x64_liveness` | `live_flags` of chosen instructions: loops, writes that may not happen, switches, flags passed between functions |
 
 All of it is code that the tests assemble. No image that a compiler made for a console has been analysed here; `nue_test_legacy_x64_image_pe` runs the analysis on an image with

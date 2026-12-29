@@ -444,6 +444,37 @@ TEST_CASE(a_byte_and_no_check) {
     CHECK(g.p.problems.at(0).find("jump_tables") != std::string::npos);
 }
 
+// Cases that are functions of their own: the jump to them is a tail call, and what nobody had named is a function from then on.
+TEST_CASE(cases_in_other_functions) {
+    Guest g;
+    const Label f = g.named(), known = g.label(), unknown = g.label();
+    Cases c = cases_of(g, 2);
+    compare(g, edi, 3, kAbove, c.other);
+    move(g, eax, edi);
+    through(g, c, 0);
+    bodies(g, c);
+    g.bind(c.table);
+    for (const Label l : {c.at[0], known, c.at[1], unknown}) g.relative_to(l, c.table);
+    g.align(16);
+    g.bind(known);
+    g.name(known);
+    g.ret();
+    g.align(16);
+    g.bind(unknown);
+    g.op(ZYDIS_MNEMONIC_INC, {eax});
+    g.ret();
+    g.run();
+    CHECK(g.good);
+    check_functions(g, {f, known, unknown});
+    check_piece(g, f, c.end);
+    CHECK_EQ(g.function(f).tables.size(), size_t(1));
+    if (g.function(f).tables.size() != 1) return;
+    const JumpTable& t = g.function(f).tables[0];
+    CHECK(t.bounded && t.targets == std::vector<uint64_t>({g.place(c.at[0]), g.place(known), g.place(c.at[1]), g.place(unknown)}));
+    check_list("labels", g.function(f).labels, {g.place(c.at[0]), g.place(c.at[1]), g.place(c.other)});
+    CHECK(g.function(unknown).origin == Origin::Code);
+}
+
 // ---- what comes back
 
 // A function with the bytes of another one inside an instruction: mov eax, imm32; ret. Inside the number: xor eax, eax; ret.
@@ -892,6 +923,7 @@ TEST_MAIN_BEGIN
     RUN(tables_of_offsets_in_the_image);
     RUN(tables_and_code_side_by_side);
     RUN(a_byte_and_no_check);
+    RUN(cases_in_other_functions);
     RUN(calls_that_never_come_back);
     RUN(imports);
     RUN(two_streams_of_instructions);
