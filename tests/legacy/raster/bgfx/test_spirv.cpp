@@ -75,7 +75,7 @@ TEST_CASE(numbers) {
 
 TEST_CASE(every_program_is_a_module) {
     const std::vector<PixelProgram> all = everything();
-    std::vector<bool> seen(size_t(Op::count));
+    std::vector<bool> seen(size_t(Op::count), false);
     for (const PixelProgram& p : all) {
         CHECK(p.check().empty());
         for (const Operation& o : p.operations) seen[size_t(o.op)] = true;
