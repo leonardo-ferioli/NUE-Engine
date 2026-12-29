@@ -100,5 +100,5 @@ the one of the emulators' lists, so it says at once which program it is.
 | `interface_streaming` | the counter against the time base over a second and a hundred; the measurement of `AIInit`; the interrupt; the disc's sound |
 | `output` | the rates of the voices, the check of the clock, what NUE's mixer plays of both sounds |
 
-**Where they have run**: in the workflow `legacy-ppc` with commit `a7ab4e68`, on Windows x64 all of them; on Linux x64 and ARM64 all but `common_clock`, which did not compile there for want
-of an include. The module compiles for Android ARM64, where no tests run. A sound device and a game have not been behind it: what is said of them above is only written.
+**Where they have run**: all of them in the workflow `legacy-ppc`, run 52447240093 with commit `9bb01b44`, on Linux x64, Linux ARM64 and Windows x64. The module compiles for Android ARM64,
+where no tests run. A sound device and a game have not been behind it: what is said of them above is only written.

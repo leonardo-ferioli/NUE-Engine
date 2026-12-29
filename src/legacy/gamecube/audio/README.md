@@ -49,5 +49,5 @@ See `dol_audio`.
 | `dtk` | samples worked out by hand for each filter; sound that hits the ends of the range and comes back; a tone through an encoder of the test, with each filter alone and with the best of them: more than 40 dB, and the history of both sides equal bit by bit |
 | `audio` | the devices at their addresses on a bus of the test; the rate of the DMA set in one and heard in the other; a program that is found and runs; a track from the encoder to the sink, its end, and the same track again; NUE's mixer as the sink |
 
-**Where they have run**: in the workflow `legacy-ppc` with commit `a7ab4e68`, all of them, on Linux x64, Linux ARM64 and Windows x64. The module compiles for Android ARM64, where no tests
-run. The bridge, the disc interface and a game have not been behind it: what is said of them above is only written.
+**Where they have run**: all of them in the workflow `legacy-ppc`, run 52447240093 with commit `9bb01b44`, on Linux x64, Linux ARM64 and Windows x64. The module compiles for Android ARM64,
+where no tests run. The bridge, the disc interface and a game have not been behind it: what is said of them above is only written.
