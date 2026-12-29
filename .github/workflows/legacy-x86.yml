@@ -97,7 +97,9 @@ jobs:
           NUE_XBOX_SPIRV_DIR: ${{ github.workspace }}/spirv
         run: |
           mkdir -p spirv
-          ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_(x86|xbox)_' --no-tests=error --output-on-failure -j 4
+          ctest --test-dir build/${{ matrix.preset }} -R '^nue_test_legacy_(x86|xbox)_' --no-tests=error --output-on-failure -j 4 | tee test.log
+          # The comparisons with an x86 processor are skipped on arm64, which has none (legacy-x86-suites.yml gives it the answers of one). Elsewhere a skipped one is a failure.
+          [ ${{ runner.arch }} = ARM64 ] || ! grep -E 'nue_test_legacy_x86_.*\*\*\*Skipped' test.log
       # The tests of the graphics module write every shader they generate as <name>.spv into that folder.
       - name: Check the generated shaders
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.build.outcome != 'skipped' }}
