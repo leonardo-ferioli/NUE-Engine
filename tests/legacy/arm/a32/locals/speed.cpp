@@ -1,5 +1,5 @@
-// What registers in local variables are worth to 32-bit code: long loops with the registers in the context and in locals. The answers are checked, the times are printed and
-// nothing more; ctest shows them too, for each case by itself.
+// What registers in local variables are worth to 32-bit code: long loops with the registers in the context and in locals. A short run has its answer checked; the time of a long
+// one is printed and nothing more. It is nearly all that the program does, so that the time ctest shows for a case says the same.
 //
 //   run <folder> integer_context | integer_locals | flat_context | flat_locals | float_context | float_locals
 #include "a32/switches/machine.hpp"
@@ -15,7 +15,7 @@
 using guest_test::Machine;
 using namespace nue::legacy::arm;
 
-static constexpr uint32_t kList = 0x03000400, kPasses = 300000;
+static constexpr uint32_t kList = 0x03000400, kPasses = 300000, kChecked = 100;
 
 static uint32_t integer(const uint32_t* words, uint32_t passes) {
     uint32_t mixed = 0, sum = 0;
@@ -58,12 +58,12 @@ int main(int argc, char** argv) {
     uint32_t key = 0;
     for (const Function& f : program.functions) if (f.name == (with_floats ? "floats" : "integer")) key = uint32_t(f.address);
 
+    CHECK_EQ(m.call(key, {kList, kChecked}), with_floats ? floats(list, kChecked) : integer(words, kChecked));
     const auto from = std::chrono::steady_clock::now();
     const uint32_t answer = m.call(key, {kList, kPasses});
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
     CHECK(!m.stopped);
-    CHECK_EQ(answer, with_floats ? floats(list, kPasses) : integer(words, kPasses));
     const double instructions = double(kPasses) * (with_floats ? 128 * 9 : 256 * 7);
-    std::printf("%s: %.3f s, %.3f ns for each of %.0f million instructions\n", what.c_str(), seconds, seconds * 1e9 / instructions, instructions / 1e6);
+    std::printf("%s: %.3f s, %.3f ns for each of %.0f million instructions (%08X)\n", what.c_str(), seconds, seconds * 1e9 / instructions, instructions / 1e6, answer);
     return nue_test::failures() ? 1 : 0;
 }

@@ -1,5 +1,5 @@
-// What registers in local variables are worth to 64-bit code: long loops with the registers in the context and in locals. The answers are checked, the times are printed and
-// nothing more; ctest shows them too, for each case by itself.
+// What registers in local variables are worth to 64-bit code: long loops with the registers in the context and in locals. A short run has its answer checked; the time of a long
+// one is printed and nothing more. It is nearly all that the program does, so that the time ctest shows for a case says the same.
 //
 //   run <folder> integer_context | integer_locals | float_context | float_locals | vector_context | vector_locals
 #include "a64/switches/machine.hpp"
@@ -55,12 +55,13 @@ int main(int argc, char** argv) {
     for (const Function& f : program.functions) if (f.name == (four ? "vectors" : one ? "floats" : "integer")) at = f.address;
 
     const uint64_t passes = four ? 1000000 : 300000;
+    const uint64_t data = uint64_t(reinterpret_cast<uintptr_t>(one || four ? static_cast<const void*>(list) : static_cast<const void*>(words)));
+    CHECK_EQ(m.call(at, data, uint64_t(100)), one || four ? floats(list, 100, four ? 4 : 1) : integer(words, 100));
     const auto from = std::chrono::steady_clock::now();
-    const uint64_t answer = m.call(at, uint64_t(reinterpret_cast<uintptr_t>(one || four ? static_cast<const void*>(list) : static_cast<const void*>(words))), passes);
+    const uint64_t answer = m.call(at, data, passes);
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
     CHECK(!m.stopped);
-    CHECK_EQ(answer, one || four ? floats(list, passes, four ? 4 : 1) : integer(words, passes));
     const double instructions = double(passes) * (four ? 32 * 8 : one ? 128 * 9 : 256 * 7);
-    std::printf("%s: %.3f s, %.3f ns for each of %.0f million instructions\n", what.c_str(), seconds, seconds * 1e9 / instructions, instructions / 1e6);
+    std::printf("%s: %.3f s, %.3f ns for each of %.0f million instructions (%016llX)\n", what.c_str(), seconds, seconds * 1e9 / instructions, instructions / 1e6, (unsigned long long)answer);
     return nue_test::failures() ? 1 : 0;
 }
