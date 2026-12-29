@@ -37,6 +37,13 @@ bool renderer_named(const char* name, bgfx::RendererType::Enum& type) {
     return false;
 }
 
+// Asked for a renderer that it was built without, bgfx starts another one.
+bool built_with(bgfx::RendererType::Enum type) {
+    bgfx::RendererType::Enum all[bgfx::RendererType::Count];
+    const uint8_t count = bgfx::getSupportedRenderers(uint8_t(bgfx::RendererType::Count), all);
+    return std::find(all, all + count, type) != all + count;
+}
+
 constexpr uint32_t kFewestViews = 4;                           // no draw needs more, with the copies before it
 
 bool running = false;                                          // bgfx exists once in a process
@@ -55,6 +62,7 @@ std::unique_ptr<Frame> Frame::start(const BgfxOptions& options, std::string& err
         bgfx::Init init;
         if (options.renderer) {
             if (!renderer_named(options.renderer, init.type)) return error = std::string("no renderer is called ") + options.renderer, nullptr;
+            if (!built_with(init.type)) return error = std::string("bgfx has no ") + options.renderer + " on this system", nullptr;
             init.fallback = false;                             // that one or none
         }
         f->callback_ = std::make_unique<Callback>();

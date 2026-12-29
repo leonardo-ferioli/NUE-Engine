@@ -199,6 +199,10 @@ TEST_CASE(formats) {
     uint8_t rgba[4];
     second.to_host(Format::rgb5a1, reinterpret_cast<const uint8_t*>(&one), rgba, 1);
     CHECK(rgba[0] == 247 && rgba[1] == 140 && rgba[2] == 25 && rgba[3] == 255);
+
+    // The second choice later, for one format, and only once.
+    CHECK(best.widen(Format::depth) && best.of(Format::depth) == bgfx::TextureFormat::D32FS8 && best.of(Format::r16) == bgfx::TextureFormat::R16);
+    CHECK(!best.widen(Format::depth) && !best.widen(Format::rgba8) && !second.widen(Format::depth));
 }
 
 // The whole device, with calls that a layer makes and calls that it should not make. Nothing may stop the process, and what is wrong gives nothing.
@@ -206,6 +210,12 @@ TEST_CASE(without_a_graphics_card) {
     BgfxOptions options;
     options.renderer = "a renderer that nobody has";
     CHECK(create_bgfx_device(options) == nullptr);
+#if defined(__APPLE__)
+    options.renderer = "d3d11";
+#else
+    options.renderer = "metal";
+#endif
+    CHECK(create_bgfx_device(options) == nullptr);             // and not another one in its place
     options.renderer = "noop";
     options.view_limit = 5;                                    // so that it has to send frames off
     options.program_limit = 16;

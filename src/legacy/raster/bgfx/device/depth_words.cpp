@@ -1,6 +1,8 @@
 // Depth and stencil as numbers in a colour texture. A program can read the depth of a buffer but not its stencil, and write a depth but no stencil; the stencil goes bit by bit, with the stencil test.
 #include "bgfx_device.hpp"
 
+#include <array>
+
 namespace nue::legacy::raster::gpu {
 
 namespace {
@@ -69,6 +71,21 @@ void BgfxDevice::depth_from_words(Image& depth, const Rect& area, const Bound& w
         f.depth.stencil_write_mask = uint8_t(bit);
         fill(to, f);
     }
+}
+
+// A renderer that multiplies 24 bits by a rounded 1 / 0xFFFFFF where it should divide gives a program the same number for two neighbours (0xFFFFFE and 0xFFFFFF are both 1 on Mesa's CPU renderer), and what
+// is lost there no program finds again. It happens to about a third of all words, so a few of them tell.
+bool BgfxDevice::keeps_depth_words() {
+    constexpr uint32_t kSide = 16;
+    std::array<uint32_t, kSide * kSide> words, back{};
+    for (uint32_t n = 0; n < words.size(); ++n) words[n] = n < 4 ? 0x00FFFFFF - n : n * 0x9E3779B1u;
+    if (!formats_.drawable(Format::depth)) return true;        // there are none
+    const Texture t = create_texture({kSide, kSide, 1, Format::depth, false});
+    if (!t) return true;
+    update_texture(t, 0, {}, words.data(), kSide * 4);
+    const bool read = read_back(t, {}, back.data(), kSide * 4);
+    destroy(t);
+    return read && back == words;
 }
 
 }  // namespace nue::legacy::raster::gpu

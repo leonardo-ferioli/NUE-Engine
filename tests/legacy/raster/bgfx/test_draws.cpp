@@ -114,7 +114,12 @@ TEST_CASE(blending) {
                     }
                     return p.end();
                 };
-                CHECK(alike(in(name, f == Format::rgba8 ? "blending" : "blending in halves", n).c_str(), f, kSceneSize, picture(graphics), picture(software), f == Format::rgba8 ? 1 : 2));
+                // A graphics card may blend with the 8 bits of the target, and then the colour, the factors and both products are rounded, each by half a step (Mesa's CPU renderer does). Mostly that is one
+                // step in the end, and in a pixel here and there two.
+                const std::vector<uint8_t> mine = picture(graphics), expected = picture(software);
+                const std::string what = in(name, f == Format::rgba8 ? "blending" : "blending in halves", n);
+                CHECK(alike(what.c_str(), f, kSceneSize, mine, expected, 2));
+                if (f == Format::rgba8) CHECK(alike(what.c_str(), f, kSceneSize, mine, expected, 1, kSceneSize * kSceneSize / 200));
             }
         }
     });

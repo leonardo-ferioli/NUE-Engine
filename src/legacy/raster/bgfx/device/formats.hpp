@@ -16,6 +16,8 @@ public:
     void choose(const bgfx::Caps& caps, std::string& remarks);
 
     bgfx::TextureFormat::Enum of(Format f) const { return chosen_[unsigned(f)]; }
+    // From here on the second choice, because the first turned out not to keep what it is given. False when it is in use already, or the renderer has none.
+    bool widen(Format f);
     bool drawable(Format f) const { return drawable_[unsigned(f)]; }
     static uint32_t host_bytes(bgfx::TextureFormat::Enum f);   // of one pixel
 
@@ -25,6 +27,7 @@ public:
 
 private:
     bgfx::TextureFormat::Enum chosen_[unsigned(Format::count)] = {};
+    bgfx::TextureFormat::Enum spare_[unsigned(Format::count)] = {};       // Unknown: none
     bool drawable_[unsigned(Format::count)] = {};
 };
 

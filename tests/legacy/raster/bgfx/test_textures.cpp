@@ -118,11 +118,12 @@ TEST_CASE(drawn_to) {
 
 TEST_CASE(copies) {
     on_every_renderer({}, [](Device& graphics, Device& software, const char* name) {
+        // The sizes are such that no smooth copy is exactly half way between two texels: rgb5a1 has one bit of alpha, and half of it is 0 on one graphics card and 1 on another.
         const struct { const char* what; Rect to, from; } cases[] = {
             {"all of it", {}, {}},
             {"a part", {3, 2, 17, 9}, {20, 13, 17, 9}},
             {"larger", {1, 1, 37, 20}, {5, 7, 11, 6}},
-            {"smaller", {30, 3, 7, 5}, {2, 1, 35, 22}},
+            {"smaller", {30, 3, 7, 5}, {2, 1, 33, 21}},
             {"one texel", {0, 0, 40, 24}, {39, 23, 1, 1}},
         };
         for (Format to : kColors) {

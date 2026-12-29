@@ -83,6 +83,7 @@ private:
     // ---- depth_words.cpp. The words are as in raster/surfaces: the depth in the low 24 bits, the stencil in the high 8, as the bytes of an rgba8 texture as large as the depth buffer (or larger)
     Textures::Scratch words_of(Image& depth, const Rect& area);
     void depth_from_words(Image& depth, const Rect& area, const Bound& words, const Rect& from);
+    bool keeps_depth_words();                                             // whether they come back as they went in
 
     Image* find(Texture texture, const char* where);
     static bool settle(Rect& r, uint32_t width, uint32_t height);        // an empty rectangle is all of it. False when it does not lie inside

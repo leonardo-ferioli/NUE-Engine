@@ -33,9 +33,18 @@ void Formats::choose(const bgfx::Caps& caps, std::string& remarks) {
         const Host::Enum first = other_order ? choices[f][1] : choices[f][0], second = choices[f][1];
         chosen_[f] = can(first, both) ? first : can(second, both) ? second : first;
         drawable_[f] = can(chosen_[f], both);
+        spare_[f] = chosen_[f] != second && can(second, both) ? second : Host::Unknown;
         if (chosen_[f] != choices[f][0]) remarks += std::string(kNames[f]) + " is kept with more bits: the renderer has no texture of that format that it can draw to\n";
         if (!drawable_[f]) remarks += std::string(kNames[f]) + " cannot be drawn to\n";
     }
+}
+
+bool Formats::widen(Format f) {
+    Host::Enum& spare = spare_[unsigned(f)];
+    if (spare == Host::Unknown) return false;
+    chosen_[unsigned(f)] = spare;
+    spare = Host::Unknown;
+    return true;
 }
 
 uint32_t Formats::host_bytes(Host::Enum f) {

@@ -40,7 +40,7 @@ used is filled by way of another texture and a copy, so that earlier draws see w
 | Implemented | everything in `device.hpp`: the five colour formats and depth with stencil, all operations, samplers, factors, tests, topologies; copies of every kind, also of parts of a depth buffer; depth and stencil as words, in and out; `target()`; presenting with the picture's shape and black bars |
 | Accepted and ignored | `Load::discard`: what was there stays |
 | Refused, with one line in the log for each kind | what the CPU device refuses. Constants and textures that are not given are zeros |
-| Another format than asked for | `rgb5a1` is kept as rgba8, `r16` as r32f, `rgba16f` as rgba32f, where a renderer cannot draw to the first. The bytes of a layer stay the same, and the log says it |
+| Another format than asked for | `rgb5a1` is kept as rgba8, `r16` as r32f, `rgba16f` as rgba32f, `depth` as a 32-bit float with stencil, where a renderer cannot draw to the first. The bytes of a layer stay the same, and the log says it. The depth also where 24 bits do not come back as they went in, which the device tries out with 256 words when it starts |
 | Missing | nothing of the interface |
 
 Where it differs from the CPU device, and why:
@@ -49,7 +49,8 @@ Where it differs from the CPU device, and why:
 |---|---|
 | `Caps::read_target` | false unless `BgfxOptions::read_target` asks for it. No renderer of bgfx lets a program read the target, so the device copies the part that a draw touches, before each such draw. It works everywhere, but a layer that can put many draws behind one copy is faster when it does that itself |
 | Blend constant | in 8 bits, because bgfx has it so. The constants of the consoles have 8 bits |
-| Colours | one step of 8 bits: what is between the corners, and the weights of filters, are the graphics card's |
+| Colours | one step of 8 bits: what is between the corners, and the weights of filters, are the graphics card's. After blending two, in a pixel here and there, where a renderer blends with 8 bits and rounds the colour, the factors and the products each (Mesa's CPU renderer) |
+| Depth kept as a float | comparisons are finer than 24 bits: two depths that share a word of 24 bits are not equal |
 | Levels of detail | the graphics card's formula, within what Vulkan and Direct3D allow |
 | `min` and `max` below the smallest normal number, `log2`, `exp2` | the graphics card's |
 | Lines | the diamond rule on Direct3D; Vulkan and OpenGL allow a pixel more or less at the ends of lines that are not straight |

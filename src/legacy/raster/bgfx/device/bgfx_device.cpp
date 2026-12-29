@@ -57,6 +57,10 @@ std::unique_ptr<BgfxDevice> BgfxDevice::start(const BgfxOptions& options, std::s
     d->caps_.name = d->name_.c_str();
     d->caps_.max_texture_size = std::min<uint32_t>(caps.limits.maxTextureSize, 32768);
     d->caps_.read_target = options.read_target;
+    if (!d->frame_->draws_nothing() && !d->keeps_depth_words()) {
+        const bool better = d->formats_.widen(Format::depth) && d->keeps_depth_words();
+        remarks += better ? "depth is kept as a float: the 24 bits of this renderer do not come back as they went in\n" : "the words of a depth buffer do not come back exactly as they went in\n";
+    }
     for (size_t at = 0; at < remarks.size();) {
         const size_t end = remarks.find('\n', at);
         d->complain(remarks.substr(at, end - at));
