@@ -94,4 +94,5 @@ Everything `runtime.hpp` declares is there. Nothing is accepted and ignored.
 
 The translated functions in them are written by hand, as `nue_spu_recomp` would write them. No program of a game was run.
 
-**Where they ran.** Nowhere yet: this is written, and CI has not compiled it.
+**Where they ran.** In CI (`legacy-ppc`, commit `be11968d`) on Linux x64, Windows x64 and Linux ARM64, and on Linux x64 with this module built by itself: all six passed. For Android ARM64 the module
+compiled, and nothing ran. What it costs was not measured.
