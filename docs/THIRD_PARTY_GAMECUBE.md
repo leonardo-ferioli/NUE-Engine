@@ -14,6 +14,7 @@ The conventions are those of [THIRD_PARTY_PPC.md](THIRD_PARTY_PPC.md); what the 
 | Project | Licence | What for |
 |---|---|---|
 | Dolphin `fdecfb0` (`HW/EXI/`, `HW/DVD/`, `HW/SI/`, `HW/StreamADPCM.cpp`) | GPL-2.0-or-later | behaviour |
+| CD-XA, the ADPCM of the disc's sound | public standard (ECMA-130, "Green Book") | the four filters; how the drive keeps its history was read in `StreamADPCM.cpp` and written again |
 | YAGCD | document | registers and formats |
 | pureikyubu `69572aa` (`src/{bba,bbaudp,gbalink}.cpp`) | CC0-1.0 | the Broadband Adapter and the Game Boy Advance cable: meant as the starting point of `net/`, but its chip differs from the data sheet and its cable has the bytes the other way round, so nothing of it came in |
 | libogc `635e9e0` (`libogc/bba.c`), but for the function above | Zlib | in which order a driver uses the registers of the Broadband Adapter |
