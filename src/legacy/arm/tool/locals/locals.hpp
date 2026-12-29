@@ -51,6 +51,7 @@ public:
     virtual Place place(const Text& text, size_t token) const = 0;              // at the word `c` with a dot behind it
     virtual const Word* word(std::string_view name) const = 0;                  // null: not in the list
     virtual bool reference(uint32_t reg) const { (void)reg; return false; }     // functions take it by reference and write it
+    virtual bool rounds(std::string_view name) const = 0;                       // a function whose answer depends on the mode that the host's processor is in
     // The form of a word with reads or writes for locals: another name, and what stands where `c` stood.
     virtual std::string local_word(std::string_view name) const { return std::string(name); }
     virtual std::string local_context() const { return "c"; }

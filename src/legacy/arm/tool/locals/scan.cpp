@@ -75,6 +75,7 @@ private:
 
     // A macro or a function. One that is not in the list and is not given the context cannot touch it, unless it is a macro of the headers.
     bool word(size_t i, std::string_view s) {
+        f_.rounds = f_.rounds || m_.rounds(s);
         const Word* const w = m_.word(s);
         if (!w) return !(s.starts_with("A32_") || s.starts_with("A64_")) || fail(std::string(s));
         f_.sees |= w->sees;

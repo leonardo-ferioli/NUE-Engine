@@ -15,7 +15,7 @@
 using guest_test::Machine;
 using namespace nue::legacy::arm;
 
-static constexpr uint32_t kList = 0x03000400, kPasses = 60000;
+static constexpr uint32_t kList = 0x03000400, kPasses = 300000;
 
 static uint32_t integer(const uint32_t* words, uint32_t passes) {
     uint32_t mixed = 0, sum = 0;

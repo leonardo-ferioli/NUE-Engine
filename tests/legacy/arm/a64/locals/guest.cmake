@@ -30,3 +30,29 @@ function(nue_arm_a64_locals_compiled guest)
     nue_arm_compiled_again(nue_test_legacy_arm_a64_locals_convention ${first} "${guest}" compiled64 "registers_as_locals = 32\nvectors_as_locals = 32\ncalls_change = \"convention\"" O0 O1 O2 Os)
 endfunction()
 cmake_language(EVAL CODE "cmake_language(DEFER CALL nue_arm_a64_locals_compiled [[${a64_guests}/switches/compiled]])")
+
+# The library of a64/compiled, which has been read already: what the clang of the build makes of thirteen files in C++, held against the same files compiled for this machine.
+function(nue_arm_a64_locals_subjects goal lines)
+    set(first nue_test_legacy_arm_a64_subjects)
+    if(NOT TARGET ${first}_${goal}_code)
+        return()                                                        # the compiler cannot make programs for an ARM: that folder has said so
+    endif()
+    set(name nue_test_legacy_arm_a64_locals_subjects_${goal})
+    set(guest "${CMAKE_CURRENT_BINARY_DIR}/${first}_${goal}.guest")
+    set(to "${CMAKE_CURRENT_BINARY_DIR}/${name}.guest")
+    file(MAKE_DIRECTORY "${to}/code")
+    file(CONFIGURE OUTPUT "${to}/subjects.toml" CONTENT "program = \"${guest}/subjects\"\nout = \"code\"\nfiles = 2\n${lines}\n" @ONLY)
+    set(code "${to}/code/subjects.module.cpp" "${to}/code/subjects.0.cpp" "${to}/code/subjects.1.cpp")
+    set(headers "${to}/code/subjects.h" "${to}/code/subjects_config.h")
+    add_custom_command(OUTPUT ${code} ${headers}
+        COMMAND nue_arm_recomp "${to}/subjects.toml"
+        COMMAND ${CMAKE_COMMAND} -E touch ${code} ${headers}            # the recompiler leaves unchanged files alone
+        DEPENDS nue_arm_recomp "${guest}/code/subjects.module.cpp" "${to}/subjects.toml" COMMENT "${name}: recompiling" VERBATIM)
+    nue_arm_a64_suite_code(${name}_code ${code} ${headers})
+    nue_arm_a64_suite_program(${name} SOURCES "${NUE_ARM_TEST_FOLDER}/a64/compiled/run.cpp" CODE ${name}_code INCLUDE "${to}/code" LINK ${first}_here)
+    add_dependencies(${name} ${name}_code)
+    nue_arm_a64_suite_test(${name} ${name} ARGUMENTS "${guest}/subjects.so")
+endfunction()
+nue_arm_a64_locals_subjects(O0 "${a64_usual}")
+nue_arm_a64_locals_subjects(O2 "${a64_every}\ncalls_change = \"convention\"")
+nue_arm_a64_locals_subjects(Oz "${a64_every}")

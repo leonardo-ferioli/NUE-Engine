@@ -32,6 +32,7 @@ public:
         for (const std::string_view name : {"A32_CALL", "A32_CALL_KEY"}) hook(name, all & ~link & ~lost, all & ~kept);           // r14 is written by the call
         for (const std::string_view name : {"A32_CALL_OPEN", "A32_CALL_KEY_OPEN"}) hook(name, all & ~link, all);
         for (const std::string_view name : {"A32_CALL_CLOSE", "A32_SVC", "A32_MRC", "A32_MCR", "A32_CPS", "A32_SRS", "a32_set_status", "a32_set_user_register"}) hook(name, all, all);
+        hook("A32_VMSR", all, all);                                                 // nobody looks, but what was calculated before and what is behind must not meet: locals.cpp
         hook("a32_status", flags, {});
         hook("a32_saved_status", flags, {});                                                                                   // of a mode without one: the status itself
         hook("a32_user_register", range(8, 14), {});
@@ -47,13 +48,14 @@ public:
         memory("A32_SWPB", Word::Both);
         memory("A32_ALIGNED", Word::Aligned);
         // Fields of the context that no register is: the depth of calls, the time that is left, a reservation, the status of the VFP and of the other modes.
-        for (const std::string_view name : {"A32_CALL_DONE", "A32_CAME_BACK_TO", "A32_SPEND", "A32_CLREX", "A32_WAIT", "A32_VMSR", "A32_VFP_LEN", "a32_has_saved_status", "a32_set_saved_status"}) words_[name];
+        for (const std::string_view name : {"A32_CALL_DONE", "A32_CAME_BACK_TO", "A32_SPEND", "A32_CLREX", "A32_WAIT", "A32_VFP_LEN", "a32_has_saved_status", "a32_set_saved_status"}) words_[name];
     }
 
     std::string_view function() const override { return "A32_FUNC"; }
     uint32_t registers() const override { return kCount; }
     const Word* word(std::string_view name) const override { const auto w = words_.find(name); return w == words_.end() ? nullptr : &w->second; }
     bool reference(uint32_t reg) const override { return reg == kQ || reg == kGe; }                 // a32_qadd(.., c.q), a32_uadd8(.., c.ge)
+    bool rounds(std::string_view name) const override { return name.starts_with("a32_v"); }         // vfp.h
 
     Place place(const Text& t, size_t at) const override {
         Place p;

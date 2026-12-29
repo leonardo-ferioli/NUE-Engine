@@ -17,22 +17,20 @@ enum : uint32_t { kLink = 30, kStack = 31, kVectors = 32, kFlags = 64, kCount };
 
 Set range(uint32_t from, uint32_t to) { Set s; for (uint32_t k = from; k <= to; ++k) s.set(k); return s; }
 
-// Functions of numbers and lanes that are given `c`: they read fpcr and the limits beside it, and write fpsr. Without `a64_`.
+// Functions of numbers and lanes that are given `c`: they calculate in the mode that fpcr says, read the limits beside it, and write fpsr. Without `a64_`.
 const std::unordered_set<std::string_view>& numbers() {
     static const std::unordered_set<std::string_view> names = [] {
         std::unordered_set<std::string_view> all = {
             // one number, in float.h and simd/number.h
             "fadd_s", "fadd_d", "fsub_s", "fsub_d", "fmul_s", "fmul_d", "fnmul_s", "fnmul_d", "fdiv_s", "fdiv_d", "fmax_s", "fmax_d", "fmin_s", "fmin_d", "fmaxnm_s", "fmaxnm_d", "fminnm_s", "fminnm_d",
-            "fsqrt_s", "fsqrt_d", "fmadd_s", "fmadd_d", "fmsub_s", "fmsub_d", "fnmadd_s", "fnmadd_d", "fnmsub_s", "fnmsub_d", "frint_s", "frint_d",
+            "fcmp_s", "fcmp_d", "fcmpe_s", "fcmpe_d", "fsqrt_s", "fsqrt_d", "fmadd_s", "fmadd_d", "fmsub_s", "fmsub_d", "fnmadd_s", "fnmadd_d", "fnmsub_s", "fnmsub_d", "frint_s", "frint_d",
             "fmulx_s", "fmulx_d", "fabd_s", "fabd_d", "frecps_s", "frecps_d", "frsqrts_s", "frsqrts_d", "frecpe_s", "frecpe_d", "frsqrte_s", "frsqrte_d", "frecpx_s", "frecpx_d",
             "fcvts_s", "fcvts_d", "fcvtu_s", "fcvtu_d", "scvtf_s", "scvtf_d", "ucvtf_s", "ucvtf_d", "fcvt_d_s", "fcvt_s_d", "fcvt_h_s", "fcvt_h_d", "fcvt_s_h", "fcvt_d_h", "fcvtx_s_d",
             // lanes, in simd/
             "fadd", "fsub", "fmul", "fdiv", "fmulx", "fabd", "fmax", "fmin", "fmaxnm", "fminnm", "frecps", "frsqrts", "frecpe", "frsqrte", "fmla", "fmls", "fsqrt", "frint", "fcvts", "fcvtu", "scvtf", "ucvtf",
             "faddp", "fmaxp", "fminp", "fmaxnmp", "fminnmp", "fmaxv", "fminv", "fmaxnmv", "fminnmv", "fcmeq", "fcmge", "fcmgt", "facge", "facgt", "fcvtl_s_h", "fcvtl_d_s", "fcvtn_h_s", "fcvtn_s_d",
             "fcvtxn_s_d", "qadd", "qsub", "qadd_other", "qabs", "qneg", "qshl", "qshlu", "qshlv", "qrshlv", "qshift", "qdmulh", "qrdmulh", "qdmull", "qdmlal", "qdmlsl", "qxtn", "qxtun", "qshrn", "qrshrn",
-            "qshrun", "qrshrun", "fit", "unknown",
-            // fields of the context that no register is
-            "set_fpcr", "load_exclusive", "store_exclusive"};
+            "qshrun", "qrshrun", "fit", "unknown"};
         return all;
     }();
     return names;
@@ -51,6 +49,9 @@ public:
 
         for (const std::string_view name : {"A64_CALL", "A64_CALL_INDIRECT", "A64_CALL_OVER_WORD"}) hook(name, all & ~link & ~lost, all & ~kept);         // x30 is written by the call
         for (const std::string_view name : {"A64_SVC", "A64_SPIN", "A64_READ_REGISTER", "A64_WRITE_REGISTER", "A64_TICKS"}) hook(name, all, all);
+        hook("a64_set_fpcr", all, all);                                             // nobody looks, but what was calculated before and what is behind must not meet: locals.cpp
+        words_["a64_load_exclusive"];                                               // the reservation, which no register is
+        words_["a64_store_exclusive"];
         for (const std::string_view name : {"a64_fcmp_s", "a64_fcmp_d", "a64_fcmpe_s", "a64_fcmpe_d"}) hook(name, {}, flags);
         leave("return", all & ~lost, false);
         leave("A64_RETURN_BY", all & ~lost, false);
@@ -68,8 +69,9 @@ public:
     uint32_t registers() const override { return kCount; }
     const Word* word(std::string_view name) const override {
         if (const auto w = words_.find(name); w != words_.end()) return &w->second;
-        return name.starts_with("a64_") && numbers().count(name.substr(4)) ? &free_ : nullptr;
+        return rounds(name) ? &free_ : nullptr;
     }
+    bool rounds(std::string_view name) const override { return name.starts_with("a64_") && numbers().count(name.substr(4)); }
     // One function for the flags in the context, another for the flags in locals.
     std::string local_word(std::string_view name) const override { return "a64_local_" + std::string(name.substr(4)); }
     std::string local_context() const override { return "n_, z_, c_, l_"; }

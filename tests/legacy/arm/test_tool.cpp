@@ -21,6 +21,10 @@ static Said g_said;
 static std::string text_of(const std::filesystem::path& path) { std::ifstream in(path, std::ios::binary); std::stringstream s; s << in.rdbuf(); return s.str(); }
 static void write(const std::filesystem::path& path, const std::string& text) { std::ofstream(path, std::ios::binary) << text; }
 static bool has(const std::string& text, const std::string& what) { return text.find(what) != std::string::npos; }
+static void same(const std::string& text, const std::string& wanted, int line) {
+    CHECK(text == wanted);
+    if (text != wanted) std::printf("  line %d: \"%s\" is not \"%s\"\n", line, text.c_str(), wanted.c_str());
+}
 static int run(const std::string& options, std::vector<std::string> more = {}) {
     write(g_folder / "options.toml", "program = \"p\"\nout = \"code\"\n" + options);
     g_said = {};
@@ -105,10 +109,10 @@ TEST_CASE(files_and_time_stamps) {
     };
     age();
     expect(run("files = 7\n"), 0, "the same again");
-    CHECK_STR(renewed().c_str(), "");
+    same(renewed(), "", __LINE__);
     put(arm_program(false, 5));
     expect(run("files = 7\n"), 0, "one constant changed");
-    CHECK_STR(renewed().c_str(), "p.3.cpp p.module.cpp ");
+    same(renewed(), "p.3.cpp p.module.cpp ", __LINE__);
     age();
     expect(run("files = 7\nlandings = \"none\"\ncomments = false\n"), 0, "another option");
     CHECK(has(renewed(), "p.0.cpp ") && !has(renewed(), "p_config.h") && !has(renewed(), "p.h "));
@@ -144,7 +148,7 @@ TEST_CASE(what_a_run_says) {
     // Another run with the same input says the same.
     const std::string before = g_said.out;
     expect(run("", {"--stats"}), 0, "again");
-    CHECK_STR(g_said.out.c_str(), before.c_str());
+    same(g_said.out, before, __LINE__);
 
     expect(run("registers_as_locals = true\n", {"--stats"}), 0, "registers");
     CHECK(has(g_said.out, "\nin locals     6 functions with ") && has(g_said.out, "not understood: 0; nothing to gain: 1\n"));
@@ -157,15 +161,15 @@ TEST_CASE(problems) {
     expect(run("allow_problems = true\n"), 0, "allowed");
     CHECK(has(g_said.err, "08000") && !has(g_said.err, "ERROR") && has(g_said.out, " 1 problems, "));
 
-    CHECK_STR(reason("f_1000: no instruction at 1010 (C4001234)").c_str(), "no instruction at # (#)");
-    CHECK_STR(reason("bad_1000: refused: 1008 f8408421 ldr x1, [x1], #8: the base is written back").c_str(), "refused: ldr: the base is written back");
-    CHECK_STR(reason("p_02000800: not translated: 02000804 setend be").c_str(), "not translated: setend");
-    CHECK_STR(reason("p_02000800: 02000810 add pc, pc, r0, lsl #2: a jump through a table, and nothing before it says how long the table is. If this is all\nswitch = ").c_str(),
-              "add: a jump through a table, and nothing before it says how long the table is");
-    CHECK_STR(reason("p_1000: 1010: a jump to a place that is worked out from something unknown, x8").c_str(), "#: a jump to a place that is worked out from something unknown, x8");
-    CHECK_STR(reason("[[switch]]: there is no br at 1010").c_str(), "[[switch]]: there is no br at #");
-    CHECK_STR(reason("[cycles]: nothing costs what is called add").c_str(), "[cycles]: nothing costs what is called add");
-    CHECK_STR(reason("landing_points: DEADBEEF is in no function").c_str(), "landing_points: # is in no function");
+    same(reason("f_1000: no instruction at 1010 (C4001234)"), "no instruction at # (#)", __LINE__);
+    same(reason("bad_1000: refused: 1008 f8408421 ldr x1, [x1], #8: the base is written back"), "refused: ldr: the base is written back", __LINE__);
+    same(reason("p_02000800: not translated: 02000804 setend be"), "not translated: setend", __LINE__);
+    same(reason("p_02000800: 02000810 add pc, pc, r0, lsl #2: a jump through a table, and nothing before it says how long the table is. If this is all\nswitch = "),
+              "add: a jump through a table, and nothing before it says how long the table is", __LINE__);
+    same(reason("p_1000: 1010: a jump to a place that is worked out from something unknown, x8"), "#: a jump to a place that is worked out from something unknown, x8", __LINE__);
+    same(reason("[[switch]]: there is no br at 1010"), "[[switch]]: there is no br at #", __LINE__);
+    same(reason("[cycles]: nothing costs what is called add"), "[cycles]: nothing costs what is called add", __LINE__);
+    same(reason("landing_points: DEADBEEF is in no function"), "landing_points: # is in no function", __LINE__);
 }
 TEST_CASE(options_that_do_not_fit) {
     put(arm_program());

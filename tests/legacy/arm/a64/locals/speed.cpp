@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
     uint64_t at = 0;
     for (const Function& f : program.functions) if (f.name == (four ? "vectors" : one ? "floats" : "integer")) at = f.address;
 
-    const uint64_t passes = four ? 200000 : 60000;
+    const uint64_t passes = four ? 1000000 : 300000;
     const auto from = std::chrono::steady_clock::now();
     const uint64_t answer = m.call(at, uint64_t(reinterpret_cast<uintptr_t>(one || four ? static_cast<const void*>(list) : static_cast<const void*>(words))), passes);
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();

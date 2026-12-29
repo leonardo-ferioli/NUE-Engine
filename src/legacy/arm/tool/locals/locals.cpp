@@ -28,6 +28,7 @@ public:
         if (!t_.read(&r.refused) || !read_graph(t_, m_.function(), g_, &r.refused)) return r;
         facts_.resize(g_.nodes.size());
         for (size_t i = 0; i < g_.nodes.size(); ++i) if (!scan(m_, t_, g_.nodes[i], facts_[i], &r.refused)) return r;
+        same_mode();
         dirty();
         wanted();
         kept_ = m_.choose(gain());
@@ -45,6 +46,13 @@ public:
     std::string take() { return std::move(out_); }
 
 private:
+    // The rounding mode is the host processor's, and the compiler knows nothing of it: of two equal calculations with a call between them it keeps one, although the callee may
+    // have changed the mode. Operands that come out of the context again are not equal to it. So a function that calculates takes nothing for unchanged behind a call.
+    void same_mode() {
+        if (std::none_of(facts_.begin(), facts_.end(), [](const Facts& f) { return f.rounds; })) return;
+        for (Facts& f : facts_) if (f.changes.any()) f.changes |= f.sees;
+    }
+
     // ---- where a local may have a value that the context has not
     void dirty() {
         const size_t n = g_.nodes.size();

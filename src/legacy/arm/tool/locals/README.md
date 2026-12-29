@@ -42,6 +42,7 @@ list**, with a line in `tests/legacy/arm/test_tool_locals.cpp`.
 | tail calls, jumps, returns | everything that changed; by the convention not the flags of a return | |
 | system calls, coprocessors, mode changes, the kernel's registers | everything that changed | all that is read again |
 | `A32_POLL` | everything that changed, once the time is over | all that is read again, likewise. While there is time left, neither costs anything |
+| a write of FPCR or FPSCR | everything that changed | all that is read again: see below |
 | stops | everything that changed | |
 | 32-bit code with paged memory: a load or store | everything that changed, if the address belongs to a device and not to memory | |
 | 32-bit code: exclusive accesses that check their address | everything that changed, if the check fails | |
@@ -57,6 +58,10 @@ of `v8` to `v15`) as it found them, and nobody reads the flags of the caller or 
 loaded again behind each call. Compilers keep to it, people who write in assembly often do not: the BIOS calls and the sound mixers of handheld games, code that hands its
 result over in the carry. The option is right for a program that is compiled code throughout, and one function that breaks the rule shows as a value that is wrong in its
 caller. The host's own functions must keep to it as well; those behind `A64Host` and the system calls of 32-bit code may change what they like, as before.
+
+One thing the compiler cannot see: the callee may have changed the rounding mode, or whether small numbers are flushed (`fesetround` does nothing else). The mode is that of the host's processor, and of two equal
+calculations with a call between them a compiler keeps one. So a function that calculates with floating point loads everything again behind its calls, convention or not. The same holds for a function that
+writes the mode itself.
 
 A register that the callee has to save is stored before the call all the same, because the callee saves it by writing it to the stack, from the context.
 

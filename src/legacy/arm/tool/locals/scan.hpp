@@ -19,6 +19,7 @@ struct Facts {
     Set defines;                                        // written at the start of the statement: what was in it before does not matter
     Set sees, changes;
     bool leaves = false, rare = false, poll = false;
+    bool rounds = false;                                // it calculates in the mode that the guest has set
     std::vector<std::pair<uint32_t, uint32_t>> arguments;               // of the word that polls
     std::vector<Access> accesses;
     std::vector<Edit> edits;

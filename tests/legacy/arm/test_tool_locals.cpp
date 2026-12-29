@@ -224,6 +224,44 @@ TEST_CASE(vector_registers) {
     HAS(text, "A64Local v0_ = a64_local_v(c.v[0]);");
     CHECK_EQ(g_result.kept.count(), 2u);
 }
+TEST_CASE(calculations_and_the_rounding_mode) {
+    // The mode is the host processor's: two equal sums with a change of it between them are two sums, and only what comes out of the context again is new to the compiler.
+    const std::string sums = R"(    {
+        c.v[8] = a64_v(a64_fadd_d(c, a64_d(c.v[8]), a64_d(c.v[8])));
+    }
+    {
+        c.v[8] = a64_v(a64_fadd_d(c, a64_d(c.v[8]), a64_d(c.v[9])));
+    }
+    {
+        BETWEEN
+    }
+    {
+        c.v[10] = a64_v(a64_fadd_d(c, a64_d(c.v[8]), a64_d(c.v[8])));
+    }
+    {
+        c.v[11] = a64_v(a64_fadd_d(c, a64_d(c.v[8]), a64_d(c.v[8])));
+    }
+    {
+        return;
+    }
+)";
+    const auto with = [](std::string body, const std::string& between) { return body.replace(body.find("BETWEEN"), 7, between); };
+    const std::string call = "A64_CALL(g, A64_IMAGE(p, 0x14ull));";
+    HAS(wide(with(sums, "a64_set_fpcr(c, c.x[0]);"), 0, 8), "        c.v[8] = a64_local_q(v8_); a64_set_fpcr(c, c.x[0]); v8_ = a64_local_v(c.v[8]);\n");
+    HAS(wide(with(sums, call), 0, 8, true), "        c.v[8] = a64_local_q(v8_); " + call + " v8_ = a64_local_v(c.v[8]);\n");
+
+    // The convention holds where nothing is calculated.
+    const std::string counting = "    c.x[19] = c.x[19] + 0x1ull;\n    c.x[19] = c.x[19] + c.x[19];\n    " + call + "\n    c.x[0] = c.x[19] + 0x1ull;\n    c.x[1] = c.x[19] + 0x2ull;\n    MORE\n    return;\n";
+    const auto more = [&](const std::string& what) { std::string body = counting; return body.replace(body.find("MORE"), 4, what); };
+    HAS(wide(more("c.v[0] = c.x[1];"), 6, 0, true), "    c.x[19] = x19_; " + call + "\n");
+    HAS(wide(more("c.v[0] = a64_v(a64_scvtf_d(c, int64_t(c.x[19])));"), 6, 0, true), "    c.x[19] = x19_; " + call + " x19_ = c.x[19];\n");
+    HAS(wide(more("a64_fcmp_d(c, a64_d(c.v[0]), 0.0);"), 6, 0, true), "    c.x[19] = x19_; " + call + " x19_ = c.x[19];\n");
+
+    // The same for the VFP, whose registers stay in the context: what goes there from a local may not be known either.
+    HAS(narrow("    c.r[4] = c.r[4] + 1;\n    c.r[4] = c.r[4] + c.r[5];\n    c.sw[0] = c.r[4];\n    A32_VMSR(c.r[0]);\n    c.sw[1] = c.r[4];\n    A32_RETURN(c.r[14]);\n"),
+        "    c.r[4] = r4_; A32_VMSR(c.r[0]); r4_ = c.r[4];\n");
+    HAS(narrow("    c.s[0] = a32_vcvt_f32_s32(c.sw[0], c.fpscr);\n" + kCall, true), "    c.r[4] = r4_; A32_CALL(g, 0x100u, 0x10u); r4_ = c.r[4];\n");
+}
 TEST_CASE(places_where_a_longjmp_lands) {
     // The text of a function with a resume point. What the handler finds in the context is what the jump put there.
     const std::string text = wide(R"(    const uint64_t entry = c.x[31];
@@ -279,5 +317,6 @@ TEST_MAIN_BEGIN
     RUN(what_is_not_understood);
     RUN(flags_of_64_bit_code);
     RUN(vector_registers);
+    RUN(calculations_and_the_rounding_mode);
     RUN(places_where_a_longjmp_lands);
 TEST_MAIN_END

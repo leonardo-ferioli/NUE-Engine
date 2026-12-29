@@ -134,8 +134,9 @@ TEST_CASE(files_that_cannot_be_read) {
     refused("entries_file = \"bad.txt\"\n", "3", "bad.txt:3: a hexadecimal address");
     std::ofstream(g_folder / "bad.txt", std::ios::binary) << "8000;8004\n";
     refused("entries_file = \"bad.txt\"\n", "3", "bad.txt:1: a hexadecimal address");
-    CHECK(!read("out = \"c\"\n", o) && g_error.find("program and out are needed") != std::string::npos);
-    CHECK(!read("program = \"p\"\n", o));
+    Options only_out, only_program;
+    CHECK(!read("out = \"c\"\n", only_out) && g_error.find("program and out are needed") != std::string::npos);
+    CHECK(!read("program = \"p\"\n", only_program));
 }
 
 TEST_MAIN_BEGIN
