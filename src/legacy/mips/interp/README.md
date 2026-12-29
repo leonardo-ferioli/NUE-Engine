@@ -87,7 +87,6 @@ From the processors, the same as recompiled code:
 - Interrupts are taken at checkpoints, which are jumps, not between any two instructions.
 - The target of a branch in a slot is counted as each processor does it: from the slot of the second branch on the R3000A and the VR4300, from the second branch itself on the R5900 (recorded on a console). For the PSP nobody
   knows; it does as the R5900.
-
 - The R5900's registers for breakpoints and for counting (24 and 25 of coprocessor 0, with a second number in the low bits of the word) are refused with a number other than 0, as in the recompiler: `Host::cop0_read` has no
   place for it.
 
@@ -95,8 +94,8 @@ Speed: it decodes each word every time it meets it. That is enough for tests and
 
 ## What the comparison found
 
-- **No difference in translated code.** Every function of the family's guests, 48 times each, and 1361 functions made of every instruction that has a translation, came out the same both ways on x64 and ARM64, Linux and Windows:
-  registers, memory, guest time, and what the host was asked with the registers at that moment.
+- **No difference in translated code.** Every function of the family's guests but the one that waits for ever, 48 times each, and 1361 functions made of every instruction that has a translation, came out the same both ways:
+  registers, memory, guest time, and what the host was asked with the registers at that moment. On x64 with Linux and Windows and on ARM64 with Linux, trial by trial.
 - **The decoder does not name the register that `sc` and `scd` write.** They leave in rt whether they stored; rabbitizer's tables say that rt is only read, and `Instruction::writes()` (`decode/`) passes that on.
   `emit/flow_constants.cpp` knows better and says so. The analysis (`analyse/state.cpp`) does not: a register that held an address counts as holding it after an `sc` of the same register. It would take a program in
   assembly language that jumps or loads through that register to notice. The place to mend it is `decode/instruction.cpp`, beside the other exceptions to the tables.
@@ -115,7 +114,7 @@ In `tests/legacy/mips/interp`, as `nue_test_legacy_mips_interp_...`:
 | `coverage_mips`, `_r5900`, `_allegrex` | that both know the same instructions and charge the same time for them, and that a word with bits outside its fields does what it does without them | the recompiler's decoder and groups |
 | `registers` | that an instruction writes no general register that the decoder does not name, and that nothing depends on one that it does not name as read: the analysis and the load delay rest on this | the interpreter, with other values in all registers that are said not to matter |
 | `run_r3000`, `run_others` | the programs of the pipeline tests with everything interpreted, and with every second function translated, through `run` and through `fallback`: calls and jumps across, `longjmp` through both, the load delay, guest time to the cycle, events, waiting loops, imports, overlays, the geometry engine, a branch in a slot, code that arrives while the program runs | `mips/pipeline_checks.hpp`: ps2autotests (recorded on consoles) and the source of each function |
-| `single_step` | the R3000A against [SingleStepTests/r3000](https://github.com/SingleStepTests/r3000): 55 instructions, 1000 cases each, with a load on its way and a branch around them. Needs the folder with the `*.json.bin` files (`v1`) in `NUE_R3000_TESTS`, and is skipped (77) without it | the vectors, which come from an emulator. Misaligned accesses, which raise an address error there, are counted and left out |
+| `single_step` | the R3000A against [SingleStepTests/r3000](https://github.com/SingleStepTests/r3000): 55 instructions, 1000 cases each, with a load on its way and a branch around them. Needs the folder with the `*.json.bin` files (`v1`) in `NUE_R3000_TESTS`, and is skipped (77) without it, as in `legacy-mips.yml` | the vectors, which come from an emulator. Misaligned accesses, which raise an address error there, are counted and left out |
 
 ## Origin
 
