@@ -37,7 +37,9 @@ inline uint32_t bits_of(float v) { return std::bit_cast<uint32_t>(v); }
 inline float number(uint32_t b) { return std::bit_cast<float>(b); }
 inline Vec4 numbers(const Bits4& b) { return {number(b[0]), number(b[1]), number(b[2]), number(b[3])}; }
 
-struct Random {                                                     // the same sequence everywhere
+// The same numbers everywhere. What they are used for is not: compilers work out the arguments of a call in different orders (clang for Windows from the last one), so the
+// random states of a test differ between systems.
+struct Random {
     uint64_t state;
     explicit Random(uint64_t seed) : state(seed * 0x9E3779B97F4A7C15ull + 1) {}
     uint32_t next() {
