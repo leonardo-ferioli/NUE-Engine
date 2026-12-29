@@ -7,7 +7,8 @@ The conventions are those of [THIRD_PARTY_PPC.md](THIRD_PARTY_PPC.md): "decided"
 | Component | In the tree | Where | Origin | Licence | In a game? |
 |---|---|---|---|---|---|
 | AMD's address library, R600 | decided | `gfx/third_party/addrlib` | [decaf-emu/addrlib](https://github.com/decaf-emu/addrlib) `194162c` | MIT (AMD) | **yes** |
-| Opcodes of the graphics processor | decided | `gfx/third_party/mesa` | [Mesa](https://gitlab.freedesktop.org/mesa/mesa) `436a827`: `src/gallium/drivers/r600/{r600_isa.h,r600d.h,r600_sq.h}` | MIT | **yes** |
+| Opcodes of the graphics processor | **yes** | `gfx/shaders/third_party/mesa/r700_alu.inc` (licence beside it) | [Mesa](https://gitlab.freedesktop.org/mesa/mesa) `436a827`: the table `r600_alu_op_table` of `src/gallium/drivers/r600/r600_isa.c`, the columns of the R700, written out as a list of macros | MIT, Copyright 2012 Vadim Girlin | **yes** |
+| Writer of fetch shaders | **yes**, adapted | `gfx/shaders/fetch/make.cpp` (licence in `gfx/shaders/third_party/tekken`) | [Tekken Tag Tournament 2 port](https://github.com/Petexy/Tekken-Tag-2-Recompiled) `19ace6c`: `runtime/src/gx2/shader.cpp` | MIT, Copyright 2026 Petexy / Linexy | **yes** |
 | RPX reader, EABI rules, packet writer, microcode decoder, heaps | decided, as the starting point | the folder of each part, `third_party/tekken-recomp` where a file is taken as it is | [Tekken Tag Tournament 2 port](https://github.com/Petexy/Tekken-Tag-2-Recompiled) `19ace6c`: `recomp/src/{rpx,program}.cpp`, `runtime/src/{os,gx2,gpu,latte}/` | MIT | **yes** |
 | Structures, enumerations and export lists of the system libraries | decided | the headers of each part | [wut](https://github.com/devkitPro/wut) `e278713`: `include/`, `cafe/*.def` | zlib | **yes** |
 | zlib (inflate) | used where it is | `src/audio/third_party/zlib` | see [THIRD_PARTY_AUDIO.md](THIRD_PARTY_AUDIO.md) | zlib | **yes** |
