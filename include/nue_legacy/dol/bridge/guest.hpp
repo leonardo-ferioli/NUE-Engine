@@ -37,8 +37,8 @@ public:
     virtual ArenaMemory& arena() = 0;
     virtual ppc::PPCFunctionTable& functions() = 0;
     virtual Bus& bus() = 0;
-    virtual Clock& clock() = 0;
-    virtual InterruptLines& interrupts() = 0;       // the lines of the processor interface; its registers are in dol/system
+    virtual Clock& clock() = 0;                     // now(), at() and cancel() from any thread; the actions run on the guest's
+    virtual InterruptLines& interrupts() = 0;       // the lines of the processor interface; its registers are in dol/system. From any thread, too
     virtual Memory& memory() = 0;
     Machine machine() { return {interrupts(), clock(), memory()}; }
     virtual void set_pipe(PipeTarget* target) = 0;
@@ -62,6 +62,9 @@ public:
     virtual void wait() = 0;                                                           // nothing to do for the guest: sleeps until the next event or interrupt
     virtual bool in_interrupt() const = 0;
 };
+
+// The machine that a host function was called from: replacements get the context and nothing else.
+Guest& guest_of(ppc::PPCContext750& ctx);
 
 // SDK functions a module answers in place of the game's (an optional shortcut, never a need): the module lists them, the port decides.
 struct Replacement { const char* name; ppc::PPCFunction750* function; };
