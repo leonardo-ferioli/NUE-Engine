@@ -9,11 +9,12 @@ struct Trace {                                                                  
     ~Trace() { say("~%d ", id); }
     int32_t id;
 };
-uint32_t g_copies, g_gone;
+uint32_t g_copies, g_gone;                                                              // several threads count
+void count(uint32_t& what) { __atomic_fetch_add(&what, 1, __ATOMIC_RELAXED); }
 struct Error {
     explicit Error(int32_t code) : code(code) {}
-    Error(const Error& o) : code(o.code) { ++g_copies; }
-    virtual ~Error() { ++g_gone; }
+    Error(const Error& o) : code(o.code) { count(g_copies); }
+    virtual ~Error() { count(g_gone); }
     virtual const char* what() const { return "error"; }
     int32_t code;
 };

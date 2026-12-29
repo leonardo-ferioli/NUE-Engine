@@ -66,12 +66,15 @@ int32_t print(uint64_t, const char* format, A64VarArgs more) { write(format, [&]
 int32_t flush(uint64_t) { return 0; }
 [[noreturn]] void give_up(A64Context& c) { throw Process::Stopped("abort, called from\n" + a64_backtrace(c, 12)); }
 
-// Division of 128 bits, which the compiler has from its own library: two registers for each number.
+// Division of 128 bits, which the compiler has from its own library, and shifts, which it leaves to that library when the code has to be small: two registers for each number.
 using Unsigned = unsigned __int128;
 __int128 divide_unsigned(__int128 a, __int128 b) { return __int128(Unsigned(a) / Unsigned(b)); }
 __int128 rest_unsigned(__int128 a, __int128 b) { return __int128(Unsigned(a) % Unsigned(b)); }
 __int128 divide(__int128 a, __int128 b) { return a / b; }
 __int128 rest(__int128 a, __int128 b) { return a % b; }
+__int128 shift_left(__int128 a, int32_t n) { return __int128(Unsigned(a) << n); }
+__int128 shift_right(__int128 a, int32_t n) { return __int128(Unsigned(a) >> n); }
+__int128 shift_right_signed(__int128 a, int32_t n) { return a >> n; }
 
 // What a C++ compiler calls: destructors of static objects, objects inside functions, and a virtual function that nobody wrote.
 int32_t at_exit(uint64_t, uint64_t, uint64_t) { return 0; }                         // the program never ends
@@ -106,6 +109,9 @@ std::map<std::string, A64Function> imports() {
         {"__umodti3", a64_host<&rest_unsigned>},
         {"__divti3", a64_host<&divide>},
         {"__modti3", a64_host<&rest>},
+        {"__ashlti3", a64_host<&shift_left>},
+        {"__lshrti3", a64_host<&shift_right>},
+        {"__ashrti3", a64_host<&shift_right_signed>},
         {"__cxa_atexit", a64_host<&at_exit>},
         {"__cxa_guard_acquire", a64_host<&begin_static>},
         {"__cxa_guard_release", a64_host<&end_static>},
