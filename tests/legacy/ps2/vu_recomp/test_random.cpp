@@ -24,7 +24,7 @@ void compare(std::span<const VectorUnit::Native> natives) {
         std::fill(s.code().begin(), s.code().end(), uint8_t(0));
         s.changed(0, uint32_t(s.code().size()));
         s.load(random.program(), random.at());
-        for (uint32_t round = 0; round < 12; ++round) {
+        for (uint32_t round = 0; round < 40; ++round) {
             Dice d(seed * 1000 + round);
             fill_registers(d, s.registers);
             fill_registers(d, s.unit1);

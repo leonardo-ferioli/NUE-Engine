@@ -1,5 +1,6 @@
 // Programs made at random from every instruction of the vector units, that always end: pairs whose registers are few, so that they get in each other's way; branches forward, one in the slot of another, after counts that
-// they may not see yet; loops in loops; calls; packets one after the other; ends in the middle. The same seed gives the same program on every host.
+// they may not see yet; loops in loops; calls; packets one after the other; ends in the middle. A seed gives the same program to make_random.cpp and to the test, for one compiler builds both; another compiler may make
+// another program of it.
 //
 // What an encoding means is asked of vu::decode: words are drawn until one is an instruction that suits the place.
 #pragma once
@@ -208,7 +209,7 @@ private:
     std::vector<int> known_, calls_;                             // the calls there are, and those that are not written yet
 };
 
-inline constexpr uint32_t kRandomPrograms = 300;
+inline constexpr uint32_t kRandomPrograms = 160;
 inline unsigned random_unit(uint32_t seed) { return seed % 5 == 0 ? 0u : 1u; }
 
 // ---------------------------------------------------------------------------------------------------- what a program finds
