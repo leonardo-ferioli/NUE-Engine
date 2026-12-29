@@ -83,12 +83,7 @@ static uint32_t first_writer(X86Context& ctx, uint32_t) {
 TEST_CASE(together) {
     t_trace.clear();
     Running c;
-    const int code = c.run<&first_writer>();
-    if (code == -1 && c.fault.find("is not written yet") != std::string::npos) {
-        std::printf("  not tested: a thread that has to wait needs ke/, which is not there yet\n");
-        return;
-    }
-    CHECK_EQ(code, 0);
+    CHECK_EQ(c.run<&first_writer>(), 0);
     if (t_trace != "|ababWWcc") std::printf("  %s\n", t_trace.c_str());
     CHECK(t_trace == "|ababWWcc");
 }

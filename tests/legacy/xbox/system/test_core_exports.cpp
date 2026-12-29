@@ -1,5 +1,5 @@
-// What the parts of the kernel owe each other: every export has one owner, a family's state is its own, an exception of the kernel reaches whoever delivers them. And that the
-// exports of the folders dbg, hal, ex, xe and av are all there.
+// What the parts of the kernel owe each other: every one of the 371 exports is there and has one owner, a family's state is its own, an exception of the kernel reaches whoever
+// delivers them. And the exports of the folders dbg, hal, ex, xe and av by number, with memory behind each variable.
 #include "test_core.hpp"
 
 #include <algorithm>
@@ -18,8 +18,9 @@ TEST_CASE(one_owner) {
         if (e.provided(x.ordinal)) ++there;
         else missing += " " + std::string(x.name);
     }
-    std::printf("  %u of %u exports. Missing:%s\n", there, all, missing.c_str());
+    if (there != all) std::printf("  %u of %u exports. Missing:%s\n", there, all, missing.c_str());
     CHECK_EQ(all, 371u);
+    CHECK_EQ(there, all);
 }
 
 TEST_CASE(of_the_core) {

@@ -225,6 +225,26 @@ TEST_CASE(completion_routine) {
     CHECK(traced("f"));
 }
 
+// One that failed: the routine gets Win32's error for the status, which is rtl/'s to say, and no bytes whatever the block has.
+static void failed(X86Context&, uint32_t error, uint32_t bytes, uint32_t overlapped) {
+    CHECK_EQ(error, 38u);                                                               // ERROR_HANDLE_EOF
+    CHECK_EQ(bytes, 0u);
+    CHECK_EQ(c().word(overlapped), uint32_t(kStatusEndOfFile));
+    t_trace += 'e';
+}
+static uint32_t failing_file_call(X86Context& ctx, uint32_t) {
+    const uint32_t overlapped = c().memory(20);
+    *k().ptr<IoStatusBlock>(overlapped) = {kStatusEndOfFile, 77};
+    const uint32_t dispatcher = c().bridge.exports().address(loader::ordinal_of("NtUserIoApcDispatcher"));
+    CHECK_EQ(call(ctx, "NtQueueApcThread", {0xFFFFFFFE, dispatcher, c().routine<&failed>(), overlapped, 0}), 0u);
+    CHECK_EQ(sleep_alertably(ctx, 10), uint32_t(kStatusUserApc));
+    return 0;
+}
+TEST_CASE(completion_routine_of_a_failure) {
+    CHECK_EQ(stage<&failing_file_call>(), 0);
+    CHECK(traced("e"));
+}
+
 TEST_MAIN_BEGIN
     RUN(in_a_sleep);
     RUN(in_any_wait);
@@ -233,4 +253,5 @@ TEST_MAIN_BEGIN
     RUN(end_of_the_thread);
     RUN(alerted);
     RUN(completion_routine);
+    RUN(completion_routine_of_a_failure);
 TEST_MAIN_END

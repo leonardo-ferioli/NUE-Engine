@@ -33,8 +33,7 @@ processor that runs them, as fibers of one host thread, is `bridge/processor.hpp
 
 ## Missing
 
-`NtUserIoApcDispatcher` asks the kernel's own `RtlNtStatusToDosError` for the error of a call that failed. While `rtl/` does not provide it, a title whose `ReadFileEx` fails stops with
-that name. Calls that succeed do not need it.
+Nothing of the 99. `NtUserIoApcDispatcher` has the error of a call that failed from `RtlNtStatusToDosError` in [`rtl/`](../rtl/README.md).
 
 ## Where it differs from the console
 
@@ -69,7 +68,7 @@ All of them run in CI (`legacy-x86`) on Linux and Windows on x86-64 and on Linux
 | `waits_handles` | the same objects by handle and by name; signal and wait in one step |
 | `waits_queues` | `KQUEUE` and its number of threads, completion ports, device queues |
 | `timers` `timers_handles` | exact times, periods, a held level, APCs, a new date |
-| `threads_apc` | both modes, critical regions, alerts, the end of a thread |
+| `threads_apc` | both modes, critical regions, alerts, the end of a thread, the completion routine of a file call that succeeded and of one that failed |
 | `threads_levels` | threads, DPCs and interrupts against the IRQL; rounding and registers around a DPC |
 | `threads_turns` | priorities, slices, suspension |
 | `threads_exports` | that the 104 exports of this folder and `ps/` are there; `Interlocked...`; the headers of new objects |
