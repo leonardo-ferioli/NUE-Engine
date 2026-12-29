@@ -48,7 +48,7 @@ bool abi_named(const std::string& name, Abi& out) {
 
 void read(const toml::table& file, Config& out) {
     static constexpr const char* kKeys[] = {"abi", "functions", "no_return", "no_return_names", "jump_tables", "resume_points", "setjmp_names", "host_functions", "plain_memory",
-                                            "flags_cross_calls", "flags_dead_at_calls", "chunk_bytes", "emit_analysis_path", "registers_in_locals", "exact_estimates", "comments", "allow_unresolved", "raw"};
+                                            "flags_cross_calls", "flags_dead_at_calls", "chunk_bytes", "emit_analysis_path", "registers_in_locals", "comments", "allow_unresolved", "raw"};
     for (auto&& [key, value] : file) {
         bool known = false;
         for (const char* k : kKeys) known = known || key.str() == k;
@@ -85,7 +85,6 @@ void read(const toml::table& file, Config& out) {
     names(file, "setjmp_names", out.setjmp_names);
     flag(file, "flags_dead_at_calls", out.flags_dead_at_calls);
     flag(file, "registers_in_locals", out.registers_in_locals);
-    flag(file, "exact_estimates", out.exact_estimates);
     flag(file, "comments", out.comments);
     flag(file, "allow_unresolved", out.allow_unresolved);
     flag(file, "raw", out.raw);

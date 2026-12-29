@@ -45,7 +45,6 @@ struct Config {
     uint64_t chunk_bytes = 0x20000;              // image bytes per generated file, so that a changed function rebuilds one file
     std::string emit_analysis_path;              // write what the analysis found (functions, tables) to this TOML file
     bool registers_in_locals = false;            // --fast: registers and flags live in C++ variables and go to the context where somebody else can see them
-    bool exact_estimates = false;                // rcpps and rsqrtps as the console's processor computes them, where the tables are known
     bool comments = true;                        // one comment per instruction with its address and text
 };
 
