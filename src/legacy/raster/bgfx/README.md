@@ -75,6 +75,14 @@ Where it differs from the CPU device, and why:
 The last four run on every renderer of bgfx that starts on the machine, and report themselves as skipped where none does. `NUE_RASTER_RENDERER=vulkan` tries only that one, and `on_vulkan`, `on_opengl`, `on_d3d11`,
 `on_d3d12` and `on_metal` in the list of tests are the scenes with one each, so that it shows which ones start. They have no window: presenting to one is not tested.
 
+| Renderer | Where it has drawn the pictures of the tests |
+|---|---|
+| Vulkan, OpenGL | Linux x64 in CI, with Mesa, which draws on the CPU. Vulkan's 24 bits of depth do not come back exactly there, so that this is also the test of a depth buffer kept as a float |
+| Direct3D 11, Direct3D 12 | Windows x64 in CI, on a machine without a graphics card |
+| OpenGL ES, Metal | nowhere. The programs are translated for them and nothing has compiled the result |
+
+No graphics card, no arm64 and no phone has run it yet.
+
 ## Asked of gfx
 
 What bgfx does not have, and what the device does instead. Nothing here is wrong without it; it would be faster or shorter.
