@@ -32,6 +32,8 @@ ADDRESSES = {
     'Optimization failure when folding ADD': [5],
     'Memory access (fastmem)': [0, 1, 2, 3],
 }
+# Words of a test that came with later processors than the recompiler's: it says so when it meets them. The word goes, and so does the register that it alone writes.
+LATER = {'FABS': (0x4EF8F804, 4, 'fabs v4.8h, v0.8h, a word of this test, came with ARMv8.2')}
 # Checked by nobody there: what the instructions leave when every register begins as 0. Worked out by hand.
 OURS = {
     'Isolated GetNZCVFromOp': [('x', n, v) for n, v in [(0, 0xA80), (1, 0), (2, 0), (3, 4), (4, 0), (8, 0), (21, 0), (22, 0xD98), (23, 0xA80), (25, 0), (26, 0xA80), (27, 0), (28, 0xD98)]],
@@ -140,7 +142,7 @@ class Reader:
         elif match(r'constexpr std::array<Vector, \d+> vectors = \{(.*)\}'):
             self.constants = [vector(v, []) for v in re.findall(r'Vector\{[^}]*\}', self.m.group(1))]
         elif match(r'env\.code_mem = \{(.*)\}'):
-            self.words += [(number(w), '') for w in self.m.group(1).split(',')]
+            self.words[:0] = [(number(w), '') for w in self.m.group(1).split(',')]  # what is added to them stands behind them
         elif match(r'memcpy\(backing_memory \+ (\w+), "(.*)", 57\)'):
             run.before.append(('bytes', number(self.m.group(1)), self.m.group(2)))
         else:
@@ -213,6 +215,12 @@ def main():
             continue
         case = Reader(name, body)
         case.runs[0].after += OURS.get(name, [])
+        if name in LATER:
+            later, register, why = LATER[name]
+            assert later in [w for w, _ in case.words]
+            case.words = [w for w in case.words if w[0] != later]
+            case.runs[0].after = [a for a in case.runs[0].after if a[:2] != ('v', register)]
+            left_out.append((name, 0, why))
         assert case.words and case.runs and all(r.after for r in case.runs), name
         code = [(RET, 'RET, where it was B .') if word == HERE else (word, text) for word, text in case.words]
         write(name, code if code[-1][0] == RET else code + [(RET, 'RET' if code[-1][1] else '')], case.runs, out)

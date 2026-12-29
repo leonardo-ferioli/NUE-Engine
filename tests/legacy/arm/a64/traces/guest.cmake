@@ -73,4 +73,10 @@ if(NUE_ARM_VIXL_TRACES)
         DEPENDS "${NUE_ARM_GUEST}/make_traces.py" "${NUE_ARM_GUEST}/words.py" "${vixl}/test-simulator-aarch64.cc"
         COMMENT "Reading VIXL's recordings" VERBATIM)
     nue_arm_a64_traces_tests(nue_test_legacy_arm_a64_traces_all "${everything}" 16)
+    # So many there are: a script that read fewer would not be seen otherwise.
+    foreach(way "" _status _native)
+        if(TEST nue_test_legacy_arm_a64_traces_all${way})
+            set_tests_properties(nue_test_legacy_arm_a64_traces_all${way} PROPERTIES PASS_REGULAR_EXPRESSION "1396 forms, 8248 words, 1728917 results right, 0 wrong in 0 forms")
+        endif()
+    endforeach()
 endif()

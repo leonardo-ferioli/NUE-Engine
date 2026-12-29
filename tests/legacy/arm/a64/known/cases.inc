@@ -244,13 +244,12 @@ program("FABD", {
 run().v(10, 0xB4858AC77FF39A87, 0x9FCE5E14C4873176).v(21, 0x56D3F085FF890E2B, 0x6E4B0A41801A2D00).want_v(22, 0x56D3F0857FC90E2B, 0x6E4B0A4144873176);
 
 program("FABS", {
-    0x4EF8F804,  // FABS v4.8h, v0.8h
     0x4EA0F825,  // FABS v5.4s, v1.4s
     0x4EE0F846,  // FABS v6.2d, v2.2d
     0xD65F03C0,  // RET, where it was B .
 });
 run().v(0, 0xFFFFFFFFFFFFFFFF, 0xFFFFFFFFFFFF8000).v(1, 0xFFBFFFFFFFC00000, 0xFF80000080000000).v(2, 0xFFFFFFFFFFFFFFFF, 0x8000000000000000)
-   .want_v(4, 0x7FFF7FFF7FFF7FFF, 0x7FFF7FFF7FFF0000).want_v(5, 0x7FBFFFFF7FC00000, 0x7F80000000000000).want_v(6, 0x7FFFFFFFFFFFFFFF, 0);
+   .want_v(5, 0x7FBFFFFF7FC00000, 0x7F80000000000000).want_v(6, 0x7FFFFFFFFFFFFFFF, 0);
 
 program("FMIN (example)", {
     0x4EA1F400,  // FMIN.4S V0, V0, V1
@@ -463,7 +462,6 @@ program("SDIV maximally", {
 run().x(0, 0xFFFFFFFFFFFFFFFF).x(1, 0x8000000000000000).x(2, 0xFFFFFFFFFFFFFFFF).want_x(0, 0xFFFFFFFFFFFFFFFF).want_x(1, 0x8000000000000000).want_x(2, 0x8000000000000000);
 
 program("rand1", {
-    0xD65F03C0,  // RET, where it was B .
     0x2EA2E69A,
     0x6F7168E7,
     0x7EB0F816,
@@ -479,7 +477,7 @@ program("rand1", {
     0x7F7C2452,
     0x7E207A8D,
     0xD503369F,
-    0xD65F03C0,
+    0xD65F03C0,  // RET, where it was B .
 });
 run().x(0, 0x67E1D59CC30A788C).x(1, 0xE771A2A79DFB060).x(2, 0x35CC7E7831247F7C).x(3, 0x63A22CCE1F9CDE66).x(4, 0xB6A022D8406543A3).x(5, 0x6712E272C4AD27A0)
    .x(6, 0x9D2A01C3BC374837).x(7, 0x83BC2F62FEB76043).x(8, 0x9BA9E8C3D543F1BF).x(9, 0xE4AEE4636277B787).x(10, 0x9CD9E201DACC233B).x(11, 0x39E0A5C3BB44EFC9)
@@ -762,6 +760,7 @@ run().x(0, 10).want_x(0, 55);
 run().x(0, 20).want_x(0, 6765);
 run().x(0, 30).want_x(0, 832040);
 
+left_out("FABS", 0, "fabs v4.8h, v0.8h, a word of this test, came with ARMv8.2");
 left_out("CNTPCT_EL0", 1, "counts the instructions between two readings of the clock, and recompiled code does not count them");
 left_out("This is an infinite loop if fast dispatch is enabled", 1, "an endless loop, about the cache of the JIT");
 left_out("Cache Maintenance Instructions", 1, "dc ivac is for the operating system alone, and what is looked at is what the JIT was told");

@@ -73,7 +73,7 @@ public:
         }
         std::printf("%zu programs, %zu words, %zu runs, %zu checks, %zu wrong\n", cases_.programs.size(), words, runs, checks_, wrong_);
         std::printf("not checked, because a function returns: at which of its endless loops a program stopped, %u times\n", cases_.places);
-        for (const known_test::LeftOut& l : cases_.left_out) std::printf("left out, %u: %s: %s\n", l.count, l.name.c_str(), l.why.c_str());
+        for (const known_test::LeftOut& l : cases_.left_out) std::printf("left out, %s: %s: %s\n", l.count ? std::to_string(l.count).c_str() : "a part", l.name.c_str(), l.why.c_str());
         return wrong_ != 0;
     }
 private:
