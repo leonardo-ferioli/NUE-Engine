@@ -1,6 +1,8 @@
 // Who has which name. An image exports a few thousand names and imports as many, so they are found by hash (Images::exports).
 #include "images.hpp"
 
+#include "nue_legacy/ps4/bridge/nid.hpp"
+
 namespace nue::legacy::ps4::process {
 namespace {
 constexpr uint8_t kLocal = 0, kGlobal = 1, kThreadLocal = 6;

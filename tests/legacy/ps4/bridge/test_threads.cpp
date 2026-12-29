@@ -136,12 +136,12 @@ static void eboot_main(X64Context&) {
 TEST_CASE(last_thread) {
     static const X64Entry functions[] = {{0, &eboot_main}, {0x10, &eboot_worker}, {0x20, &eboot_handler}};
     static const uint32_t count = 3;
-    static const X64Module code = {functions, &count, &eboot_image, "eboot"};
+    static const X64Module recompiled = {functions, &count, &eboot_image, "eboot"};
     nue::ps4test::ImageWriter w(nue::ps4test::ImageKind::Program, "eboot");
     for (const char* name : {"main", "worker", "handler"}) w.function(name, nue::ps4test::Bytes(16, 0x90));
     const nue::ps4test::Bytes file = w.finish().file;
     std::string error;
-    CHECK(load_module(file.data(), file.size(), {"/app0/eboot.bin", &code}, &error) && link_modules(&error));
+    CHECK(load_module(file.data(), file.size(), {"/app0/eboot.bin", &recompiled}, &error) && link_modules(&error));
     CHECK_STR(error.c_str(), "");
     if (!error.empty()) return;
     x64::set_fatal_handler([](const char* text) { g_stopped = text; exit_thread(3); });
