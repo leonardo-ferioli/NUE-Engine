@@ -89,4 +89,5 @@ and a name with a separator behind it is only looked for among directories.
 | `damage` | 30,000 files with random changes: what is taken is whole in itself |
 | `linked` | a DOL and a REL through the loader and the recompiler, then the module read from its file, linked at two places, called and calling |
 
-CI: not run yet.
+All of them, and `contract`, pass in CI (`legacy-ppc`) on Linux x64, Windows x64 and Linux ARM64, and on Linux x64 with this module alone. For Android ARM64 the module is compiled
+there, without tests.
