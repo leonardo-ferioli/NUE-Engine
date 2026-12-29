@@ -44,6 +44,9 @@ of the DES table and of the RSA blobs, and what happens with operations that do 
 
 ## Tests
 
+Through the address in the import table, as recompiled code calls. All of them run in CI (`legacy-x86`) on Linux and Windows on x86-64 and on Linux on arm64. No title of the console has
+run on this part yet.
+
 | `nue_test_legacy_xbox_system_...` | |
 |---|---|
 | `crypto_hashes` | the examples of FIPS 180 and RFC 2202, RFC 6229 at 0 and at 4096; each length from 0 to 200, in pieces of any size |

@@ -46,6 +46,9 @@ what is younger than the console. The texts of `sprintf` were compared with thos
 
 ## Tests
 
+Through the address in the import table, as recompiled code calls. All of them run in CI (`legacy-x86`) on Linux and Windows on x86-64 and on Linux on arm64. No title of the console has
+run on this part yet.
+
 | `nue_test_legacy_xbox_system_...` | |
 |---|---|
 | `rtl_letters` | all bytes, pairs of each alphabet, characters without one; the whole table as a sum, and back |
