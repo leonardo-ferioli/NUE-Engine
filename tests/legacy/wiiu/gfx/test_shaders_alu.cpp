@@ -17,8 +17,8 @@ static bool same(uint32_t got, uint32_t expected, bool is_float) {
     return is_float && std::isnan(number(got)) && std::isnan(number(expected));        // which NaN is not said anywhere
 }
 
-// One program runs over all pairs.
-static void pairs(const char* name, uint32_t code, const std::vector<uint32_t>& values, bool is_float, const Reference& expected) {
+// One program runs over all pairs. Gives how many results are not those of the reference.
+static uint32_t compare(const char* name, uint32_t code, const std::vector<uint32_t>& values, bool is_float, const Reference& expected, uint32_t print = 4) {
     Program p;
     p.alu({{op(code, x(1), r(0, 0), r(0, 1))}});
     p.export_pixel(0, 1);
@@ -27,14 +27,22 @@ static void pairs(const char* name, uint32_t code, const std::vector<uint32_t>& 
     for (const uint32_t a : values) {
         for (const uint32_t b : values) {
             m.call.inputs[0] = {a, b, 0, 0};
-            if (!m.run()) return;
+            if (!m.run()) return 0xFFFFFFFF;
             const uint32_t e = expected(a, b);
-            if (!same(m.word(0, 0), e, is_float) && wrong++ < 4) std::printf("  %s(%08X, %08X) = %08X, not %08X\n", name, a, b, m.word(0, 0), e);
+            if (!same(m.word(0, 0), e, is_float) && wrong++ < print) std::printf("  %s(%08X, %08X) = %08X, not %08X\n", name, a, b, m.word(0, 0), e);
         }
     }
-    CHECK_EQ(wrong, 0u);
+    return wrong;
 }
+static void pairs(const char* name, uint32_t code, const std::vector<uint32_t>& values, bool is_float, const Reference& expected) { CHECK_EQ(compare(name, code, values, is_float, expected), 0u); }
 static std::vector<uint32_t> words_of(const std::vector<float>& v) { std::vector<uint32_t> w; for (const float f : v) w.push_back(bits(f)); return w; }
+
+TEST_CASE(a_wrong_reference_is_noticed) {
+    // The comparison can fail: neighbours of an instruction, which differ from it in a few of the numbers only.
+    const std::vector<uint32_t> v = words_of(kFloats);
+    CHECK_EQ(compare("MUL", op2::MUL, v, true, [](uint32_t a, uint32_t b) { return bits(number(a) * number(b)); }, 0), 36u);       // 0 * infinity, 0 * NaN, and the sign of a product that is 0
+    CHECK_EQ(compare("AND_INT", op2::AND_INT, kIntegers, false, [](uint32_t a, uint32_t b) { return a & b & ~1u; }, 0), 64u);      // eight of the numbers are odd
+}
 
 TEST_CASE(sums_and_products) {
     const auto f = [](float (*fn)(float, float)) { return Reference([fn](uint32_t a, uint32_t b) { return bits(fn(number(a), number(b))); }); };
@@ -237,6 +245,7 @@ TEST_CASE(not_translated) {
 }
 
 TEST_MAIN_BEGIN
+    RUN(a_wrong_reference_is_noticed);
     RUN(sums_and_products);
     RUN(roundings);
     RUN(comparisons_of_floats);
