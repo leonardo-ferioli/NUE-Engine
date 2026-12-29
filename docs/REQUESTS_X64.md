@@ -9,6 +9,7 @@ exceptions are in:
 
 - `title.cmake`: when the target `nue_x64_recomp` exists, use `nue_x64_recompile(...)` of `src/legacy/x64/CMakeLists.txt` instead of the Python tool;
 - `recompiled.cpp`: `#include "nue_legacy/x64/runtime.hpp"` in place of `x64_exceptions.h`; link `nue::legacy_x64`;
+- `recompiled.cpp`, too: `xone::set_raise_hook(&x64_raise)`, so that `RaiseException` asks the filters of the title's `__except` blocks;
 - the root `CMakeLists.txt` adds `src/legacy/xone` before the consoles' files are read, so its test folder would have to come after them, or look for the target at generation time.
 
 Then `nue_test_legacy_xone_recompiled{,_cxx,_thrown,_missing}` run in CI, which they do not today. Until then package `x64-programs` builds the same programs from this side.
