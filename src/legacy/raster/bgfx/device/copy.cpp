@@ -83,7 +83,8 @@ void BgfxDevice::present(Texture texture, const PresentDesc& desc) {
     if (frame_->has_window() && frame_->width() != 0 && frame_->height() != 0) {
         begin_operation();
         Place window;
-        window.target = {kNone, frame_->width(), frame_->height()};
+        window.target.width = frame_->width();                 // and no frame buffer: that is the window
+        window.target.height = frame_->height();
         window.window = true;
         frame_->make_room(1, 0);
         frame_->clears(window.target, {BGFX_CLEAR_COLOR, 0x000000FF});      // the bars beside the picture
