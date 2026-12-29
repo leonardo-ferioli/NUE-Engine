@@ -92,7 +92,8 @@ jobs:
         if: matrix.kind == 'together'
         run: |
           options=()
-          for m in X64 PS4_LOADER PS4_BRIDGE PS4_SYSTEM PS4_GFX PS4_AUDIO PS4_INPUT PS4_NET; do options+=("-DNUE_WITH_LEGACY_$m=ON"); done
+          # XONE: the programs of the Xbox One layer run on it, recompiled by this family (tests/legacy/x64/programs/xone). Its own tests belong to ci.yml.
+          for m in X64 XONE PS4_LOADER PS4_BRIDGE PS4_SYSTEM PS4_GFX PS4_AUDIO PS4_INPUT PS4_NET; do options+=("-DNUE_WITH_LEGACY_$m=ON"); done
           cmake --preset ${{ matrix.preset }} -B build/together -DNUE_BACKEND_SDL3=OFF -DNUE_BUILD_SAMPLES=OFF "${options[@]}"
       - name: Build
         if: matrix.kind == 'together'
