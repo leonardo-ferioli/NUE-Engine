@@ -42,7 +42,7 @@ function(nue_arm_a64_subjects here)
     set(unwind "${here}/third_party/libunwind")
     set(unwind_flags -fno-exceptions -fno-rtti -D_LIBUNWIND_USE_DLADDR=0 -D_LIBUNWIND_HAS_NO_THREADS -D_LIBUNWIND_IS_NATIVE_ONLY -D_LIBUNWIND_REMEMBER_STACK_ALLOC
         -D_LIBUNWIND_DISABLE_VISIBILITY_ANNOTATIONS -DNDEBUG -w)
-    file(GLOB unwind_shared CONFIGURE_DEPENDS "${unwind}/src/*.h*" "${unwind}/include/*.h" "${here}/abi/*.hpp" "${here}/system/*.h")
+    file(GLOB unwind_shared CONFIGURE_DEPENDS "${unwind}/src/*.h*" "${unwind}/include/*.h" "${unwind}/include/mach-o/*.h" "${here}/abi/*.hpp" "${here}/system/*.h")
 
     foreach(goal O0 O2 Oz)
         set(folder "${CMAKE_CURRENT_BINARY_DIR}/${name}_${goal}.guest")
