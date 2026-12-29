@@ -3,6 +3,7 @@
 #include "nue_legacy/host_sockets/resolver.hpp"
 #include "nue_legacy/host_sockets/socket.hpp"
 #include "nue_legacy/host_sockets/tls.hpp"
+#include "nue_legacy/host_sockets/wake.hpp"
 #include "nue_test.h"
 
 using namespace nue::legacy;
