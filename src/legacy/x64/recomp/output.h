@@ -9,6 +9,8 @@
 
 namespace nue::x64recomp {
 
+class CalleeChanges;                         // recomp/locals.h
+
 class Output {                               // of one function
 public:
     std::string text;
@@ -17,7 +19,8 @@ public:
     void line(const std::string& s) { text += "    "; text += s; text += '\n'; }
 };
 
-void emit_function(const Program& program, const Function& function, Output& out);              // recomp/emit_function.cpp
+// recomp/emit_function.cpp. `changes` null: the registers stay in the context; else they go into C++ variables where that is possible (--fast).
+void emit_function(const Program& program, const Function& function, const CalleeChanges* changes, Output& out);
 
 // All the files. What could not be translated goes to `problems`; false, with `error`, only when a file could not be written.
 bool write_code(const Program& program, std::vector<std::string>& problems, std::string& error);     // recomp/output.cpp
