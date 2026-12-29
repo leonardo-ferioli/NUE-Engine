@@ -100,7 +100,31 @@ void modes(Guest& g) {
     }
 }
 
+// Many times around a loop whose number stops moving soon, so that the model knows the end of it. The time that ctest shows for one of these is what the operations cost in that
+// mode (FLOAT.md): four for each time around, one in the fused loop.
+uint64_t still(uint64_t v, uint64_t fpcr, bool fused) {
+    uint32_t status = 0;
+    for (int k = 0; k < 10000; ++k) {
+        const uint64_t next = fused ? exact::madd(v, bits(0.7), bits(1.1), fpcr, status)
+                                    : exact::mul(exact::sub(exact::div(exact::add(v, bits(1.1), fpcr, status), bits(3.0), fpcr, status), bits(0.1), fpcr, status), bits(0.9), fpcr, status);
+        if (next == v) return v;
+        v = next;
+    }
+    return 0;
+}
+
 }  // namespace
+
+void long_loop(const std::filesystem::path& folder, const std::string& name) {
+    static Guest g(folder);
+    const bool fused = name == "cost_fused";
+    const uint64_t fpcr = name == "cost_flushing" ? exact::kFlush : name == "cost_directed" ? kUp : 0, times = A64_FLOAT_STATUS || name == "cost_directed" ? 5000000 : 50000000;
+    a64_set_fpcr(g.c, fpcr);
+    const double end = fused ? g.call<double>("fused_series", 0.5, 0.7, 1.1, times) : g.call<double>("series", 0.5, 1.1, 3.0, 0.1, 0.9, times);
+    a64_set_fpcr(g.c, 0);
+    CHECK_EQ(bits(end), still(bits(0.5), fpcr, fused));
+    CHECK(end != 0);
+}
 
 void hand_written(const std::filesystem::path& folder) {
     static Guest g(folder);

@@ -57,7 +57,7 @@ bool on_this_processor(bool of_sequences) {
     __builtin___clear_cache(reinterpret_cast<char*>(code), reinterpret_cast<char*>(code) + kHand);
     const Tally t = hold_against_model(of_sequences, true, [](uint64_t) {}, [&](const Called& f, State& s) { float_run_words(&s, code + f.address); });
     munmap(code, kHand);
-    return !t.wrong && t.functions > 400;
+    return !t.wrong && t.functions > 400 && t.questions > (of_sequences ? 2500000u : 10000000u);
 }
 
 }  // namespace float_test

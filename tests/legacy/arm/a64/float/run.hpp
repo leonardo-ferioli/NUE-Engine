@@ -6,6 +6,7 @@
 #include "nue_test.h"
 
 #include <filesystem>
+#include <string>
 
 namespace float_test {
 
@@ -102,5 +103,6 @@ template <class Mode, class Answer> Tally hold_against_model(bool of_sequences, 
 
 bool on_this_processor(bool of_sequences);                                  // native.cpp
 void hand_written(const std::filesystem::path& folder);                     // hand.cpp
+void long_loop(const std::filesystem::path& folder, const std::string& name);
 
 }  // namespace float_test

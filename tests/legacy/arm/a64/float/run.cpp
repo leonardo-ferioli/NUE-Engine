@@ -35,6 +35,7 @@ static void recompiled(const std::filesystem::path& folder, bool of_sequences) {
     });
     CHECK_EQ(t.wrong, 0u);
     CHECK(t.functions > 400);
+    CHECK(t.questions > (of_sequences ? 2500000u : 10000000u));
 }
 
 static void known_answers(const std::filesystem::path& folder) {
@@ -64,7 +65,8 @@ int main(int argc, char** argv) {
         else if (name == "sequences") recompiled(argv[1], true);
         else if (name == "known") known_answers(argv[1]);
         else if (name == "native") CHECK(on_this_processor(false) && on_this_processor(true));
-        else hand_written(argv[1]);
+        else if (name == "functions") hand_written(argv[1]);
+        else long_loop(argv[1], name);
     } catch (const std::exception& e) { return std::printf("%s\n", e.what()), 1; }
     std::printf("%d checks, %d failures\n", nue_test::checks(), nue_test::failures());
     return nue_test::failures() ? 1 : 0;

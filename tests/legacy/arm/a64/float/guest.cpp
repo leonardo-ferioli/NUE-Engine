@@ -137,6 +137,19 @@ void hand_written(A64Asm& a) {
     a.msr(kFpcr, 9);
     f.one(1, Move, 0, 2);
     a.ret();
+    a.label("series");                                                      // x0 times: d0 = ((d0 + d1) / d2 - d3) * d4
+    f.two(1, Add, 0, 0, 1);
+    f.two(1, Div, 0, 0, 2);
+    f.two(1, Sub, 0, 0, 3);
+    f.two(1, Mul, 0, 0, 4);
+    a.subs(0, 0, 1);
+    a.b_cond("series", NE);
+    a.ret();
+    a.label("fused_series");                                                // x0 times: d0 = d0 * d1 + d2
+    f.madd(1, 0, 0, 1, 2);
+    a.subs(0, 0, 1);
+    a.b_cond("fused_series", NE);
+    a.ret();
     a.label("end");
 }
 
@@ -167,7 +180,7 @@ int main(int argc, char** argv) {
     hand_written(a);
     const std::vector<uint8_t> hand = a.finish();
     text.insert(text.end(), hand.begin(), hand.end());
-    for (const char* name : {"distance", "lerp", "lerp_double", "classify", "conditions", "smaller", "scaled", "average", "sine", "modes", "third"}) p.functions.push_back({a.offset(name), 0, name, false});
+    for (const char* name : {"distance", "lerp", "lerp_double", "classify", "conditions", "smaller", "scaled", "average", "sine", "modes", "third", "series", "fused_series"}) p.functions.push_back({a.offset(name), 0, name, false});
     p.functions.push_back({a.offset("end"), 4, "end", false});                                      // where the last of them stops
     put(text, float_test::kRet);
     Segment s;
