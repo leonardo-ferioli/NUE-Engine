@@ -62,8 +62,10 @@ that reads the registers and knows nothing of keys, so that a field which a key 
 | `end` | the 256 alpha tests; fog by hand and 1500 random ones; Z textures; dither; which alpha is written |
 | `light` | each kind by hand; 1500 random set-ups against double precision; every bit of a channel's register, turned, shows |
 | `texgen` | 1500 random set-ups; q = 0, numbers that are none, missing sources, ramps, emboss; every bit of the registers, turned, shows |
-| `fields` | whether the comparison with the reference can fail: for each of 61 fields of the pixel's registers, a shader made with a bit of it turned differs |
+| `fields` | whether the comparison with the reference can fail: for each of 61 fields of the pixel's registers, a shader made with a bit of it turned differs, ten times at least |
 | `position` | 2000 random views down to the pixel and the 24-bit depth |
 | `keys` | what does not change a key and what does; bits turned at random: the same key, the same picture; 1500 states of random bits load, run and fit together |
+
+All of them run in CI (workflow `legacy-ppc`) on Linux x64, Linux ARM64 and Windows x64; for Android ARM64 the module and its tests are compiled only.
 
 They compare with the description, not with a console: a rule that is described wrongly is wrong in both. No graphics card has run these shaders, and no game was drawn.

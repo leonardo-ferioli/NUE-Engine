@@ -73,8 +73,9 @@ bool agrees(const State& s, const reference::Pixel& want, const PixelResult& got
 TEST_CASE(every_field_shows) {
     Random r(17);
     for (const Field& f : kFields) {
-        int seen = 0, wrong = 0;
-        for (int i = 0; i < 400; ++i) {
+        // The colour constant shows in one state of a hundred: states are made until there is enough of them, and a field that nobody sees ends at the limit
+        int seen = 0, wrong = 0, states = 0;
+        for (; states < 100 || (seen < 10 && states < 5000); ++states) {
             const State s = random_state(r);
             State other = s;
             other.bp[f.reg] ^= 1u << (f.at + r.below(f.count));
@@ -86,8 +87,8 @@ TEST_CASE(every_field_shows) {
             if (!agrees(s, want, right) && wrong++ < 2) reference::tell(f.name, s, want, right);
         }
         CHECK_EQ(wrong, 0);
-        CHECK(seen >= 5);
-        if (seen < 5) std::printf("  %s (0x%02X): seen %d times\n", f.name, f.reg, seen);
+        CHECK(seen >= 10);
+        if (seen < 10) std::printf("  %s (0x%02X): seen %d times in %d\n", f.name, f.reg, seen, states);
     }
 }
 
