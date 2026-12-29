@@ -142,6 +142,12 @@ TEST_CASE(stopped_by_the_program) {
     CHECK_EQ(c.accelerator.all().size(), size_t(0x5000));
     CHECK_EQ(c.count(kCh2DmaDone), 0u);
     CHECK(c.chip.ended.empty());
+    c.start(kMemory, 0x11000000, 0x8000);                          // a texture: its address says how far it came
+    c.bus.advance(0x1010);
+    c.set(kStart, 0);
+    CHECK_EQ(c.get(kTo), 0x11001000u);
+    CHECK_EQ(c.get(kBytes), 0x7000u);
+    CHECK(c.video.all() == c.memory(kMemory, 0x1000));
 }
 
 // A second start while it runs changes nothing.

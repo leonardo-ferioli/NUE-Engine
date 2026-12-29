@@ -12,7 +12,7 @@ void Channel2::start(uint32_t value) {
     if (!(value & 1)) {                                            // a program that leaves stops it like this
         if (!flow_.busy()) return;
         flow_.stop();
-        show();
+        count(flow_.moved());
         r[kC2dSt] = 0;
         return;
     }
@@ -41,18 +41,18 @@ uint32_t Channel2::move(uint32_t at, uint32_t bytes) {
 }
 
 void Channel2::show() {
-    if (!flow_.busy()) return;
+    if (flow_.busy()) count(flow_.moved());
+}
+
+void Channel2::count(uint32_t moved) {
     Registers& r = wiring_.registers;
-    const uint32_t moved = flow_.moved();
     r[kC2dLen] = (flow_.bytes() - moved) & 0x00FFFFFFu;
     if (texture_) r[kC2dStat] = (to_ & 0xFF000000u) | ((to_ + moved) & 0x00FFFFFFu);
 }
 
 void Channel2::end() {
-    Registers& r = wiring_.registers;
-    r[kC2dSt] = 0;
-    r[kC2dLen] = 0;
-    if (texture_) r[kC2dStat] = (to_ & 0xFF000000u) | ((to_ + flow_.bytes()) & 0x00FFFFFFu);
+    wiring_.registers[kC2dSt] = 0;
+    count(flow_.bytes());
     if (wiring_.channel2) wiring_.channel2->finished(flow_.bytes());
     wiring_.bus.raise(kCh2DmaDone);
 }

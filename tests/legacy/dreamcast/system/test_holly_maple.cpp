@@ -4,6 +4,7 @@
 
 using namespace nue::legacy::dreamcast;
 using namespace nue::legacy::dreamcast::test;
+namespace machine = nue::legacy::machine;
 
 namespace {
 

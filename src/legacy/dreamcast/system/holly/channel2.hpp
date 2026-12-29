@@ -17,6 +17,7 @@ public:
 
 private:
     uint32_t move(uint32_t at, uint32_t bytes);
+    void count(uint32_t moved);
     void end();
 
     Wiring& wiring_;
