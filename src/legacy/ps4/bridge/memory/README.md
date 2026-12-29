@@ -44,7 +44,8 @@ waited for, but for no more than 50 ms, and any thread that touches the rest in 
 |---|---|
 | Reserve, release, commit, protect, decommit; physical memory mapped, mapped over, unmapped whole or in part | written, tested on Windows, Linux x64 and Linux ARM64, with aliases and without |
 | `hold_memory` | the same |
-| The pieces of the window, exact addresses, `0x400000` | the same; which of them a host has free differs |
+| The pieces of the window, exact addresses | the same: the test demands the whole user area on Linux, and 15 parts of 16 on Windows, where the stacks of the process are in it |
+| A program linked at `0x400000` | the same; whether the host has it free is luck, and the test takes both answers |
 | The place on hosts with 39 bits | the choice is tested, on lists of ranges like theirs; no such host has run it |
 | Android, macOS, iOS | written; the Android file is compiled |
 | Hosts with pages larger than 16 KiB | the refusal is tested, on the number |
@@ -72,4 +73,4 @@ waited for, but for no more than 50 ms, and any thread that touches the rest in 
 | `neighbours_stay` | threads that hold nothing read and write next to what is unmapped, and in what is mapped over |
 | `readers_and_takers` | three readers and two threads that change the same pages |
 | `this_host`, `refusals`, `ranges`, `small_address_spaces` | the window with the defaults, wrong calls, the set of ranges, the choice of a place |
-| `cost_of_a_hold` | prints it |
+| `cost_of_a_hold` | prints what a hold of 16 KiB, 256 KiB and 8 MiB takes; no limit, because machines differ |

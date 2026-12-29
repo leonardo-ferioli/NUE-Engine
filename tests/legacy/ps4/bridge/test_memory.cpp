@@ -98,8 +98,9 @@ TEST_CASE(this_host) {
     for (const AddressRange& m : missing) std::printf("  taken by the host: %llx, %llu KiB\n", (unsigned long long)m.address, (unsigned long long)(m.size >> 10));
 
     // the addresses a title chooses: each is given, unless it is one of those
-    int given = 0;
+    int given = 0, asked = 0;
     for (uint64_t at = kUserArea; at < kUserAreaEnd; at += 0x2FFFF4000ull) {
+        ++asked;
         const bool hole = std::any_of(missing.begin(), missing.end(), [&](const AddressRange& m) { return m.address < at + 3 * kPage && at < m.address + m.size; });
         if (hole) continue;
         CHECK(range_is_free(at, 3 * kPage));
@@ -112,8 +113,16 @@ TEST_CASE(this_host) {
         CHECK(host_access(at + kPage) == Access::None);
         ++given;
     }
-    std::printf("  %d fixed addresses given\n", given);
+    uint64_t lost = 0;
+    for (const AddressRange& m : missing) lost += m.size;
+    std::printf("  %d of %d fixed addresses given, %llu MiB of the user area missing\n", given, asked, (unsigned long long)(lost >> 20));
+#if defined(_WIN32)
+    CHECK(lost < (kUserAreaEnd - kUserArea) / 16 && given >= asked * 15 / 16);          // the stacks of this process are there, and little else
+#elif defined(__linux__) && !defined(__ANDROID__)
+    CHECK(s.console_addresses && given == asked);                       // with 47 bits or more, all that a process has of its own is far above
+#else
     CHECK(given > 0);
+#endif
 
     // a program linked at 0x400000: there or nowhere
     const uint64_t program = reserve_range(0x400000, 5 * kPage, 0, true);

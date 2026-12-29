@@ -57,7 +57,7 @@ bool unmap_physical(uint64_t address, uint64_t size);
 
 // For whoever reads the title's memory from outside its code, such as the renderer. Calls `use` and returns true; until `use` ends, a call that would make these bytes
 // unreadable waits, and only such a call. False, without a call, when some of them are not readable now. Memory outside the window is the host's: it is there. `use` can hold
-// more memory, must not run the title's code, and must not wait for a thread that may be giving back what is held. It costs some tens of nanoseconds and no lock.
+// more memory, must not run the title's code, and must not wait for a thread that may be giving back what is held. It takes no lock, unless something near these bytes is changing.
 bool hold_memory(const void* memory, uint64_t bytes, const std::function<void()>& use);
 
 }  // namespace nue::legacy::ps4
