@@ -81,6 +81,63 @@ TEST_CASE(scenes_at_random) {
     CHECK_EQ(wrong, 0u);
 }
 
+// The comparison is not blind: each number of the scene reaches the picture. Without its change the shader and the formulas disagree in some scene, and with it they agree.
+TEST_CASE(every_number_counts) {
+    Random random(3000);
+    std::vector<uint32_t> registers;
+    const auto list = [&](uint32_t method, uint32_t count) { for (uint32_t n = 0; n < count; ++n) registers.push_back(method + 4 * n); };
+    list(gfx::kFogParameters, 2);
+    list(gfx::kSceneAmbient, 3);
+    list(gfx::kMaterialEmission, 3);
+    list(gfx::kMaterialAlpha, 1);
+    list(gfx::kSpecularParameters, 3);
+    list(gfx::kBackSceneAmbient, 3);
+    list(gfx::kBackMaterialEmission, 3);
+    list(gfx::kBackMaterialAlpha, 1);
+    list(gfx::kBackSpecularParameters, 3);
+    list(gfx::kPointParameters, 4);
+    list(gfx::kPointParameters + 24, 2);
+    for (const uint32_t light : {0u, 3u, 7u}) {                     // infinite, local, spot
+        const uint32_t at = 0x80 * light;
+        list(gfx::kLightAmbient + at, 9);
+        list(gfx::kBackLight + 0x40 * light, 9);
+        if (light == 0) { list(gfx::kLightHalfVector, 3); list(gfx::kLightDirection, 3); continue; }
+        list(gfx::kLightRange + at, 1);
+        list(gfx::kLightPosition + at, 3);
+        list(gfx::kLightAttenuation + at, 3);
+        if (light == 7) { list(gfx::kLightSpotFalloff + at, 3); list(gfx::kLightSpotDirection + at, 4); }
+    }
+    const auto look = [&](const char* what, uint32_t which, auto change) {
+        bool seen = false;
+        for (unsigned round = 0; round < 200 && !seen; ++round) {
+            KelvinState s = random_fixed_state(random);
+            for (const uint32_t method : {uint32_t(gfx::kLightingEnable), uint32_t(gfx::kNormalize), uint32_t(gfx::kSpecularEnable), uint32_t(gfx::kTwoSidedLighting), uint32_t(gfx::kFogEnable),
+                     uint32_t(gfx::kPointParametersEnable), uint32_t(gfx::kTextureMatrixEnable), uint32_t(gfx::kTextureMatrixEnable) + 12}) set(s, method, 1);
+            set(s, gfx::kFogMode, 0x2601);
+            set(s, gfx::kFogSource, 2);
+            set(s, gfx::kLightMask, 1u << 0 | 2u << 6 | 3u << 14);
+            set(s, gfx::kLightControl, random.below(2) << 16 | random.below(2));
+            set(s, gfx::kSkinMode, round & 1 ? 6 : 0);
+            set(s, gfx::kColorMaterial, random.coin() ? 1u << 2 | 1u << 10 : 0);                      // the emission is read when the vertex has a part in the start
+            for (uint32_t n = 0; n < 4; ++n) { set(s, gfx::kTexGen + 4 * n, 0x2400); set(s, gfx::kTexGen + 0x30 + 4 * n, 0x2401); }
+            KelvinState t = s;
+            change(t);
+            const std::array<Vec4, 16> a = random_fixed_vertex(random);
+            const FixedVertex changed = Formulas(t, a).compute();
+            seen = !same_vertex(Shader(s).run(a), changed, false);
+            CHECK(same_vertex(Shader(t).run(a), changed));
+        }
+        CHECK(seen);
+        if (!seen) std::printf("  %s %x\n", what, which);
+    };
+    for (const uint32_t method : registers) look("method", method, [&](KelvinState& t) { setf(t, method, t.getf(method) * 1.5f + 0.1f); });
+    // The rows of the matrices: composite, four modelviews with their inverses, eye, fog plane, viewport, and the planes and the matrix of the first and the last stage.
+    std::vector<uint32_t> rows = {0, 1, 2, 3, 0x38, 0x39, 0x3B};
+    for (uint32_t n = 0; n < 4; ++n) for (uint32_t k = 0; k < 7; ++k) rows.push_back(8 + 8 * n + k);
+    for (uint32_t k = 0; k < 8; ++k) { rows.push_back(0x40 + k); rows.push_back(0x58 + k); }
+    for (const uint32_t row : rows) look("row", row, [&](KelvinState& t) { t.constants[row][1] = t.constants[row][1] * 1.5f + 0.1f; });
+}
+
 TEST_CASE(infinite_light) {
     KelvinState s = bare_scene(1);
     setf(s, gfx::kSceneAmbient, {0.125f, 0.125f, 0.125f});
@@ -198,6 +255,7 @@ TEST_CASE(color_material) {
 TEST_MAIN_BEGIN
     RUN(each_kind);
     RUN(scenes_at_random);
+    RUN(every_number_counts);
     RUN(infinite_light);
     RUN(local_light);
     RUN(spot_light);

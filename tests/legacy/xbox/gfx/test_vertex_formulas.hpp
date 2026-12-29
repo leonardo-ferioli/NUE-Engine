@@ -181,10 +181,11 @@ private:
 
 // ---- comparing
 
+// `what`: null says nothing about a difference.
 inline bool close_to(const Vec4& shader, const D4& formula, double tolerance, const char* what) {
     bool same = true;
     for (uint32_t n = 0; n < 4; ++n) same = same && std::fabs(shader[n] - formula[n]) <= tolerance * std::max(1.0, std::fabs(formula[n]));
-    if (same) return true;
+    if (same || !what) return same;
     std::printf("  %s\n", what);
     print("shader", shader);
     std::printf("    formula: %.9g %.9g %.9g %.9g\n", formula[0], formula[1], formula[2], formula[3]);
@@ -198,18 +199,20 @@ inline bool near_step(double shader, double formula) {
     return std::fabs(steps - std::round(steps)) < 16 * error && std::fabs(shader - formula) < 1.0 / 16 + error;
 }
 
-inline bool same_vertex(const Ran& shader, const FixedVertex& formula, double width = 640, double height = 480, double depth = 16777215) {
+inline bool same_vertex(const Ran& shader, const FixedVertex& formula, bool say = true) {
+    constexpr double width = 640, height = 480, depth = 16777215;
+    const auto what = [&](const char* name) { return say ? name : nullptr; };
     const Vec4& p = shader.position;
     bool same = std::fabs(p[3] - formula.w) <= 1e-4 * std::fabs(formula.w) && std::fabs(p[2] * depth - formula.depth) <= 1e-4 * std::fabs(formula.depth) + 8;
     same = same && near_step((p[0] / p[3] + 1.0) * width / 2, formula.pixel[0]) && near_step((1.0 - p[1] / p[3]) * height / 2, formula.pixel[1]);
-    if (!same) { print("position of the shader", p); std::printf("    formula: pixel %.9g %.9g, depth %.9g, w %.9g\n", formula.pixel[0], formula.pixel[1], formula.depth, formula.w); }
-    if (std::fabs(shader.point_size - formula.point_size) > 1e-3) { same = false; std::printf("  point size %g, not %g\n", double(shader.point_size), formula.point_size); }
-    same = close_to(shader.out.at(0), formula.diffuse, 1e-3, "diffuse") && same;
-    same = close_to(shader.out.at(1), formula.specular, 1e-3, "specular") && same;
-    same = close_to(shader.out.at(2), formula.back_diffuse, 1e-3, "back diffuse") && same;
-    same = close_to(shader.out.at(3), formula.back_specular, 1e-3, "back specular") && same;
-    same = close_to(shader.out.at(4), {formula.fog, formula.fog_distance, 0, 1}, 1e-3, "fog") && same;
-    for (uint32_t n = 0; n < 4; ++n) same = close_to(shader.out.at(5 + n), formula.texture[n], 1e-3, "texture coordinate") && same;
+    if (!same && say) { print("position of the shader", p); std::printf("    formula: pixel %.9g %.9g, depth %.9g, w %.9g\n", formula.pixel[0], formula.pixel[1], formula.depth, formula.w); }
+    if (std::fabs(shader.point_size - formula.point_size) > 1e-3) { same = false; if (say) std::printf("  point size %g, not %g\n", double(shader.point_size), formula.point_size); }
+    same = close_to(shader.out.at(0), formula.diffuse, 1e-3, what("diffuse")) && same;
+    same = close_to(shader.out.at(1), formula.specular, 1e-3, what("specular")) && same;
+    same = close_to(shader.out.at(2), formula.back_diffuse, 1e-3, what("back diffuse")) && same;
+    same = close_to(shader.out.at(3), formula.back_specular, 1e-3, what("back specular")) && same;
+    same = close_to(shader.out.at(4), {formula.fog, formula.fog_distance, 0, 1}, 1e-3, what("fog")) && same;
+    for (uint32_t n = 0; n < 4; ++n) same = close_to(shader.out.at(5 + n), formula.texture[n], 1e-3, what("texture coordinate")) && same;
     return same;
 }
 

@@ -58,6 +58,8 @@ vertex that gives its colour in front, which is where Direct3D 11 and Vulkan loo
 ## Missing
 
 - **Quads and polygons drawn as lines** (`38C`, `390`): the lists have the diagonals as edges too. The draw part would have to ask for outlines here.
+- **The w-buffer** (`290` bit 16): the depth of a fragment is its w then, which no vertex shader can bring about. The fragment part would write it from the w that the rasteriser gives it, and the
+  draw part would not clip by depth. The shaders here write z whatever the bit says.
 - **The present value of an attribute after a draw from arrays** is the last vertex's on the console. The state is read-only here, so a program that reads such an attribute in a later
   draw gets what the methods set last.
 - **Constants written by a program** end with the vertex. On the console the next one finds them, in an order that depends on which of its units runs which vertex. A program that is run
@@ -88,7 +90,8 @@ which register goes where in the fixed function, read and not copied. Where xemu
 
 ## Tests
 
-`tests/legacy/xbox/gfx`. The shaders run on the CPU, in the interpreter of `spirv_eval.hpp`, and each of them goes through `spirv-val` in CI. No renderer and no game has seen them yet.
+`tests/legacy/xbox/gfx`. The shaders run on the CPU, in the interpreter of `spirv_eval.hpp`, and 263 of them go through `spirv-val`. All of it runs in the workflow `legacy-x86`, on Linux x64 and arm64 and
+on Windows x64 (`spirv-val` on Linux). No renderer and no game has seen a shader of this part yet.
 
 | | |
 |---|---|
@@ -96,6 +99,6 @@ which register goes where in the fixed function, read and not copied. Where xemu
 | `vertex_program` | each operation alone, pairs, A0, written constants and 300 random programs against its interpreter: equal to 1/100,000 of the value, LIT to 1/5000, random programs to 1/500; what a key depends on |
 | `vertex_exceptions` | the operations with zeros, infinities, not-a-numbers and numbers near the ends, against the results from the console |
 | `vertex_finish` | clip space, 1/16 pixel, w, colours, fog modes against Direct3D's formulas and against four readings from the console, point size |
-| `vertex_fixed`, `vertex_lights` | the fixed function against formulas in plain C++ (`test_vertex_formulas.hpp`): colours, coordinates and fog to 1/1000, positions to the 1/16 pixel; small scenes worked out by hand; every field of the flags through a key |
+| `vertex_fixed`, `vertex_lights` | the fixed function against formulas in plain C++ (`test_vertex_formulas.hpp`): colours, coordinates and fog to 1/1000, positions to the 1/16 pixel; small scenes worked out by hand; that each number of the lights, the material, the fog, the points and the matrices reaches the result; every field of the flags through a key |
 | `vertex_fetch` | every element type and number of components, both memory objects, ranges, indices near and far, stream, by hand, pages apart, arrays outside RAM |
 | `vertex_primitives` | every primitive, smooth and flat by the first and by the last vertex: order, direction and whose colour |
