@@ -12,7 +12,6 @@ struct Env { using Context = R3000Context; using Memory = FlatMemory; };
 
 TEST_CASE(every_instruction) {
     Guest<Env> guest{"every_r3000", NUE_GUEST_DIR_every_r3000 "/every_r3000.nmp", all3_module, true};
-    guest.unfinished = guest.module.sections[0].entry_count / 25;
     compare_both_ways<Env>(guest);
 }
 

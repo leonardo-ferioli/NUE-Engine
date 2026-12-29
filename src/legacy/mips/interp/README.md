@@ -56,7 +56,8 @@ reads and writes. What comes out is in `ops/*.hpp`, for both, so nothing is desc
 
 ## Coverage
 
-Everything that the recompiler translates, and it refuses what the recompiler refuses (`coverage_*` asks both about every word that matters).
+Everything that the recompiler translates (`coverage_*` asks both about some four million words for each processor). It refuses what the recompiler refuses, except words with bits in a place where their instruction has no
+field: the decoder of the recompiler takes these for data, the processors do not look there, and here they do what they do without those bits.
 
 | | `r3000a` | `iop` | `vr4300` | `r5900` | `allegrex` |
 |---|---|---|---|---|---|
@@ -76,6 +77,7 @@ From recompiled code:
 - **Overlays and code that changes**: it runs what is in memory now. There is nothing to tell it.
 - **A function that comes back somewhere else** (`longjmp`, a coroutine): `fallback` follows it, and hands it to its callers when these look where `ctx.pc` is, as the host and code with `checked_returns` do.
 - **The PSP's vector unit rounds to the nearest** always. Translated code follows coprocessor 1 when a function that sets no mode is called while another one is set ([ops_vfpu.md](../ops_vfpu.md)).
+- **System calls with a code above 1023** and words with bits outside their fields run here. The recompiler refuses them (below).
 - **An instruction that does not exist** goes to `Host::unimplemented` with its word when it is reached; if the host comes back, the program goes on behind it.
 
 From the processors, the same as recompiled code:
@@ -86,7 +88,18 @@ From the processors, the same as recompiled code:
 - The target of a branch in a slot is counted as each processor does it: from the slot of the second branch on the R3000A and the VR4300, from the second branch itself on the R5900 (recorded on a console). For the PSP nobody
   knows; it does as the R5900.
 
+- The R5900's registers for breakpoints and for counting (24 and 25 of coprocessor 0, with a second number in the low bits of the word) are refused with a number other than 0, as in the recompiler: `Host::cop0_read` has no
+  place for it.
+
 Speed: it decodes each word every time it meets it. That is enough for tests and for the odd function of a game; a program that is interpreted as a whole will not keep up with its console.
+
+## What the comparison found
+
+- **No difference in translated code.** Every function of the family's guests, 48 times each, and 1361 functions made of every instruction that has a translation, came out the same both ways on x64 and ARM64, Linux and Windows:
+  registers, memory, guest time, and what the host was asked with the registers at that moment.
+- **The recompiler refuses `syscall` with a code above 1023.** rabbitizer gives the field ten bits; it has twenty, and `Host::syscall` hands all of them over. The tool says that such a word is no instruction.
+- **The recompiler refuses instructions with bits outside their fields**, which the processors run. As a rule that is right, because such words are nearly always data; a program that does contain one stops the tool with its
+  address.
 
 ## Tests
 
@@ -94,9 +107,9 @@ In `tests/legacy/mips/interp`, as `nue_test_legacy_mips_interp_...`:
 
 | Test | What it checks | Where its truth comes from |
 |---|---|---|
-| `guests_r3000`, `_vr4300`, `_r5900`, `_allegrex`, `_vfpu` | every function of the guests of `tests/legacy/mips` (`pipeline_*`, `fpu_*`, `ee_*`, `allegrex`, `vfpu*`), 16 times each with registers and memory at random, interpreted and translated: the whole context, the memory, every question to the host with the registers at that moment, the guest time | the other way. Neither is right by itself: the values of the consoles are in the tests of the guests |
-| `every_r3000`, `_vr4300`, `_r5900`, `_allegrex` | the same for guests that a program writes: each instruction that the recompiler translates, up to 8 times with registers and numbers at random (the same register everywhere, `$0`), between others at random | the other way |
-| `coverage_mips`, `_r5900`, `_allegrex` | that both know the same instructions and charge the same time for them: some four million words for each processor | the recompiler's decoder and groups |
+| `guests_r3000`, `_vr4300`, `_r5900`, `_allegrex`, `_vfpu` | every function of the guests of `tests/legacy/mips` (`pipeline_*`, `fpu_*`, `ee_*`, `allegrex`, `vfpu*`), 48 times each with registers and memory at random, interpreted and translated: the whole context, the memory, every question to the host with the registers at that moment, the guest time. One function has a line of C++ in its translation, and must come out different | the other way. Neither is right by itself: the values of the consoles are in the tests of the guests |
+| `every_r3000`, `_vr4300`, `_r5900`, `_allegrex` | the same for guests that a program writes (`make_every.hpp`): each instruction that the recompiler translates, without jumps and branches, 8 times with registers and numbers at random (the same register everywhere, `$0`), between others at random | the other way |
+| `coverage_mips`, `_r5900`, `_allegrex` | that both know the same instructions and charge the same time for them, and that a word with bits outside its fields does what it does without them | the recompiler's decoder and groups |
 | `run_r3000`, `run_others` | the programs of the pipeline tests with everything interpreted, and with every second function translated, through `run` and through `fallback`: calls and jumps across, `longjmp` through both, the load delay, guest time to the cycle, events, waiting loops, imports, overlays, the geometry engine, a branch in a slot, code that arrives while the program runs | `mips/pipeline_checks.hpp`: ps2autotests (recorded on consoles) and the source of each function |
 | `single_step` | the R3000A against [SingleStepTests/r3000](https://github.com/SingleStepTests/r3000): 55 instructions, 1000 cases each, with a load on its way and a branch around them. Needs the folder with the `*.json.bin` files (`v1`) in `NUE_R3000_TESTS`, and is skipped (77) without it | the vectors, which come from an emulator. Misaligned accesses, which raise an address error there, are counted and left out |
 

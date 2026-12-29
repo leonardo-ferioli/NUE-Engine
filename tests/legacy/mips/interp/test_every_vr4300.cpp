@@ -12,7 +12,6 @@ struct Env { using Context = Vr4300Context; using Memory = FlatBigEndianMemory; 
 
 TEST_CASE(every_instruction) {
     Guest<Env> guest{"every_vr4300", NUE_GUEST_DIR_every_vr4300 "/every_vr4300.nmp", all64_module, false};
-    guest.unfinished = guest.module.sections[0].entry_count / 25;
     compare_both_ways<Env>(guest);
 }
 

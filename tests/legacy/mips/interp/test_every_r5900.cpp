@@ -13,7 +13,6 @@ struct Env { using Context = R5900Context; using Memory = UnitMemory; };
 
 TEST_CASE(every_instruction) {
     Guest<Env> guest{"every_r5900", NUE_GUEST_DIR_every_r5900 "/every_r5900.nmp", allee_module, true};
-    guest.unfinished = guest.module.sections[0].entry_count / 25;
     compare_both_ways<Env>(guest);
 }
 

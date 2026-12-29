@@ -13,7 +13,6 @@ struct Env { using Context = AllegrexContext; using Memory = FlatMemory; };
 TEST_CASE(every_instruction) {
     Guest<Env> guest{"every_allegrex", NUE_GUEST_DIR_every_allegrex "/every_allegrex.nmp", allpsp_module, true};
     guest.nearest = true;                                                // in another mode the vector unit's translation differs where a function does not set it (src/legacy/mips/ops_vfpu.md)
-    guest.unfinished = guest.module.sections[0].entry_count / 25;
     compare_both_ways<Env>(guest);
 }
 
