@@ -5,6 +5,7 @@
 #include "process/module_info.hpp"
 #include "process/system_modules.hpp"
 
+#include "nue_legacy/ps4/bridge/nid.hpp"
 #include "threads/thread_atexit.hpp"
 
 #include <algorithm>

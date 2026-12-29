@@ -150,12 +150,17 @@ template <class... A> static std::string formatted(const char* text, A... argume
     VarArgs all(list);
     return format(text, all);
 }
+static bool is(const std::string& got, const char* wanted) {
+    if (got == wanted) return true;
+    std::printf("  \"%s\" is not \"%s\"\n", got.c_str(), wanted);
+    return false;
+}
 TEST_CASE(messages) {
-    CHECK_STR(formatted("%d %5u|%-5s|%05.1f|%llx %c %p 100%%", -3, 42u, "ab", 2.5, uint64_t(0x1234567890), 'z', uint64_t(0x10)).c_str(), "-3    42|ab   |002.5|1234567890 z 0x10 100%");
-    CHECK_STR(formatted("%.3s|%*d|%-*d|%hhd|%hu|%+d|%#x|%s", "abcdef", 4, 7, 4, 7, 300, 65537, 5, 255, static_cast<const char*>(nullptr)).c_str(), "abc|   7|7   |44|1|+5|0xff|(null)");
-    CHECK_STR(formatted("%ls %lc %zu %n%i", U"a\u00F1o", uint32_t(0x20AC), uint64_t(1) << 40, uint64_t(0), 9).c_str(), "a\xC3\xB1o \xE2\x82\xAC 1099511627776 9");
-    CHECK_STR(formatted("%Lf %d", 1.0, 2).c_str(), "? %d");
-    CHECK_STR(formatted("50%").c_str(), "50");
+    CHECK(is(formatted("%d %5u|%-5s|%05.1f|%llx %c %p 100%%", -3, 42u, "ab", 2.5, uint64_t(0x1234567890), 'z', uint64_t(0x10)), "-3    42|ab   |002.5|1234567890 z 0x10 100%"));
+    CHECK(is(formatted("%.3s|%*d|%-*d|%hhd|%hu|%+d|%#x|%s", "abcdef", 4, 7, 4, 7, 300, 65537, 5, 255, static_cast<const char*>(nullptr)), "abc|   7|7   |44|1|+5|0xff|(null)"));
+    CHECK(is(formatted("%ls %lc %zu %n%i", U"a\u00F1o", uint32_t(0x20AC), uint64_t(1) << 40, uint64_t(0), 9), "a\xC3\xB1o \xE2\x82\xAC 1099511627776 9"));
+    CHECK(is(formatted("%Lf %d", 1.0, 2), "? %d"));
+    CHECK(is(formatted("50%"), "50"));
 
     nue_log_sink_desc sink{};
     sink.struct_size = sizeof sink;

@@ -18,7 +18,8 @@ const char* g_program_name = "eboot.bin";
 void choose_stack_guard() { while (!(g_stack_guard >> 8)) { random_bytes(&g_stack_guard, sizeof g_stack_guard); g_stack_guard &= ~uint64_t(0xFF); } }
 
 void* tls_get_address(X64Context& c, const TlsIndex* index) {
-    if (void* const variable = tls_address(uint32_t(index->module), index->offset)) return variable;
+    const uint64_t* const blocks = current_thread().tcb->dtv;               // [1] how many modules there are, then a block for each
+    if (index->module && index->module <= blocks[1] && blocks[1 + index->module]) return tls_address(uint32_t(index->module), index->offset);
     char place[128];
     x64::fatal("no image has thread-local variables with the number %llu (__tls_get_addr, called from %s)", static_cast<unsigned long long>(index->module),
                x64::describe(x64_load_plain<uint64_t>(c.r[RSP]), place, sizeof place));

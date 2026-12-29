@@ -1,6 +1,7 @@
 #include "process/system_modules.hpp"
 
 #include "nue_legacy/ps4/bridge/library.hpp"
+#include "nue_legacy/ps4/bridge/nid.hpp"
 #include "nue_legacy/ps4/bridge/process.hpp"
 
 #include <algorithm>
