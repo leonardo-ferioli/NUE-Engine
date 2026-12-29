@@ -1,9 +1,10 @@
 // Registers and flags of a generated function in C++ variables (--fast, Config::registers_in_locals). The rules, what stays in the context, and numbers:
 // notes/speed.md.
 //
-// emit_function.cpp writes a function as always and hands its text over in pieces, one per instruction. in_locals() writes them again: c.r[n], c.v[n] and the flags
-// become own.r[n], own.v[n] and so on, where `own` is an X64Context of the function itself. Its address goes to nobody who is not inlined, so the compiler takes it
-// apart and keeps the parts in registers. The context still gets a register before anybody else can look at it, and `own` gets it again after somebody changed it.
+// emit_function.cpp writes a function as always and hands its text over in pieces, one per instruction. in_locals() writes them again: c.r[n], c.v[n] and the
+// flags become own.r[n], own.v[n] and so on, where `own` is an X64Context of the function itself. Its address goes to nobody who is not inlined, so the compiler
+// takes it apart and keeps the parts in registers. The context still gets a register before anybody else can look at it, and `own` gets it again after somebody
+// changed it.
 #pragma once
 #include "../analyse/program.h"
 
@@ -41,6 +42,7 @@ struct Piece {
 
 // The same function with its registers in `own`: the lines between the first and the last of the function. Not for functions with resume points, which anybody can
 // enter with nothing but the context. False: the text has something this does not know, `why` names it, and the function stays as it was.
-bool in_locals(const Program& program, const Function& function, const CalleeChanges& changes, const std::vector<Piece>& pieces, std::string& out, std::string& why);
+bool in_locals(const Program& program, const Function& function, const CalleeChanges& changes, const std::vector<Piece>& pieces, std::string& out,
+               std::string& why);
 
 }  // namespace nue::x64recomp

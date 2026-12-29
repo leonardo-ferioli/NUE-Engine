@@ -1,10 +1,12 @@
-// What --fast is for: the loops of make_benchmark.cpp by both translations. The results have to be the same; the times are printed and judged by nobody.
+// What --fast is for: the loops of make_benchmark.cpp by the ordinary translation, by the one of --fast, and by --fast with the functions in `plain_memory`, which
+// makes a difference on ARM64 only. The results have to be the same; the times are printed and judged by nobody.
 #include "nue_test.h"
 #include "support/host.hpp"
 
 #include "benchmark_places.h"
 #include "fast.h"
 #include "plain.h"
+#include "unordered.h"
 
 #include <algorithm>
 #include <chrono>
@@ -51,16 +53,21 @@ double milliseconds(X64Function* target, Work& work, uint64_t (*arguments)(Work&
 }
 
 void compare(const char* name, uint64_t rva, bool returns, uint64_t (*arguments)(Work&, unsigned)) {
-    X64Function *const plain = function_of(plain_module, rva), *const fast = function_of(fast_module, rva);
-    CHECK(plain && fast);
-    if (!plain || !fast) return;
-    static Work one, other;
-    uint64_t a = 0, b = 0;
-    const double ordinary = milliseconds(plain, one, arguments, a), quick = milliseconds(fast, other, arguments, b);
-    if (returns) CHECK_EQ(a, b);
-    CHECK(std::memcmp(&one, &other, sizeof one) == 0);
-    std::printf("%-8s  %8.2f ms, with --fast %8.2f ms: %.2f times as fast. Compared with each other: the same results\n",
-                name, ordinary, quick, ordinary / quick);
+    static Work work[3];
+    double times[3] = {};
+    uint64_t results[3] = {};
+    unsigned i = 0;
+    for (const X64Module* module : {&plain_module, &fast_module, &unordered_module}) {
+        X64Function* const function = function_of(*module, rva);
+        CHECK(function != nullptr);
+        if (!function) return;
+        times[i] = milliseconds(function, work[i], arguments, results[i]);
+        if (returns) CHECK_EQ(results[i], results[0]);
+        CHECK(std::memcmp(&work[i], &work[0], sizeof work[0]) == 0);
+        ++i;
+    }
+    std::printf("%-8s  %8.2f ms, --fast %8.2f ms (%.2f times as fast), with plain_memory %8.2f ms. Compared with each other: the same results\n",
+                name, times[0], times[1], times[0] / times[1], times[2]);
 }
 
 uint64_t of(void* p) { return reinterpret_cast<uint64_t>(p); }

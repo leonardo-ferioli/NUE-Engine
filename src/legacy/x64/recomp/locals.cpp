@@ -1,8 +1,8 @@
 // Registers in C++ variables (locals.h); why it is done this way: notes/speed.md.
 //
 // A variable is in two places, the context and `own`, and at every point one of them may be behind. Three things are worked out for each piece of the function:
-//   Reader   what its text does: which variables it reads, writes for certain, may write; where it leaves; or that it needs the context itself (a call, a helper
-//            that is not inlined), and what that changes there;
+//   Reader   what its text does: which variables it reads, writes for certain, may write; where it leaves; or that it needs the context itself (a call, a
+//            helper that is not inlined), and what that changes there;
 //   solve    dirty: which are newer in `own` than in the context, forwards; need: which have to be in `own`, backwards;
 //   write    the copies: into `own` where a variable is read first or a way joins one on which it is there, into the context before somebody looks.
 // Whoever adds a helper that takes the context has nothing to do here: a name that is not in kInlined gets the context, with everything in it.
@@ -78,7 +78,7 @@ struct Part {
 };
 
 struct Helper { std::string_view name; Set touches = 0; };             // the registers it reads and writes that its text does not show
-constexpr Set kRax = bit(0), kRdx = bit(2), kRsp = bit(4), kRsi = bit(6), kRdi = bit(7);
+constexpr Set kRax = bit(0), kRcx = bit(1), kRdx = bit(2), kRsp = bit(4), kRsi = bit(6), kRdi = bit(7);
 // x64_<name>(c, ...): always inlined, so that `own` stays apart from memory.
 constexpr Helper kInlined[] = {
     {"add"}, {"adc"}, {"sub"}, {"sbb"}, {"inc"}, {"dec"}, {"neg"}, {"and"}, {"or"}, {"xor"}, {"imul"}, {"mul", kRax | kRdx}, {"imul_pair", kRax | kRdx},
@@ -96,11 +96,13 @@ const Helper* inlined(std::string_view name) {
 }
 // Functions that take a vector register by its address and are not always inlined, by how their names begin; they can be template arguments too.
 constexpr std::string_view kByAddress[] = {"x64_aes", "x64_pclmulqdq", "x64_maskmovdqu", "x64_vmaskmov_"};
-// After these nothing in `own` is right, or nothing calculated from it: other code runs, or the rounding changes (notes/system.md). A name that is not a helper's
-// is a function's.
-constexpr std::string_view kChangeAll[] = {"x64_call", "x64_nonlocal", "x64_trap", "x64_syscall", "x64_ldmxcsr", "x64_fxrstor", "x64_xrstor", "x64_mode_barrier"};
+// After these nothing in `own` is right, or nothing calculated from it: other code runs, or the rounding changes (notes/system.md). A name that is not a
+// helper's is a function's.
+constexpr std::string_view kChangeAll[] = {"x64_call", "x64_nonlocal", "x64_trap", "x64_syscall",
+                                           "x64_ldmxcsr", "x64_fxrstor", "x64_xrstor", "x64_mode_barrier"};
 
-// The status flags an instruction writes whatever its operands are; the others keep what they had, now and then or, where the manual leaves them undefined, always.
+// The status flags an instruction writes whatever its operands are; the others keep what they had, now and then or, where the manual leaves them undefined,
+// always.
 uint32_t flags_written_always(const Decoded& d) {
     const auto count = [&](unsigned operand) -> unsigned {             // of a shift; 0: none, or in cl
         if (operand >= d.info.operand_count || d.operands[operand].type != ZYDIS_OPERAND_TYPE_IMMEDIATE) return 0;
@@ -108,7 +110,8 @@ uint32_t flags_written_always(const Decoded& d) {
     };
     const uint32_t written = d.flags_written() & ~(d.info.cpu_flags ? uint32_t(d.info.cpu_flags->undefined) : 0u);
     switch (d.info.mnemonic) {
-    case ZYDIS_MNEMONIC_SHL: case ZYDIS_MNEMONIC_SHR: case ZYDIS_MNEMONIC_SAR: case ZYDIS_MNEMONIC_ROL: case ZYDIS_MNEMONIC_ROR: return count(1) != 0 ? written : 0;
+    case ZYDIS_MNEMONIC_SHL: case ZYDIS_MNEMONIC_SHR: case ZYDIS_MNEMONIC_SAR: case ZYDIS_MNEMONIC_ROL: case ZYDIS_MNEMONIC_ROR:
+        return count(1) != 0 ? written : 0;
     case ZYDIS_MNEMONIC_RCL: case ZYDIS_MNEMONIC_RCR: return count(1) == 1 ? written : 0;
     case ZYDIS_MNEMONIC_SHLD: case ZYDIS_MNEMONIC_SHRD: return count(2) != 0 ? written : 0;
     default: return written;
@@ -190,6 +193,8 @@ bool Reader::read(const Piece& piece, Part& part) {
             const uint64_t r = (o.actions & ZYDIS_OPERAND_ACTION_MASK_WRITE) != 0 ? register_of(o) : 0;
             part.changes |= r | (r & kLows) << (kHigh - kLow);
         }
+        // rep movs and its kind: of the registers that count and point, the decoder names the memory behind them only
+        if (code_.info.meta.category == ZYDIS_CATEGORY_STRINGOP) part.changes |= kRcx | kRsi | kRdi;
         if (flow == Flow::Next && (code_.is(ZYDIS_MNEMONIC_VZEROUPPER) || code_.is(ZYDIS_MNEMONIC_VZEROALL))) {
             part.store = 0;                  // what is in `own` need not go there first
             part.lost = part.changes = code_.is(ZYDIS_MNEMONIC_VZEROALL) ? kVectors : kHighs;
@@ -238,8 +243,8 @@ void Reader::leave_with_context(const Step& s) {
     part_->changes = kEverything & ~kept;
 }
 
-// Copies the text to Part::text with `own` where the context was, and collects what it does. What an instruction does to vector registers and to flags is asked of
-// the decoder, for a helper's name does not say it; what it does to general registers is in the text.
+// Copies the text to Part::text with `own` where the context was, and collects what it does. What an instruction does to vector registers and to flags is asked
+// of the decoder, for a helper's name does not say it; what it does to general registers is in the text.
 bool Reader::scan(std::string_view text) {
     owners_.clear();
     conditional_ = 0;
@@ -355,7 +360,7 @@ size_t Reader::token(std::string_view text, size_t i, char before) {
 
     const size_t next = std::min(text.find_first_not_of(' ', end), text.size());
     const char first = next < text.size() ? text[next] : ';', second = next + 1 < text.size() ? text[next + 1] : ';';
-    const bool assigns = first == '=' && second != '=', modifies = second == '=' && (first == '+' || first == '-' || first == '^' || first == '|' || first == '&');
+    const bool assigns = first == '=' && second != '=', modifies = second == '=' && std::string_view("+-^|&").find(first) != std::string_view::npos;
     const bool part_of_it = before == '(' && (owner == "x64_set8" || owner == "x64_set8h" || owner == "x64_set16");
     if (assigns || modifies || part_of_it) part_->wrote |= variable;
     if (assigns && conditional_ == 0 && (before == ';' || before == '{' || before == '}')) assigned_ |= variable;
@@ -477,7 +482,8 @@ void write(const std::vector<Part>& parts, std::string& out) {
 
 }  // namespace
 
-bool in_locals(const Program& program, const Function& function, const CalleeChanges& changes, const std::vector<Piece>& pieces, std::string& out, std::string& why) {
+bool in_locals(const Program& program, const Function& function, const CalleeChanges& changes, const std::vector<Piece>& pieces, std::string& out,
+               std::string& why) {
     std::unordered_map<uint64_t, size_t> places;
     for (size_t i = 0; i < pieces.size(); ++i) if (pieces[i].step) places.emplace(pieces[i].step->rva, i);
     std::vector<Part> parts(pieces.size());

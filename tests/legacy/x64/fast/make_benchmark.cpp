@@ -1,4 +1,5 @@
-// Writes the guest of benchmark.cpp: loops as a compiler for System V writes them. benchmark.bin benchmark.toml benchmark_places.h
+// Writes the guest of benchmark.cpp: loops as a compiler for System V writes them. benchmark.bin benchmark_places.h benchmark.toml, and unordered.toml, where all
+// functions are in `plain_memory`: on ARM64 their loads and stores then ask for no order.
 //
 //   uint64_t integers(uint32_t* words /*1024*/, uint64_t passes)            a hash over an array that it changes: loads, stores, multiplications, a branch
 //   void floats(float (*vectors)[4] /*256*/, const float* matrix, uint64_t passes)       a matrix by vectors
@@ -20,7 +21,7 @@ int main(int argc, char** argv) {
     const Operand rax = gpr(64, 0), rbx = gpr(64, 3), rbp = gpr(64, 5), rsi = gpr(64, 6), rdi = gpr(64, 7), r9 = gpr(64, 9), rdx = gpr(64, 2);
     const Operand eax = gpr(32, 0), ecx = gpr(32, 1), edx = gpr(32, 2), r8d = gpr(32, 8), r9d = gpr(32, 9);
     Assembler a;
-    std::string places = "#pragma once\n#include <cstdint>\n", toml = "raw = true\nfunctions = [\n";
+    std::string places = "#pragma once\n#include <cstdint>\n", starts;
     const auto function = [&](const char* name) {
         a.align(16);
         const Label l = a.here();
@@ -28,7 +29,7 @@ int main(int argc, char** argv) {
         std::snprintf(text, sizeof text, "inline constexpr uint64_t k_%s = 0x%zx;\n", name, a.place(l));
         places += text;
         std::snprintf(text, sizeof text, "    0x%zx,\n", a.place(l));
-        toml += text;
+        starts += text;
         return l;
     };
 
@@ -109,9 +110,10 @@ int main(int argc, char** argv) {
     }
 
     a.finish();
-    toml += "]\n";
+    const std::string toml = "raw = true\nfunctions = [\n" + starts + "]\n", unordered = toml + "plain_memory = [\n" + starts + "]\n";
     save(out + "benchmark.bin", a.bytes.data(), a.bytes.size());
     save(out + "benchmark.toml", toml.data(), toml.size());
+    save(out + "unordered.toml", unordered.data(), unordered.size());
     save(out + "benchmark_places.h", places.data(), places.size());
     return 0;
 }

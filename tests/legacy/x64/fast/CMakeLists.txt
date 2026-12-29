@@ -77,11 +77,12 @@ add_test(NAME nue_test_legacy_x64_fast_sequences COMMAND nue_test_legacy_x64_fas
 
 set(_out "${CMAKE_CURRENT_BINARY_DIR}/benchmark")
 file(MAKE_DIRECTORY "${_out}")
-add_custom_command(OUTPUT "${_out}/benchmark.bin" "${_out}/benchmark.toml" "${_out}/benchmark_places.h"
+add_custom_command(OUTPUT "${_out}/benchmark.bin" "${_out}/benchmark.toml" "${_out}/unordered.toml" "${_out}/benchmark_places.h"
     COMMAND nue_x64_make_benchmark "${_out}" DEPENDS nue_x64_make_benchmark COMMENT "x64: writing the guest of the benchmark" VERBATIM)
 nue_x64_recompile(_plain plain "${_out}/benchmark.bin" "${_out}" CONFIG "${_out}/benchmark.toml")
 nue_x64_recompile(_code fast "${_out}/benchmark.bin" "${_out}" CONFIG "${_out}/benchmark.toml" ARGUMENTS --fast)
-add_executable(nue_test_legacy_x64_fast_benchmark benchmark.cpp ${_plain} ${_code} "${_out}/benchmark_places.h")
+nue_x64_recompile(_unordered unordered "${_out}/benchmark.bin" "${_out}" CONFIG "${_out}/unordered.toml" ARGUMENTS --fast)
+add_executable(nue_test_legacy_x64_fast_benchmark benchmark.cpp ${_plain} ${_code} ${_unordered} "${_out}/benchmark_places.h")
 target_include_directories(nue_test_legacy_x64_fast_benchmark PRIVATE "${NUE_X64_ROOT}/tests" "${_tests}" "${_out}")
 target_link_libraries(nue_test_legacy_x64_fast_benchmark PRIVATE nue_legacy_x64)
 nue_x64_generated_options(nue_test_legacy_x64_fast_benchmark)
